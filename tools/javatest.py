@@ -3,7 +3,7 @@
     python tools/javatest.py PATH/TO/bin/server/jvm.dll
 
 It starts servers that answer well, badly, slowly or not at all, and lets bench/java ask them. Nothing of it gets into an app."""
-import pathlib, shutil, socket, ssl, subprocess, sys, threading, time
+import base64, hashlib, os, pathlib, shutil, socket, socketserver, ssl, struct, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 root = pathlib.Path(__file__).resolve().parent.parent
@@ -55,9 +55,65 @@ class Server(BaseHTTPRequestHandler):
         self.answer(201, self.rfile.read(int(self.headers["Content-Length"])))
 
 
-def run(*args, wait=60):
+class Lines(socketserver.BaseRequestHandler):
+    """A WebSocket server whose manners depend on the path."""
+
+    def handle(self):
+        file = self.request.makefile("rb")
+        path = file.readline().split()[1].decode()
+        head = {}
+        while (line := file.readline().strip()):
+            name, value = line.decode().split(":", 1)
+            head[name.lower()] = value.strip()
+        proof = base64.b64encode(hashlib.sha1((head["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+        if path == "/web":
+            return self.request.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi")
+        if path == "/proof":
+            proof = "AAAA" + proof[4:]
+        answer = f"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {proof}\r\n"
+        if "sec-websocket-protocol" in head:
+            answer += f"Sec-WebSocket-Protocol: {head['sec-websocket-protocol']}\r\n"
+        self.begin = (answer + "\r\n").encode()
+        if path == "/parts":
+            # The greeting and the first frames in one go, then one byte after the other.
+            self.request.sendall(self.begin + frame(b"one") + frame(b"Gr\xc3", 0x01) + frame(b"beat", 0x89))
+            for byte in frame(b"\xbc\xc3\x9fe", 0x80) + frame(struct.pack(">H", 4001) + b"enough", 0x88):
+                self.request.sendall(bytes([byte]))
+                time.sleep(0.002)
+            return time.sleep(0.5)
+        self.request.sendall(self.begin)
+        if path == "/drop":
+            return
+        if path == "/masked":
+            self.request.sendall(b"\x81\x81abcdx")
+            return time.sleep(1)
+        if path == "/endless":
+            self.request.sendall(b"\x81\x7f" + struct.pack(">Q", 1 << 40))
+            return time.sleep(1)
+        while True:
+            first, second = file.read(2)
+            size = second & 127
+            if size > 125:
+                size = struct.unpack(">H" if size == 126 else ">Q", file.read(2 if size == 126 else 8))[0]
+            assert second & 128, "the client must mask"
+            mask = file.read(4)
+            data = bytes(b ^ mask[i % 4] for i, b in enumerate(file.read(size)))
+            self.request.sendall(frame(data, first))
+            if first & 15 == 8:
+                return
+
+
+def frame(data, first=0x81):
+    size = bytes([len(data)]) if len(data) < 126 else b"\x7e" + struct.pack(">H", len(data)) if len(data) < 65536 else b"\x7f" + struct.pack(">Q", len(data))
+    return bytes([first]) + size + data
+
+
+def run(*args, wait=60, trust=False):
+    env = dict(os.environ)
+    if trust:
+        env["JAVA_TOOL_OPTIONS"] = f"-Djavax.net.ssl.trustStore={out / 'trust.p12'} -Djavax.net.ssl.trustStorePassword=bone-test"
     try:
-        r = subprocess.run([str(exe), JVM, *args], capture_output=True, timeout=wait, stdin=subprocess.DEVNULL)
+        r = subprocess.run([str(exe), JVM, *args], capture_output=True, timeout=wait, stdin=subprocess.DEVNULL, env=env)
     except subprocess.TimeoutExpired:
         return "it did not end"
     return (r.stdout + r.stderr).decode("utf-8", "replace").strip()
@@ -82,6 +138,9 @@ def certificate():
     """One for localhost that nobody has signed."""
     subprocess.run([shutil.which("openssl") or "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=localhost",
                     "-addext", "subjectAltName=DNS:localhost", "-keyout", str(out / "key.pem"), "-out", str(out / "cert.pem")], check=True, capture_output=True)
+    (out / "trust.p12").unlink(missing_ok=True)
+    subprocess.run([str(pathlib.Path(JVM).parent.parent / "keytool"), "-importcert", "-noprompt", "-alias", "bone", "-file", str(out / "cert.pem"),
+                    "-keystore", str(out / "trust.p12"), "-storetype", "PKCS12", "-storepass", "bone-test"], check=True, capture_output=True)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(out / "cert.pem", out / "key.pem")
     return context
@@ -92,8 +151,12 @@ class Quiet(ThreadingHTTPServer):
         """Clients that go away in the middle are part of the test."""
 
 
-def serve(secure=None):
-    server = Quiet(("127.0.0.1", 0), Server)
+class QuietLines(socketserver.ThreadingTCPServer):
+    handle_error = Quiet.handle_error
+
+
+def serve(secure=None, kind=Quiet, handler=Server):
+    server = kind(("127.0.0.1", 0), handler)
     server.daemon_threads = True
     if secure:
         server.socket = secure.wrap_socket(server.socket, server_side=True)
@@ -135,8 +198,32 @@ def fetches(secure):
     expect("a file is no address", ask("file:///C:/Windows/win.ini"), "status=0 why=address")
 
 
+def lines(secure):
+    port, locked = serve(None, QuietLines, Lines), serve(secure, QuietLines, Lines)
+    ws, wss = f"ws://127.0.0.1:{port}", f"wss://localhost:{locked}"
+    talk = lambda url, *texts, limit="100000", protocol="", trust=False: " | ".join(
+        l for l in run("sock", url, protocol, limit, *texts, trust=trust).splitlines() if not l.startswith("Picked up"))
+    expect("texts come back, and both say goodbye", talk(ws + "/", "hello", "two"), "text hello | text two | closed 1000")
+    expect("a text of 200 and one of 20,000", talk(ws + "/", "a" * 200, "b" * 20000), "text of 200 | text of 20000 | closed 1000")
+    expect("a protocol that both speak", talk(ws + "/", "hello", protocol="chat"), "text hello | closed 1000")
+    expect("parts, a beat between them, a byte at a time", talk(ws + "/parts"), "text one | ping | text Grüße | closed 4001 enough")
+    expect("a server that goes without a word", talk(ws + "/drop"), "broke: broken")
+    expect("a server that masks", talk(ws + "/masked"), "rules 1002")
+    expect("a text without an end", talk(ws + "/endless"), "rules 1009")
+    expect("a text that is too long", talk(ws + "/", "a" * 2000, limit="1000"), "rules 1009")
+    expect("no WebSocket there", talk(ws + "/web"), "no line: refused")
+    expect("a wrong proof", talk(ws + "/proof"), "no line: refused")
+    expect("nobody there", talk("ws://nosuch.invalid"), "no line: nohost")
+    expect("TLS with a certificate that is trusted", talk(wss + "/", "hello", trust=True), "text hello | closed 1000")
+    expect("TLS with one that is not", talk(wss + "/", "hello"), "no line: insecure")
+    expect("TLS, trusted, but for another host", talk(f"wss://127.0.0.1:{locked}/", "hello", trust=True), "no line: insecure")
+    expect("TLS where there is none", talk(f"wss://127.0.0.1:{port}/", "hello"), "no line: ")
+
+
 if __name__ == "__main__":
     build()
-    fetches(certificate())
+    secure = certificate()
+    fetches(secure)
+    lines(secure)
     print(f"{bad} bad")
     sys.exit(bad > 0)

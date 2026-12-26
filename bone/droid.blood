@@ -67,6 +67,7 @@ pub struct DroidHost<S, Msg> {
     shop: ShopDroid = ShopDroid {}
     live: LiveDroid = LiveDroid {}
     net: NetLine = NetLine {}
+    sock: SockList = SockList {}
 }
 
 /// News that only Android has.

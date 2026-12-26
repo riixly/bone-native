@@ -11,14 +11,14 @@ priv const AT_NET_END: u32 = 690
 priv const NET_POOL: Java = Java { at: 2140, on: c"java/util/concurrent/Executors", name: c"newCachedThreadPool", sig: c"()Ljava/util/concurrent/ExecutorService;" }
 priv const NET_POOL_DO: Java = Java { at: 2141, on: c"java/util/concurrent/Executor", name: c"execute", sig: c"(Ljava/lang/Runnable;)V" }
 priv const NET_NEW_STOP: Java = Java { at: 2142, on: c"java/util/concurrent/atomic/AtomicReference", name: c"<init>", sig: c"()V" }
-priv const NET_STOP_FIRST: Java = Java { at: 2143, on: c"java/util/concurrent/atomic/AtomicReference", name: c"compareAndSet", sig: c"(Ljava/lang/Object;Ljava/lang/Object;)Z" }
-priv const NET_STOP_SWAP: Java = Java { at: 2144, on: c"java/util/concurrent/atomic/AtomicReference", name: c"getAndSet", sig: c"(Ljava/lang/Object;)Ljava/lang/Object;" }
+pub const NET_STOP_FIRST: Java = Java { at: 2143, on: c"java/util/concurrent/atomic/AtomicReference", name: c"compareAndSet", sig: c"(Ljava/lang/Object;Ljava/lang/Object;)Z" }
+pub const NET_STOP_SWAP: Java = Java { at: 2144, on: c"java/util/concurrent/atomic/AtomicReference", name: c"getAndSet", sig: c"(Ljava/lang/Object;)Ljava/lang/Object;" }
 priv const NET_END: Java = Java { at: 2145, on: c"java/net/HttpURLConnection", name: c"disconnect", sig: c"()V" }
 priv const NET_HEAD: Java = Java { at: 2146, on: c"java/net/URLConnection", name: c"getHeaderField", sig: c"(Ljava/lang/String;)Ljava/lang/String;" }
 priv const NET_NEW_PILE: Java = Java { at: 2147, on: c"java/io/ByteArrayOutputStream", name: c"<init>", sig: c"()V" }
 priv const NET_PILE_ADD: Java = Java { at: 2148, on: c"java/io/ByteArrayOutputStream", name: c"write", sig: c"([BII)V" }
 priv const NET_PILE_ALL: Java = Java { at: 2149, on: c"java/io/ByteArrayOutputStream", name: c"toByteArray", sig: c"()[B" }
-priv const NET_READ: Java = Java { at: 2150, on: c"java/io/InputStream", name: c"read", sig: c"([B)I" }
+pub const NET_READ: Java = Java { at: 2150, on: c"java/io/InputStream", name: c"read", sig: c"([B)I" }
 priv const NET_IN_END: Java = Java { at: 2151, on: c"java/io/InputStream", name: c"close", sig: c"()V" }
 
 /// Milliseconds until there must be a connection, and without a sign after that, when the app does not say.
@@ -99,8 +99,11 @@ pub fn Droid.net_stop(d: Droid, stop: u64) needs { Vm, std.Unsafe } {
 /// Does a piece of work on a thread of the pool. It comes back as `kind`, which must be one for a thread: `AT_WORK`, or 90 to 99 of a part.
 pub fn Droid.net_do(d: Droid, kind: u32, about: u64) needs { Vm, std.Unsafe } {
     if d.get(D_POOL) == 0 { d.set(D_POOL, d.hold(d.still(NET_POOL, [0]))) }
-    d.run(d.get(D_POOL), NET_POOL_DO, [d.listener(c"java/lang/Runnable", kind, about)])
+    d.net_do_on(d.get(D_POOL), kind, about)
 }
+
+/// The same in a pool of its own.
+pub fn Droid.net_do_on(d: Droid, pool: u64, kind: u32, about: u64) needs { Vm, std.Unsafe } { d.run(pool, NET_POOL_DO, [d.listener(c"java/lang/Runnable", kind, about)]) }
 
 /// On a thread of the pool.
 pub fn Droid.net_work(d: Droid, kind: u32, about: u64) needs { Vm, std.Unsafe } {

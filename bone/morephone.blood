@@ -25,6 +25,7 @@ pub fn Host.more_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, meth
     if HAS_PERSON && did == .Unknown { did = h.person_call(token, module, method, args) }
     if HAS_SHOP && did == .Unknown { did = h.shop_call(token, module, method, args) }
     if HAS_BLIP && module == "blip" { did = h.blip_call(args) }
+    if HAS_SOCK && module == "sock" { did = h.sock_call(method, args) }
     if did == .Unknown { did = h.live_call(token, module, method, args) }
     did
 }
@@ -38,6 +39,7 @@ pub fn Host.more_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) -> bo
     if HAS_PERSON && rest.starts_with("person ") { h.person_news(mut w, rest[7..rest.len()]) }
     if HAS_SHOP && rest.starts_with("shop ") { h.shop_news(mut w, rest[5..rest.len()]) }
     if rest.starts_with("net ") { h.net_news(mut w, rest[4..rest.len()]) }
+    if HAS_SOCK && rest.starts_with("sock ") { h.sock_news(mut w, rest[5..rest.len()]) }
     if rest.starts_with("live ") { h.live_news(mut w, rest[5..rest.len()]) }
     true
 }

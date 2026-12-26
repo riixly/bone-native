@@ -320,6 +320,27 @@ pub extern service Kit {
     @objc("code") fn net_code(o: Obj) -> i64;
     @objc("valueForHTTPHeaderField:") fn net_header(o: Obj, name: Obj) -> u64;
     @objc("performSelector:withObject:afterDelay:") fn net_later(o: Obj, sel: Sel, with: Obj, seconds: f64);
+    // Lines that stay open, see `sock_phone.blood`.
+    @objc("defaultSessionConfiguration") fn sock_manner(class: Obj) -> Obj;
+    @objc("mainQueue") fn sock_queue(class: Obj) -> Obj;
+    @objc("sessionWithConfiguration:delegate:delegateQueue:") fn sock_session(class: Obj, manner: Obj, who: Obj, queue: Obj) -> Obj;
+    @objc("webSocketTaskWithRequest:") fn sock_task(o: Obj, request: Obj) -> Obj;
+    @objc("setMaximumMessageSize:") fn sock_limit(o: Obj, n: i64);
+    @objc("taskIdentifier") fn sock_number(o: Obj) -> u64;
+    @objc("receiveMessageWithCompletionHandler:") fn sock_hear(o: Obj, block: u64);
+    @objc("sendMessage:completionHandler:") fn sock_send(o: Obj, message: Obj, block: u64);
+    @objc("initWithString:") fn sock_message(o: Obj, s: Obj) -> Obj;
+    @objc("string") fn sock_string(o: Obj) -> u64;
+    @objc("sendPingWithPongReceiveHandler:") fn sock_beat(o: Obj, block: u64);
+    @objc("cancelWithCloseCode:reason:") fn sock_bye(o: Obj, code: i64, reason: u64);
+    @objc("length") fn sock_length(o: Obj) -> u64;
+    @objc("bytes") fn sock_bytes(o: Obj) -> u64;
+    @c_symbol("bone_sock_hear") fn sock_on_hear() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_sock_beat") fn sock_on_beat() -> std.ffi.CFn<fn(u64, u64) -> ()>;
+    @c_symbol("bone_sock_sent") fn sock_on_sent() -> std.ffi.CFn<fn(u64, u64) -> ()>;
+    @c_symbol("bone_sock_open") fn sock_on_open() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_sock_close") fn sock_on_close() -> std.ffi.CFn<fn(u64, u64, u64, u64, i64, u64) -> ()>;
+    @c_symbol("bone_sock_end") fn sock_on_end() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
     @c_symbol("bone_net_done") fn net_call() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
     @objc("statusCode") fn status(o: Obj) -> i64;
     @objc("initWithData:encoding:") fn text_of(o: Obj, data: Obj, how: u64) -> u64;

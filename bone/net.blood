@@ -156,6 +156,7 @@ pub fn net_why_code(code: i64) -> str {
         -1003 => .NoHost
         -1006 => .NoHost
         -1004 => .Refused
+        -1011 => .Refused
         -1022 => .Insecure
         -1000 => .BadAddress
         -1002 => .BadAddress

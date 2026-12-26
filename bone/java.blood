@@ -21,6 +21,8 @@ pub extern service Vm {
     @indirect fn text_part(f: u64, env: u64, s: u64, from: i32, n: i32, @ptr mut out: [u16]);
     @indirect fn floats(f: u64, env: u64, a: u64, from: i32, n: i32, @ptr v: [f32]);
     @indirect fn ints(f: u64, env: u64, a: u64, from: i32, n: i32, @ptr v: [i32]);
+    @indirect fn bytes_in(f: u64, env: u64, a: u64, from: i32, n: i32, @ptr v: [u8]);
+    @indirect fn bytes_out(f: u64, env: u64, a: u64, from: i32, n: i32, @ptr mut out: [u8]);
     @indirect fn word0(f: u64, vm: u64) -> i32;
     @indirect fn which(f: u64, env: u64, mut vm: u64) -> i32;
     @indirect fn join(f: u64, vm: u64, mut env: u64, how: u64) -> i32;
@@ -171,6 +173,20 @@ pub fn Droid.attempt(d: Droid, o: u64, m: Java, gives: u64, args: [u64], mut fau
 pub fn Droid.new_bytes(d: Droid, n: u64) -> u64 needs { Vm, std.Unsafe } {
     let a = Vm.word1(d.f(176), d.env, n)
     if d.calm() { a } else { 0 }
+}
+
+/// A `byte[]` with these bytes.
+pub fn Droid.bytes(d: Droid, v: [u8]) -> u64 needs { Vm, std.Unsafe } {
+    let a = d.new_bytes(v.len)
+    if a != 0 && v.len > 0 { Vm.bytes_in(d.f(208), d.env, a, 0, v.len.to_i32(), v) }
+    a
+}
+
+/// The first `n` bytes of a `byte[]`.
+pub fn Droid.read_bytes(d: Droid, bytes: u64, n: u64) -> Vec<u8> needs { Vm, std.Unsafe } {
+    let out = Vec.filled<u8>(std.num.min(n, d.count_bytes(bytes)), 0u8)
+    if out.len() > 0 { Vm.bytes_out(d.f(200), d.env, bytes, 0, out.len().to_i32(), mut out) }
+    out
 }
 
 pub fn Droid.count_bytes(d: Droid, bytes: u64) -> u64 needs { Vm, std.Unsafe } { if bytes == 0 { 0 } else { Vm.word1(d.f(171), d.env, bytes) & 0x7FFF_FFFF } }

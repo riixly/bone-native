@@ -79,6 +79,7 @@ pub struct Host<S, Msg> {
     shop: ShopState = ShopState {}
     live: LiveState = LiveState {}
     net: NetLine = NetLine {}
+    sock: SockList = SockList {}
 }
 
 pub const AT_LAYOUT: u32 = 1

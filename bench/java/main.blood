@@ -2,6 +2,8 @@
 /// `Droid.net_fetch` runs here as it is. Only for Windows. `tools/javatest.py` starts it, and the servers that it talks to.
 ///
 /// javabench.exe JVM.DLL fetch METHOD ADDRESS SECONDS [BODY]      prints the status, the reason, how many bytes, and one header
+/// javabench.exe JVM.DLL sock ADDRESS PROTOCOL LIMIT [TEXT ..]   opens a WebSocket, sends the texts, and prints what comes. When as many
+///                                                               texts came back, it says goodbye.
 namespace javabench
 
 extern service Windows {
@@ -48,11 +50,56 @@ fn fetch(d: bone.Droid, args: Vec<str>) needs { bone.Vm, std.Unsafe, std.sys.Std
     d.end_frame()
 }
 
+fn talk(d: bone.Droid, args: Vec<str>) needs { bone.Vm, std.Unsafe, std.sys.Stdio } {
+    let wish = bone.SockWish { url: args[2].clone(), protocol: args[3].clone(), limit: bone.list_numbers(args[4])[0].to_u64(), headers: [("X-Bone", "yes")] }
+    d.frame()
+    let wire = bone.SockWire {}
+    let why = d.sock_dial(wish, d.net_stopper(), mut wire)
+    if why != "" {
+        std.sys.Stdio.eprintln("no line: $why")
+        return
+    }
+    for i in 5..args.len() { assert d.sock_put(wire.to, wire.dice, bone.SOCK_TEXT, args[i]) }
+    let r = bone.SockReader { limit: wish.limit }
+    let piece = bone.sock_new_piece(d)
+    let open = args.len() - 5
+    loop {
+        let pieces = d.sock_next(mut wire, piece, mut r, mut why)
+        if why != "" {
+            std.sys.Stdio.eprintln("broke: $why")
+            return
+        }
+        for p in pieces {
+            match p {
+                .Text(t) => {
+                    std.sys.Stdio.eprintln(if t.len() > 100 { "text of ${t.len()}" } else { "text $t" })
+                    if open == 1 { assert d.sock_put(wire.to, wire.dice, bone.SOCK_END, bone.sock_goodbye(1000).view_of()) }
+                    if open > 0 { open -= 1 }
+                }
+                .Ping(same) => {
+                    std.sys.Stdio.eprintln("ping")
+                    let _ = d.sock_put(wire.to, wire.dice, bone.SOCK_PONG, same)
+                }
+                .Pong => std.sys.Stdio.eprintln("pong")
+                .Close(code, reason) => {
+                    std.sys.Stdio.eprintln("closed $code $reason")
+                    return
+                }
+                .Broken(code) => {
+                    let _ = d.sock_put(wire.to, wire.dice, bone.SOCK_END, bone.sock_goodbye(code).view_of())
+                    std.sys.Stdio.eprintln("rules $code")
+                    return
+                }
+            }
+        }
+    }
+}
+
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } {
     let args = std.os.args()
     provide { std.Unsafe } { provide { bone.Vm, Windows } {
         let d = java(args[0])
-        if args[1] == "fetch" { fetch(d, args) }
+        if args[1] == "fetch" { fetch(d, args) } else { talk(d, args) }
     } }
     0
 }
