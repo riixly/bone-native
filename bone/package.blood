@@ -41,6 +41,8 @@ Package {
             "URLContexts"
             "URLWithString:"
             "UTF8String"
+            "_Block_copy"
+            "_Block_release"
             "absoluteString"
             "accessibilityTraits"
             "actionWithTitle:style:handler:"

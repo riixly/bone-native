@@ -1,0 +1,18 @@
+/// Blocks of Objective-C, written by hand, that iOS counts and gives back like those of a compiler.
+///
+/// A block begins with five words: its class, its flags, its function, and the address of a note that says how large it is. Ours have two
+/// words of their own after the first four, and then that note itself, so that it lives and goes with its block.
+namespace bone
+
+/// All eight words: the class, the flags, the function, where the note is, the page, the answer, and the note: a zero and the size.
+priv const FIX_BLOCK_WORDS: u64 = 8
+priv const FIX_BLOCK_NOTE: u64 = 48
+
+/// Writes a block as a compiler would put it on the stack. `kind` is `_NSConcreteStackBlock`.
+pub fn fix_block_write(at: u64, kind: u64, call: u64, root: u64, what: u64) needs { std.Unsafe } {
+    let word = [kind, 0, call, at + FIX_BLOCK_NOTE, root, what, 0, FIX_BLOCK_WORDS * 8]
+    for i in 0u64..FIX_BLOCK_WORDS { std.ffi.MutPtr.from_raw<u64>(at + i * 8).write(word[i]) }
+}
+
+/// A copy still looks at the note of the block it was made from. From here on it has its own.
+pub fn fix_block_own(at: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(at + 24).write(at + FIX_BLOCK_NOTE) }
