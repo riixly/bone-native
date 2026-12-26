@@ -67,6 +67,8 @@ pub struct DroidHost<S, Msg> {
     person: PersonDroid = PersonDroid {}
     shop: ShopDroid = ShopDroid {}
     live: LiveDroid = LiveDroid {}
+    net: NetLine = NetLine {}
+    sock: SockList = SockList {}
 }
 
 /// News that only Android has.
@@ -274,6 +276,11 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         if !h.more_event(mut w, what, about, args) { return }
     } else if what == AT_DONE {
         let j = job_at(about)
+        let wanted = h.net_ended(about)
+        if !wanted && !(HAS_PIC && j.token == 0 && j.serial == PIC_LOAD) {
+            d.end_job(about)
+            return
+        }
         if j.token == 0 {
             let at = j.slot
             if HAS_PIC && j.serial == PIC_LOAD { h.pic_done(about) } else if at < h.parts.len() && h.parts[at].serial == j.serial { d.run(h.parts[at].obj, SET_BITMAP, [j.result]) }
@@ -378,6 +385,7 @@ priv fn DroidHost.apply<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: D
             .Call { token, module, method, args } => h.call(token, module, method, args)
             .Back { on } => h.d.hear_back(on)
             .Measure { slot } => h.measure(slot)
+            .Cancel { token } => h.net_cancel(token)
             .Pass => {}
         }
     }
@@ -917,7 +925,7 @@ priv fn DroidHost.call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module: str
         let dark = args == "[\"light\"]" || args != "[\"dark\"]" && h.env.dark
         d.run(d.get(D_ROOT), SYSTEM_UI, [ji(if dark { 0x700 } else { 0x2710 })])
     } else if module == "http" {
-        d.begin_job(token, 0, 0, list_words(args))
+        h.begin_job(token, 0, 0, list_words(args))
         return
     } else if module == "alert" {
         h.ask(token, list_words(args))

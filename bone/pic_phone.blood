@@ -83,7 +83,7 @@ pub fn Host.pic_news<S, Msg>(mut h: Host<S, Msg>, text: str) needs { Kit, std.Un
     let order = job_at(at).slot
     Kit.give_back(at)
     let (address, _) = h.pic.pics.order(std.ffi.MutPtr.from_raw<PicOrder>(order).read().id)
-    begin_work(h.root, 0, order, PIC_LOAD, [address])
+    h.begin_work(0, order, PIC_LOAD, [address])
 }
 
 /// A load came back. `at` is its job, whose picture `end_work` gives back unless it stays in memory.

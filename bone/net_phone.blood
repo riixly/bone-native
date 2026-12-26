@@ -1,0 +1,111 @@
+/// How the iPhone carries a request: `net_send` begins it with NSURLSession, `net_result` reads what came of it. That is all of the
+/// transport; what is made of the bytes is in `work.blood`.
+namespace bone
+
+/// Seconds without a sign from the server, as iOS itself has it.
+priv const NET_SILENCE: f64 = 60.0
+priv const NET_UTF8: u64 = 4
+
+/// Begins a request and gives its task, which the caller holds and can stop with `Kit.net_stop`. iOS calls `block` once, on a thread of its
+/// own, with the bytes, the answer and the error for `net_result`, also after a stop. 0 when the address is none; then nothing is called.
+pub fn net_send(ask: NetAsk, block: u64) -> u64 needs { Kit } {
+    if net_host(ask.url) == "" { return 0 }
+    let url = Obj { raw: Kit.url(Kit.class(c"NSURL"), words(ask.url)) }
+    if url.raw == 0 { return 0 }
+    let q = Kit.request(Kit.class(c"NSMutableURLRequest"), url)
+    Kit.net_silence(q, ask.silence(NET_SILENCE))
+    Kit.set_method(q, words(ask.method))
+    if ask.has_body { Kit.set_body(q, Obj { raw: Kit.data_of(words(ask.body), NET_UTF8) }) }
+    for h in ask.headers { Kit.set_header(q, words(h.1), words(h.0)) }
+    let task = Kit.hold(Kit.net_task(Kit.net_session(Kit.class(c"NSURLSession")), q, block))
+    Kit.net_go(task)
+    task.raw
+}
+
+pub fn net_result(data: u64, answer: u64, error: u64) -> NetAnswer needs { Kit } {
+    if error != 0 { return NetAnswer { why: net_why_code(Kit.net_code(Obj { raw: error })) } }
+    if answer == 0 { return NetAnswer { why: "broken" } }
+    NetAnswer { status: Kit.status(Obj { raw: answer }).to_u64(), bytes: data, from: answer }
+}
+
+/// A header of the answer, or "".
+pub fn net_header(a: NetAnswer, name: str) -> str needs { Kit } {
+    if a.from == 0 { return "" }
+    let v = Kit.net_header(Obj { raw: a.from }, words(name))
+    if v == 0 { "" } else { Kit.utf8(Obj { raw: v }) ?? "" }
+}
+
+/// A block that remembers the page and the `Job`. It is marked as one that lives forever, so iOS neither copies nor frees it. That is why it
+/// is used again and not given back: iOS may still look at it after the call. See `answer_block`.
+priv fn net_block(mut l: NetLine, root: u64, at: u64) -> u64 needs { Kit, std.Unsafe } {
+    let b = l.spare.pop() catch { _ => 0 }
+    if b == 0 {
+        b = Kit.memory(8, 8)
+        let word = [Kit.symbol(-2, c"_NSConcreteGlobalBlock"), 1u64 << 28, Kit.net_call().raw(), b + 48, 0, 0, 0, 48]
+        for i in 0u64..8u64 { std.ffi.MutPtr.from_raw<u64>(b + i * 8).write(word[i]) }
+    }
+    std.ffi.MutPtr.from_raw<u64>(b + 32).write(root)
+    std.ffi.MutPtr.from_raw<u64>(b + 40).write(at)
+    b
+}
+
+@c_fn("bone_net_done")
+pub fn net_done(block: u64, data: u64, answer: u64, error: u64) {
+    provide { std.Unsafe } { provide { Kit } {
+        let pool = Kit.pool()
+        let root = std.ffi.MutPtr.from_raw<u64>(block + 32).read()
+        let at = std.ffi.MutPtr.from_raw<u64>(block + 40).read()
+        do_work(at, net_result(data, answer, error))
+        work_ends(root, at)
+        Kit.end_pool(pool)
+    } }
+}
+
+/// The request of the `Job` at this address begins.
+pub fn Host.net_begin<S, Msg>(mut h: Host<S, Msg>, at: u64, token: u32, ask: NetAsk) needs { Kit, std.Unsafe } {
+    let serial = h.net.add(at, token, net_host(ask.url))
+    let i = h.net.runs.len() - 1
+    let block = net_block(mut h.net, h.root, at)
+    h.net.runs[i].block = block
+    h.net.runs[i].going = true
+    h.net.runs[i].hold = net_send(ask, block)
+    if h.net.runs[i].hold == 0 {
+        do_work(at, NetAnswer { why: "address" })
+        work_ends(h.root, at)
+        return
+    }
+    Kit.net_later(Obj { raw: h.root }, Kit.sel(c"boneNews:"), words("\u{1}net $serial"), ask.whole())
+}
+
+/// The app does not want the answer of this call any more.
+pub fn Host.net_cancel<S, Msg>(mut h: Host<S, Msg>, token: u32) needs { Kit } {
+    if !HAS_NET { return }
+    if h.net.by_token(token) is .Some(i) { h.net_drop(i) }
+}
+
+/// iOS still calls the block of one that is stopped, so it leaves the list only then.
+priv fn Host.net_drop<S, Msg>(mut h: Host<S, Msg>, i: u64) needs { Kit } {
+    h.net.runs[i].gone = true
+    if h.net.runs[i].hold != 0 { Kit.net_stop(Obj { raw: h.net.runs[i].hold }) }
+}
+
+/// The time of a request is over: the text is its number.
+pub fn Host.net_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) needs { Kit } {
+    if !HAS_NET { return }
+    let n = list_numbers(text)
+    if n.len() != 1 { return }
+    let .Some(i) = h.net.by_serial(n[0].to_u64()) else { return }
+    if h.net.runs[i].gone { return }
+    h.net_drop(i)
+    if h.net.runs[i].token != 0 { say_reply(mut w, h.net.runs[i].token, false, 0, "timeout") }
+}
+
+/// Its answer is here. False when nobody waits for it any more. A picture is always waited for, also one whose time was over: it has no
+/// result then. Work of other parts comes this way too, and is always wanted.
+pub fn Host.net_ended<S, Msg>(mut h: Host<S, Msg>, at: u64) -> bool needs { Kit } {
+    if !HAS_NET { return true }
+    let .Some(r) = h.net.finish(at) else { return true }
+    if r.hold != 0 { Kit.release(Obj { raw: r.hold }) }
+    h.net.spare.push(r.block)
+    !r.gone || r.token == 0
+}

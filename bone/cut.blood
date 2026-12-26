@@ -38,6 +38,8 @@ pub enum Change {
     /// The app wants to hear of the next frame.
     Frame
     Call { token: u32, module: str, method: str, args: str }
+    /// Nobody waits for the answer to this call any more.
+    Cancel { token: u32 }
     /// Whether the app has a use for the back gesture.
     Back { on: bool }
     Measure { slot: u32 }
@@ -90,6 +92,7 @@ pub fn Cut.change(mut c: Cut, w: Vec<u32>) -> Option<Change> {
         let method = c.str(w)
         return .Some(.Call { token, module, method, args: c.str(w) })
     }
+    if op == OP_CANCEL { return .Some(.Cancel { token: c.next(w) }) }
     if op == OP_BACK { return .Some(.Back { on: c.next(w) == 1 }) }
     if op == OP_MEASURE { return .Some(.Measure { slot: c.next(w) }) }
     if op == OP_NAMES || op == OP_LISTEN {
@@ -97,7 +100,7 @@ pub fn Cut.change(mut c: Cut, w: Vec<u32>) -> Option<Change> {
         let _ = c.str(w)
     } else if op == OP_ANIMATE {
         c.at += 2
-    } else if op == OP_CLEAR_TIMER || op == OP_CANCEL {
+    } else if op == OP_CLEAR_TIMER {
         c.at += 1
     } else {
         return .None

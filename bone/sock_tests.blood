@@ -1,0 +1,285 @@
+namespace bone
+
+priv const MASK: [u8; 4] = [0x37, 0xFA, 0x21, 0x3D]
+
+/// A frame as a server sends it: `first` is the first byte.
+priv fn sent(first: u8, data: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(first)
+    if data.len < 126 {
+        out.push_byte(data.len.to_u8())
+    } else if data.len < 65536 {
+        out.push_byte(126)
+        out.push_u16_be(data.len.to_u16())
+    } else {
+        out.push_byte(127)
+        out.push_u64_be(data.len)
+    }
+    out.push_bytes(data)
+    out.into_vec()
+}
+
+priv fn told(pieces: Vec<SockPiece>) -> str {
+    let out = ""
+    for p in pieces {
+        match p {
+            .Text(t) => out.push(if t.len() > 40 { "text of ${t.len()};" } else { "text $t;" })
+            .Ping(b) => out.push("ping ${b.len()};")
+            .Pong => out.push("pong;")
+            .Close(code, why) => out.push("close $code $why;")
+            .Broken(code) => out.push("broken $code;")
+        }
+    }
+    out
+}
+
+priv fn reads(data: [u8], limit: u64 = 1000) -> str {
+    let r = SockReader { limit }
+    told(r.feed(data))
+}
+
+test "the example of the standard" {
+    assert sock_proof("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+    let masked = sock_frame(SOCK_TEXT, "Hello", MASK).into_vec()
+    let want: Vec<u8> = [0x81, 0x85, 0x37, 0xfa, 0x21, 0x3d, 0x7f, 0x9f, 0x4d, 0x51, 0x58]
+    assert masked == want
+    assert reads([0x81u8, 5, 0x48, 0x65, 0x6c, 0x6c, 0x6f]) == "text Hello;"
+    // In two parts.
+    assert reads([0x01u8, 3, 0x48, 0x65, 0x6c, 0x80, 2, 0x6c, 0x6f]) == "text Hello;"
+}
+
+test "the length of a frame is written in three ways" {
+    for n in [0u64, 1, 125, 126, 127, 65535, 65536, 70000] {
+        let data = Vec.filled<u8>(n, 'a')
+        let f = sock_frame(SOCK_TEXT, data, MASK)
+        let head: u64 = if n < 126 { 6 } else if n < 65536 { 8 } else { 14 }
+        assert f.len() == head + n
+        // Taking the mask off gives what went in.
+        for i in 0..n { assert f.byte(head + i) ^ MASK[i % 4] == 'a' }
+        if n > 40 { assert reads(sent(0x81, data), 100_000) == "text of $n;" }
+    }
+}
+
+test "frames may come in pieces of any size" {
+    let all: Vec<u8> = []
+    for one in [sent(0x81, "Grüße 🦴"), sent(0x01, "a"), sent(0x89, "beat"), sent(0x00, "b"), sent(0x80, "c"), sent(0x8A, ""), sent(0x82, "bytes"), sent(0x81, "after")] { for b in one { all.push(b) } }
+    let want = "text Grüße 🦴;ping 4;text abc;pong;text after;"
+    assert reads(all) == want
+    for step in [1u64, 2, 3, 7] {
+        let r = SockReader { limit: 1000 }
+        let got = ""
+        let at: u64 = 0
+        while at < all.len() {
+            let end = std.num.min(at + step, all.len())
+            got.push(told(r.feed(all[at..end])))
+            at = end
+        }
+        assert got == want
+    }
+}
+
+test "what breaks the rules ends the line" {
+    // Bits of extensions, a mask, and kinds that nobody knows.
+    assert reads(sent(0xC1, "x")) == "broken 1002;"
+    assert reads([0x81u8, 0x81, 1, 2, 3, 4, 5]) == "broken 1002;"
+    for kind in [3u8, 4, 5, 6, 7, 11, 12, 15] { assert reads(sent(128 | kind, "x")) == "broken 1002;" }
+    // A part without a beginning, and a beginning inside another message.
+    assert reads(sent(0x80, "x")) == "broken 1002;"
+    let twice = sent(0x01, "a")
+    for b in sent(0x81, "b") { twice.push(b) }
+    assert reads(twice) == "broken 1002;"
+    // A beat in parts, and one that is too long.
+    assert reads(sent(0x09, "x")) == "broken 1002;"
+    assert reads(sent(0x89, Vec.filled<u8>(126, 'a'))) == "broken 1002;"
+    // No UTF-8: alone, cut off, and half of a pair.
+    assert reads(sent(0x81, [0xFFu8])) == "broken 1007;"
+    assert reads(sent(0x81, [0xF0u8, 0x9F])) == "broken 1007;"
+    assert reads(sent(0x81, [0xEDu8, 0xA0, 0x80])) == "broken 1007;"
+}
+
+test "a letter may be cut in two between frames" {
+    let all = sent(0x01, [0xC3u8])
+    for b in sent(0x80, [0xBCu8]) { all.push(b) }
+    assert reads(all) == "text ü;"
+}
+
+test "more than the limit is refused before it is there" {
+    assert reads(sent(0x81, Vec.filled<u8>(1000, 'a'))) == "text of 1000;"
+    assert reads(sent(0x81, Vec.filled<u8>(1001, 'a'))) == "broken 1009;"
+    // Only the head came, and it promises too much: once 2 GB, once nearly all numbers there are.
+    assert reads([0x81u8, 127, 0, 0, 0, 0, 0x80, 0, 0, 0]) == "broken 1009;"
+    assert reads([0x81u8, 127, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]) == "broken 1009;"
+    assert reads([0x81u8, 127, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]) == "broken 1002;"
+    // Many small parts of one message count together, also those of bytes.
+    for first in [1u8, 2] {
+        let r = SockReader { limit: 1000 }
+        assert told(r.feed(sent(first, Vec.filled<u8>(600, 'a')))) == ""
+        assert told(r.feed(sent(0, Vec.filled<u8>(400, 'a')))) == ""
+        assert told(r.feed(sent(0, Vec.filled<u8>(1, 'a')))) == "broken 1009;"
+    }
+}
+
+test "the server says goodbye" {
+    assert reads(sent(0x88, "")) == "close 1005 ;"
+    assert reads(sent(0x88, [0x03u8, 0xE8])) == "close 1000 ;"
+    assert reads(sent(0x88, [0x0Fu8, 0xA0, 'b', 'y', 'e'])) == "close 4000 bye;"
+    assert reads(sent(0x88, [3u8])) == "broken 1002;"
+    for code in [0u32, 999, 1004, 1005, 1006, 1015, 1100, 2999, 5000] { assert reads(sent(0x88, sock_goodbye(code).into_vec())) == "broken 1002;" }
+    assert reads(sent(0x88, [0x03u8, 0xE8, 0xFF])) == "broken 1007;"
+    // After it nothing counts any more.
+    let r = SockReader { limit: 1000 }
+    assert told(r.feed(sent(0x88, ""))) == "close 1005 ;"
+    assert told(r.feed(sent(0x81, "x"))) == ""
+}
+
+test "whatever comes, reading it ends and stays within the limit" {
+    let dice: u64 = 7
+    for _ in 0..300 {
+        let r = SockReader { limit: 200 }
+        for _ in 0..6 {
+            let data: Vec<u8> = []
+            dice = dice * 48_271 % 2_147_483_647
+            // Mostly frames that begin well, so that it gets far.
+            data.push([0x81u8, 0x01, 0x00, 0x80, 0x89, 0x8A, 0x02, (dice >> 8 & 255).to_u8()][dice % 8])
+            for _ in 0..dice / 8 % 60 {
+                dice = dice * 48_271 % 2_147_483_647
+                data.push((dice >> 5 & (if dice % 3 == 0 { 255u64 } else { 15u64 })).to_u8())
+            }
+            for p in r.feed(data) { if p is .Text(t) { assert t.len() <= 200 } }
+            assert r.whole.len() <= 200
+            assert r.waits.len() <= 200 + 14 + 61
+        }
+    }
+}
+
+priv const KEY: str = "dGhlIHNhbXBsZSBub25jZQ=="
+
+priv fn hello(lines: str, protocol: str = "") -> str {
+    let h = sock_hello("$lines\r\n\r\n", KEY, protocol)
+    if h.why == "" && h.used == lines.len() + 4 { "ok" } else { h.why }
+}
+
+test "the server's greeting is checked" {
+    let good = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: WebSocket\r\nConnection: keep-alive, Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+    assert hello(good) == "ok"
+    assert hello(good.replace("Sec-WebSocket-Accept: ", "sec-websocket-accept:")) == "ok"
+    assert hello(good.replace("s3pP", "S3pP")) == "refused"
+    assert hello(good.replace("101 Switching Protocols", "200 OK")) == "refused"
+    assert hello(good.replace("HTTP/1.1 101", "HTTP/1.1 1011")) == "refused"
+    assert hello(good.replace("Upgrade: WebSocket\r\n", "")) == "refused"
+    assert hello(good.replace("keep-alive, Upgrade", "keep-alive")) == "refused"
+    assert hello("HTTP/1.1 101 x\r\nUpgrade: websocket\r\nConnection: Upgrade") == "refused"
+    assert hello("$good\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=") == "refused"
+    assert hello("$good\r\nSec-WebSocket-Extensions: permessage-deflate") == "refused"
+    assert hello("$good\r\nSec-WebSocket-Protocol: chat") == "refused"
+    assert hello("$good\r\nSec-WebSocket-Protocol: chat", "chat") == "ok"
+    assert hello("$good\r\nno colon") == "refused"
+    assert hello("nonsense") == "refused"
+    // What follows is left for the frames.
+    let h = sock_hello("$good\r\n\r\nrest", KEY, "")
+    assert h.used == good.len() + 4
+    assert h.why == ""
+}
+
+test "a greeting without an end is given up" {
+    assert sock_hello("HTTP/1.1 101", KEY, "").why == ""
+    assert sock_hello("HTTP/1.1 101", KEY, "").used == 0
+    assert sock_hello(Vec.filled<u8>(SOCK_MOST_GREETING, 'a'), KEY, "").why == "large"
+}
+
+test "where an address leads" {
+    let a = sock_place("wss://Example.com/chat?room=1#top")
+    assert a.secure
+    assert a.host == "Example.com"
+    assert a.port == 443
+    assert a.path == "/chat?room=1"
+    let b = sock_place("WS://10.0.0.2:8080?x")
+    assert !b.secure
+    assert b.host == "10.0.0.2"
+    assert b.port == 8080
+    assert b.path == "/?x"
+    let c = sock_place("ws://[::1]:9000")
+    assert c.host == "[::1]"
+    assert c.port == 9000
+    assert c.path == "/"
+    assert sock_place("ws://[::1]").host == "[::1]"
+    for bad in ["https://a.test", "wss://", "wss://:80", "wss://a.test:0", "wss://a.test:65536", "wss://a.test:99999999999", "wss://a.test:x", "wss://a.test:", "wss://me:pw@a.test", "wss://a.test/a b", "wss://a.test/\r\nHost: evil", "a.test"] {
+        assert sock_place(bad).host == ""
+    }
+}
+
+test "the app's greeting" {
+    let wish = SockWish { protocol: "chat", headers: [("Authorization", "Bearer x"), ("Host", "evil"), ("Sec-WebSocket-Key", "1"), ("X", "1\r\nY: 2"), ("A B", "1"), ("", "1")] }
+    assert sock_greeting(sock_place("ws://a.test:8080/x"), wish, "KEY") == "GET /x HTTP/1.1\r\nHost: a.test:8080\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: KEY\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: chat\r\nAuthorization: Bearer x\r\n\r\n"
+    assert sock_greeting(sock_place("wss://a.test"), SockWish {}, "KEY").contains("Host: a.test\r\n")
+}
+
+@derive(Eq)
+enum TalkMsg { News(str), Open, Send, Close }
+
+struct Talk { log: str = "" }
+
+priv fn draw_talk(s: Talk, mut v: View<TalkMsg>) {
+    v.on_news { move t => .News(move t) }
+    v.text("log", s.log, Style {})
+    v.button("open", "Open", .Open, Style {})
+    v.button("send", "Send", .Send, Style {})
+    v.button("close", "Close", .Close, Style {})
+}
+
+priv fn on_talk(mut s: Talk, move msg: TalkMsg, mut cmds: Cmds<TalkMsg>) {
+    match move msg {
+        .Open => cmds.sock_open("a \"b\"", "wss://a.test", SockOptions { protocol: "chat", headers: [("K", "V")], limit: 5000 })
+        .Send => cmds.sock_send("a \"b\"", "line\nof [text], \"quoted\"")
+        .Close => cmds.sock_close("a \"b\"")
+        .News(text) => {
+            if read_sock(text) is .Some(n) {
+                assert n.name == "a \"b\""
+                match n.what {
+                    .Opened => s.log.push("opened;")
+                    .Text(t) => s.log.push("text $t;")
+                    .Closed(code, why) => s.log.push("closed $code $why;")
+                    .Failed(why) => s.log.push("failed ${why.word()};")
+                }
+            }
+        }
+    }
+}
+
+test "an app talks and hears" {
+    let name = "a \"b\""
+    let t = Test.open<Talk, TalkMsg>(Talk {}, draw_talk, on_talk)
+    assert !t.sock_is_open(name)
+    t.tap("open")
+    assert t.sock_is_open(name)
+    let wish = sock_wish(list_words(t.called("sock", "open")))
+    assert wish.name == name
+    assert wish.url == "wss://a.test"
+    assert wish.protocol == "chat"
+    assert wish.limit == 5000
+    assert wish.headers.len() == 1
+    assert wish.headers[0].1 == "V"
+    t.sock_opens(name)
+    t.tap("send")
+    let all = t.sock_sent(name)
+    assert all.len() == 1
+    assert all[0] == "line\nof [text], \"quoted\""
+    t.sock_says(name, "hi [\"x\"] \\ 🦴")
+    assert t.app.state.log == "opened;text hi [\"x\"] \\ 🦴;"
+    t.tap("close")
+    assert !t.sock_is_open(name)
+    t.sock_closes(name, 1001, "away")
+    assert t.app.state.log.ends_with("closed 1001 away;")
+    t.tap("open")
+    assert t.sock_sent(name).len() == 0
+    t.sock_fails(name, .Offline)
+    assert !t.sock_is_open(name)
+    assert t.app.state.log.ends_with("failed offline;")
+}
+
+test "other news are not about a line" {
+    assert read_sock("alarm rings") is .None
+    assert read_sock("sock") is .None
+    assert read_sock("sock [\"a\",\"else\",\"\",\"\"]") is .None
+    assert read_sock("sock [\"a\"]") is .None
+}

@@ -62,7 +62,7 @@ priv fn DroidHost.pic_do<S, Msg>(mut h: DroidHost<S, Msg>, what: PicDo) needs { 
     let path = d.hold(d.words("${h.pic.home}/${pic_file(address)}"))
     let at = Vm.room(11, 8)
     std.ffi.MutPtr.from_raw<PicOrder>(at).write(PicOrder { id: what.load, w: box.w.to_u64(), h: box.h.to_u64(), fit: box.fit.to_u64(), path })
-    d.begin_job(0, at, PIC_LOAD, [address])
+    h.begin_job(0, at, PIC_LOAD, [address])
 }
 
 /// A load came back. `at` is its job, whose picture `end_job` gives back unless it stays in memory.
