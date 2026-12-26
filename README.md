@@ -397,7 +397,7 @@ After adding a call to `kit.blood` or `java.blood`, run `python tools/names.py`:
 For each step the update gets what the phone has to say, and answers with the finished tree. The installed app checks every number of that, and does all the rest as always: comparing, layout, views, sound.
 
 - An update that stops, takes too long or answers nonsense is given up at once, and the compiled app begins in its place, in the same process.
-- One change on a screen with 30 rows took 0.46 ms as an update and 0.02 ms compiled, with 100 rows 1.4 and 0.1 ms, with 300 rows 4.3 and 0.3 ms. Measured on a PC, not on a phone.
+- One change on a screen with 30 rows took about 0.5 ms as an update and 0.03 ms compiled, with 100 rows 1.2 to 1.4 and 0.1 ms, with 300 rows 3.5 to 4.3 and 0.2 to 0.3 ms. Measured on a PC, not on a phone.
 - A module has 260 to 540 KB, or 96 to 190 KB with gzip.
 - `python3 tools/ota/try.py examples/hello` gives the same taps, texts, timers and frames to an app and to its update, and stops at the first difference.
 
