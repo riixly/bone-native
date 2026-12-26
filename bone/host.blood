@@ -81,6 +81,8 @@ pub struct Host<S, Msg> {
     live: LiveState = LiveState {}
     net: NetLine = NetLine {}
     sock: SockList = SockList {}
+    /// The update that runs in the place of the compiled app, if one does.
+    pub far: OtaRun<S>
 }
 
 pub const AT_LAYOUT: u32 = 1
@@ -112,7 +114,7 @@ pub layer PhoneRuler: Ruler needs { Kit } {
 
 /// `sound` is the shared memory of the sound and the function that fills it, or zeros.
 pub fn Host.new<S: std.Storable, Msg: std.Clone + std.Storable>(move state: S, root: u64, shared: u64, call: u64, answer: u64, expire: u64, allow: u64) -> Host<S, Msg> {
-    Host<S, Msg> { app: Runtime.new<S, Msg>(move state), root, sound: Sounder { shared, call }, answer, expire, allow }
+    Host<S, Msg> { app: Runtime.new<S, Msg>(move state), root, sound: Sounder { shared, call }, answer, expire, allow, far: OtaRun<S> {} }
 }
 
 /// Something happened. `a` and `b` are what UIKit sent along.
@@ -128,6 +130,7 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
     }
     if what == AT_LAYOUT || what == AT_KEYS {
         if h.moving && h.link == 0 { h.want_frame() }
+        if HAS_OTA && !h.started && h.far.box == 0 { h.ota_run_pick() }
         let env = h.read_env()
         if env.width <= 0.0 || h.started && env == h.env { return }
         h.env = env
@@ -160,7 +163,9 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         view_counts(mut w, slot_of(Obj { raw: a }), if Kit.is_on(Obj { raw: a }) { 1.0 } else { 0.0 })
     } else if what == AT_TIMER {
         let token = Kit.number_of(Obj { raw: Kit.info(Obj { raw: a }) })
-        if token == QUIET || token == WATCH || token == AGAIN {
+        if HAS_OTA && (token == OTA_WELL || token == OTA_SWAP) {
+            if !h.ota_run_timer(mut w, token, draw, on) { return }
+        } else if token == QUIET || token == WATCH || token == AGAIN {
             if !h.night_timer(mut w, token) { return }
         } else {
             w.word(EV_TIMER)
@@ -188,6 +193,7 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         say_reply(mut w, (picked & 0xFFFF_FFFF).to_u32(), true, (picked >> 32).to_u32(), "")
     } else if what >= AT_REFRESH {
         if HAS_KEEP && what == AT_SLEEP { h.keep_give(draw, on) }
+        if HAS_OTA && what == AT_SLEEP { h.ota_run_lived() }
         if !h.phone_news(mut w, what, a) { return }
     } else if what == AT_DONE {
         h.job_ended()
@@ -222,7 +228,7 @@ priv fn Host.send<S: std.Storable, Msg: std.Clone + std.Storable>(
     while !w.words.is_empty() && turns < 8 {
         turns += 1
         let now = ((Kit.unix() + 978_307_200.0) * 1000.0).to_i64()
-        h.app.step(w.stamped(now, zone_word()).view_of(), draw, on)
+        if HAS_OTA { h.ota_run_step(w, now, draw, on) } else { h.app.step(w.stamped(now, zone_word()).view_of(), draw, on) }
         h.replies.words.clear()
         h.apply()
         w = std.mem.replace(mut h.replies, Wire {})
@@ -249,6 +255,7 @@ priv fn Host.read_env<S, Msg>(h: Host<S, Msg>) -> Env needs { Kit } {
         keyboard: h.keyboard
         full_day: full_day()
         rtl: HAS_RTL && rtl_phone()
+        update: if HAS_OTA { h.far.number } else { 0 }
     }
 }
 
@@ -470,6 +477,7 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameK
     h.resized = false
     if resized { provide { PhoneRuler } { if HAS_RTL { h.layout.rtl_run(mut h.app.view.tree, h.env.width, h.env.height) } else { h.layout.run(h.app.view.tree, h.env.width, h.env.height) } } }
     if resized && h.app.view.learn(h.layout) { h.replies.word(EV_REDRAW) }
+    if HAS_OTA && resized && h.far.box != 0 { h.far.learn(h.app.view.tree, h.layout, mut h.replies) }
     for i in 0..n {
         let slot = h.app.view.tree.nodes[i].slot.to_u64()
         let o = Obj { raw: h.pieces[slot].obj }

@@ -21,7 +21,7 @@ pub fn DroidHost.keep_give<S: std.Storable, Msg: std.Clone + std.Storable>(
     mut h: DroidHost<S, Msg>, size: u64, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
 ) -> u64 needs { Vm, std.Unsafe } {
     // A page that was never drawn gives back what it got.
-    let text = if h.started { h.app.keep_text(draw, on) } else { h.kept.clone() }
+    let text = if !h.started { h.kept.clone() } else if HAS_OTA { h.ota_run_text(draw, on) } else { h.app.keep_text(draw, on) }
     let n = text.len()
     if n > KEEP_MOST { let _ = h.d.still_int(LOG, [h.d.words("bone"), h.d.words("the state is too long to be kept: $n bytes, and $KEEP_MOST are allowed")]) }
     if n == 0 || n > KEEP_MOST { return 0 }

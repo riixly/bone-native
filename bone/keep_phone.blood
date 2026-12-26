@@ -4,8 +4,8 @@ namespace bone
 /// The app leaves the screen. From now on iOS may end it without a word.
 pub fn Host.keep_give<S: std.Storable, Msg: std.Clone + std.Storable>(
     mut h: Host<S, Msg>, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
-) needs { Kit } {
-    let text = h.app.keep_text(draw, on)
+) needs { Kit, std.Unsafe } {
+    let text = if HAS_OTA { h.ota_run_text(draw, on) } else { h.app.keep_text(draw, on) }
     if text.len() > KEEP_MOST { text = "" }
     Kit.save(Kit.defaults(Kit.class(c"NSUserDefaults")), words(text), words("bone.kept"))
 }

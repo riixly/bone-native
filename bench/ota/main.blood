@@ -52,7 +52,7 @@ fn unlike(a: bone.Tree, b: bone.Tree) -> str {
     ""
 }
 
-fn Twin.send(mut w: Twin, news: bone.Wire) needs { std.sys.Stdio, bone.OtaDoor, std.Unsafe } {
+fn Twin.send(mut w: Twin, news: bone.Wire) needs { std.sys.Stdio, bone.OtaEngine, std.Unsafe } {
     if w.failed { return }
     w.steps += 1
     let input = stamped(w.t.now, news)
@@ -87,7 +87,7 @@ fn Twin.same(mut w: Twin) needs { std.sys.Stdio } {
 }
 
 /// The hosts lay out after a drawing and tell the lists how tall their rows are.
-fn Twin.laid(mut w: Twin) needs { std.sys.Stdio, bone.OtaDoor, std.Unsafe } {
+fn Twin.laid(mut w: Twin) needs { std.sys.Stdio, bone.OtaEngine, std.Unsafe } {
     if w.o.feeds.is_empty() { return }
     for _ in 0..8 {
         if w.failed { return }
@@ -132,14 +132,14 @@ fn Twin.any(mut w: Twin, flag: u32) -> u32 {
     there[at]
 }
 
-fn Twin.env(mut w: Twin, env: bone.Env, kind: u32) needs { std.sys.Stdio, bone.OtaDoor, std.Unsafe } {
+fn Twin.env(mut w: Twin, env: bone.Env, kind: u32) needs { std.sys.Stdio, bone.OtaEngine, std.Unsafe } {
     let news = bone.Wire {}
     news.word(kind)
     env.write(mut news)
     w.send(news)
 }
 
-fn Twin.finger(mut w: Twin, what: u32, slot: u32, down: f64, x: f64, y: f64) needs { std.sys.Stdio, bone.OtaDoor, std.Unsafe } {
+fn Twin.finger(mut w: Twin, what: u32, slot: u32, down: f64, x: f64, y: f64) needs { std.sys.Stdio, bone.OtaEngine, std.Unsafe } {
     let news = bone.Wire {}
     bone.view_moved(mut news, what, slot, [down, 0.0, x, y])
     w.send(news)
@@ -156,7 +156,7 @@ fn Twin.finger(mut w: Twin, what: u32, slot: u32, down: f64, x: f64, y: f64) nee
 }
 
 /// Lets the time run to the next alarm of the phone, but not further than `ms`.
-fn Twin.wait(mut w: Twin, ms: f32) needs { std.sys.Stdio, bone.OtaDoor, std.Unsafe } {
+fn Twin.wait(mut w: Twin, ms: f32) needs { std.sys.Stdio, bone.OtaEngine, std.Unsafe } {
     let best = ms
     let token: u32 = 0
     for a in w.t.screen.alarms { if a.ms <= best && (token == 0 || a.ms < best) {
@@ -174,7 +174,7 @@ fn Twin.wait(mut w: Twin, ms: f32) needs { std.sys.Stdio, bone.OtaDoor, std.Unsa
     w.send(news)
 }
 
-fn Twin.frame(mut w: Twin) needs { std.sys.Stdio, bone.OtaDoor, std.Unsafe } {
+fn Twin.frame(mut w: Twin) needs { std.sys.Stdio, bone.OtaEngine, std.Unsafe } {
     w.frames += 1
     w.t.now += 16
     let news = bone.Wire {}
@@ -184,7 +184,7 @@ fn Twin.frame(mut w: Twin) needs { std.sys.Stdio, bone.OtaDoor, std.Unsafe } {
 }
 
 /// Whatever a person or the phone may do next.
-fn Twin.wander(mut w: Twin) needs { std.sys.Stdio, bone.OtaDoor, std.Unsafe } {
+fn Twin.wander(mut w: Twin) needs { std.sys.Stdio, bone.OtaEngine, std.Unsafe } {
     let kind = w.roll(24)
     let news = bone.Wire {}
     let env = w.t.app.env
@@ -257,7 +257,7 @@ fn Twin.wander(mut w: Twin) needs { std.sys.Stdio, bone.OtaDoor, std.Unsafe } {
     }
 }
 
-fn begin(path: str, env: bone.Env, dice: u64) -> Option<Twin> needs { std.sys.Stdio, bone.OtaDoor, std.Unsafe } {
+fn begin(path: str, env: bone.Env, dice: u64) -> Option<Twin> needs { std.sys.Stdio, bone.OtaEngine, std.Unsafe } {
     let t = bone.Test<app.State, app.Msg> { app: bone.Runtime.new<app.State, app.Msg>(app.State {}), draw: app.draw, on: app.on, screen: bone.Mirror {} }
     let w = Twin { t: move t, far: bone.Runtime.new<app.State, app.Msg>(app.State {}), o: bone.OtaRun<app.State> {}, dice }
     if !w.far.ota_open(mut w.o, path, 1) {
@@ -268,8 +268,8 @@ fn begin(path: str, env: bone.Env, dice: u64) -> Option<Twin> needs { std.sys.St
     .Some(move w)
 }
 
-fn why() -> str needs { bone.OtaDoor, std.Unsafe } {
-    let at = bone.OtaDoor.ask(bone.DOOR_WHY, 0, [])
+fn why() -> str needs { bone.OtaEngine, std.Unsafe } {
+    let at = bone.OtaEngine.door(bone.DOOR_WHY, 0, [], 0)
     let out = std.bytes.Bytes.new()
     let i: u64 = 0
     loop {
@@ -282,7 +282,7 @@ fn why() -> str needs { bone.OtaDoor, std.Unsafe } {
 }
 
 /// Answers with one wrong word each. None may end the program, and each must be refused or be harmless.
-fn harm(path: str) -> bool needs { std.sys.Stdio, bone.OtaDoor, std.Unsafe } {
+fn harm(path: str) -> bool needs { std.sys.Stdio, bone.OtaEngine, std.Unsafe } {
     let .Some(w) = begin(path, bone.Env {}, 1) else { return false }
     let news = bone.Wire {}
     news.word(bone.EV_REDRAW)
@@ -331,11 +331,11 @@ fn harm(path: str) -> bool needs { std.sys.Stdio, bone.OtaDoor, std.Unsafe } {
 }
 
 /// An update that has too little time gives up, and the compiled app goes on in its place on the same screen.
-fn give_up(path: str) -> bool needs { std.sys.Stdio, bone.OtaDoor, std.Unsafe } {
+fn give_up(path: str) -> bool needs { std.sys.Stdio, bone.OtaEngine, std.Unsafe } {
     let .Some(w) = begin(path, bone.Env {}, 5) else { return false }
     for _ in 0..60 { w.wander() }
     if w.failed { return false }
-    let _ = bone.OtaDoor.ask(bone.DOOR_WORK, w.o.box, stamped(0, bone.Wire {}).view_of())
+    let _ = bone.OtaEngine.door(bone.DOOR_WORK, w.o.box, [], 1)
     let news = bone.Wire {}
     news.word(bone.EV_REDRAW)
     if w.far.ota_step(mut w.o, stamped(w.t.now, news).view_of(), .Ios) {
@@ -384,7 +384,7 @@ fn middle(mut v: Vec<f64>) -> f64 {
 }
 
 /// How long the same updates take on both sides. For bench/pace/app: its timer changes a word and two colours.
-fn pace(path: str) needs { std.sys.Stdio, std.sys.Clock, bone.OtaDoor, std.Unsafe } {
+fn pace(path: str) needs { std.sys.Stdio, std.sys.Clock, bone.OtaEngine, std.Unsafe } {
     let x = std.sys.Clock.now()
     let .Some(w) = begin(path, bone.Env { width: 400.0, height: 800.0 }, 1) else { return }
     let y = std.sys.Clock.now()
@@ -413,14 +413,14 @@ fn pace(path: str) needs { std.sys.Stdio, std.sys.Clock, bone.OtaDoor, std.Unsaf
         taken.push(us(c, d))
         if w.failed { return }
     }
-    let used = bone.OtaDoor.ask(bone.DOOR_USED, w.o.box, [])
+    let used = bone.OtaEngine.door(bone.DOOR_USED, w.o.box, [], 0)
     let _ = w.o.keep_text()
-    let drawing = bone.OtaDoor.ask(bone.DOOR_USED, w.o.box, [])
+    let drawing = bone.OtaEngine.door(bone.DOOR_USED, w.o.box, [], 0)
     say("PACE ${w.t.app.view.tree.nodes.len()} views, one update: compiled ${middle(mut near)} us, as an update ${middle(mut far)} us, of them outside the interpreter ${middle(mut taken)} us, about $used instructions, $drawing of them for `draw` alone. Opening and first drawing of both ${us(x, y).round()} us")
 }
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Clock, std.sys.Env } {
-    provide { std.Unsafe } { provide { bone.OtaEngine } { provide { bone.OtaHere } {
+    provide { std.Unsafe } { provide { bone.OtaEngine } {
         let args = std.os.args()
         let path = args[0]
         if args.len() > 1 && args[1] == "pace" {
@@ -444,5 +444,5 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Clock, std.sys.Env } {
         if !harm(path) || !give_up(path) { return 1 }
         say("GOOD")
         0
-    } } }
+    } }
 }

@@ -1,0 +1,16 @@
+/// Stand-ins for what SHIP brings. Delete this file when both are joined.
+namespace bone
+
+pub struct OtaPick { pub path: str, pub number: u32 }
+
+pub fn ota_active() -> Option<OtaPick> needs { Kit, std.Unsafe } { .None }
+
+pub fn ota_started_well(number: u32) needs { Kit, std.Unsafe } { }
+
+pub fn ota_failed(number: u32) needs { Kit, std.Unsafe } { }
+
+pub fn Droid.ota_active(d: Droid) -> Option<OtaPick> needs { Vm, std.Unsafe } { .None }
+
+pub fn Droid.ota_started_well(d: Droid, number: u32) needs { Vm, std.Unsafe } { }
+
+pub fn Droid.ota_failed(d: Droid, number: u32) needs { Vm, std.Unsafe } { }

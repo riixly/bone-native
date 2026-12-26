@@ -1,7 +1,7 @@
 /// Runs an update: the app's own code as WebAssembly in an interpreter, and everything else as it was compiled. See `ota_wire.blood`.
 ///
-/// The host calls `Runtime.ota_step` in the place of `Runtime.step`. Afterwards the tree and the orders lie where they always do, so layout,
-/// views and sound do not know who made them. When the module stops, takes too long or answers nonsense, `ota_step` says false, and
+/// The host sends the module what `Runtime.step` would get, and `Runtime.ota_take` takes the answer. Afterwards the tree and the orders lie where they always do, so layout,
+/// views and sound do not know who made them. When the module stops, takes too long or answers nonsense, that says false, and
 /// `Runtime.ota_anew` begins again with other code in the same process.
 namespace bone
 
@@ -11,34 +11,79 @@ pub struct OtaRun<S> {
     box: u64 = 0
     /// The number of the update that runs, for `Env.update`.
     number: u32 = 0
-    asked: bool = false
     /// It has drawn once, and it was told that it began well.
     drawn: bool = false
     well: bool = false
-    /// `ota_restart` was called.
+    /// Its five seconds are counted, and how many such timers are still on their way, for updates before it too.
+    timed: bool = false
+    waits: u32 = 0
+    /// `ota_restart` was called, and then: the next step begins anew.
     again: bool = false
-    /// What the app heard with its first drawing. Who takes over hears it again.
-    first: Vec<u32> = []
+    renew: bool = false
+    /// What the app heard with its first drawing, behind the size of the screen. Who takes over hears it again.
+    noted: bool = false
+    rest: Vec<u32> = []
     /// The lists with rows of any height, which want to know their heights.
     feeds: Vec<Id> = []
-    /// The compiled app from its beginning.
-    fresh: Option<fn() -> S> = .None
+    /// States from the beginning, for whoever runs next. The front door puts new ones in when some were used.
+    pub fresh: Vec<S> = []
 }
 
-/// The host's own token: the update has lived for five seconds.
+/// The host's own timers: the update has lived for five seconds, and the app begins anew.
 pub const OTA_WELL: u32 = 0xFFFF_FFE0
+pub const OTA_SWAP: u32 = 0xFFFF_FFE1
 pub const OTA_LIFE: f32 = 5000.0
+/// So many updates are tried at one start. `ota_active` itself stops earlier.
+pub const OTA_TRIES: u32 = 4
+/// So many fresh states one event may use.
+pub const OTA_FRESH: u64 = 6
+
+/// Remembers the first news.
+pub fn OtaRun.note_first<S>(mut o: OtaRun<S>, w: Wire) {
+    if o.noted || w.words.is_empty() || w.words[0] != EV_START { return }
+    o.noted = true
+    let env = Wire {}
+    Env {}.write(mut env)
+    for i in env.words.len() + 1..w.words.len() { o.rest.push(w.words[i]) }
+}
+
+/// The first news once more, for a screen as it is now.
+pub fn OtaRun.begins<S>(o: OtaRun<S>, env: Env) -> Wire {
+    let w = Wire {}
+    w.word(EV_START)
+    env.write(mut w)
+    for x in o.rest { w.word(x) }
+    w
+}
+
+/// Whoever runs next begins with this text of `View.keep_state`, and with nothing else that was.
+pub fn OtaRun.renews<S>(mut o: OtaRun<S>, text: str) {
+    o.renew = true
+    let w = Wire {}
+    if text.len() > 0 && text.len() <= KEEP_MOST { keep_news(mut w, text) }
+    o.rest = move w.words
+}
+
+/// The compiled app from its beginning, and no old view on the screen.
+pub fn Runtime.ota_clear<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, mut o: OtaRun<S>) {
+    let state = o.fresh.pop() catch { _ => return }
+    r.ota_anew(move state)
+}
 
 /// What an update must have been made for: the same framework, with the same parts in it. tools/names.py makes it for the app, and
 /// tools/ota_module.py for the update.
 pub fn ota_fingerprint() -> str { OTA_MARK }
 
-/// Asks the module, and copies its answer. Empty when it has none.
-pub fn OtaRun.ask<S>(o: OtaRun<S>, what: u32, input: [u8]) -> Vec<u32> needs { OtaDoor, std.Unsafe } {
+/// A wish for the module, as `DOOR_ASK` takes it.
+pub fn ota_wish(what: u32, input: [u8]) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.with_capacity(input.len + 4)
     b.push_u32_le(what)
     b.push_bytes(input)
-    let at = OtaDoor.ask(DOOR_ASK, o.box, b.view_of())
+    b
+}
+
+/// Copies the answer that the door says is at `at`. Empty when there is none.
+pub fn ota_answer(at: u64) -> Vec<u32> needs { std.Unsafe } {
     let out: Vec<u32> = []
     if at == 0 { return out }
     // The door has made sure that so many words are there.
@@ -47,16 +92,21 @@ pub fn OtaRun.ask<S>(o: OtaRun<S>, what: u32, input: [u8]) -> Vec<u32> needs { O
     out
 }
 
-/// Opens the module at `path`. False when it cannot run here. `r` keeps its views until the first step.
-pub fn Runtime.ota_open<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, mut o: OtaRun<S>, path: str, number: u32) -> bool needs { OtaDoor, std.Unsafe } {
+/// The path of a module, as `DOOR_OPEN` takes it.
+pub fn ota_path(path: str) -> std.bytes.Bytes {
     let name = std.bytes.Bytes.new()
     name.push_str(path)
     name.push_byte(0)
-    o.box = OtaDoor.ask(DOOR_OPEN, 0, name.view_of())
-    if o.box == 0 { return false }
+    name
+}
+
+/// The first wish for the module that was opened as `box`. `r` keeps its views until the first step.
+pub fn Runtime.ota_hello<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, mut o: OtaRun<S>, box: u64, number: u32) -> std.bytes.Bytes {
+    o.box = box
     o.number = number
     o.drawn = false
     o.well = false
+    o.timed = false
     // Who runs next gives out numbers for views from here, so none of the old views' free ones may come between.
     r.slots.free.clear()
     let w = Wire {}
@@ -66,17 +116,28 @@ pub fn Runtime.ota_open<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: R
     w.word(if r.back { 1 } else { 0 })
     w.word(r.view.fonts.len().to_u32())
     for f in r.view.fonts { w.str(f) }
-    let answer = o.ask(OTA_HELLO, w.ota_bytes().view_of())
-    answer.len() == 1 && answer[0] == OTA_FORM
+    ota_wish(OTA_HELLO, w.ota_bytes().view_of())
 }
 
-pub fn OtaRun.close<S>(mut o: OtaRun<S>) needs { OtaDoor } {
-    if o.box != 0 { let _ = OtaDoor.ask(DOOR_CLOSE, o.box, []) }
+/// Whether the module speaks as this app does.
+pub fn ota_greets(answer: Vec<u32>) -> bool { answer.len() == 1 && answer[0] == OTA_FORM }
+
+/// The app's text for `View.keep_state` out of an answer, or "".
+pub fn ota_kept(w: Vec<u32>) -> str {
+    let c = OtaReader { end: w.len() }
+    let text = c.str(w)
+    if c.bad { "" } else { text }
+}
+
+/// Nobody runs in the place of the compiled app any more. Gives what the door has to close, or 0.
+pub fn OtaRun.gone<S>(mut o: OtaRun<S>) -> u64 {
+    let box = o.box
     o.box = 0
     o.number = 0
     o.drawn = false
     o.well = false
     o.feeds = []
+    box
 }
 
 pub fn Wire.ota_bytes(w: Wire) -> std.bytes.Bytes {
@@ -85,15 +146,9 @@ pub fn Wire.ota_bytes(w: Wire) -> std.bytes.Bytes {
     b
 }
 
-/// `Runtime.step` by the module. False when it is no good: then nothing on the screen has changed, and nothing of the answer was used.
-pub fn Runtime.ota_step<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, mut o: OtaRun<S>, input: [u8], p: Platform) -> bool needs { OtaDoor, std.Unsafe } {
-    let w = o.ask(OTA_STEP, input)
-    r.out.words.clear()
-    r.ota_take(mut o, w, p)
-}
-
-/// Makes of an answer what `Runtime.step` would have left behind.
+/// Makes of an answer what `Runtime.step` would have left behind. False when it is no good: then nothing on the screen has changed.
 pub fn Runtime.ota_take<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, mut o: OtaRun<S>, w: Vec<u32>, p: Platform) -> bool {
+    r.out.words.clear()
     let c = OtaReader { end: w.len() }
     let orders = c.word(w).to_u64()
     if c.bad || c.at + orders >= w.len() { return false }
@@ -154,14 +209,6 @@ pub fn Runtime.ota_take<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: R
     r.token = token
     r.out = move out
     true
-}
-
-/// The app's text for `View.keep_state`, or "".
-pub fn OtaRun.keep_text<S>(o: OtaRun<S>) -> str needs { OtaDoor, std.Unsafe } {
-    let w = o.ask(OTA_KEEP, [])
-    let c = OtaReader { end: w.len() }
-    let text = c.str(w)
-    if c.bad { "" } else { text }
 }
 
 /// Everything begins again with this state, or with the module that `ota_open` opens next. The views on the screen go with the next drawing,

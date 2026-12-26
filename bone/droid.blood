@@ -71,6 +71,8 @@ pub struct DroidHost<S, Msg> {
     kept: str = ""
     net: NetLine = NetLine {}
     sock: SockList = SockList {}
+    /// The update that runs in the place of the compiled app, if one does.
+    pub far: OtaRun<S>
 }
 
 /// News that only Android has.
@@ -104,7 +106,7 @@ pub layer DroidRuler: Ruler needs { Vm, std.Unsafe } {
 }
 
 pub fn DroidHost.new<S: std.Storable, Msg: std.Clone + std.Storable>(move state: S, d: Droid, shared: u64, call: u64, broken: u64) -> DroidHost<S, Msg> {
-    DroidHost<S, Msg> { app: Runtime.new<S, Msg>(move state), d, sound: Sounder { shared, call }, broken }
+    DroidHost<S, Msg> { app: Runtime.new<S, Msg>(move state), d, sound: Sounder { shared, call }, broken, far: OtaRun<S> {} }
 }
 
 /// Builds the empty page and asks Android for news about its size.
@@ -178,6 +180,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
     }
     if what == AT_LAYOUT {
         d.read_scale()
+        if HAS_OTA && !h.started && h.far.box == 0 { h.ota_run_pick() }
         let env = h.read_env()
         if env.width <= 0.0 || h.started && env == h.env { return }
         if env.scale != h.env.scale {
@@ -247,6 +250,8 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         view_counts(mut w, slot, d.wheel_time(h.parts[slot.to_u64()].obj).to_f32())
     } else if what == AT_FLIP {
         view_counts(mut w, slot, if d.yes(d.item(args, 0), IS_ON, [0]) { 1.0 } else { 0.0 })
+    } else if HAS_OTA && what == AT_TIMER && (slot == OTA_WELL || slot == OTA_SWAP) {
+        if !h.ota_run_timer(mut w, slot, draw, on) { return }
     } else if what == AT_TIMER {
         w.word(EV_TIMER)
         w.word(slot)
@@ -305,7 +310,7 @@ priv fn DroidHost.send<S: std.Storable, Msg: std.Clone + std.Storable>(
     while !w.words.is_empty() && turns < 8 {
         turns += 1
         let now = h.d.still_long(CLOCK, [0])
-        h.app.step(w.stamped(now.to_i64(), h.d.zone_word(now)).view_of(), draw, on)
+        if HAS_OTA { h.ota_run_step(w, now, draw, on) } else { h.app.step(w.stamped(now.to_i64(), h.d.zone_word(now)).view_of(), draw, on) }
         h.replies.words.clear()
         h.apply()
         w = std.mem.replace(mut h.replies, Wire {})
@@ -334,6 +339,7 @@ priv fn DroidHost.read_env<S, Msg>(h: DroidHost<S, Msg>) -> Env needs { Vm, std.
         full_day: d.full_day()
         // The direction of the phone's language, 1 when from the right.
         rtl: HAS_RTL && d.int(config, RTL_PHONE, [0]) == 1
+        update: if HAS_OTA { h.far.number } else { 0 }
     }
 }
 
@@ -524,6 +530,7 @@ priv fn DroidHost.dress_all<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Rul
     h.resized = false
     if resized { if HAS_RTL { h.layout.rtl_run(mut h.app.view.tree, h.env.width, h.env.height) } else { h.layout.run(h.app.view.tree, h.env.width, h.env.height) } }
     if resized && h.app.view.learn(h.layout) { h.replies.word(EV_REDRAW) }
+    if HAS_OTA && resized && h.far.box != 0 { h.far.learn(h.app.view.tree, h.layout, mut h.replies) }
     for i in 0..n {
         let slot = h.app.view.tree.nodes[i].slot.to_u64()
         let o = h.parts[slot].obj

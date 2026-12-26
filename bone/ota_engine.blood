@@ -13,12 +13,29 @@ pub const DOOR_USED: u64 = 6
 
 pub extern service OtaEngine { fn door(what: u64, box: u64, @ptr input: [u8], n: u64) -> u64 = "bone_ota_door"; }
 
-/// Who opens the door. Both hosts have it among what they may call of the phone, so that not every function of theirs has to name one more.
-pub service OtaDoor { fn ask(what: u64, box: u64, input: [u8]) -> u64; }
+// What the hosts do in ota_run_phone.blood and ota_run_droid.blood, on a computer: for tests and measuring.
 
-pub layer OtaPhone: OtaDoor needs { Kit } { fn ask(what: u64, box: u64, input: [u8]) -> u64 { Kit.ota_door(what, box, input, input.len) } }
+pub fn OtaRun.ask<S>(o: OtaRun<S>, what: u32, input: [u8]) -> Vec<u32> needs { OtaEngine, std.Unsafe } {
+    let b = ota_wish(what, input)
+    ota_answer(OtaEngine.door(DOOR_ASK, o.box, b.view_of(), b.len()))
+}
 
-pub layer OtaDroid: OtaDoor needs { Vm } { fn ask(what: u64, box: u64, input: [u8]) -> u64 { Vm.ota_door(what, box, input, input.len) } }
+pub fn Runtime.ota_open<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, mut o: OtaRun<S>, path: str, number: u32) -> bool needs { OtaEngine, std.Unsafe } {
+    let name = ota_path(path)
+    let box = OtaEngine.door(DOOR_OPEN, 0, name.view_of(), name.len())
+    if box == 0 { return false }
+    let hello = r.ota_hello(mut o, box, number)
+    ota_greets(ota_answer(OtaEngine.door(DOOR_ASK, box, hello.view_of(), hello.len())))
+}
 
-/// On a computer, for tests and measuring.
-pub layer OtaHere: OtaDoor needs { OtaEngine } { fn ask(what: u64, box: u64, input: [u8]) -> u64 { OtaEngine.door(what, box, input, input.len) } }
+pub fn Runtime.ota_step<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, mut o: OtaRun<S>, input: [u8], p: Platform) -> bool needs { OtaEngine, std.Unsafe } {
+    let answer = o.ask(OTA_STEP, input)
+    r.ota_take(mut o, answer, p)
+}
+
+pub fn OtaRun.keep_text<S>(o: OtaRun<S>) -> str needs { OtaEngine, std.Unsafe } { ota_kept(o.ask(OTA_KEEP, [])) }
+
+pub fn OtaRun.close<S>(mut o: OtaRun<S>) needs { OtaEngine } {
+    let box = o.gone()
+    if box != 0 { let _ = OtaEngine.door(DOOR_CLOSE, box, [], 0) }
+}
