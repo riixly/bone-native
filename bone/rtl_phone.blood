@@ -1,0 +1,20 @@
+/// What an iPhone needs for pages from the right: see `rtl.blood`.
+namespace bone
+
+/// Whether the first language of the person is written from the right. The app itself need not be in that language.
+pub fn rtl_phone() -> bool needs { Kit } {
+    let locale = Kit.class(c"NSLocale")
+    let all = Kit.languages(locale)
+    // 2 stands for "from the right".
+    Kit.count(all) > 0 && Kit.language_way(locale, Kit.item(all, 0)) == 2
+}
+
+/// A text field knows no padding. Letters that begin at the right need their gap there, as `dress_field` makes one at the left.
+pub fn rtl_field_gap(o: Obj, right: f32) needs { Kit } {
+    if right <= 0.0 { return }
+    let gap = Kit.make(Kit.class(c"UIView"))
+    Kit.set_frame(gap, Four { a: 0.0, b: 0.0, c: right.to_f64(), d: 1.0 })
+    Kit.set_right(o, gap)
+    Kit.set_right_mode(o, 3)
+    Kit.release(gap)
+}

@@ -1,0 +1,23 @@
+namespace bone
+
+test "a kept text comes back only whole and in its own form" {
+    for text in ["", "a", "two\nlines", "\u{645}\u{631}\u{62D} \u{1F600}"] {
+        let kept = keep_pack("notes 2", text)
+        assert (keep_open("notes 2", kept) ?? "nothing") == text
+        assert keep_open("notes 1", kept) is .None
+        assert keep_open("notes", kept) is .None
+        assert keep_open("notes 2", "$kept ") is .None
+        assert keep_open("notes 2", "1$kept") is .None
+    }
+    for junk in ["", "\n", "\n\n", "0\nn\n", "hello"] { assert keep_open("n", junk) is .None }
+}
+
+test "every damaged byte and every missing end of a kept text is noticed" {
+    let kept = keep_pack("n", "abcdef")
+    for n in 0..kept.len() {
+        assert keep_open("n", kept[0..n].clone()) is .None
+        let bytes = std.bytes.Bytes.new()
+        for i in 0..kept.len() { bytes.push_byte(if i == n { kept.byte(i) ^ 1 } else { kept.byte(i) }) }
+        assert keep_open("n", bytes.into_str_lossy()) is .None
+    }
+}

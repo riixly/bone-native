@@ -66,6 +66,8 @@ pub struct DroidHost<S, Msg> {
     person: PersonDroid = PersonDroid {}
     shop: ShopDroid = ShopDroid {}
     live: LiveDroid = LiveDroid {}
+    /// What was kept of an earlier run: see `View.keep_state`.
+    kept: str = ""
 }
 
 /// News that only Android has.
@@ -110,14 +112,11 @@ pub fn Droid.open(d: Droid) needs { Vm, std.Unsafe } {
     d.run(window, TAKE_SURFACE, [0])
     d.run(window, TAKE_INPUT, [0])
     d.run(window, WINDOW_FORMAT, [ji(-3)])
-    d.run(window, BAR_COLOR, [0])
-    d.run(window, NAV_COLOR, [0])
     d.read_scale()
     // One for good, because timers of the app wait in it.
     if d.get(D_HANDLER) == 0 { d.set(D_HANDLER, d.hold(d.make(NEW_HANDLER, [d.still(MAIN_LOOPER, [0])]))) }
     let root = d.hold(d.make(NEW_BOX, [me]))
     d.set(D_ROOT, root)
-    d.run(root, SYSTEM_UI, [ji(0x700)])
     d.run(root, ON_LAYOUT, [d.listener(c"android/view/View$$OnLayoutChangeListener", AT_LAID, 0)])
     // Turned upside down, only the edges change.
     d.run(root, ON_INSETS, [d.listener(c"android/view/View$$OnApplyWindowInsetsListener", AT_LAID, 0)])
@@ -127,6 +126,7 @@ pub fn Droid.open(d: Droid) needs { Vm, std.Unsafe } {
         d.hear_keys(root)
     }
     d.run(me, SET_CONTENT, [root])
+    d.bars_open()
 }
 
 /// Takes the phone's back gesture only while a screen can go back. Otherwise it leaves the app, as everywhere.
@@ -188,9 +188,10 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         h.layout.forget_all()
         h.resized = true
         // Dark icons on a light page.
-        d.run(d.get(D_ROOT), SYSTEM_UI, [ji(if env.dark { 0x700 } else { 0x2710 })])
+        d.bars_look(env.dark)
         w.word(if h.started { EV_ENV } else { EV_START })
         env.write(mut w)
+        if HAS_KEEP && !h.started { h.keep_begin(mut w) }
         h.started = true
         h.alarm_open(mut w)
         h.notes_look(mut w)
@@ -308,9 +309,7 @@ priv fn DroidHost.read_env<S, Msg>(h: DroidHost<S, Msg>) -> Env needs { Vm, std.
     let root = d.get(D_ROOT)
     let scale = std.f32.from_bits(d.get(D_SCALE).to_u32())
     let config = d.obj(d.obj(d.get(D_ACTIVITY), CONTEXT_RES, [0]), RES_CONFIG, [0])
-    let safe = d.obj(root, INSETS, [0])
-    let low = d.int(safe, STABLE_B, [0])
-    let bottom = d.int(safe, INSET_B, [0])
+    let bars = d.bars_room()
     Env {
         platform: .Android
         width: d.int(root, WIDTH, [0]).to_f32() / scale
@@ -318,13 +317,15 @@ priv fn DroidHost.read_env<S, Msg>(h: DroidHost<S, Msg>) -> Env needs { Vm, std.
         scale
         font_scale: d.float_field(config, c"android/content/res/Configuration", c"fontScale")
         dark: d.int_field(config, c"android/content/res/Configuration", c"uiMode") & 48 == 32
-        top: d.int(safe, INSET_T, [0]).to_f32() / scale
-        right: d.int(safe, INSET_R, [0]).to_f32() / scale
-        bottom: std.num.min(low, bottom).to_f32() / scale
-        keyboard: std.num.max(bottom - low, 0).to_f32() / scale
-        left: d.int(safe, INSET_L, [0]).to_f32() / scale
+        top: bars.top.to_f32() / scale
+        right: bars.right.to_f32() / scale
+        bottom: bars.bottom.to_f32() / scale
+        keyboard: bars.keys.to_f32() / scale
+        left: bars.left.to_f32() / scale
         os: d.get(D_SDK).to_u32()
         full_day: d.full_day()
+        // The direction of the phone's language, 1 when from the right.
+        rtl: HAS_RTL && d.int(config, RTL_PHONE, [0]) == 1
     }
 }
 
@@ -512,7 +513,7 @@ priv fn DroidHost.dress_all<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Rul
     }
     let resized = h.resized
     h.resized = false
-    if resized { h.layout.run(h.app.view.tree, h.env.width, h.env.height) }
+    if resized { if HAS_RTL { h.layout.rtl_run(mut h.app.view.tree, h.env.width, h.env.height) } else { h.layout.run(h.app.view.tree, h.env.width, h.env.height) } }
     if resized && h.app.view.learn(h.layout) { h.replies.word(EV_REDRAW) }
     for i in 0..n {
         let slot = h.app.view.tree.nodes[i].slot.to_u64()
@@ -911,7 +912,7 @@ priv fn DroidHost.call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module: str
     } else if module == "statusbar" {
         // The icons are light on a dark page: the app says so, or the phone's theme does.
         let dark = args == "[\"light\"]" || args != "[\"dark\"]" && h.env.dark
-        d.run(d.get(D_ROOT), SYSTEM_UI, [ji(if dark { 0x700 } else { 0x2710 })])
+        d.bars_look(dark)
     } else if module == "http" {
         d.begin_job(token, 0, 0, list_words(args))
         return

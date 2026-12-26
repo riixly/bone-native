@@ -106,6 +106,7 @@ priv fn View.arrive<Msg>(mut v: View<Msg>, id: Id) -> f32 {
 
 priv fn View.header<Msg>(mut v: View<Msg>, s: Screen, parts: Parts, bar: Color, high: f32, back: u32, android: bool) {
     let row = if android { 56.0 } else { 44.0 }
+    let turned = HAS_RTL && v.is_rtl()
     let ink = if s.title_color.argb != 0 { s.title_color } else { v.ink() }
     let tint = if s.tint.argb != 0 { s.tint } else if android { v.ink() } else { rgb(0x007AFF) }
     let _ = v.wrap("~header", V_VIEW, Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, height: high, padding_top: v.env.top, background: bar })
@@ -115,11 +116,11 @@ priv fn View.header<Msg>(mut v: View<Msg>, s: Screen, parts: Parts, bar: Color, 
     if s.left.len() > 0 {
         v.part("left", s.left, parts.left, tint, false)
     } else if back != NONE {
-        v.part("back", if android { "\u{2190}" } else if s.back.len() > 0 { "\u{2039} ${s.back}" } else { "\u{2039}" }, back, tint, true)
+        v.part("back", if turned { rtl_back(android, s.back) } else if android { "\u{2190}" } else if s.back.len() > 0 { "\u{2039} ${s.back}" } else { "\u{2039}" }, back, tint, true)
     }
     v.close()
     if !s.large_title {
-        let place: TextAlign = if android { .Left } else { .Center }
+        let place: TextAlign = if android && turned { .Right } else if android { .Left } else { .Center }
         v.lines("~title", s.title, 1, Style {
             font_size: if android { 20.0 } else { 17.0 }, weight: .Semibold, color: ink, text_align: place
             flex: if android { 1.0 } else { UNSET }, padding_x: UNSET, margin_x: 8.0

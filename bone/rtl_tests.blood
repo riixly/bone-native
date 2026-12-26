@@ -1,0 +1,149 @@
+namespace bone
+
+/// Texts are 100 wide and 20 high.
+priv layer RtlPaper: Ruler {
+    fn size(piece: u64, room: f32) -> (f32, f32) { if room >= 100.0 { (100.0, 20.0) } else { (room, 40.0) } }
+}
+
+/// What `draw` makes on a page of 400 by 800, the page itself first, and its tree.
+priv fn rtl_laid(draw: |mut View<u8>| -> ()) -> (Vec<Frame>, Tree) {
+    let v = View.new<u8>()
+    v.start(Env {})
+    draw(mut v)
+    v.finish()
+    v.rtl_settle()
+    let l = Layout {}
+    for i in 0..v.tree.nodes.len() { l.pieces.push(i) }
+    provide { RtlPaper } { l.rtl_run(mut v.tree, 400.0, 800.0) }
+    (l.frames, v.tree)
+}
+
+priv fn rtl_at(x: f32, y: f32, w: f32, h: f32) -> Frame { Frame { x, y, w, h } }
+
+test "a row runs from the right, and named sides stay" {
+    let (f, t) = rtl_laid() { mut v =>
+        v.rtl(true)
+        v.row("r", Style { height: 60.0, gap: 10.0, padding_left: 7.0, padding_right: 3.0 }) { mut v =>
+            v.space("a", Style { width: 50.0, height: 20.0 })
+            v.space("b", Style { width: 70.0, height: 40.0, margin_left: 5.0 })
+            v.space("c", Style { width: 10.0, height: 10.0 })
+        }
+        v.row("back", Style { dir: .RowReverse }) { mut v => v.space("a", Style { width: 50.0, height: 20.0 }) }
+    }
+    assert f[2] == rtl_at(347.0, 20.0, 50.0, 20.0)
+    assert f[3] == rtl_at(267.0, 10.0, 70.0, 40.0)
+    assert f[4] == rtl_at(242.0, 25.0, 10.0, 10.0)
+    assert f[6] == rtl_at(0.0, 0.0, 50.0, 20.0)
+    // The styles are as the app wrote them, because the phones read them too.
+    assert t.nodes[1].style.padding_left == 7.0 && t.nodes[3].style.margin_left == 5.0
+}
+
+test "start and end are the sides that a line begins and ends at" {
+    for on in [false, true] {
+        let (f, t) = rtl_laid() { mut v =>
+            v.rtl(on)
+            v.col("c", Style { padding_start: 20.0, padding_end: 4.0, padding_left: 1.0, padding_y: 2.0 }) { mut v =>
+                v.space("a", Style { height: 10.0, margin_start: 30.0, margin_right: 6.0 })
+                v.space("b", Style { width: 50.0, height: 10.0, align_self: .Start })
+                v.space("e", Style { width: 50.0, height: 10.0, align_self: .End })
+            }
+        }
+        let (left, right) = if on { (4.0f32, 20.0f32) } else { (20.0f32, 4.0f32) }
+        assert t.nodes[1].style.padding_left == left && t.nodes[1].style.padding_right == right && t.nodes[1].style.padding_start == UNSET
+        // From the right the start is where the 6 points were asked for, and it wins.
+        assert f[2] == (if on { rtl_at(4.0, 2.0, 346.0, 10.0) } else { rtl_at(50.0, 2.0, 340.0, 10.0) })
+        assert f[3].x == (if on { 330.0 } else { 20.0 })
+        assert f[4].x == (if on { 4.0 } else { 346.0 })
+    }
+}
+
+test "lines wrap from the right, and what hangs on an edge stays there" {
+    let (f, _) = rtl_laid() { mut v =>
+        v.rtl(true)
+        v.row("r", Style { wrap: true, gap: 10.0, align: .Start }) { mut v =>
+            for i in 0u64..4u64 { v.space("$i", Style { width: 120.0, height: 30.0 }) }
+        }
+        v.col("c", Style { height: 200.0 }) { mut v =>
+            v.space("right", Style { position: .Absolute, right: 10.0, top: 0.0, width: 30.0, height: 40.0 })
+            v.space("left", Style { position: .Absolute, left: 10.0, top: 0.0, width: 30.0, height: 40.0 })
+            v.space("open", Style { position: .Absolute, top: 0.0, width: 30.0, height: 40.0 })
+        }
+    }
+    assert f[2] == rtl_at(280.0, 0.0, 120.0, 30.0)
+    assert f[4] == rtl_at(20.0, 0.0, 120.0, 30.0)
+    assert f[5] == rtl_at(280.0, 40.0, 120.0, 30.0)
+    assert f[7].x == 360.0 && f[8].x == 10.0 && f[9].x == 370.0
+}
+
+test "texts begin at the right unless they say something else" {
+    let (_, t) = rtl_laid() { mut v =>
+        v.rtl(true)
+        v.text("open", "a", Style {})
+        v.text("left", "a", Style { text_align: .Left })
+        v.text("center", "a", Style { text_align: .Center })
+        v.col("music", Style {}) { mut v =>
+            v.rtl(false)
+            v.text("open", "a", Style {})
+        }
+    }
+    let all: Vec<TextAlign> = []
+    for i in 0..t.nodes.len() { if t.nodes[i].view == V_TEXT { all.push(t.nodes[i].style.text_align) } }
+    assert all.len() == 4
+    assert all[0] is .Right && all[1] is .Left && all[2] is .Center && all[3] is .Auto
+}
+
+test "a part of the page runs the other way, and what is still keeps its places" {
+    let (f, _) = rtl_laid() { mut v =>
+        v.rtl(true)
+        v.row("outer", Style { height: 50.0 }) { mut v =>
+            v.row("music", Style { width: 100.0, height: 50.0 }) { mut v =>
+                v.rtl(false)
+                v.space("a", Style { width: 10.0, height: 10.0 })
+            }
+            let i = v.begin("still", V_VIEW, Style { dir: .Row, width: 100.0, height: 50.0 })
+            v.rtl_still(i)
+            v.row("in", Style { width: 60.0, height: 50.0 }) { mut v => v.space("b", Style { width: 10.0, height: 10.0 }) }
+            v.close()
+        }
+        v.strip("strip", Style { height: 40.0 }, ScrollOptions {}) { mut v => v.space("s", Style { width: 90.0, height: 10.0 }) }
+    }
+    assert f[2].x == 300.0 && f[3].x == 0.0
+    assert f[4].x == 200.0 && f[5].x == 0.0 && f[6].x == 50.0
+    // The strip, its content, and the first thing in it.
+    assert f[7].x == 0.0 && f[8].x == 0.0 && f[9].x == 0.0
+}
+
+test "a page that never asks is laid out as before" {
+    let v = View.new<u8>()
+    v.start(Env { rtl: true })
+    v.row("r", Style { height: 60.0, padding_left: 9.0, justify: .Between }) { mut v =>
+        v.space("a", Style { width: 50.0, height: 20.0, margin_right: 4.0 })
+        v.text("t", "words", Style {})
+        v.col("c", Style { flex: 1.0, align: .End }) { mut v => v.text("t", "words", Style {}) }
+    }
+    assert !v.is_rtl()
+    v.finish()
+    let (plain, same) = (Layout {}, Layout {})
+    for i in 0..v.tree.nodes.len() {
+        plain.pieces.push(i)
+        same.pieces.push(i)
+    }
+    provide { RtlPaper } {
+        plain.run(v.tree, 400.0, 800.0)
+        let styles: Vec<Style> = []
+        for i in 0..v.tree.nodes.len() { styles.push(v.tree.nodes[i].style) }
+        v.rtl_settle()
+        for i in 0..styles.len() { assert v.tree.nodes[i].style == styles[i] }
+        same.rtl_run(mut v.tree, 400.0, 800.0)
+    }
+    assert plain.frames == same.frames
+}
+
+test "the direction of the phone travels to the app" {
+    let w = Wire {}
+    Env { rtl: true, full_day: true }.write(mut w)
+    let bytes = std.bytes.Bytes.new()
+    for word in w.words { bytes.push_u32_le(word) }
+    let r = Reader {}
+    assert Env.read(mut r, bytes.view_of()) == Env { rtl: true, full_day: true }
+}
