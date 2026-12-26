@@ -31,7 +31,7 @@ pub extern service Vm {
     fn room(count: u64, size: u64) -> u64 = "calloc";
     fn give_back(p: u64) = "free";
     /// Our own function in `ota_ship_droid.blood`.
-    fn ota_door(env: u64, at: u64, box: u64) = "bone_ota_door";
+    fn ota_errand(env: u64, at: u64, box: u64) = "bone_ota_errand";
 }
 
 /// A method of an Android class. `at` is its place in the memory of found methods: each has its own number.

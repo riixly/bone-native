@@ -123,7 +123,7 @@ Package {
             "bone_moves_begin"
             "bone_net_done"
             "bone_ota_came"
-            "bone_ota_door"
+            "bone_ota_errand"
             "bone_person_allowed"
             "bone_person_chain"
             "bone_person_goes_on"

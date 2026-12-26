@@ -94,13 +94,13 @@ priv const SHIP_LONG: i64 = 1_000_000
 
 const SHIP_KEY: str = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4/QA=="
 
-priv fn ship_here(disk: u64) -> OtaHere { OtaHere { app: "com.me.app", fits: "f1", key: SHIP_KEY, spot: OtaSpot { at: disk } } }
+priv fn ship_here(disk: u64) -> OtaMine { OtaMine { app: "com.me.app", fits: "f1", key: SHIP_KEY, spot: OtaSpot { at: disk } } }
 
 priv fn ship_disk() -> u64 { std.hot.box_new<ShipDisk>(ShipDisk {}) }
 
 priv fn ship_code(n: u32) -> str { "module $n" }
 
-priv fn ship_text(here: OtaHere, n: u32, file: str, code: str) -> str {
+priv fn ship_text(here: OtaMine, n: u32, file: str, code: str) -> str {
     let size = if file == "none" { 0 } else { code.len() }
     let sum = if file == "none" { "none" } else { std.enc.hex_32(std.crypto.sha256(code)) }
     let head = "bone update 1\nnumber $n\napp ${here.app}\nfits ${here.fits}\nfile $file\nsize $size\nsha256 $sum\nnote What is new\n"
@@ -163,11 +163,11 @@ test "only the maker's own signature opens a note" {
         assert ota_open(here, good) is .Ok(_)
         assert ota_open(here, good.replace("number 3", "number 4")) is .Err(why) && why == "signature"
         assert ota_open(here, good.replace("What is new", "Something else")) is .Err(why) && why == "signature"
-        let other = OtaHere { key: SHIP_KEY.replace("AQID", "AQIE"), ..ship_here(disk) }
+        let other = OtaMine { key: SHIP_KEY.replace("AQID", "AQIE"), ..ship_here(disk) }
         assert ota_open(other, good) is .Err(why) && why == "signature"
-        assert ota_open(OtaHere { key: "", ..ship_here(disk) }, good) is .Err(why) && why == "key"
+        assert ota_open(OtaMine { key: "", ..ship_here(disk) }, good) is .Err(why) && why == "key"
         // Two apps of one maker with one key.
-        assert ota_open(here, ship_text(OtaHere { app: "com.me.other", ..ship_here(disk) }, 3, "x.wasm", "x")) is .Err(why) && why == "app"
+        assert ota_open(here, ship_text(OtaMine { app: "com.me.other", ..ship_here(disk) }, 3, "x.wasm", "x")) is .Err(why) && why == "app"
     }
 }
 
@@ -334,7 +334,7 @@ test "a new version from the store wins, by its native part or by its number" {
         assert ship_runs(disk) == 4
         ota_well(ship_here(disk), 4)
         // The same native part, but its own code has everything up to update 4 in it.
-        let newer = OtaHere { base: 4, ..ship_here(disk) }
+        let newer = OtaMine { base: 4, ..ship_here(disk) }
         assert ota_begin(newer).number == 0
         assert ota_judge(newer, ship_note(4), 0) is .Nothing { why } && why == "old"
         assert ota_judge(newer, ship_note(5), 0) is .Load { .. }
@@ -342,7 +342,7 @@ test "a new version from the store wins, by its native part or by its number" {
     disk = ship_disk()
     provide { ShipFake } {
         let _ = ship_get(disk, 4, 0)
-        let next = OtaHere { fits: "f2", ..ship_here(disk) }
+        let next = OtaMine { fits: "f2", ..ship_here(disk) }
         assert ota_begin(next).number == 0
         assert ota_judge(next, ship_note(5), 0) is .Nothing { why } && why == "other"
         // Its own numbers may begin anew.

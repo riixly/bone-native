@@ -33,7 +33,7 @@ priv fn ota_make_folder() needs { Kit } {
 
 priv fn ota_bytes_of(bytes: [u8]) -> Obj needs { Kit } { Kit.ota_data(Kit.class(c"NSData"), bytes, bytes.len) }
 
-pub layer OtaPhone: OtaDisk needs { Kit, std.Unsafe } {
+pub layer OtaShipPhone: OtaDisk needs { Kit, std.Unsafe } {
     fn text(o: OtaSpot, name: str) -> str { ota_text_in(Kit.pic_read(Kit.class(c"NSData"), ota_path(name))) }
     fn put(o: OtaSpot, name: str, text: str) -> bool {
         ota_make_folder()
@@ -77,12 +77,12 @@ priv fn ota_text_in(data: u64) -> str needs { Kit } {
     out
 }
 
-priv fn ota_here() -> OtaHere { OtaHere { app: OTA_APP, fits: ota_fingerprint(), key: OTA_KEY, base: OTA_BASE } }
+priv fn ota_here() -> OtaMine { OtaMine { app: OTA_APP, fits: ota_fingerprint(), key: OTA_KEY, base: OTA_BASE } }
 
 /// What this start runs, already checked, or nothing for the version from the store. Each call counts as a start.
 pub fn ota_active() -> Option<OtaPick> needs { Kit, std.Unsafe } {
     if !HAS_OTA { return .None }
-    provide { OtaPhone } {
+    provide { OtaShipPhone } {
         let p = ota_begin(ota_here())
         ota_remember(ota_memory() & OTA_ANEW | p.number.to_u64())
         if p.at == 0 { return .None }
@@ -90,9 +90,9 @@ pub fn ota_active() -> Option<OtaPick> needs { Kit, std.Unsafe } {
     }
 }
 
-pub fn ota_started_well(number: u32) needs { Kit, std.Unsafe } { if HAS_OTA { provide { OtaPhone } { ota_well(ota_here(), number) } } }
+pub fn ota_started_well(number: u32) needs { Kit, std.Unsafe } { if HAS_OTA { provide { OtaShipPhone } { ota_well(ota_here(), number) } } }
 
-pub fn ota_failed(number: u32) needs { Kit, std.Unsafe } { if HAS_OTA { provide { OtaPhone } { ota_broke(ota_here(), number) } } }
+pub fn ota_failed(number: u32) needs { Kit, std.Unsafe } { if HAS_OTA { provide { OtaShipPhone } { ota_broke(ota_here(), number) } } }
 
 // ---------------------------------------------------------------- asking
 
@@ -103,7 +103,7 @@ priv struct OtaJob { load: u64, size: u64, sum: u64, text: u64 = 0 }
 /// `ota` calls of the app.
 pub fn Host.ota_ship_call<S, Msg>(mut h: Host<S, Msg>, token: u32, method: str, args: str) -> Did needs { Kit, std.Unsafe } {
     if method == "use" {
-        let ready = provide { OtaPhone } { ota_waits(ota_here(), ota_running()) }
+        let ready = provide { OtaShipPhone } { ota_waits(ota_here(), ota_running()) }
         if ready { let _ = h.ota_do(.Restart) }
         return if ready { .Yes } else { .No }
     }
@@ -111,7 +111,7 @@ pub fn Host.ota_ship_call<S, Msg>(mut h: Host<S, Msg>, token: u32, method: str, 
     let (now, wait) = ota_call(args)
     let anew = ota_memory() & OTA_ANEW != 0
     ota_remember(ota_memory() & 0xFFFF_FFFF)
-    let what = provide { OtaPhone } { h.ota.ask.look(ota_here(), token, now, OTA_URL, OTA_LOCAL, anew) }
+    let what = provide { OtaShipPhone } { h.ota.ask.look(ota_here(), token, now, OTA_URL, OTA_LOCAL, anew) }
     Kit.net_later(Obj { raw: h.root }, Kit.sel(c"boneNews:"), words("\u{1}ota late ${h.ota.ask.turn}"), wait)
     if h.ota_do(move what) is .Some(say) { reply_later(mut h.replies, say.0, true, say.1) }
     .Later
@@ -129,7 +129,7 @@ priv fn Host.ota_do<S, Msg>(mut h: Host<S, Msg>, move what: OtaDo) -> Option<(u3
         }
         .Get { url, size, sum } => {
             if h.ota_get(url, size, sum) { return .None }
-            let next = provide { OtaPhone } { h.ota.ask.came(ota_here(), OTA_URL, h.ota.ask.load, "address", "", ota_running()) }
+            let next = provide { OtaShipPhone } { h.ota.ask.came(ota_here(), OTA_URL, h.ota.ask.load, "address", "", ota_running()) }
             h.ota_do(move next)
         }
     }
@@ -176,7 +176,7 @@ pub fn ota_came(block: u64, data: u64, answer: u64, error: u64) {
         if said == "" && j.size == 0 {
             said = if long > OTA_NOTE_MOST { "!note" } else { "=${ota_text_in(a.bytes)}" }
         } else if said == "" {
-            said = if long != j.size { "!size" } else { provide { OtaPhone } { ota_keep_part(a.bytes, j.size, Kit.utf8(Obj { raw: j.sum }) ?? "") } }
+            said = if long != j.size { "!size" } else { provide { OtaShipPhone } { ota_keep_part(a.bytes, j.size, Kit.utf8(Obj { raw: j.sum }) ?? "") } }
         }
         Kit.release(Obj { raw: j.sum })
         j.text = Kit.hold(words(said)).raw
@@ -215,7 +215,7 @@ pub fn Host.ota_ship_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) n
             h.ota.hold = 0
         }
         let (why, note) = ota_split(said)
-        what = provide { OtaPhone } { h.ota.ask.came(ota_here(), OTA_URL, j.load.to_u32(), why, note, ota_running()) }
+        what = provide { OtaShipPhone } { h.ota.ask.came(ota_here(), OTA_URL, j.load.to_u32(), why, note, ota_running()) }
     }
     if h.ota_do(move what) is .Some(say) { say_reply(mut w, say.0, true, 200, say.1) }
 }

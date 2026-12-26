@@ -60,7 +60,7 @@ priv fn Droid.ota_write(d: Droid, home: str, name: str, bytes: u64) -> bool need
 }
 
 /// The key is wanted here in the form of OpenSSL again, with the bytes that say which curve it is.
-pub layer OtaDroid: OtaDisk needs { Vm, std.Unsafe } {
+pub layer OtaShipDroid: OtaDisk needs { Vm, std.Unsafe } {
     fn text(o: OtaSpot, name: str) -> str {
         let d = Droid { env: o.env, at: o.at }
         d.frame()
@@ -121,7 +121,7 @@ pub layer OtaDroid: OtaDisk needs { Vm, std.Unsafe } {
 /// goes through a small door: a function of ours that is called like one of Android's. This is what it carries in, and out again.
 priv struct OtaErrand {
     kind: OtaKind
-    here: OtaHere
+    here: OtaMine
     ask: OtaAsk = OtaAsk {}
     token: u32 = 0
     now: bool = false
@@ -141,9 +141,9 @@ priv struct OtaErrand {
 @derive(Copy, Eq)
 priv enum OtaKind { Begin, Well, Broke, Waits, Look, Came, Part }
 
-@c_fn("bone_ota_door")
-pub fn ota_door(env: u64, at: u64, box: u64) {
-    provide { std.Unsafe } { provide { Vm } { provide { OtaDroid } {
+@c_fn("bone_ota_errand")
+pub fn ota_errand(env: u64, at: u64, box: u64) {
+    provide { std.Unsafe } { provide { Vm } { provide { OtaShipDroid } {
         let e = std.hot.box_take<OtaErrand>(box)
         match e.kind {
             .Begin => { e.place = ota_begin(e.here) }
@@ -160,11 +160,11 @@ pub fn ota_door(env: u64, at: u64, box: u64) {
 
 priv fn Droid.ota_send(d: Droid, move e: OtaErrand) -> OtaErrand needs { Vm } {
     let box = std.hot.box_new<OtaErrand>(move e)
-    Vm.ota_door(d.env, d.at, box)
+    Vm.ota_errand(d.env, d.at, box)
     std.hot.box_into_inner<OtaErrand>(box)
 }
 
-priv fn Droid.ota_mine(d: Droid) -> OtaHere { OtaHere { app: OTA_APP, fits: ota_fingerprint(), key: OTA_KEY, base: OTA_BASE, spot: OtaSpot { env: d.env, at: d.at } } }
+priv fn Droid.ota_mine(d: Droid) -> OtaMine { OtaMine { app: OTA_APP, fits: ota_fingerprint(), key: OTA_KEY, base: OTA_BASE, spot: OtaSpot { env: d.env, at: d.at } } }
 
 priv fn Droid.ota_running(d: Droid) -> u32 needs { std.Unsafe } { (d.get(D_OTA) & 0xFFFF_FFFF).to_u32() }
 

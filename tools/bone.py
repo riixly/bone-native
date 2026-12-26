@@ -6,6 +6,7 @@
     bone test [APP]               its tests, without a phone. What follows goes to `blood test`, for example -k "a tap"
     bone build ios [APP]          for the simulator, or with --phone for a real iPhone
     bone build android [APP]      an .apk. --abis arm64-v8a,x86_64 says for which processors
+    bone update ...               updates of an app without a store. See: bone update --help
     bone doctor                   what this computer lacks
 
 APP is the folder of an app. Without it, the app you are in."""
@@ -95,6 +96,13 @@ def dev(words):
     return run([sys.executable, "tools/live.py", app, *words], env=doctor.settings())
 
 
+def update(words):
+    import ota
+    if words and words[0] in ("build", "publish"):
+        need(doctor.code()[1], "An update")
+    return kept(lambda: ota.main(words, take_app))
+
+
 def main():
     what, words = (sys.argv[1] if len(sys.argv) > 1 else "help"), sys.argv[2:]
     if what in ("help", "-h", "--help"):
@@ -105,7 +113,7 @@ def main():
         return subprocess.run([sys.executable, str(ROOT / "tools/new.py"), *words], env=doctor.settings()).returncode
     if what == "doctor":
         return 0 if doctor.tell() else 1
-    work = {"dev": dev, "test": test, "build": build}.get(what)
+    work = {"dev": dev, "test": test, "build": build, "update": update}.get(what)
     if not work:
         sys.exit(f"bone does not know {what}. See: bone help")
     return work(words)
