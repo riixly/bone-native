@@ -144,6 +144,10 @@ priv fn DroidHost.net_drop<S, Msg>(mut h: DroidHost<S, Msg>, i: u64) needs { Vm,
     if r.going {
         h.net.runs[i].gone = true
         h.d.net_stop(r.hold)
+    } else if r.token == 0 {
+        // Whoever wants a picture always hears the end, here without one.
+        h.net.runs[i].gone = true
+        h.d.later(AT_DONE, r.at, 0)
     } else {
         let _ = h.net.finish(r.at)
         h.d.end_job(r.at)
@@ -165,12 +169,12 @@ pub fn DroidHost.net_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: 
     !r.gone && r.token != 0
 }
 
-/// Its answer is here, and the next one may begin. False when nobody waits for it any more. Work of other parts comes this way too, and is
-/// always wanted.
+/// Its answer is here, and the next one may begin. False when nobody waits for it any more. A picture is always waited for, also one whose
+/// time was over: it has no result then. Work of other parts comes this way too, and is always wanted.
 pub fn DroidHost.net_ended<S, Msg>(mut h: DroidHost<S, Msg>, at: u64) -> bool needs { Vm, std.Unsafe } {
     if !HAS_NET { return true }
     let .Some(r) = h.net.finish(at) else { return true }
     h.d.let_go(r.hold)
     h.net_go_on()
-    !r.gone
+    !r.gone || r.token == 0
 }

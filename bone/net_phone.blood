@@ -100,11 +100,12 @@ pub fn Host.net_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) needs 
     if h.net.runs[i].token != 0 { say_reply(mut w, h.net.runs[i].token, false, 0, "timeout") }
 }
 
-/// Its answer is here. False when nobody waits for it any more. Work of other parts comes this way too, and is always wanted.
+/// Its answer is here. False when nobody waits for it any more. A picture is always waited for, also one whose time was over: it has no
+/// result then. Work of other parts comes this way too, and is always wanted.
 pub fn Host.net_ended<S, Msg>(mut h: Host<S, Msg>, at: u64) -> bool needs { Kit } {
     if !HAS_NET { return true }
     let .Some(r) = h.net.finish(at) else { return true }
     if r.hold != 0 { Kit.release(Obj { raw: r.hold }) }
     h.net.spare.push(r.block)
-    !r.gone
+    !r.gone || r.token == 0
 }
