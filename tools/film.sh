@@ -18,6 +18,11 @@ if [ "$kind" = iphone ]; then
   sleep 1; xcrun simctl io booted screenshot "$out/$name-iphone-1.png"
   sleep 13; xcrun simctl io booted screenshot "$out/$name-iphone-2.png"
   kill -INT $film; wait $film || true
+  # Its state has to come back: the number on the third picture goes on from the second one.
+  if [ "$name" = reach ]; then
+    xcrun simctl terminate booted "$id"; sleep 2; xcrun simctl launch booted "$id"
+    sleep 2; xcrun simctl io booted screenshot "$out/$name-iphone-3.png"
+  fi
   xcrun simctl spawn booted launchctl list | grep "$id" || { echo "the app is gone"; ls ~/Library/Logs/DiagnosticReports; exit 1; }
 else
   bash tools/android.sh "build/$name"
@@ -29,6 +34,12 @@ else
   sleep 2; adb exec-out screencap -p > "$out/$name-android-1.png"
   sleep 11; adb exec-out screencap -p > "$out/$name-android-2.png"
   wait $film || true; adb pull /sdcard/film.mp4 "$out/$name-android.mp4"
+  if [ "$name" = reach ]; then
+    adb shell input keyevent HOME; sleep 6; adb shell am kill "$id"; sleep 2
+    adb shell pidof "$id" && echo "it still runs"
+    adb shell monkey -p "$id" -c android.intent.category.LAUNCHER 1 > /dev/null
+    sleep 3; adb exec-out screencap -p > "$out/$name-android-3.png"
+  fi
   adb logcat -d | grep -E "AndroidRuntime|DEBUG  |System.err|blood|JNI|AudioTrack" | tail -60 > "$out/$name-android.txt" || true
   adb shell pidof "$id" || { echo "the app is gone"; cat "$out/$name-android.txt"; exit 1; }
 fi

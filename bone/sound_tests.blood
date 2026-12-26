@@ -166,14 +166,15 @@ test "the app turns knobs and sets timers while another thread plays" {
         scope {
             let t = fork { hear_beside(shared) }
             for i in 0u64..20000u64 {
-                // Every one arrives: neither thread is ever turned away by the other.
+                // Every one arrives: the app tries again until the box is free.
                 assert s.knob([(i % 64).to_f64(), i.to_f64()])
                 let left = s.left()
                 assert left <= 30.0 && left >= 0.0
             }
             played = t.join_ok()
         }
-        assert played == 3001
+        // The other thread never waits: when the app has the box just then, the end is told some pieces of 10 ms later.
+        assert played >= 3001 && played < 3050
         assert s.over()
         let k = shared_knobs(shared)
         assert k[63] == 19967.0 && k[0] == 19968.0

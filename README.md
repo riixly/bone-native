@@ -352,6 +352,7 @@ For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for
 | [`parts`](examples/parts/app.blood) | Gestures and tabs, dates, photos, camera, film, web page, map, location, secrets, links and purchases |
 | [`reach`](examples/reach/app.blood) | Letters in English and Arabic: a page that runs from the right with `v.rtl`, and an app that opens where it was with `v.keep_state` |
 | [`talk`](examples/talk/app.blood) | A WebSocket, a request that is cancelled, and what is said when one fails |
+| [`pictures`](examples/pictures/app.blood) | A long list of large photos from the internet |
 | [`tour`](examples/tour/app.blood) | Most of the table above in one app: typing, controls, internet, pages, long lists, notifications, questions, sharing, saving |
 
 ## How it works

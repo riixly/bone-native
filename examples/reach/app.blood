@@ -82,6 +82,8 @@ priv fn letter(n: u64, arabic: bool) -> (str, str) {
 
 pub fn draw(s: State, mut v: bone.View<Msg>) {
     v.keep_state("reach 1", s, to_text, from_text)
+    // film: v.every("star", 1000.0, .Star)
+    // film: v.every("turn", 5000.0, .Read(if s.reads is .Right { .Left } else { .Right }))
     v.rtl(match s.reads {
         .Phone => v.env.rtl
         .Left => false

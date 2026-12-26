@@ -1,8 +1,8 @@
-# Films the text demo on a simulator and an emulator, so that one can see how it looks on both. See tools/film.sh.
+# Films a few examples on a simulator and an emulator, so that one can see how it looks on both. See tools/film.sh.
 name: Film
 on:
   pull_request:
-    paths: ["bone/looks*", "bone/blip*", "bone/ink*", "examples/looks/**", "tools/film.sh", ".github/workflows/film.yml"]
+    paths: ["bone/**", "droid/**", "entry/**", "examples/**", "tools/film.sh", ".github/workflows/film.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,7 +26,8 @@ jobs:
           phone=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print([d["udid"] for r, l in sorted(json.load(sys.stdin)["devices"].items()) if "iOS" in r for d in l if d["name"].startswith("iPhone")][-1])')
           xcrun simctl boot "$phone"; xcrun simctl bootstatus "$phone"
           sleep 45
-      - run: bash tools/film.sh iphone examples/looks
+      - run: |
+          for app in looks reach talk pictures; do bash tools/film.sh iphone examples/$app || bad="$bad $app"; done; [ -z "${bad:-}" ] || { echo "failed:$bad"; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: iphone, path: build/film }
@@ -52,7 +53,7 @@ jobs:
           sleep 45
       - run: |
           export ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
-          bash tools/film.sh android examples/looks
+          for app in looks reach talk pictures; do bash tools/film.sh android examples/$app || bad="$bad $app"; done; [ -z "${bad:-}" ] || { echo "failed:$bad"; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: android, path: build/film }
