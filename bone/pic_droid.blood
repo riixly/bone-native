@@ -41,6 +41,7 @@ priv fn Droid.pic_now(d: Droid) -> u64 needs { Vm, std.Unsafe } { d.still_long(C
 pub fn DroidHost.pic_fit<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64, f: Frame) needs { Vm, std.Unsafe } {
     let box = pic_box(f.w, f.h, h.env.scale, h.app.view.tree.nodes[i].style.scale, h.app.view.tree.attr_bits(i.to_u32(), K_RESIZE_MODE))
     let serial = h.parts[slot].serial
+    if !h.pic.pics.sees(slot, serial, box) { return }
     let now = h.d.pic_now()
     let what = h.pic.pics.fit(slot, serial, box, now)
     h.pic_do(what)

@@ -26,6 +26,7 @@ pub fn Host.pic_tight<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
 pub fn Host.pic_fit<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64, f: Frame) needs { Kit, std.Unsafe } {
     let box = pic_box(f.w, f.h, h.env.scale, h.app.view.tree.nodes[i].style.scale, h.app.view.tree.attr_bits(i.to_u32(), K_RESIZE_MODE))
     let serial = h.pieces[slot].serial
+    if !h.pic.pics.sees(slot, serial, box) { return }
     let what = h.pic.pics.fit(slot, serial, box, pic_now())
     h.pic_do(what)
 }

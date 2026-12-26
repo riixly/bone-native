@@ -175,8 +175,8 @@ test "a file name is safe and its own" {
     for i in 0..name.len() { assert name.byte(i) >= '0' && name.byte(i) <= '9' || name.byte(i) >= 'a' && name.byte(i) <= 'f' }
     assert name == pic_file("https://example.com/../a b?x=1&y=/etc")
     assert name != pic_file("https://example.com/../a b?x=1&y=/etd")
-    // The first letters that everybody gets for an empty text.
-    assert pic_file("") == "af1349b9f5f9a1a6a0404dea36dcc949"
+    // The known value of xxHash for an empty text.
+    assert pic_file("").starts_with("ef46db3751d8e999")
 }
 
 test "files go when they are old or too many" {

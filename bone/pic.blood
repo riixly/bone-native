@@ -173,12 +173,16 @@ pub fn Pics.show(mut p: Pics, slot: u64, serial: u64, address: str, had: bool) {
     p.views[slot] = PicView { serial, address: address.clone(), old: had }
 }
 
-/// The view was laid out. This comes again and again, and mostly nothing is to be done.
+/// The view was laid out. This comes again and again, and mostly nothing is to be done. True when `fit` has to look for a picture.
+pub fn Pics.sees(mut p: Pics, slot: u64, serial: u64, box: PicBox) -> bool {
+    if box.w == 0 || slot >= p.views.len() || p.views[slot].serial != serial { return false }
+    p.views[slot].box = box
+    p.views[slot].wants()
+}
+
 pub fn Pics.fit(mut p: Pics, slot: u64, serial: u64, box: PicBox, now: u64) -> PicDo {
     let out = PicDo {}
-    if box.w == 0 || slot >= p.views.len() || p.views[slot].serial != serial { return out }
-    p.views[slot].box = box
-    if p.views[slot].wants() { p.seek(slot, now, mut out) }
+    if p.sees(slot, serial, box) { p.seek(slot, now, mut out) }
     out
 }
 
@@ -313,14 +317,13 @@ pub const PIC_AGAIN: u64 = 60
 
 // The files. The time of a file is the moment until which it is good.
 
-/// A name that every disk takes. Two addresses never share one: a picture under a wrong name would be shown in a wrong place.
+/// A name that every disk takes. It is long, so that no two addresses share one: a picture would be shown in a wrong place.
 pub fn pic_file(address: str) -> str {
-    let all = std.hash.blake3(address)
+    // 128 bits. With Blake3 instead, an Android app was 21 KB larger.
     let digits = "0123456789abcdef"
     let out = std.bytes.Bytes.new()
-    for i in 0u64..16u64 {
-        out.push_byte(digits.byte((all[i] >> 4).to_u64()))
-        out.push_byte(digits.byte((all[i] & 15).to_u64()))
+    for part in [std.hash.xxh64(address, 0), std.hash.xxh64(address, 0x9E37_79B9_7F4A_7C15)] {
+        for i in 0u32..16u32 { out.push_byte(digits.byte(part >> (60 - i * 4) & 15)) }
     }
     out.into_str_lossy()
 }
