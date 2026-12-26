@@ -4,6 +4,8 @@ on:
   pull_request:
     paths: ["bone/**", "bench/pace/**", ".github/workflows/speed.yml"]
   workflow_dispatch:
+    inputs:
+      what: { description: "change: against main. update: an app as an update without a store, against the compiled one", default: change }
 permissions:
   contents: read
 concurrency:
@@ -28,11 +30,16 @@ jobs:
           phone=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print([d["udid"] for r, l in sorted(json.load(sys.stdin)["devices"].items()) if "iOS" in r for d in l if d["name"].startswith("iPhone")][-1])')
           xcrun simctl boot "$phone"; xcrun simctl bootstatus "$phone"
           sleep 60   # a new simulator is busy with itself at first
-      - run: bash bench/pace/phone.sh iphone build/before . 6 | tee speed.txt
+      - if: inputs.what != 'update'
+        run: bash bench/pace/phone.sh iphone build/before . 6 | tee speed.txt
+      - if: inputs.what == 'update'
+        run: |
+          brew install --quiet llvm lld
+          bash bench/pace/update.sh iphone | tee speed.txt
       - run: tail -6 speed.txt >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: iphone, path: "build/pace-phone/*.png\nbuild/pace-phone/*.txt\nspeed.txt" }
+        with: { name: iphone, path: "build/pace-*/*.png\nbuild/pace-*/*.txt\nspeed.txt" }
 
   android:
     runs-on: ubuntu-latest
@@ -58,8 +65,8 @@ jobs:
           sleep 60
       - run: |
           export ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
-          bash bench/pace/phone.sh android build/before . | tee speed.txt
+          if [ "${{ inputs.what }}" = update ]; then bash bench/pace/update.sh android | tee speed.txt; else bash bench/pace/phone.sh android build/before . | tee speed.txt; fi
       - run: tail -6 speed.txt >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: android, path: "build/pace-phone/*.png\nbuild/pace-phone/*.txt\nspeed.txt\nemulator.txt" }
+        with: { name: android, path: "build/pace-*/*.png\nbuild/pace-*/*.txt\nspeed.txt\nemulator.txt" }
