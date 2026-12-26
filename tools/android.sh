@@ -4,6 +4,8 @@
 # classes and the sound of the alarm.
 # An app that uses `cmds.notify` says <key>BoneNotify</key><true/> in the same way.
 # What else an app may ask for in this way is in tools/features.py. With BoneShop or BonePush, tools/libs.sh adds Google's own libraries.
+# BONE_ABIS says for which processors: arm64-v8a, x86_64 or both. Without it arm64-v8a alone, so that the app does not grow. x86_64 is for
+# emulators, which then need not translate. It needs a Blood that has the target android-x64, and 0.0.23 has not.
 # Needs the Android SDK and NDK (ANDROID_HOME, ANDROID_NDK_HOME), Java for the signing tool, and Blood. The result is build/android/NAME.apk.
 set -euo pipefail
 app=$(cd "${1:-$(dirname "$0")/../examples/rain}" && pwd)   # from where you are, so it may be anywhere
@@ -15,9 +17,22 @@ platform=$(ls -d "$ANDROID_HOME"/platforms/android-* | sort -V | tail -1)
 out=build/android
 python3 tools/names.py "$app"
 blood pkg lock
-rm -rf "$out/$name"; mkdir -p "$out/$name/lib/arm64-v8a"
-# Built for size, like the iPhone app.
-blood build droid ${BONE_BUILD:---release --opt=${BONE_OPT:-z} --lto=full} --emit cdylib --target android-arm64 -o "$out/$name/lib/arm64-v8a/libapp.so"
+rm -rf "$out/$name"
+abis=${BONE_ABIS:-arm64-v8a}
+for abi in ${abis//,/ }; do
+  case "$abi" in
+    arm64-v8a) target=android-arm64 ;;
+    x86_64) target=android-x64
+      # There is no target `none`, so Blood says which there are.
+      if [[ "$(blood build droid --emit cdylib --target none 2>&1 || true)" != *android-x64* ]]; then
+        echo "BONE_ABIS asks for x86_64, but this Blood has no target android-x64. Leave it out: emulators with Google's images translate arm64." >&2; exit 1
+      fi ;;
+    *) echo "BONE_ABIS knows arm64-v8a and x86_64, not $abi" >&2; exit 1 ;;
+  esac
+  mkdir -p "$out/$name/lib/$abi"
+  # Built for size, like the iPhone app.
+  blood build droid ${BONE_BUILD:---release --opt=${BONE_OPT:-z} --lto=full} --emit cdylib --target $target -o "$out/$name/lib/$abi/libapp.so"
+done
 # The few Java classes that Android wants to find in an app. Blood writes them too.
 # That program runs here, so it needs a clang for this machine: the one of the NDK will do.
 if ! command -v clang >/dev/null; then export BLOOD_CC=${BLOOD_CC:-$(ls "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin/clang | head -1)}; fi
@@ -65,4 +80,6 @@ key=${BONE_KEY:-$out/debug.keystore}
 [ -f "$key" ] || keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias bone -dname CN=debug -keyalg RSA -validity 10000 2>/dev/null
 "$tools/apksigner" sign --ks "$key" --ks-pass "pass:${BONE_KEY_PASS:-android}" "$out/$name.apk"
 rm "$out/$name.raw"
-ls -l "$out/$name.apk" "$out/$name/lib/arm64-v8a/libapp.so"
+# Newer phones have memory pages of 16 KB. An app whose libraries do not fit them is no good, so the build ends here.
+python3 -I tools/pages.py "$out/$name.apk" || { rm "$out/$name.apk"; exit 1; }
+ls -l "$out/$name.apk" "$out/$name"/lib/*/libapp.so
