@@ -330,6 +330,22 @@ fn harm(path: str) -> bool needs { std.sys.Stdio, bone.OtaEngine, std.Unsafe } {
     true
 }
 
+/// A module that is no good must be given up, and nothing else may happen.
+fn refused(path: str) -> bool needs { std.sys.Stdio, bone.OtaEngine, std.Unsafe } {
+    let r = bone.Runtime.new<app.State, app.Msg>(app.State {})
+    let o = bone.OtaRun<app.State> {}
+    if r.ota_open(mut o, path, 1) {
+        say("BAD ${path}: it was taken")
+        return false
+    }
+    let opened = o.box != 0
+    // Its first step too: whoever passes the greeting must not get further.
+    if opened && r.ota_step(mut o, stamped(0, bone.Wire {}).view_of(), .Ios) { return false }
+    o.close()
+    say("REFUSED ${path.split("bad")[1]} ${if opened { "when it was asked" } else { "when it was opened" }}: ${why()}")
+    true
+}
+
 /// An update that has too little time gives up, and the compiled app goes on in its place on the same screen.
 fn give_up(path: str) -> bool needs { std.sys.Stdio, bone.OtaEngine, std.Unsafe } {
     let .Some(w) = begin(path, bone.Env {}, 5) else { return false }
@@ -414,15 +430,17 @@ fn pace(path: str) needs { std.sys.Stdio, std.sys.Clock, bone.OtaEngine, std.Uns
         if w.failed { return }
     }
     let used = bone.OtaEngine.door(bone.DOOR_USED, w.o.box, [], 0)
-    let _ = w.o.keep_text()
-    let drawing = bone.OtaEngine.door(bone.DOOR_USED, w.o.box, [], 0)
-    say("PACE ${w.t.app.view.tree.nodes.len()} views, one update: compiled ${middle(mut near)} us, as an update ${middle(mut far)} us, of them outside the interpreter ${middle(mut taken)} us, about $used instructions, $drawing of them for `draw` alone. Opening and first drawing of both ${us(x, y).round()} us")
+    say("PACE ${w.t.app.view.tree.nodes.len()} views, one update: compiled ${middle(mut near)} us, as an update ${middle(mut far)} us, of them outside the interpreter ${middle(mut taken)} us, about $used instructions. Opening and first drawing of both ${us(x, y).round()} us")
 }
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Clock, std.sys.Env } {
     provide { std.Unsafe } { provide { bone.OtaEngine } {
         let args = std.os.args()
         let path = args[0]
+        if path == "bad" {
+            for i in 1..args.len() { if !refused(args[i]) { return 1 } }
+            return 0
+        }
         if args.len() > 1 && args[1] == "pace" {
             pace(path)
             return 0

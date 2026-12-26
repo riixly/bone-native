@@ -8,6 +8,10 @@
 
 // No signal handlers: the phone and other libraries have their own. Memory is checked at each access instead.
 #define d_m3GuardedMemory 0
+// And nothing else of the system. So it cannot ask how large the stack is, and gets a part that fits into the 1 MB of an iPhone's main thread.
+#define d_m3HasPosixHost 0
+#define d_m3HasWin32Host 0
+#define d_m3MaxNativeStack (384 * 1024)
 #define d_m3HasAtomics 0
 #define d_m3HasExceptionHandling 0
 #define d_m3HasTypedRefs 0

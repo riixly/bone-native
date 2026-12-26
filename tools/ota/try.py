@@ -37,6 +37,44 @@ def link(tree, *words):
         must(blood(tree, "pkg", "lock"))
 
 
+def bad_modules():
+    """Modules that mean harm, or that are broken: each has what an update must have, and does one thing wrong."""
+    def many(items):
+        return bytes([len(items)]) + b"".join(items)
+
+    def part(kind, body):
+        out, n = b"", len(body)
+        while n > 127:
+            out, n = out + bytes([n & 127 | 128]), n >> 7
+        return bytes([kind]) + out + bytes([n]) + body
+
+    def module(call, pages=1, wants=False):
+        kinds = many([b"\x60\x02\x7f\x7f\x01\x7f", b"\x60\x02\x7f\x7f\x00", b"\x60\x00\x01\x7e", b"\x60\x03\x7e\x7f\x7f\x01\x7f", b"\x60\x03\x7e\x7f\x7f\x00"])
+        first = 1 if wants else 0
+        names = ["blood_alloc", "blood_free", "bone_ota_open", "bone_ota_call", "bone_ota_take"]
+        code = [b"\x41\x80\x08\x0b", b"\x0b", b"\x42\x01\x0b", call + b"\x0b", b"\x0b"]
+        return (b"\0asm\1\0\0\0" + part(1, kinds) + (part(2, many([b"\x03env\x04exit\x00\x01"])) if wants else b"") + part(3, bytes([5, 0, 1, 2, 3, 4]))
+                + part(5, bytes([1, 0]) + (bytes([pages]) if pages < 128 else bytes([pages & 127 | 128, pages >> 7 & 127 | 128, pages >> 14])))
+                + part(7, many([bytes([len(n)]) + n.encode() + b"\0" + bytes([i + first]) for i, n in enumerate(names)]))
+                + part(10, many([part(0, b"\0" + c)[1:] for c in code])))
+
+    return {
+        "deep": module(b"\x20\x00\x20\x01\x20\x02\x10\x03"),          # calls itself
+        "endless": module(b"\x03\x40\x0c\x00\x0b\x41\x01"),               # a loop without end
+        "stops": module(b"\x00"),                                          # unreachable
+        "outside": module(b"\x41\x7f\x28\x02\x00"),                      # reads the last address of all
+        "long": module(b"\x41\x7f"),                                      # says that its answer has 4 thousand million words
+        "empty": module(b"\x41\x00"),
+        "nonsense": module(b"\x41\x04"),                                  # four words, but they are nothing
+        "grows": module(b"\x41\x80\x80\x03\x40\x00"),                    # wants 3 GB
+        "large": module(b"\x41\x01", pages=40000),
+        "wants": module(b"\x41\x01", wants=True),
+        "form": module(b"\x41\x01")[:60],
+        "text": b"<html>404</html>",
+        "none": b"",
+    }
+
+
 def attempt(app, name, *how):
     wasm = work / f"{name}.wasm"
     subprocess.run([sys.executable, root / "tools/ota_module.py", "--any", app, "-o", wasm], check=True, stdout=subprocess.DEVNULL)
@@ -59,6 +97,15 @@ def attempt(app, name, *how):
     exe = tree / ("try.exe" if os.name == "nt" else "try")
     must(blood(tree, "pkg", "lock"))
     link(tree, "build", "bench/ota", "--release", f"--opt={os.environ.get('BONE_OPT', 'z')}", "-o", exe.name)
+    if not how:
+        bad = work / "bad"
+        shutil.rmtree(bad, ignore_errors=True)
+        bad.mkdir()
+        for name, data in bad_modules().items():
+            (bad / f"{name}.wasm").write_bytes(data)
+        done = subprocess.run([exe, "bad", *sorted(bad.glob("*.wasm")), bad / "missing.wasm"])
+        if done.returncode:
+            return done.returncode
     return subprocess.run([exe, wasm, *how]).returncode
 
 
