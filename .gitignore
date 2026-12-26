@@ -2,3 +2,4 @@
 build/
 *.a
 __pycache__/
+ota/wasm3/

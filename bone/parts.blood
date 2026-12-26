@@ -18,3 +18,5 @@ pub const OTA_KEY: str = ""
 pub const OTA_APP: str = ""
 pub const OTA_BASE: u32 = 0
 pub const OTA_LOCAL: bool = false
+pub const OTA_MARK: str = ""
+pub const OTA_INSIDE: bool = false

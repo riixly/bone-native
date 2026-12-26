@@ -1,8 +1,0 @@
-/// Stand-ins for what `ota_run.blood` brings. Delete this file when both are joined.
-namespace bone
-
-pub fn ota_fingerprint() -> str { "stand-in" }
-
-pub fn Host.ota_restart<S, Msg>(mut h: Host<S, Msg>) { }
-
-pub fn DroidHost.ota_restart<S, Msg>(mut h: DroidHost<S, Msg>) { }

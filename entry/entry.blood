@@ -60,6 +60,7 @@ fn reach(this: u64, what: u32, a: u64, b: u64) -> bool needs { bone.Kit, bone.Pi
     let box = bone.owner(page)
     let .Some(it) = std.hot.try_box_take<App>(box) else { return false }
     it.host.event(what, a, b, app.draw, app.on)
+    if bone.HAS_OTA { while it.host.far.fresh.len() < bone.OTA_FRESH { it.host.far.fresh.push(app.State {}) } }
     live_after(mut it.host, what)
     std.hot.box_put<App>(box, move it)
     true
@@ -73,6 +74,7 @@ pub fn on_scene(this: u64, cmd: u64, scene: u64, session: u64, options: u64) {
         let shared = bone.Kit.memory(1, bone.SHARED_BYTES)
         bone.share_sound(shared, std.hot.box_new_shared<Maker>(Maker { sound: app.Sound.new() }))
         let host = bone.Host.new<app.State, app.Msg>(app.State {}, root, shared, Calls.sound().raw(), Calls.answer().raw(), Calls.on_expire().raw(), Calls.on_answered().raw())
+        if bone.HAS_OTA { while host.far.fresh.len() < bone.OTA_FRESH { host.far.fresh.push(app.State {}) } }
         live_start(mut host)
         bone.set_owner(root, std.hot.box_new<App>(App { host: move host }))
         // First, because the app begins while its window opens, and its add-on may have news at once.

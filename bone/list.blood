@@ -100,20 +100,26 @@ pub fn View.learn<Msg>(mut v: View<Msg>, l: Layout) -> bool {
         if !v.scrolls[n].feed { continue }
         let at = v.tree.find(v.scrolls[n].id)
         if at == NONE { continue }
-        let page = at.to_u64() + 1
-        let end = v.tree.nodes[at.to_u64()].end.to_u64()
-        if page < end && v.tree.nodes[page].view == V_REFRESH { page = v.tree.nodes[page].end.to_u64() }
-        if page >= end { continue }
-        let heights: Vec<f32> = []
-        // Past the empty space above the first row.
-        let c = v.tree.nodes[page + 1].end.to_u64()
-        while c < v.tree.nodes[page].end.to_u64() {
-            heights.push(l.frames[c].h)
-            c = v.tree.nodes[c].end.to_u64()
-        }
+        let .Some(heights) = v.tree.feed_heights(at, l) else { continue }
         if v.scrolls[n].learn(heights, l.frames[at.to_u64()].h) { news = true }
     }
     news
+}
+
+/// How tall the drawn rows of the feed at `at` are. None when it is not a whole one.
+pub fn Tree.feed_heights(t: Tree, at: u32, l: Layout) -> Option<Vec<f32>> {
+    let page = at.to_u64() + 1
+    let end = t.nodes[at.to_u64()].end.to_u64()
+    if page < end && t.nodes[page].view == V_REFRESH { page = t.nodes[page].end.to_u64() }
+    if page >= end { return .None }
+    let heights: Vec<f32> = []
+    // Past the empty space above the first row.
+    let c = t.nodes[page + 1].end.to_u64()
+    while c < t.nodes[page].end.to_u64() {
+        heights.push(l.frames[c].h)
+        c = t.nodes[c].end.to_u64()
+    }
+    .Some(heights)
 }
 
 /// `heights` begin with the first row that was drawn.

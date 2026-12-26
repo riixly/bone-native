@@ -44,6 +44,8 @@ pub extern service Kit {
     fn ui_main(argc: i32, argv: u64, principal: u64, delegate: Obj) -> i32 = "UIApplicationMain";
     fn memory(count: u64, size: u64) -> u64 = "calloc";
     fn setting(name: std.ffi.CStr) -> u64 = "getenv";
+    /// The interpreter for updates: see ota_engine.blood.
+    fn ota_door(what: u64, box: u64, @ptr input: [u8], n: u64) -> u64 = "bone_ota_door";
     fn sel(name: std.ffi.CStr) -> Sel = "sel_registerName";
     fn new_class(parent: Obj, name: std.ffi.CStr, extra: u64) -> Obj = "objc_allocateClassPair";
     fn end_class(class: Obj) = "objc_registerClassPair";

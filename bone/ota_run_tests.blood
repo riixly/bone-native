@@ -1,0 +1,56 @@
+/// What can be tried of updates without an interpreter. The rest is tried by tools/ota/try.py.
+namespace bone
+
+test "a style comes out as it went in" {
+    let s = Style { width: 12.5, shadow_color: Color { argb: 0xFF10_2030 }, font: .Named(3) }
+    let w = Wire {}
+    ota_put_style(mut w, s)
+    let r = OtaReader { end: w.words.len() }
+    let back = r.style(w.words)
+    assert(!r.bad && r.at == r.end)
+    assert(back == s)
+    assert(back != Style {})
+}
+
+test "a bad word stays bad, and nothing is read behind the end" {
+    let w: Vec<u32> = [0x7F80_0000, 9]
+    let r = OtaReader { end: 2 }
+    assert(r.num(w) == 0.0)
+    assert(r.bad)
+    assert(r.word(w) == 0)
+    let long = OtaReader { end: 2 }
+    let far: Vec<u32> = [0xFFFF_FFFF, 0]
+    assert(long.str(far) == "")
+    assert(long.bad)
+}
+
+test "who takes over hears the first news again, for the screen as it is now" {
+    let o = OtaRun<u32> {}
+    let w = Wire {}
+    w.word(EV_REDRAW)
+    o.note_first(w)
+    assert(!o.noted)
+    let first = Wire {}
+    first.word(EV_START)
+    Env { width: 100.0 }.write(mut first)
+    first.word(77)
+    o.note_first(first)
+    let again = o.begins(Env { width: 200.0 })
+    let same = Wire {}
+    same.word(EV_START)
+    Env { width: 200.0 }.write(mut same)
+    same.word(77)
+    assert(again.words == same.words)
+    // After a restart only what the app keeps goes along.
+    o.renews("")
+    assert(o.renew)
+    assert(o.begins(Env {}).words.len() == same.words.len() - 1)
+}
+
+test "when nobody runs any more, the door closes once" {
+    let o = OtaRun<u32> { box: 5, number: 3, drawn: true, well: true }
+    assert(o.gone() == 5)
+    assert(o.gone() == 0)
+    assert(o.number == 0)
+    assert(!o.drawn && !o.well)
+}

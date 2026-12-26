@@ -1,0 +1,635 @@
+/// How a `Style` travels between an update and the app: a bit for each field that is set, then the values. Written by tools/ota/style.py.
+namespace bone
+
+priv fn ota_dir_word(x: Dir) -> u32 {
+    match x {
+        .Auto => 0
+        .Row => 1
+        .Column => 2
+        .RowReverse => 3
+        .ColumnReverse => 4
+    }
+}
+
+priv fn OtaReader.dir(mut r: OtaReader, w: Vec<u32>) -> Dir {
+    let n = r.word(w)
+    if n == 0 { return .Auto }
+    if n == 1 { return .Row }
+    if n == 2 { return .Column }
+    if n == 3 { return .RowReverse }
+    if n == 4 { return .ColumnReverse }
+    r.bad = true
+    .Auto
+}
+
+priv fn ota_align_word(x: Align) -> u32 {
+    match x {
+        .Auto => 0
+        .Start => 1
+        .Center => 2
+        .End => 3
+        .Stretch => 4
+        .Baseline => 5
+    }
+}
+
+priv fn OtaReader.align(mut r: OtaReader, w: Vec<u32>) -> Align {
+    let n = r.word(w)
+    if n == 0 { return .Auto }
+    if n == 1 { return .Start }
+    if n == 2 { return .Center }
+    if n == 3 { return .End }
+    if n == 4 { return .Stretch }
+    if n == 5 { return .Baseline }
+    r.bad = true
+    .Auto
+}
+
+priv fn ota_justify_word(x: Justify) -> u32 {
+    match x {
+        .Auto => 0
+        .Start => 1
+        .Center => 2
+        .End => 3
+        .Between => 4
+        .Around => 5
+        .Evenly => 6
+    }
+}
+
+priv fn OtaReader.justify(mut r: OtaReader, w: Vec<u32>) -> Justify {
+    let n = r.word(w)
+    if n == 0 { return .Auto }
+    if n == 1 { return .Start }
+    if n == 2 { return .Center }
+    if n == 3 { return .End }
+    if n == 4 { return .Between }
+    if n == 5 { return .Around }
+    if n == 6 { return .Evenly }
+    r.bad = true
+    .Auto
+}
+
+priv fn ota_position_word(x: Position) -> u32 {
+    match x {
+        .Relative => 0
+        .Absolute => 1
+    }
+}
+
+priv fn OtaReader.position(mut r: OtaReader, w: Vec<u32>) -> Position {
+    let n = r.word(w)
+    if n == 0 { return .Relative }
+    if n == 1 { return .Absolute }
+    r.bad = true
+    .Relative
+}
+
+priv fn ota_overflow_word(x: Overflow) -> u32 {
+    match x {
+        .Visible => 0
+        .Hidden => 1
+        .Scroll => 2
+    }
+}
+
+priv fn OtaReader.overflow(mut r: OtaReader, w: Vec<u32>) -> Overflow {
+    let n = r.word(w)
+    if n == 0 { return .Visible }
+    if n == 1 { return .Hidden }
+    if n == 2 { return .Scroll }
+    r.bad = true
+    .Visible
+}
+
+priv fn ota_weight_word(x: Weight) -> u32 {
+    match x {
+        .Auto => 0
+        .Light => 1
+        .Regular => 2
+        .Medium => 3
+        .Semibold => 4
+        .Bold => 5
+        .Heavy => 6
+        .Black => 7
+    }
+}
+
+priv fn OtaReader.weight(mut r: OtaReader, w: Vec<u32>) -> Weight {
+    let n = r.word(w)
+    if n == 0 { return .Auto }
+    if n == 1 { return .Light }
+    if n == 2 { return .Regular }
+    if n == 3 { return .Medium }
+    if n == 4 { return .Semibold }
+    if n == 5 { return .Bold }
+    if n == 6 { return .Heavy }
+    if n == 7 { return .Black }
+    r.bad = true
+    .Auto
+}
+
+priv fn ota_textalign_word(x: TextAlign) -> u32 {
+    match x {
+        .Auto => 0
+        .Left => 1
+        .Center => 2
+        .Right => 3
+    }
+}
+
+priv fn OtaReader.textalign(mut r: OtaReader, w: Vec<u32>) -> TextAlign {
+    let n = r.word(w)
+    if n == 0 { return .Auto }
+    if n == 1 { return .Left }
+    if n == 2 { return .Center }
+    if n == 3 { return .Right }
+    r.bad = true
+    .Auto
+}
+
+priv fn ota_line_word(x: Line) -> u32 {
+    match x {
+        .None => 0
+        .Under => 1
+        .Through => 2
+    }
+}
+
+priv fn OtaReader.line(mut r: OtaReader, w: Vec<u32>) -> Line {
+    let n = r.word(w)
+    if n == 0 { return .None }
+    if n == 1 { return .Under }
+    if n == 2 { return .Through }
+    r.bad = true
+    .None
+}
+
+pub fn ota_put_style(mut w: Wire, s: Style) {
+    {
+        let at = w.reserve_count()
+        let m: u32 = 0
+        if s.flex != UNSET {
+            m |= 1
+            w.num(s.flex)
+        }
+        if s.grow != UNSET {
+            m |= 2
+            w.num(s.grow)
+        }
+        if s.shrink != UNSET {
+            m |= 4
+            w.num(s.shrink)
+        }
+        if s.basis != UNSET {
+            m |= 8
+            w.num(s.basis)
+        }
+        if s.width != UNSET {
+            m |= 16
+            w.num(s.width)
+        }
+        if s.height != UNSET {
+            m |= 32
+            w.num(s.height)
+        }
+        if s.width_pct != UNSET {
+            m |= 64
+            w.num(s.width_pct)
+        }
+        if s.height_pct != UNSET {
+            m |= 128
+            w.num(s.height_pct)
+        }
+        if s.min_width != UNSET {
+            m |= 256
+            w.num(s.min_width)
+        }
+        if s.min_height != UNSET {
+            m |= 512
+            w.num(s.min_height)
+        }
+        if s.max_width != UNSET {
+            m |= 1024
+            w.num(s.max_width)
+        }
+        if s.max_height != UNSET {
+            m |= 2048
+            w.num(s.max_height)
+        }
+        if s.aspect != UNSET {
+            m |= 4096
+            w.num(s.aspect)
+        }
+        if s.gap != UNSET {
+            m |= 8192
+            w.num(s.gap)
+        }
+        if s.row_gap != UNSET {
+            m |= 16384
+            w.num(s.row_gap)
+        }
+        if s.column_gap != UNSET {
+            m |= 32768
+            w.num(s.column_gap)
+        }
+        if s.padding != UNSET {
+            m |= 65536
+            w.num(s.padding)
+        }
+        if s.padding_x != UNSET {
+            m |= 131072
+            w.num(s.padding_x)
+        }
+        if s.padding_y != UNSET {
+            m |= 262144
+            w.num(s.padding_y)
+        }
+        if s.padding_top != UNSET {
+            m |= 524288
+            w.num(s.padding_top)
+        }
+        if s.padding_right != UNSET {
+            m |= 1048576
+            w.num(s.padding_right)
+        }
+        if s.padding_bottom != UNSET {
+            m |= 2097152
+            w.num(s.padding_bottom)
+        }
+        if s.padding_left != UNSET {
+            m |= 4194304
+            w.num(s.padding_left)
+        }
+        if s.padding_start != UNSET {
+            m |= 8388608
+            w.num(s.padding_start)
+        }
+        if s.padding_end != UNSET {
+            m |= 16777216
+            w.num(s.padding_end)
+        }
+        if s.margin != UNSET {
+            m |= 33554432
+            w.num(s.margin)
+        }
+        if s.margin_x != UNSET {
+            m |= 67108864
+            w.num(s.margin_x)
+        }
+        if s.margin_y != UNSET {
+            m |= 134217728
+            w.num(s.margin_y)
+        }
+        if s.margin_top != UNSET {
+            m |= 268435456
+            w.num(s.margin_top)
+        }
+        if s.margin_right != UNSET {
+            m |= 536870912
+            w.num(s.margin_right)
+        }
+        if s.margin_bottom != UNSET {
+            m |= 1073741824
+            w.num(s.margin_bottom)
+        }
+        if s.margin_left != UNSET {
+            m |= 2147483648
+            w.num(s.margin_left)
+        }
+        w.words[at] = m
+    }
+    {
+        let at = w.reserve_count()
+        let m: u32 = 0
+        if s.margin_start != UNSET {
+            m |= 1
+            w.num(s.margin_start)
+        }
+        if s.margin_end != UNSET {
+            m |= 2
+            w.num(s.margin_end)
+        }
+        if s.top != UNSET {
+            m |= 4
+            w.num(s.top)
+        }
+        if s.right != UNSET {
+            m |= 8
+            w.num(s.right)
+        }
+        if s.bottom != UNSET {
+            m |= 16
+            w.num(s.bottom)
+        }
+        if s.left != UNSET {
+            m |= 32
+            w.num(s.left)
+        }
+        if s.z != UNSET {
+            m |= 64
+            w.num(s.z)
+        }
+        if s.opacity != UNSET {
+            m |= 128
+            w.num(s.opacity)
+        }
+        if s.radius != UNSET {
+            m |= 256
+            w.num(s.radius)
+        }
+        if s.radius_top_left != UNSET {
+            m |= 512
+            w.num(s.radius_top_left)
+        }
+        if s.radius_top_right != UNSET {
+            m |= 1024
+            w.num(s.radius_top_right)
+        }
+        if s.radius_bottom_right != UNSET {
+            m |= 2048
+            w.num(s.radius_bottom_right)
+        }
+        if s.radius_bottom_left != UNSET {
+            m |= 4096
+            w.num(s.radius_bottom_left)
+        }
+        if s.border_width != UNSET {
+            m |= 8192
+            w.num(s.border_width)
+        }
+        if s.border_top != UNSET {
+            m |= 16384
+            w.num(s.border_top)
+        }
+        if s.border_right != UNSET {
+            m |= 32768
+            w.num(s.border_right)
+        }
+        if s.border_bottom != UNSET {
+            m |= 65536
+            w.num(s.border_bottom)
+        }
+        if s.border_left != UNSET {
+            m |= 131072
+            w.num(s.border_left)
+        }
+        if s.move_x != 0.0 {
+            m |= 262144
+            w.num(s.move_x)
+        }
+        if s.move_y != 0.0 {
+            m |= 524288
+            w.num(s.move_y)
+        }
+        if s.scale != 1.0 {
+            m |= 1048576
+            w.num(s.scale)
+        }
+        if s.rotate != 0.0 {
+            m |= 2097152
+            w.num(s.rotate)
+        }
+        if s.shadow_y != 0.0 {
+            m |= 4194304
+            w.num(s.shadow_y)
+        }
+        if s.shadow_blur != 0.0 {
+            m |= 8388608
+            w.num(s.shadow_blur)
+        }
+        if s.shadow_color.argb != 0 {
+            m |= 16777216
+            w.word(s.shadow_color.argb)
+        }
+        if s.background.argb != 0 {
+            m |= 33554432
+            w.word(s.background.argb)
+        }
+        if s.gradient_to.argb != 0 {
+            m |= 67108864
+            w.word(s.gradient_to.argb)
+        }
+        if s.gradient_angle != 180.0 {
+            m |= 134217728
+            w.num(s.gradient_angle)
+        }
+        if s.border_color.argb != 0 {
+            m |= 268435456
+            w.word(s.border_color.argb)
+        }
+        if s.color.argb != 0 {
+            m |= 536870912
+            w.word(s.color.argb)
+        }
+        if s.color_to.argb != 0 {
+            m |= 1073741824
+            w.word(s.color_to.argb)
+        }
+        if s.color_angle != 180.0 {
+            m |= 2147483648
+            w.num(s.color_angle)
+        }
+        w.words[at] = m
+    }
+    {
+        let at = w.reserve_count()
+        let m: u32 = 0
+        if s.outline != 0.0 {
+            m |= 1
+            w.num(s.outline)
+        }
+        if s.outline_color.argb != 0 {
+            m |= 2
+            w.word(s.outline_color.argb)
+        }
+        if s.glow != 0.0 {
+            m |= 4
+            w.num(s.glow)
+        }
+        if s.glow_color.argb != 0 {
+            m |= 8
+            w.word(s.glow_color.argb)
+        }
+        if s.font_size != UNSET {
+            m |= 16
+            w.num(s.font_size)
+        }
+        if s.line_height != UNSET {
+            m |= 32
+            w.num(s.line_height)
+        }
+        if s.letter_spacing != UNSET {
+            m |= 64
+            w.num(s.letter_spacing)
+        }
+        if !(s.weight is .Auto) {
+            m |= 128
+            w.word(ota_weight_word(s.weight))
+        }
+        if !(s.font is .System) {
+            m |= 256
+            w.word(ota_font_word(s.font))
+        }
+        if s.italic {
+            m |= 512
+        }
+        if !(s.line is .None) {
+            m |= 1024
+            w.word(ota_line_word(s.line))
+        }
+        if s.tabular {
+            m |= 2048
+        }
+        if !(s.text_align is .Auto) {
+            m |= 4096
+            w.word(ota_textalign_word(s.text_align))
+        }
+        if !(s.dir is .Auto) {
+            m |= 8192
+            w.word(ota_dir_word(s.dir))
+        }
+        if s.wrap {
+            m |= 16384
+        }
+        if !(s.align is .Auto) {
+            m |= 32768
+            w.word(ota_align_word(s.align))
+        }
+        if !(s.align_self is .Auto) {
+            m |= 65536
+            w.word(ota_align_word(s.align_self))
+        }
+        if !(s.justify is .Auto) {
+            m |= 131072
+            w.word(ota_justify_word(s.justify))
+        }
+        if !(s.position is .Relative) {
+            m |= 262144
+            w.word(ota_position_word(s.position))
+        }
+        if !(s.overflow is .Visible) {
+            m |= 524288
+            w.word(ota_overflow_word(s.overflow))
+        }
+        if s.hidden {
+            m |= 1048576
+        }
+        if s.press_opacity != UNSET {
+            m |= 2097152
+            w.num(s.press_opacity)
+        }
+        if s.press_scale != UNSET {
+            m |= 4194304
+            w.num(s.press_scale)
+        }
+        if s.press_background.argb != 0 {
+            m |= 8388608
+            w.word(s.press_background.argb)
+        }
+        w.words[at] = m
+    }
+}
+
+pub fn OtaReader.style(mut r: OtaReader, w: Vec<u32>) -> Style {
+    let s = Style {}
+    {
+        let m = r.word(w)
+        if m & 1 != 0 { s.flex = r.num(w) }
+        if m & 2 != 0 { s.grow = r.num(w) }
+        if m & 4 != 0 { s.shrink = r.num(w) }
+        if m & 8 != 0 { s.basis = r.num(w) }
+        if m & 16 != 0 { s.width = r.num(w) }
+        if m & 32 != 0 { s.height = r.num(w) }
+        if m & 64 != 0 { s.width_pct = r.num(w) }
+        if m & 128 != 0 { s.height_pct = r.num(w) }
+        if m & 256 != 0 { s.min_width = r.num(w) }
+        if m & 512 != 0 { s.min_height = r.num(w) }
+        if m & 1024 != 0 { s.max_width = r.num(w) }
+        if m & 2048 != 0 { s.max_height = r.num(w) }
+        if m & 4096 != 0 { s.aspect = r.num(w) }
+        if m & 8192 != 0 { s.gap = r.num(w) }
+        if m & 16384 != 0 { s.row_gap = r.num(w) }
+        if m & 32768 != 0 { s.column_gap = r.num(w) }
+        if m & 65536 != 0 { s.padding = r.num(w) }
+        if m & 131072 != 0 { s.padding_x = r.num(w) }
+        if m & 262144 != 0 { s.padding_y = r.num(w) }
+        if m & 524288 != 0 { s.padding_top = r.num(w) }
+        if m & 1048576 != 0 { s.padding_right = r.num(w) }
+        if m & 2097152 != 0 { s.padding_bottom = r.num(w) }
+        if m & 4194304 != 0 { s.padding_left = r.num(w) }
+        if m & 8388608 != 0 { s.padding_start = r.num(w) }
+        if m & 16777216 != 0 { s.padding_end = r.num(w) }
+        if m & 33554432 != 0 { s.margin = r.num(w) }
+        if m & 67108864 != 0 { s.margin_x = r.num(w) }
+        if m & 134217728 != 0 { s.margin_y = r.num(w) }
+        if m & 268435456 != 0 { s.margin_top = r.num(w) }
+        if m & 536870912 != 0 { s.margin_right = r.num(w) }
+        if m & 1073741824 != 0 { s.margin_bottom = r.num(w) }
+        if m & 2147483648 != 0 { s.margin_left = r.num(w) }
+    }
+    {
+        let m = r.word(w)
+        if m & 1 != 0 { s.margin_start = r.num(w) }
+        if m & 2 != 0 { s.margin_end = r.num(w) }
+        if m & 4 != 0 { s.top = r.num(w) }
+        if m & 8 != 0 { s.right = r.num(w) }
+        if m & 16 != 0 { s.bottom = r.num(w) }
+        if m & 32 != 0 { s.left = r.num(w) }
+        if m & 64 != 0 { s.z = r.num(w) }
+        if m & 128 != 0 { s.opacity = r.num(w) }
+        if m & 256 != 0 { s.radius = r.num(w) }
+        if m & 512 != 0 { s.radius_top_left = r.num(w) }
+        if m & 1024 != 0 { s.radius_top_right = r.num(w) }
+        if m & 2048 != 0 { s.radius_bottom_right = r.num(w) }
+        if m & 4096 != 0 { s.radius_bottom_left = r.num(w) }
+        if m & 8192 != 0 { s.border_width = r.num(w) }
+        if m & 16384 != 0 { s.border_top = r.num(w) }
+        if m & 32768 != 0 { s.border_right = r.num(w) }
+        if m & 65536 != 0 { s.border_bottom = r.num(w) }
+        if m & 131072 != 0 { s.border_left = r.num(w) }
+        if m & 262144 != 0 { s.move_x = r.num(w) }
+        if m & 524288 != 0 { s.move_y = r.num(w) }
+        if m & 1048576 != 0 { s.scale = r.num(w) }
+        if m & 2097152 != 0 { s.rotate = r.num(w) }
+        if m & 4194304 != 0 { s.shadow_y = r.num(w) }
+        if m & 8388608 != 0 { s.shadow_blur = r.num(w) }
+        if m & 16777216 != 0 { s.shadow_color = Color { argb: r.word(w) } }
+        if m & 33554432 != 0 { s.background = Color { argb: r.word(w) } }
+        if m & 67108864 != 0 { s.gradient_to = Color { argb: r.word(w) } }
+        if m & 134217728 != 0 { s.gradient_angle = r.num(w) }
+        if m & 268435456 != 0 { s.border_color = Color { argb: r.word(w) } }
+        if m & 536870912 != 0 { s.color = Color { argb: r.word(w) } }
+        if m & 1073741824 != 0 { s.color_to = Color { argb: r.word(w) } }
+        if m & 2147483648 != 0 { s.color_angle = r.num(w) }
+    }
+    {
+        let m = r.word(w)
+        if m & 1 != 0 { s.outline = r.num(w) }
+        if m & 2 != 0 { s.outline_color = Color { argb: r.word(w) } }
+        if m & 4 != 0 { s.glow = r.num(w) }
+        if m & 8 != 0 { s.glow_color = Color { argb: r.word(w) } }
+        if m & 16 != 0 { s.font_size = r.num(w) }
+        if m & 32 != 0 { s.line_height = r.num(w) }
+        if m & 64 != 0 { s.letter_spacing = r.num(w) }
+        if m & 128 != 0 { s.weight = r.weight(w) }
+        if m & 256 != 0 { s.font = r.font(w) }
+        if m & 512 != 0 { s.italic = true }
+        if m & 1024 != 0 { s.line = r.line(w) }
+        if m & 2048 != 0 { s.tabular = true }
+        if m & 4096 != 0 { s.text_align = r.textalign(w) }
+        if m & 8192 != 0 { s.dir = r.dir(w) }
+        if m & 16384 != 0 { s.wrap = true }
+        if m & 32768 != 0 { s.align = r.align(w) }
+        if m & 65536 != 0 { s.align_self = r.align(w) }
+        if m & 131072 != 0 { s.justify = r.justify(w) }
+        if m & 262144 != 0 { s.position = r.position(w) }
+        if m & 524288 != 0 { s.overflow = r.overflow(w) }
+        if m & 1048576 != 0 { s.hidden = true }
+        if m & 2097152 != 0 { s.press_opacity = r.num(w) }
+        if m & 4194304 != 0 { s.press_scale = r.num(w) }
+        if m & 8388608 != 0 { s.press_background = Color { argb: r.word(w) } }
+        if m >> 24 != 0 { r.bad = true }
+    }
+    s
+}

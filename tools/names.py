@@ -3,9 +3,12 @@ that is built: python tools/names.py [examples/rain]
 
 The app may be in a folder of its own, anywhere. Blood wants everything it builds inside one folder, so such an app is copied
 to build/app first."""
-import base64, os, pathlib, plistlib, re, shutil, sys
+import base64, os, pathlib, plistlib, re, shutil, subprocess, sys
 
 root = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(root / "tools/ota"))
+from mark import mark
+from style import write as write_style
 source = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else root / "examples/rain"
 if not (source / "package.blood").is_file():
     sys.exit(f"{source} has no package.blood")
@@ -100,17 +103,28 @@ def parts():
     out.append("pub const HAS_PIC: bool = " + ("true" if re.search(sign, code) else "false"))
     out.append(f"pub const HAS_OTA: bool = {'true' if ota else 'false'}")
     out += ota_words(info if ota else None)
+    # What an update must have been made for. tools/ota_module.py makes the inside of an update, of a copy.
+    has = [line for line in out if line.startswith("pub const HAS_")]
+    out.append(f'pub const OTA_MARK: str = "{mark(root, source, has, info) if ota else ""}"')
+    out.append(f"pub const OTA_INSIDE: bool = {'true' if inside else 'false'}")
     write("bone/parts.blood", "\n".join(out) + "\n")
+    return ota
 
 
-parts()
+# The inside of an update needs no interpreter. All other apps with updates have it as one more package behind their front doors, see ota/ota.blood.
+inside = os.environ.get("BONE_OTA_INSIDE") == "1"
+write_style()
+engine = parts() and not inside
+if engine:
+    subprocess.run([sys.executable, root / "tools/ota/fetch.py"], check=True)
+more = '        Dep { name: "ota", source: .Path { path: "../ota" }, allow_ffi: true }\n' if engine else ""
 write("bone/package.blood", 
     'Package {\n    name: "bone"\n    version: "0.1.0"\n' + ffi("bone") + "}\n")
-write("workspace.blood", f'Workspace {{ members: ["bone", "entry", "droid", "{app}"] }}\n')
+write("workspace.blood", f'Workspace {{ members: ["bone", {'"ota", ' if engine else ''}"entry", "droid", "{app}"] }}\n')
 # One front door for each phone.
 for door in ("entry", "droid"):
     write(f"{door}/package.blood",
         'Package {\n    name: "' + door + '"\n    version: "0.1.0"\n    deps: [\n'
         '        Dep { name: "bone", source: .Path { path: "../bone" }, allow_ffi: true }\n'
-        '        Dep { name: "app", source: .Path { path: "../' + app + '" }, allow_ffi: true, caps: [.Fs] }\n    ]\n' + ffi(door) + "}\n")
+        '        Dep { name: "app", source: .Path { path: "../' + app + '" }, allow_ffi: true, caps: [.Fs] }\n' + more + '    ]\n' + ffi(door) + "}\n")
 print(len(names("bone")), "names for bone")

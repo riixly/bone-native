@@ -62,7 +62,7 @@ fn wire(d: bone.Droid, activity: u64) needs { Calls, std.Unsafe } {
     let calls = std.ffi.MutPtr.from_raw<u64>(activity).read()
     std.ffi.MutPtr.from_raw<u64>(calls + 8).write(Calls.resume().raw())
     std.ffi.MutPtr.from_raw<u64>(calls + 112).write(Calls.config().raw())
-    if bone.HAS_KEEP { std.ffi.MutPtr.from_raw<u64>(calls + 16).write(Calls.kept().raw()) }
+    if bone.HAS_KEEP || bone.HAS_OTA { std.ffi.MutPtr.from_raw<u64>(calls + 16).write(Calls.kept().raw()) }
 }
 
 /// The first activity of this process.
@@ -74,7 +74,9 @@ fn begin(d: bone.Droid, sdk: u64) -> bool needs { bone.Vm, Calls, std.Unsafe } {
     if !teach(d) { return false }
     let shared = bone.Vm.room(1, bone.SHARED_BYTES)
     bone.share_sound(shared, std.hot.box_new_shared<Maker>(Maker { sound: app.Sound.new() }))
-    d.set(bone.D_APP, std.hot.box_new<App>(App { host: bone.DroidHost.new<app.State, app.Msg>(app.State {}, d, shared, Calls.sound().raw(), Calls.broken().raw()) }))
+    let host = bone.DroidHost.new<app.State, app.Msg>(app.State {}, d, shared, Calls.sound().raw(), Calls.broken().raw())
+    if bone.HAS_OTA { while host.far.fresh.len() < bone.OTA_FRESH { host.far.fresh.push(app.State {}) } }
+    d.set(bone.D_APP, std.hot.box_new<App>(App { host: move host }))
     true
 }
 
@@ -103,6 +105,7 @@ fn tell(d: bone.Droid, kind: u32, what: u64, args: u64) needs { bone.Vm, bone.Au
     let box = d.get(bone.D_APP)
     if std.hot.try_box_take<App>(box) is .Some(it) {
         it.host.event(kind, what, args, app.draw, app.on)
+        if bone.HAS_OTA { while it.host.far.fresh.len() < bone.OTA_FRESH { it.host.far.fresh.push(app.State {}) } }
         live_after(mut it.host, kind)
         std.hot.box_put<App>(box, move it)
     }
@@ -127,7 +130,7 @@ pub fn on_config(activity: u64) { provide { std.Unsafe } { provide { bone.Vm } {
 pub fn on_keep(activity: u64, size: u64) -> u64 {
     provide { std.Unsafe } { provide { bone.Vm } {
         std.ffi.MutPtr.from_raw<u64>(size).write(0)
-        if bone.HAS_KEEP { keep(activity, size) } else { 0 }
+        if bone.HAS_KEEP || bone.HAS_OTA { keep(activity, size) } else { 0 }
     } }
 }
 
@@ -137,7 +140,8 @@ fn keep(activity: u64, size: u64) -> u64 needs { bone.Vm, std.Unsafe } {
     let out: u64 = 0
     d.frame()
     if std.hot.try_box_take<App>(d.get(bone.D_APP)) is .Some(it) {
-        out = it.host.keep_give(size, app.draw, app.on)
+        if bone.HAS_OTA { it.host.ota_run_lived() }
+        if bone.HAS_KEEP { out = it.host.keep_give(size, app.draw, app.on) }
         std.hot.box_put<App>(d.get(bone.D_APP), move it)
     }
     d.end_frame()
