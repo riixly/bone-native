@@ -20,6 +20,8 @@ if [ "$kind" = iphone ]; then
   kill -INT $film; wait $film || true
   # Its state has to come back: the number on the third picture goes on from the second one.
   if [ "$name" = reach ]; then
+    # Another app comes to the front first, as when a person leaves: that is when the text is kept.
+    xcrun simctl launch booted com.apple.Preferences; sleep 4
     xcrun simctl terminate booted "$id"; sleep 2; xcrun simctl launch booted "$id"
     sleep 2; xcrun simctl io booted screenshot "$out/$name-iphone-3.png"
   fi
