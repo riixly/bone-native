@@ -6,6 +6,8 @@ pub extern service Vm {
     @indirect fn word1(f: u64, env: u64, a: u64) -> u64;
     @indirect fn word2(f: u64, env: u64, a: u64, b: u64) -> u64;
     @indirect fn word3(f: u64, env: u64, a: u64, b: u64, c: u64) -> u64;
+    /// The interpreter for updates: see ota_engine.blood.
+    fn ota_door(what: u64, box: u64, @ptr input: [u8], n: u64) -> u64 = "bone_ota_door";
     @indirect fn find(f: u64, env: u64, name: std.ffi.CStr) -> u64;
     @indirect fn member(f: u64, env: u64, class: u64, name: std.ffi.CStr, sig: std.ffi.CStr) -> u64;
     @indirect fn call_word(f: u64, env: u64, o: u64, m: u64, @ptr args: [u64]) -> u64;

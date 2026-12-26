@@ -1,0 +1,309 @@
+/// What travels between an update and the app that runs it. An update is a module of WebAssembly with the app's own code and the `Runtime` in
+/// it: state, messages, timers and springs never leave it. For each step it gets what the phone has to say, and answers with the orders for the
+/// phone and the finished tree. The orders for the views themselves are made here from the tree, so they are never the module's.
+///
+/// The app believes nothing: every number of an answer is checked where it is read. A wrong one makes the whole answer bad, and then the update
+/// is given up, see `ota_run.blood`.
+namespace bone
+
+/// Counts up whenever something in this file changes its form.
+pub const OTA_FORM: u32 = 1
+
+/// What the app wants of the module, the first word of each call.
+pub const OTA_HELLO: u32 = 1
+pub const OTA_STEP: u32 = 2
+pub const OTA_KEEP: u32 = 3
+
+/// Among the orders: here come those that make the tree.
+pub const OP_TREE: u32 = 200
+/// Only in a module: the phone has laid out the rows of a `View.feed`, and these are their heights.
+pub const EV_LEARN: u32 = 42
+
+/// More than that is a mistake.
+priv const OTA_NODES: u32 = 100_000
+priv const OTA_DEEP: u64 = 600
+/// Tokens above belong to the host itself.
+priv const OTA_TOKENS: u32 = 0xFFFF_0000
+
+/// Reads the words of an answer. After a wrong one `bad` stays true, and all that follows is 0.
+pub struct OtaReader { at: u64 = 0, end: u64 = 0, bad: bool = false }
+
+pub fn OtaReader.word(mut r: OtaReader, w: Vec<u32>) -> u32 {
+    if r.bad || r.at >= r.end || r.at >= w.len() {
+        r.bad = true
+        return 0
+    }
+    r.at += 1
+    w[r.at - 1]
+}
+
+/// A real number: a phone can do nothing with an endless one.
+pub fn OtaReader.num(mut r: OtaReader, w: Vec<u32>) -> f32 {
+    let bits = r.word(w)
+    if bits & 0x7F80_0000 == 0x7F80_0000 {
+        r.bad = true
+        return 0.0
+    }
+    std.f32.from_bits(bits)
+}
+
+/// The length of a text in bytes, once all of it is there. Its words follow.
+pub fn OtaReader.long(mut r: OtaReader, w: Vec<u32>) -> u64 {
+    let n = r.word(w).to_u64()
+    if r.at + (n + 3) / 4 > r.end { r.bad = true }
+    if r.bad { 0 } else { n }
+}
+
+pub fn OtaReader.str(mut r: OtaReader, w: Vec<u32>) -> str {
+    let out = std.bytes.Bytes.new()
+    r.text(w, mut out)
+    out.to_str() catch { _ => {
+        r.bad = true
+        ""
+    } }
+}
+
+pub fn OtaReader.text(mut r: OtaReader, w: Vec<u32>, mut out: std.bytes.Bytes) {
+    let n = r.long(w)
+    let left = n
+    while left > 0 {
+        let word = r.word(w)
+        for _ in 0..std.num.min(left, 4) {
+            out.push_byte((word & 255).to_u8())
+            word >>= 8
+        }
+        left -= std.num.min(left, 4)
+    }
+}
+
+/// Hands a text on as it is.
+pub fn OtaReader.pass_str(mut r: OtaReader, w: Vec<u32>, mut out: Wire) {
+    let n = r.long(w)
+    out.word(n.to_u32())
+    for _ in 0..(n + 3) / 4 { out.word(r.word(w)) }
+}
+
+/// Hands one order on that is not about the tree, after a look at it. `t` is the tree on screen.
+pub fn OtaReader.order(mut r: OtaReader, op: u32, w: Vec<u32>, t: Tree, mut out: Wire) {
+    out.word(op)
+    if op == OP_LISTEN {
+        out.word(r.word(w))
+        r.pass_str(w, mut out)
+    } else if op == OP_COMMAND {
+        let slot = r.word(w)
+        let name = r.word(w)
+        if t.find_slot(slot) == NONE || name >= NAME_COUNT { r.bad = true }
+        out.word(slot)
+        out.word(name)
+        r.pass_str(w, mut out)
+    } else if op == OP_MEASURE {
+        let slot = r.word(w)
+        if t.find_slot(slot) == NONE { r.bad = true }
+        out.word(slot)
+    } else if op == OP_TIMER {
+        let token = r.word(w)
+        let ms = r.num(w)
+        if token >= OTA_TOKENS || ms.abs() > 1.0e15 { r.bad = true }
+        out.word(token)
+        out.num(ms)
+    } else if op == OP_CLEAR_TIMER || op == OP_CANCEL || op == OP_BACK {
+        out.word(r.word(w))
+    } else if op == OP_ANIMATE {
+        out.num(r.num(w))
+        out.word(r.word(w))
+    } else if op == OP_CALL {
+        let token = r.word(w)
+        if token >= OTA_TOKENS { r.bad = true }
+        out.word(token)
+        for _ in 0..3 { r.pass_str(w, mut out) }
+    } else if op != OP_FRAME {
+        r.bad = true
+    }
+}
+
+pub fn ota_font_word(f: Font) -> u32 {
+    match f {
+        .System => 0
+        .Mono => 1
+        .Serif => 2
+        .Rounded => 3
+        .Condensed => 4
+        .Named(n) => 5 + n
+    }
+}
+
+pub fn OtaReader.font(mut r: OtaReader, w: Vec<u32>) -> Font {
+    let n = r.word(w)
+    if n == 0 { .System } else if n == 1 { .Mono } else if n == 2 { .Serif } else if n == 3 { .Rounded } else if n == 4 { .Condensed } else { .Named(n - 5) }
+}
+
+// ---------------------------------------------------------------- the tree
+
+// A view that is as it was in the tree before is two words. All others say what is new about them.
+priv const OTA_N_SAME: u32 = 1
+priv const OTA_N_STYLE: u32 = 2
+priv const OTA_N_ATTRS: u32 = 4
+priv const OTA_N_PRESS: u32 = 8
+priv const OTA_N_LONG: u32 = 16
+priv const OTA_N_SIGNAL: u32 = 32
+/// Above these bits: the place in the tree before, counted from 1.
+priv const OTA_N_FROM: u32 = 64
+
+priv fn same_node(a: Node, b: Node) -> bool {
+    a.view == b.view && a.flags == b.flags && a.wants == b.wants && a.id == b.id && (a.press == NONE) == (b.press == NONE) && (a.long_press == NONE) == (b.long_press == NONE) && (a.signal == NONE) == (b.signal == NONE)
+}
+
+priv fn same_attrs(a: Tree, i: u64, b: Tree, j: u64) -> bool {
+    let x = a.nodes[i].attrs
+    let y = b.nodes[j].attrs
+    while x != NONE && y != NONE {
+        if a.attrs[x.to_u64()].key != b.attrs[y.to_u64()].key || !same_attr(a, x, b, y) { return false }
+        x = a.attrs[x.to_u64()].next
+        y = b.attrs[y.to_u64()].next
+    }
+    x == y
+}
+
+/// `matched` says for each view where it was in `old`, or NONE.
+pub fn ota_put_tree(mut w: Wire, old: Tree, new: Tree, matched: Vec<u32>) {
+    let n = new.nodes.len()
+    w.word(n.to_u32())
+    let slots: u32 = 0
+    for i in 0..n {
+        let from = matched[i]
+        let same = from != NONE && same_node(old.nodes[from.to_u64()], new.nodes[i])
+        let style = from == NONE || old.nodes[from.to_u64()].style != new.nodes[i].style
+        let attrs = from == NONE || !same_attrs(old, from.to_u64(), new, i)
+        let place = if from == NONE { 0 } else { (from + 1) * OTA_N_FROM }
+        slots = ota_mix(slots, new.nodes[i].slot)
+        if same && !style && !attrs {
+            w.word(place | OTA_N_SAME)
+            w.word(new.nodes[i].end)
+            continue
+        }
+        w.word(place | (if style { OTA_N_STYLE } else { 0 }) | (if attrs { OTA_N_ATTRS } else { 0 }) | (if new.nodes[i].press != NONE { OTA_N_PRESS } else { 0 }) | (if new.nodes[i].long_press != NONE { OTA_N_LONG } else { 0 }) | (if new.nodes[i].signal != NONE { OTA_N_SIGNAL } else { 0 }))
+        w.word(new.nodes[i].end)
+        w.word((new.nodes[i].id.bits & 0xFFFF_FFFF).to_u32())
+        w.word((new.nodes[i].id.bits >> 32).to_u32())
+        w.word(new.nodes[i].view)
+        w.word(new.nodes[i].flags)
+        w.word(new.nodes[i].wants)
+        if style { ota_put_style(mut w, new.nodes[i].style) }
+        if attrs {
+            let count = w.reserve_count()
+            let many: u32 = 0
+            let at = new.nodes[i].attrs
+            while at != NONE {
+                many += 1
+                write_attr(mut w, new, at)
+                at = new.attrs[at.to_u64()].next
+            }
+            w.words[count] = many
+        }
+    }
+    w.word(slots)
+}
+
+/// A sum over the numbers of all views. Both sides give them out by the same rule, so another sum means that they no longer speak of the same.
+@overflow(wrap)
+pub fn ota_mix(sum: u32, slot: u32) -> u32 { (sum ^ slot) * 16_777_619 + 1 }
+
+priv fn Tree.ota_link(mut t: Tree, move a: Attr) {
+    let at = t.attrs.len().to_u32()
+    let n = t.nodes.len() - 1
+    t.attrs.push(move a)
+    let last = t.nodes[n].last_attr
+    if last == NONE { t.nodes[n].attrs = at } else { t.attrs[last.to_u64()].next = at }
+    t.nodes[n].last_attr = at
+}
+
+/// The attributes of a view that has them as before.
+priv fn Tree.ota_copy_attrs(mut t: Tree, old: Tree, from: u64) {
+    let at = old.nodes[from].attrs
+    while at != NONE {
+        let i = at.to_u64()
+        let start = old.attrs[i].from.to_u64()
+        let len = old.attrs[i].len
+        let to = t.text.len().to_u32()
+        if len > 0 { t.text.push_bytes(old.text.view_range(start, start + len.to_u64())) }
+        t.ota_link(Attr { key: old.attrs[i].key, kind: old.attrs[i].kind, bits: old.attrs[i].bits, from: if len > 0 { to } else { 0 }, len })
+        at = old.attrs[i].next
+    }
+}
+
+pub fn OtaReader.attrs(mut r: OtaReader, w: Vec<u32>, mut t: Tree) {
+    let count = r.word(w)
+    let seen: u32 = 0
+    while seen < count && !r.bad {
+        seen += 1
+        let head = r.word(w)
+        let (key, kind) = (head & 0xFFFF, head >> 16)
+        if key >= NAME_COUNT || kind > T_BRUSH { r.bad = true }
+        if kind == T_STR || kind == T_JSON || kind == T_ASSET {
+            let from = t.text.len()
+            r.text(w, mut t.text)
+            // Whole letters only: a text is cut out of the middle of all texts later.
+            let _ = std.bytes.to_str(t.text.view_range(from, t.text.len())) catch { _ => {
+                r.bad = true
+                ""
+            } }
+            t.ota_link(Attr { key, kind, from: from.to_u32(), len: (t.text.len() - from).to_u32() })
+        } else if kind == T_NUM || kind == T_PCT {
+            t.ota_link(Attr { key, kind, bits: r.num(w).to_bits() })
+        } else if kind == T_NAME || kind == T_COLOR || kind == T_COLORS || kind == T_BRUSH {
+            let bits = r.word(w)
+            if kind == T_NAME && bits >= NAME_COUNT { r.bad = true }
+            t.ota_link(Attr { key, kind, bits })
+        } else if kind == T_TRUE || kind == T_FALSE || kind == T_BRUSH_NONE || kind == T_BRUSH_CURRENT {
+            t.ota_link(Attr { key, kind })
+        } else {
+            r.bad = true
+        }
+    }
+}
+
+/// Reads a tree into `t`. `fonts` is how many of its own fonts the app has named. Returns the module's sum over the numbers of the views.
+pub fn OtaReader.tree(mut r: OtaReader, w: Vec<u32>, old: Tree, mut t: Tree, fonts: u64) -> u32 {
+    t.clear()
+    let n = r.word(w)
+    if n == 0 || n > OTA_NODES { r.bad = true }
+    // The views that are open: each lies wholly inside the one around it.
+    let open: Vec<u32> = []
+    for i in 0..n {
+        if r.bad { return 0 }
+        while !open.is_empty() && t.nodes[open[open.len() - 1].to_u64()].end <= i { open.truncate(open.len() - 1) }
+        let head = r.word(w)
+        let end = r.word(w)
+        let parent = if open.is_empty() { NONE } else { open[open.len() - 1] }
+        let most = if parent == NONE { n } else { t.nodes[parent.to_u64()].end }
+        if end <= i || end > most || (parent == NONE) != (i == 0) || i == 0 && end != n || open.len() > OTA_DEEP { r.bad = true }
+        let place = (head / OTA_N_FROM).to_u64()
+        if place > old.nodes.len() { r.bad = true }
+        if r.bad { return 0 }
+        open.push(i)
+        if head & OTA_N_SAME != 0 {
+            if place == 0 {
+                r.bad = true
+                return 0
+            }
+            t.nodes.push(Node { parent, end, slot: NONE, attrs: NONE, last_attr: NONE, ..old.nodes[place - 1] })
+            t.ota_copy_attrs(old, place - 1)
+            continue
+        }
+        let low = r.word(w).to_u64()
+        let id = Id { bits: r.word(w).to_u64() << 32 | low }
+        let view = r.word(w)
+        let flags = r.word(w)
+        let wants = r.word(w)
+        if view >= NAME_COUNT || (i == 0) != (view == V_ROOT) || i == 0 && id != ROOT { r.bad = true }
+        if place == 0 && head & (OTA_N_STYLE | OTA_N_ATTRS) != OTA_N_STYLE | OTA_N_ATTRS { r.bad = true }
+        let style = if head & OTA_N_STYLE != 0 { r.style(w) } else if r.bad { Style {} } else { old.nodes[place - 1].style }
+        if style.font is .Named(k) { if k.to_u64() >= fonts { r.bad = true } }
+        t.nodes.push(Node {
+            id, scope: id, view, parent, end, style, flags, wants, press: if head & OTA_N_PRESS != 0 { 0 } else { NONE }
+            long_press: if head & OTA_N_LONG != 0 { 0 } else { NONE }, signal: if head & OTA_N_SIGNAL != 0 { 0 } else { NONE }
+        })
+        if head & OTA_N_ATTRS != 0 { r.attrs(w, mut t) } else if !r.bad { t.ota_copy_attrs(old, place - 1) }
+    }
+    r.word(w)
+}

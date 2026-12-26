@@ -119,6 +119,7 @@ Package {
             "bone_frame_window"
             "bone_moves_begin"
             "bone_net_done"
+            "bone_ota_door"
             "bone_person_allowed"
             "bone_person_chain"
             "bone_person_goes_on"

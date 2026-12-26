@@ -1,0 +1,68 @@
+/// The inside of an update: the app's whole `Runtime`, behind one function that takes bytes and gives words. tools/ota_module.py puts it into a
+/// module of WebAssembly. An app has none of this in it.
+namespace bone
+
+pub struct OtaModule<S, Msg> { run: Runtime<S, Msg>, pub answer: Vec<u32> = [] }
+
+pub fn OtaModule.new<S: std.Storable, Msg: std.Clone + std.Storable>(move state: S) -> OtaModule<S, Msg> { OtaModule<S, Msg> { run: Runtime.new<S, Msg>(move state) } }
+
+/// One call of the app, see `ota_wire.blood`. The answer is in `answer`: its first word says how many there are.
+pub fn OtaModule.call<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut m: OtaModule<S, Msg>, input: [u8], draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) {
+    let src = Reader {}
+    let what = src.word(input)
+    let w = Wire { words: std.mem.take(mut m.answer) }
+    w.words.clear()
+    w.word(0)
+    if what == OTA_HELLO {
+        // The app may have run something else before this update. Tokens, numbers of views and fonts go on from there.
+        let form = src.word(input)
+        m.run.token = src.word(input)
+        m.run.slots.next = src.word(input)
+        m.run.back = src.word(input) != 0
+        for _ in 0..src.word(input) { m.run.view.fonts.push(src.str(input)) }
+        m.run.named = m.run.view.fonts.len()
+        w.word(if form == OTA_FORM { OTA_FORM } else { 0 })
+    } else if what == OTA_STEP {
+        let turn = m.run.view.turn
+        m.run.step(input[4..input.len], draw, on)
+        let drawn = m.run.view.turn != turn
+        w.word(m.run.out.words.len().to_u32())
+        for i in 0..m.run.out.words.len() { w.words.push(m.run.out.words[i]) }
+        w.word(if drawn { 1 } else { 0 })
+        if drawn {
+            ota_put_tree(mut w, m.run.spare.tree, m.run.view.tree, m.run.scratch.matched)
+            let at = w.reserve_count()
+            let feeds: u32 = 0
+            for i in 0..m.run.view.scrolls.len() {
+                if !m.run.view.scrolls[i].feed { continue }
+                feeds += 1
+                w.word((m.run.view.scrolls[i].id.bits & 0xFFFF_FFFF).to_u32())
+                w.word((m.run.view.scrolls[i].id.bits >> 32).to_u32())
+            }
+            w.words[at] = feeds
+        }
+    } else if what == OTA_KEEP {
+        w.str(m.run.keep_text(draw, on))
+    }
+    w.words[0] = w.words.len().to_u32()
+    m.answer = move w.words
+}
+
+/// In the place of `reconcile`: only which view is which. The app compares them itself, once it has the tree.
+pub fn Runtime.ota_match<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
+    match_views(r.view.tree, mut r.spare.tree, mut r.slots, mut r.scratch)
+    r.out.word(OP_TREE)
+    for j in 0..r.view.tree.nodes.len() { if !r.scratch.taken[j] { r.slots.free.push(r.view.tree.nodes[j].slot) } }
+}
+
+/// The phone has laid out rows of a feed. See `View.learn`.
+pub fn Runtime.ota_learnt<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, mut src: Reader, input: [u8]) {
+    let low = src.word(input).to_u64()
+    let id = Id { bits: src.word(input).to_u64() << 32 | low }
+    let height = src.num(input)
+    let heights: Vec<f32> = []
+    for _ in 0..src.word(input) { heights.push(src.num(input)) }
+    for i in 0..r.view.scrolls.len() { if r.view.scrolls[i].id == id && r.view.scrolls[i].feed && r.view.scrolls[i].learn(heights, height) { r.dirty = true } }
+}

@@ -1,0 +1,194 @@
+/// Runs an update: the app's own code as WebAssembly in an interpreter, and everything else as it was compiled. See `ota_wire.blood`.
+///
+/// The host calls `Runtime.ota_step` in the place of `Runtime.step`. Afterwards the tree and the orders lie where they always do, so layout,
+/// views and sound do not know who made them. When the module stops, takes too long or answers nonsense, `ota_step` says false, and
+/// `Runtime.ota_anew` begins again with other code in the same process.
+namespace bone
+
+/// The part of an update's life that both hosts share. It costs an app without updates a few bytes.
+pub struct OtaRun<S> {
+    /// The module that runs, 0 for the compiled app.
+    box: u64 = 0
+    /// The number of the update that runs, for `Env.update`.
+    number: u32 = 0
+    asked: bool = false
+    /// It has drawn once, and it was told that it began well.
+    drawn: bool = false
+    well: bool = false
+    /// `ota_restart` was called.
+    again: bool = false
+    /// What the app heard with its first drawing. Who takes over hears it again.
+    first: Vec<u32> = []
+    /// The lists with rows of any height, which want to know their heights.
+    feeds: Vec<Id> = []
+    /// The compiled app from its beginning.
+    fresh: Option<fn() -> S> = .None
+}
+
+/// The host's own token: the update has lived for five seconds.
+pub const OTA_WELL: u32 = 0xFFFF_FFE0
+pub const OTA_LIFE: f32 = 5000.0
+
+/// What an update must have been made for: the same framework, with the same parts in it. tools/names.py makes it for the app, and
+/// tools/ota_module.py for the update.
+pub fn ota_fingerprint() -> str { OTA_MARK }
+
+/// Asks the module, and copies its answer. Empty when it has none.
+pub fn OtaRun.ask<S>(o: OtaRun<S>, what: u32, input: [u8]) -> Vec<u32> needs { OtaDoor, std.Unsafe } {
+    let b = std.bytes.Bytes.with_capacity(input.len + 4)
+    b.push_u32_le(what)
+    b.push_bytes(input)
+    let at = OtaDoor.ask(DOOR_ASK, o.box, b.view_of())
+    let out: Vec<u32> = []
+    if at == 0 { return out }
+    // The door has made sure that so many words are there.
+    let n = std.ffi.MutPtr.from_raw<u32>(at).read().to_u64()
+    for i in 1..n { out.push(std.ffi.MutPtr.from_raw<u32>(at + i * 4).read()) }
+    out
+}
+
+/// Opens the module at `path`. False when it cannot run here. `r` keeps its views until the first step.
+pub fn Runtime.ota_open<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, mut o: OtaRun<S>, path: str, number: u32) -> bool needs { OtaDoor, std.Unsafe } {
+    let name = std.bytes.Bytes.new()
+    name.push_str(path)
+    name.push_byte(0)
+    o.box = OtaDoor.ask(DOOR_OPEN, 0, name.view_of())
+    if o.box == 0 { return false }
+    o.number = number
+    o.drawn = false
+    o.well = false
+    // Who runs next gives out numbers for views from here, so none of the old views' free ones may come between.
+    r.slots.free.clear()
+    let w = Wire {}
+    w.word(OTA_FORM)
+    w.word(r.token)
+    w.word(r.slots.next)
+    w.word(if r.back { 1 } else { 0 })
+    w.word(r.view.fonts.len().to_u32())
+    for f in r.view.fonts { w.str(f) }
+    let answer = o.ask(OTA_HELLO, w.ota_bytes().view_of())
+    answer.len() == 1 && answer[0] == OTA_FORM
+}
+
+pub fn OtaRun.close<S>(mut o: OtaRun<S>) needs { OtaDoor } {
+    if o.box != 0 { let _ = OtaDoor.ask(DOOR_CLOSE, o.box, []) }
+    o.box = 0
+    o.number = 0
+    o.drawn = false
+    o.well = false
+    o.feeds = []
+}
+
+pub fn Wire.ota_bytes(w: Wire) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(w.words.len() * 4)
+    for x in w.words { b.push_u32_le(x) }
+    b
+}
+
+/// `Runtime.step` by the module. False when it is no good: then nothing on the screen has changed, and nothing of the answer was used.
+pub fn Runtime.ota_step<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, mut o: OtaRun<S>, input: [u8], p: Platform) -> bool needs { OtaDoor, std.Unsafe } {
+    let w = o.ask(OTA_STEP, input)
+    r.out.words.clear()
+    r.ota_take(mut o, w, p)
+}
+
+/// Makes of an answer what `Runtime.step` would have left behind.
+pub fn Runtime.ota_take<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, mut o: OtaRun<S>, w: Vec<u32>, p: Platform) -> bool {
+    let c = OtaReader { end: w.len() }
+    let orders = c.word(w).to_u64()
+    if c.bad || c.at + orders >= w.len() { return false }
+    let k = OtaReader { at: c.at, end: c.at + orders }
+    c.at += orders
+    let drawn = c.word(w) == 1
+    let fonts: Vec<str> = []
+    let back = r.back
+    let token = r.token
+    let out = Wire {}
+    let placed = false
+    while k.at < k.end && !k.bad {
+        let op = k.word(w)
+        if op == OP_NAMES {
+            let at = k.word(w)
+            let name = k.str(w)
+            if placed || at.to_u64() != NAME_COUNT.to_u64() + r.view.fonts.len() + fonts.len() { return false }
+            out.word(op)
+            out.word(at)
+            out.str(name)
+            fonts.push(name)
+        } else if op == OP_TREE {
+            if placed || !drawn { return false }
+            placed = true
+            let sum = c.tree(w, r.view.tree, mut r.spare.tree, r.view.fonts.len() + fonts.len())
+            if c.bad { return false }
+            let _ = reconcile(r.view.tree, mut r.spare.tree, mut r.slots, mut r.scratch, mut out, p)
+            let mine: u32 = 0
+            for i in 0..r.spare.tree.nodes.len() { mine = ota_mix(mine, r.spare.tree.nodes[i].slot) }
+            if mine != sum { return false }
+        } else {
+            if op == OP_BACK && k.at < w.len() { back = w[k.at] == 1 }
+            if (op == OP_TIMER || op == OP_CALL) && k.at < w.len() && w[k.at] < OTA_WELL { token = std.num.max(token, w[k.at]) }
+            if placed { k.order(op, w, r.spare.tree, mut out) } else { k.order(op, w, r.view.tree, mut out) }
+        }
+    }
+    if k.bad || drawn != placed { return false }
+    let feeds: Vec<Id> = []
+    if drawn {
+        let count = c.word(w)
+        for _ in 0..count {
+            if c.bad { return false }
+            let low = c.word(w).to_u64()
+            feeds.push(Id { bits: c.word(w).to_u64() << 32 | low })
+        }
+    }
+    if c.bad || c.at != w.len() { return false }
+    // All of it is good. From here on it counts.
+    if drawn {
+        std.mem.swap(mut r.view.tree, mut r.spare.tree)
+        o.feeds = move feeds
+        // What went with the views of whoever ran before, the module does not know.
+        if !o.drawn { r.slots.free.clear() }
+        o.drawn = true
+    }
+    for f in move fonts { r.view.fonts.push(f) }
+    r.back = back
+    r.token = token
+    r.out = move out
+    true
+}
+
+/// The app's text for `View.keep_state`, or "".
+pub fn OtaRun.keep_text<S>(o: OtaRun<S>) -> str needs { OtaDoor, std.Unsafe } {
+    let w = o.ask(OTA_KEEP, [])
+    let c = OtaReader { end: w.len() }
+    let text = c.str(w)
+    if c.bad { "" } else { text }
+}
+
+/// Everything begins again with this state, or with the module that `ota_open` opens next. The views on the screen go with the next drawing,
+/// because nothing in the old ones may stay: not even what is typed in a field.
+pub fn Runtime.ota_anew<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, move state: S) {
+    let old = std.mem.replace(mut r, Runtime.new<S, Msg>(move state))
+    // Answers that are still on their way must find nobody.
+    r.token = old.token + 1000
+    r.back = old.back
+    r.slots.next = old.slots.next
+    r.named = old.view.fonts.len()
+    r.view.fonts = old.view.fonts.clone()
+    r.view.tree = Tree { nodes: old.view.tree.nodes.clone(), attrs: old.view.tree.attrs.clone(), text: old.view.tree.text.clone() }
+    if !r.view.tree.nodes.is_empty() { r.view.tree.nodes[0].id = Id { bits: 1 } }
+}
+
+/// What the module has to know of a layout: the heights of the rows that each feed has drawn. See `View.learn`.
+pub fn OtaRun.learn<S>(o: OtaRun<S>, t: Tree, l: Layout, mut w: Wire) {
+    for id in o.feeds {
+        let at = t.find(id)
+        if at == NONE { continue }
+        let .Some(heights) = t.feed_heights(at, l) else { continue }
+        w.word(EV_LEARN)
+        w.word((id.bits & 0xFFFF_FFFF).to_u32())
+        w.word((id.bits >> 32).to_u32())
+        w.num(l.frames[at.to_u64()].h)
+        w.word(heights.len().to_u32())
+        for h in heights { w.num(h) }
+    }
+}
