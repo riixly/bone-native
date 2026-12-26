@@ -19,7 +19,8 @@ library=${BONE_LIBRARY:-}
 if [ -z "$library" ]; then rm -rf "$out"; fi
 mkdir -p "$out"
 # Built for size. Code that calculates a lot, such as the sound of the rain, takes about 40% longer than with BONE_OPT=3.
-blood build entry ${BONE_BUILD:---release --opt=${BONE_OPT:-z} --lto=full} --emit staticlib --target $target -o build/$kind/libapp.a
+# --symbols: names and lines for crash reports. They end up in NAME.app.dSYM and not in the app, see below.
+blood build entry ${BONE_BUILD:---release --opt=${BONE_OPT:-z} --lto=full --symbols} --emit staticlib --target $target -o build/$kind/libapp.a
 frameworks=(-framework UIKit -framework Foundation -framework QuartzCore -framework CoreGraphics -framework CoreText
   -framework AudioToolbox -framework AVFAudio -framework MediaPlayer -lobjc)
 # Only an app that shows notifications says BoneNotify in its Info.plist.
@@ -46,8 +47,12 @@ fi
 python3 tools/features.py rights "$app/Info.plist" $([ "$kind" = sim ] && echo simulator || echo development) > build/$kind/rights.plist
 if [ "$kind" = sim ] && [ -s build/sim/rights.plist ]; then extra+=(-Wl,-sectcreate,__TEXT,__entitlements,build/sim/rights.plist); fi
 xcrun --sdk $sdk clang -target $triple -isysroot "$(xcrun --sdk $sdk --show-sdk-path)" build/$kind/libapp.a ${extra[@]+"${extra[@]}"} -o "$out/$name" \
-  -Wl,-e,_bone_main -Wl,-dead_strip "${frameworks[@]}"
-strip -x "$out/$name"
+  -Wl,-e,_bone_main -Wl,-dead_strip -Wl,-object_path_lto,build/$kind/lto.o "${frameworks[@]}"
+# What a crash report needs to show names: build/KIND/NAME.app.dSYM, beside the app and never in it. It fits only the app of the same build. lto.o is the
+# code as the linker made it, which only `dsymutil` reads. Without the debug information of Blood the names of the functions are still in there.
+#   atos -arch arm64 -o build/phone/NAME.app.dSYM/Contents/Resources/DWARF/NAME -l LOAD_ADDRESS ADDRESS
+rm -rf "$out.dSYM"; xcrun dsymutil "$out/$name" -o "$out.dSYM"; rm -rf build/$kind/lto.o
+strip -Sx "$out/$name"
 # An iPad app says UIDeviceFamily 1 and 2 in its Info.plist. Apple then wants it to turn in all four directions on the iPad, so that it can share
 # the screen. When the app does not say anything about the iPad, that is added here; the iPhone keeps what the app says.
 devices=(--target-device iphone)

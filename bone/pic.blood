@@ -1,0 +1,394 @@
+/// Pictures from the internet, the part without a phone: how large they are decoded, which of them stay in memory, who waits for
+/// which, and how long a file of them is good. `pic_phone.blood` and `pic_droid.blood` do what is decided here.
+///
+/// All of `Pics` belongs to the main thread, so no thread ever waits for another. A thread that loads knows only its `PicOrder`.
+namespace bone
+
+/// How a picture fills its view, and `PIC_WHOLE` for one that is shown in its own size.
+pub const PIC_COVER: u32 = 0
+pub const PIC_CONTAIN: u32 = 1
+pub const PIC_WHOLE: u32 = 2
+
+pub const PIC_DAY: u64 = 86400
+/// No file is trusted longer than this, whatever the server says.
+priv const PIC_LONGEST: u64 = 30 * PIC_DAY
+/// The most that the files may take, and after how many new bytes somebody looks.
+pub const PIC_DISK: u64 = 100_000_000
+priv const PIC_LOOK: u64 = 16_000_000
+/// No picture gets more dots than this, 64 MB in memory. Android ends an app that draws one of 100 MB.
+priv const PIC_MOST_DOTS: f64 = 16_000_000.0
+/// Up to so many times larger than it was decoded a picture still looks well, and is not decoded again.
+priv const PIC_SOFT: f64 = 1.25
+/// A picture that is shown smaller than this part of its dots flickers, and wastes the work of drawing.
+priv const PIC_SMALL: f64 = 0.25
+/// After so many seconds a load counts as lost, and the next view that wants the picture asks again. No request takes that long.
+priv const PIC_LOST: u64 = 330
+
+/// The room that a picture has on the screen, in dots. Without a width it is not known yet.
+@derive(Copy, Eq, Show)
+pub struct PicBox { pub w: u32 = 0, pub h: u32 = 0, pub fit: u32 = PIC_COVER }
+
+/// Rounded up a little, by an eighth at most: nearly the same size is the same work.
+priv fn pic_step(v: f64) -> u32 {
+    let dots = std.num.min(v.ceil(), 16384.0).to_u32()
+    let step: u32 = 1
+    while step * 16 < dots { step *= 2 }
+    (dots + step - 1) / step * step
+}
+
+/// `mode` is a name such as `S_COVER`, `zoom` how much larger the view itself is drawn.
+pub fn pic_box(w: f32, h: f32, scale: f32, zoom: f32, mode: u32) -> PicBox {
+    // Also false for what is no number.
+    if !(w > 0.0 && h > 0.0) { return PicBox {} }
+    if mode == S_CENTER { return PicBox { w: 1, h: 1, fit: PIC_WHOLE } }
+    let k = scale.to_f64() * std.num.max(zoom, 1.0).to_f64()
+    // One that is stretched needs as many dots as one that covers: enough in both directions.
+    PicBox { w: pic_step(w.to_f64() * k), h: pic_step(h.to_f64() * k), fit: if mode == S_CONTAIN { PIC_CONTAIN } else { PIC_COVER } }
+}
+
+/// How many times larger than its own dots a picture is shown.
+priv fn pic_need(w: u32, h: u32, box: PicBox) -> f64 {
+    if box.fit == PIC_WHOLE { return 1.0 }
+    let x = box.w.to_f64() / std.num.max(w, 1u32).to_f64()
+    let y = box.h.to_f64() / std.num.max(h, 1u32).to_f64()
+    if box.fit == PIC_CONTAIN { std.num.min(x, y) } else { std.num.max(x, y) }
+}
+
+/// The largest part of the original that is allowed: 1, or less for a huge one.
+priv fn pic_limit(w: u32, h: u32) -> f64 { std.num.min((PIC_MOST_DOTS / std.num.max(w.to_f64() * h.to_f64(), 1.0)).sqrt(), 1.0) }
+
+/// The size to decode an original of `w` by `h` to, and whether a larger box could not make it better.
+pub fn pic_size(w: u32, h: u32, box: PicBox) -> (u32, u32, bool) {
+    let most = pic_limit(w, h)
+    let need = pic_need(w, h, box)
+    let k = std.num.min(need, most)
+    if k >= 1.0 { return (w, h, true) }
+    (std.num.max((w.to_f64() * k).round().to_u32(), 1u32), std.num.max((h.to_f64() * k).round().to_u32(), 1u32), need >= most)
+}
+
+/// Android decodes every second, fourth or eighth dot. The result is never smaller than needed, but for a huge one.
+pub fn pic_sample(w: u32, h: u32, box: PicBox) -> (u32, bool) {
+    let need = pic_need(w, h, box)
+    let most = pic_limit(w, h)
+    let part: u32 = 1
+    while part < 1024 && (need * (part * 2).to_f64() <= 1.0 || most * part.to_f64() < 1.0) { part *= 2 }
+    (part, part == 1 || need >= most)
+}
+
+/// A decoded picture. `best` is one that no larger box makes better.
+@derive(Copy, Eq, Show)
+pub struct PicGot { pub picture: u64 = 0, pub w: u32 = 0, pub h: u32 = 0, pub best: bool = false, pub bytes: u64 = 0, pub until: u64 = 0 }
+
+/// Whether it is sharp enough for this box.
+priv fn PicGot.sharp(g: PicGot, box: PicBox) -> bool {
+    if g.best { return true }
+    box.fit != PIC_WHOLE && pic_need(g.w, g.h, box) <= PIC_SOFT
+}
+
+/// Whether it can be taken instead of decoding one for this box.
+priv fn PicGot.serves(g: PicGot, box: PicBox) -> bool { g.sharp(box) && pic_need(g.w, g.h, box) >= PIC_SMALL }
+
+/// What the thread of a load is told, and what it tells back. It lies in the phone's memory, and `Job.slot` is its address.
+@repr(C) @derive(Copy)
+pub struct PicOrder {
+    pub id: u64
+    pub w: u64
+    pub h: u64
+    pub fit: u64
+    /// The phone's own text with the path of the file.
+    pub path: u64
+    pub got_w: u64 = 0
+    pub got_h: u64 = 0
+    pub best: u64 = 0
+    pub bytes: u64 = 0
+    pub until: u64 = 0
+    /// How many bytes were written to the disk.
+    pub wrote: u64 = 0
+}
+
+pub fn PicOrder.box(o: PicOrder) -> PicBox { PicBox { w: o.w.to_u32(), h: o.h.to_u32(), fit: o.fit.to_u32() } }
+
+pub fn PicOrder.got(o: PicOrder, picture: u64) -> PicGot {
+    PicGot { picture, w: o.got_w.to_u32(), h: o.got_h.to_u32(), best: o.best != 0, bytes: o.bytes, until: o.until }
+}
+
+/// A load has the serial 0, which no view has.
+pub const PIC_LOAD: u64 = 0
+
+/// A view that waits. `serial` tells whether it still shows the same source.
+@derive(Copy)
+priv struct PicWait { slot: u64, serial: u64, box: PicBox }
+
+priv struct PicLoad { id: u64, address: str, box: PicBox, begun: u64, waits: Vec<PicWait> }
+
+priv struct PicKept { address: str, got: PicGot, turn: u64 }
+
+/// What one view shows and wants.
+priv struct PicView {
+    serial: u64 = 0
+    address: str = ""
+    box: PicBox = PicBox {}
+    got: PicGot = PicGot {}
+    busy: bool = false
+    failed: bool = false
+    /// It still shows the picture of another address.
+    old: bool = false
+}
+
+priv fn PicView.wants(v: PicView) -> bool { v.box.w != 0 && !v.busy && !v.failed && (v.got.w == 0 || !v.got.sharp(v.box)) }
+
+/// One picture for one view.
+@derive(Copy, Eq, Show)
+pub struct PicSet { pub slot: u64, pub serial: u64, pub picture: u64 }
+
+/// What a phone has to do, in this order.
+pub struct PicDo {
+    /// Hold the picture that came, because it stays in memory.
+    pub keep: bool = false
+    /// Show these. The picture 0 is an empty view.
+    pub set: Vec<PicSet> = []
+    /// Give these back.
+    pub free: Vec<u64> = []
+    /// Begin this load, when it is not 0.
+    pub load: u64 = 0
+}
+
+/// All pictures from the internet that the app knows.
+pub struct Pics {
+    kept: Vec<PicKept> = []
+    loads: Vec<PicLoad> = []
+    views: Vec<PicView> = []
+    turn: u64 = 0
+    last: u64 = 0
+    looked: bool = false
+    wrote: u64 = 0
+}
+
+/// What the hosts keep of this part: the pictures, and the folder of their files.
+pub struct PicState { pub pics: Pics = Pics {}, pub home: str = "" }
+
+/// A view has a new source. `had`: it showed something before.
+pub fn Pics.show(mut p: Pics, slot: u64, serial: u64, address: str, had: bool) {
+    while p.views.len() <= slot { p.views.push(PicView {}) }
+    p.views[slot] = PicView { serial, address: address.clone(), old: had }
+}
+
+/// The view was laid out. This comes again and again, and mostly nothing is to be done. True when `fit` has to look for a picture.
+pub fn Pics.sees(mut p: Pics, slot: u64, serial: u64, box: PicBox) -> bool {
+    if box.w == 0 || slot >= p.views.len() || p.views[slot].serial != serial { return false }
+    p.views[slot].box = box
+    p.views[slot].wants()
+}
+
+pub fn Pics.fit(mut p: Pics, slot: u64, serial: u64, box: PicBox, now: u64) -> PicDo {
+    let out = PicDo {}
+    if p.sees(slot, serial, box) { p.seek(slot, now, mut out) }
+    out
+}
+
+/// From memory, or else by a load, perhaps one that is on its way already.
+priv fn Pics.seek(mut p: Pics, slot: u64, now: u64, mut out: PicDo) {
+    let address = p.views[slot].address.clone()
+    let (serial, box) = (p.views[slot].serial, p.views[slot].box)
+    let old = p.views[slot].old
+    p.views[slot].old = false
+    if p.find(address, box, now) is .Some(got) {
+        p.views[slot].got = got
+        p.views[slot].busy = false
+        out.set.push(PicSet { slot, serial, picture: got.picture })
+        return
+    }
+    // The old picture beside the words of another row would be wrong.
+    if old { out.set.push(PicSet { slot, serial, picture: 0 }) }
+    p.views[slot].busy = true
+    p.loads.retain { l => l.begun + PIC_LOST > now }
+    let wait = PicWait { slot, serial, box }
+    for i in 0..p.loads.len() {
+        if p.loads[i].address == address {
+            p.loads[i].waits.push(wait)
+            return
+        }
+    }
+    p.last += 1
+    p.loads.push(PicLoad { id: p.last, address, box, begun: now, waits: [wait] })
+    out.load = p.last
+}
+
+priv fn Pics.find(mut p: Pics, address: str, box: PicBox, now: u64) -> Option<PicGot> {
+    let best = p.kept.len()
+    for i in 0..p.kept.len() {
+        let g = p.kept[i].got
+        if g.until <= now || !g.serves(box) || p.kept[i].address != address { continue }
+        if best == p.kept.len() || g.bytes > p.kept[best].got.bytes { best = i }
+    }
+    if best == p.kept.len() { return .None }
+    p.turn += 1
+    p.kept[best].turn = p.turn
+    .Some(p.kept[best].got)
+}
+
+/// The address and the box of a load that is to begin.
+pub fn Pics.order(p: Pics, id: u64) -> (str, PicBox) {
+    for l in p.loads { if l.id == id { return (l.address.clone(), l.box) } }
+    ("", PicBox {})
+}
+
+/// A load came back, without a picture when it failed. `room` is how many bytes may stay in memory.
+pub fn Pics.came(mut p: Pics, id: u64, got: PicGot, room: u64, now: u64) -> PicDo {
+    let out = PicDo {}
+    let at = p.loads.len()
+    for i in 0..p.loads.len() { if p.loads[i].id == id { at = i } }
+    // It counted as lost, and another went out.
+    if at == p.loads.len() { return out }
+    let address = p.loads[at].address.clone()
+    let box = p.loads[at].box
+    let waits = std.mem.take(mut p.loads[at].waits)
+    p.loads.retain { l => l.id != id }
+    if got.picture != 0 && got.until > now {
+        out.keep = true
+        p.turn += 1
+        p.kept.push(PicKept { address: address.clone(), got, turn: p.turn })
+    }
+    for w in waits {
+        if p.views[w.slot].serial != w.serial { continue }
+        p.views[w.slot].busy = false
+        if got.picture == 0 {
+            p.views[w.slot].failed = true
+        } else if w.box == box || got.serves(w.box) {
+            p.views[w.slot].got = got
+            out.set.push(PicSet { slot: w.slot, serial: w.serial, picture: got.picture })
+        }
+    }
+    // Those that need it larger, or grew in the meantime. The first of them begins one load for all.
+    for w in waits { if p.views[w.slot].serial == w.serial && p.views[w.slot].wants() { p.seek(w.slot, now, mut out) } }
+    p.trim(room, mut out)
+    out
+}
+
+/// Throws away what was used longest ago, until the rest has room.
+priv fn Pics.trim(mut p: Pics, room: u64, mut out: PicDo) {
+    let all: u64 = 0
+    for k in p.kept { all += k.got.bytes }
+    while all > room && !p.kept.is_empty() {
+        let first: u64 = 0
+        for i in 0..p.kept.len() { if p.kept[i].turn < p.kept[first].turn { first = i } }
+        let turn = p.kept[first].turn
+        all -= p.kept[first].got.bytes
+        out.free.push(p.kept[first].got.picture)
+        p.kept.retain { k => k.turn != turn }
+    }
+}
+
+/// The phone needs memory. What is on the screen stays there, because the views hold it themselves.
+pub fn Pics.empty(mut p: Pics) -> PicDo {
+    let out = PicDo {}
+    p.trim(0, mut out)
+    out
+}
+
+/// How many bytes are kept in memory now.
+pub fn Pics.bytes(p: Pics) -> u64 {
+    let all: u64 = 0
+    for k in p.kept { all += k.got.bytes }
+    all
+}
+
+/// Whether it is time to look for files that are too old or too many: once for each start of the app, and after many new ones.
+pub fn Pics.look(mut p: Pics, wrote: u64) -> bool {
+    p.wrote += wrote
+    if p.looked && p.wrote < PIC_LOOK { return false }
+    p.looked = true
+    p.wrote = 0
+    true
+}
+
+/// Six screens full of dots, but at least 24 MB and at most 96.
+pub fn pic_room(w: f32, h: f32, scale: f32) -> u64 {
+    let screen = w.to_f64() * h.to_f64() * scale.to_f64() * scale.to_f64() * 4.0
+    std.num.clamp(screen * 6.0, 24_000_000.0, 96_000_000.0).to_u64()
+}
+
+/// Whether a file that is too old is better than nothing: when the server cannot be reached, breaks off or has a fault of its own, and not
+/// when it says that the picture is gone. `came`: it sent something.
+pub fn pic_may_be_old(status: u64, came: bool) -> bool { status == 0 || status >= 500 || status == 200 && !came }
+
+/// How long such a one is shown before the server is asked again.
+pub const PIC_AGAIN: u64 = 60
+
+// The files. The time of a file is the moment until which it is good.
+
+/// A name that every disk takes. It is long, so that no two addresses share one: a picture would be shown in a wrong place.
+pub fn pic_file(address: str) -> str {
+    // 128 bits. With Blake3 instead, an Android app was 21 KB larger.
+    let digits = "0123456789abcdef"
+    let out = std.bytes.Bytes.new()
+    for part in [std.hash.xxh64(address, 0), std.hash.xxh64(address, 0x9E37_79B9_7F4A_7C15)] {
+        for i in 0u32..16u32 { out.push_byte(digits.byte(part >> (60 - i * 4) & 15)) }
+    }
+    out.into_str_lossy()
+}
+
+/// Until when a picture is good by the server's `Cache-Control`, in seconds since 1970. 0 when it must not be kept at all.
+pub fn pic_until(control: str, now: u64) -> u64 {
+    let long = PIC_DAY
+    let ask = false
+    let i: u64 = 0
+    while i < control.len() {
+        let from = i
+        while i < control.len() && control.byte(i) != ',' { i += 1 }
+        let word = pic_word(control, from, i)
+        i += 1
+        if word == "no-store" { return 0 }
+        if word == "no-cache" { ask = true }
+        if word.starts_with("max-age=") { long = pic_number(word, 8) }
+    }
+    if ask { now } else { now + std.num.min(long, PIC_LONGEST) }
+}
+
+/// Small letters, without spaces and quotes.
+priv fn pic_word(s: str, from: u64, to: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in from..to {
+        let c = s.byte(i)
+        if c <= 32 || c == '"' { continue }
+        out.push_byte(if c >= 'A' && c <= 'Z' { c + 32 } else { c })
+    }
+    out.into_str_lossy()
+}
+
+priv fn pic_number(s: str, from: u64) -> u64 {
+    let n: u64 = 0
+    for i in from..s.len() {
+        let c = s.byte(i)
+        if c < '0' || c > '9' { break }
+        n = std.num.min(n * 10 + (c - '0').to_u64(), 1_000_000_000)
+    }
+    n
+}
+
+@derive(Copy)
+pub struct PicFile { pub bytes: u64, pub until: u64 }
+
+/// Which files go: those that nobody asked the server about for a month, and when all are more than `room`, those that end first, until a
+/// quarter is free again.
+pub fn pic_sweep(files: Vec<PicFile>, room: u64, now: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let gone = Vec.filled<bool>(files.len(), false)
+    let all: u64 = 0
+    for i in 0..files.len() {
+        if files[i].until + PIC_LONGEST < now {
+            gone[i] = true
+            out.push(i)
+        } else { all += files[i].bytes }
+    }
+    if all <= room { return out }
+    while all > room / 4 * 3 {
+        let first = files.len()
+        for i in 0..files.len() { if !gone[i] && (first == files.len() || files[i].until < files[first].until) { first = i } }
+        if first == files.len() { break }
+        gone[first] = true
+        out.push(first)
+        all -= files[first].bytes
+    }
+    out
+}

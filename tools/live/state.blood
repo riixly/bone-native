@@ -79,4 +79,5 @@ pub fn live_sound(to: u64, from: u64) needs { std.Unsafe } {
     if to == 0 || from == 0 { return }
     for i in 0u64..KNOBS { std.ffi.MutPtr.from_raw<u32>(to + i * 4).write(std.ffi.MutPtr.from_raw<u32>(from + i * 4).read()) }
     for at in [AT_ORDER, AT_SEEN, AT_LEFT, AT_ENDED] { std.ffi.MutPtr.from_raw<u64>(to + at).write(std.ffi.MutPtr.from_raw<u64>(from + at).read()) }
+    let _ = Sounder { shared: to }.wish()
 }

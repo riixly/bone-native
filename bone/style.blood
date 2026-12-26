@@ -81,6 +81,10 @@ pub struct Style {
     pub padding_right: f32 = UNSET
     pub padding_bottom: f32 = UNSET
     pub padding_left: f32 = UNSET
+    /// Where a line begins and where it ends: left and right, or the other way around in a page that runs from the right. See `View.rtl`.
+    /// They win over `padding_left` and the like.
+    pub padding_start: f32 = UNSET
+    pub padding_end: f32 = UNSET
     pub margin: f32 = UNSET
     pub margin_x: f32 = UNSET
     pub margin_y: f32 = UNSET
@@ -88,6 +92,8 @@ pub struct Style {
     pub margin_right: f32 = UNSET
     pub margin_bottom: f32 = UNSET
     pub margin_left: f32 = UNSET
+    pub margin_start: f32 = UNSET
+    pub margin_end: f32 = UNSET
     pub top: f32 = UNSET
     pub right: f32 = UNSET
     pub bottom: f32 = UNSET

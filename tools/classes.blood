@@ -6,11 +6,11 @@
 ///
 ///     public final class Bone implements InvocationHandler {   // with java.lang.reflect.Proxy any listener that Android knows
 ///         public static long app;                              // the app's memory, for as long as its process lives
-///         public long id;
+///         public long[] id;
 ///         public native Object invoke(Object proxy, Method method, Object[] args);
 ///     }
 ///     public final class Role extends View.AccessibilityDelegate {
-///         public long id;
+///         public long[] id;
 ///         public native void onInitializeAccessibilityNodeInfo(View view, AccessibilityNodeInfo info);
 ///     }
 ///     public final class Night extends Service {               // while it runs in front, Android lets the sound play
@@ -19,13 +19,13 @@
 ///         public native int onStartCommand(Intent intent, int flags, int id);
 ///     }
 ///     public final class Keys extends MediaSession.Callback {  // the lock screen, the notification, the headset
-///         public long id;
+///         public long[] id;
 ///         public native void onPlay();
 ///         public native void onPause();
 ///         public native void onStop();
 ///     }
 ///     public final class News extends BroadcastReceiver {      // headphones pulled out, the alarm rings
-///         public long id;
+///         public long[] id;
 ///         public native void onReceive(Context context, Intent intent);
 ///     }
 ///     public final class Main extends NativeActivity {        // the page: it hears what other pages answer
@@ -60,7 +60,8 @@ struct Field { name: str, kind: str }
 
 struct Class { name: str, above: str, promise: str = "", still: Vec<Field> = [], own: Vec<Field> = [], methods: Vec<Method> }
 
-fn number() -> Vec<Field> { [Field { name: "id", kind: "J" }] }
+/// What an object stands for: see `Droid.ear`.
+fn number() -> Vec<Field> { [Field { name: "id", kind: "[J" }] }
 
 /// `super()`
 fn begin(above: str) -> Method { Method { name: "<init>", gives: "V", code: "direct p0 : $above.<init>() void\nreturn" } }

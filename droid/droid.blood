@@ -6,6 +6,7 @@ extern service Calls {
     @c_symbol("bone_describe") fn describe() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
     @c_symbol("bone_droid_resume") fn resume() -> std.ffi.CFn<fn(u64) -> ()>;
     @c_symbol("bone_droid_config") fn config() -> std.ffi.CFn<fn(u64) -> ()>;
+    @c_symbol("bone_droid_keep") fn kept() -> std.ffi.CFn<fn(u64, u64) -> u64>;
     @c_symbol("bone_droid_sound") fn sound() -> std.ffi.CFn<fn(u64, u64, u64, i32) -> i32>;
     @c_symbol("bone_droid_broken") fn broken() -> std.ffi.CFn<fn(u64, u64, i32) -> ()>;
     @c_symbol("bone_droid_night") fn night() -> std.ffi.CFn<fn(u64, u64, u64, i32, i32) -> i32>;
@@ -22,8 +23,8 @@ struct Maker { sound: app.Sound }
 
 struct App { host: bone.DroidHost<app.State, app.Msg> }
 
-/// A page of the app opens. `ANativeActivity_onCreate` in door.blood calls it.
-fn begin_page(activity: u64) needs { bone.Vm, Calls, std.Unsafe } {
+/// A page of the app opens. `ANativeActivity_onCreate` in door.blood calls it. `saved` is what Android kept of this page, `size` bytes.
+fn begin_page(activity: u64, saved: u64 = 0, size: u64 = 0) needs { bone.Vm, Calls, std.Unsafe } {
     let env = std.ffi.MutPtr.from_raw<u64>(activity + 16).read()
     let d = bone.Droid { env, at: bone.Vm.room(bone.D_WORDS, 8) }
     let page = d.hold(std.ffi.MutPtr.from_raw<u64>(activity + 24).read())
@@ -37,6 +38,12 @@ fn begin_page(activity: u64) needs { bone.Vm, Calls, std.Unsafe } {
         d.set(bone.D_ACTIVITY, page)
     } else if !begin(d, std.ffi.MutPtr.from_raw<u32>(activity + 48).read().to_u64()) {
         return
+    } else if bone.HAS_KEEP && size > 0 {
+        // Only a new process needs it: the old one still has its state.
+        if std.hot.try_box_take<App>(d.get(bone.D_APP)) is .Some(it) {
+            it.host.keep_take(saved, size)
+            std.hot.box_put<App>(d.get(bone.D_APP), move it)
+        }
     }
     wire(d, activity)
     d.open()
@@ -55,6 +62,7 @@ fn wire(d: bone.Droid, activity: u64) needs { Calls, std.Unsafe } {
     let calls = std.ffi.MutPtr.from_raw<u64>(activity).read()
     std.ffi.MutPtr.from_raw<u64>(calls + 8).write(Calls.resume().raw())
     std.ffi.MutPtr.from_raw<u64>(calls + 112).write(Calls.config().raw())
+    if bone.HAS_KEEP { std.ffi.MutPtr.from_raw<u64>(calls + 16).write(Calls.kept().raw()) }
 }
 
 /// The first activity of this process.
@@ -114,6 +122,28 @@ pub fn on_resume(activity: u64) { provide { std.Unsafe } { provide { bone.Vm } {
 @c_fn("bone_droid_config")
 pub fn on_config(activity: u64) { provide { std.Unsafe } { provide { bone.Vm } { soon(activity, bone.AT_LAYOUT) } } }
 
+/// Android may end the app soon and asks what to keep for the next time. The answer is memory, and its length goes to where `size` says.
+@c_fn("bone_droid_keep")
+pub fn on_keep(activity: u64, size: u64) -> u64 {
+    provide { std.Unsafe } { provide { bone.Vm } {
+        std.ffi.MutPtr.from_raw<u64>(size).write(0)
+        if bone.HAS_KEEP { keep(activity, size) } else { 0 }
+    } }
+}
+
+fn keep(activity: u64, size: u64) -> u64 needs { bone.Vm, std.Unsafe } {
+    let d = bone.Droid { env: std.ffi.MutPtr.from_raw<u64>(activity + 16).read(), at: std.ffi.MutPtr.from_raw<u64>(activity + 56).read() }
+    if live_newer(d) { return 0 }
+    let out: u64 = 0
+    d.frame()
+    if std.hot.try_box_take<App>(d.get(bone.D_APP)) is .Some(it) {
+        out = it.host.keep_give(size, app.draw, app.on)
+        std.hot.box_put<App>(d.get(bone.D_APP), move it)
+    }
+    d.end_frame()
+    out
+}
+
 /// The service has started. 2: when Android ends the app, it need not start the service again without it.
 @c_fn("bone_droid_night")
 pub fn on_night(env: u64, this: u64, intent: u64, flags: i32, id: i32) -> i32 {
@@ -170,7 +200,6 @@ pub fn heard(env: u64, this: u64, proxy: u64, method: u64, args: u64) -> u64 {
         // On a thread of its own: it must not touch the app.
         if e.kind == bone.AT_WORK {
             d.work(e.what)
-            e.done()
             return 0
         }
         // Answers that must be known before the app hears the news, which may change them.
@@ -188,19 +217,12 @@ pub fn heard(env: u64, this: u64, proxy: u64, method: u64, args: u64) -> u64 {
             }
             return 0
         }
-        if live_heard(d, e.kind, args) {
-            if name == "run" { e.done() }
-            return 0
-        }
-        if d.more_work(e.kind, e.what, args) {
-            if name == "run" { e.done() }
-            return 0
-        }
+        if live_heard(d, e.kind, args) { return 0 }
+        if d.more_work(e.kind, e.what, args) { return 0 }
         let given = if e.kind >= 100 { d.more_answer(e.kind, name, args) } else { 0 }
         if name != "onStartTrackingTouch" && name != "onStopTrackingTouch" && name != "beforeTextChanged" && name != "onTextChanged" {
             tell(d, e.kind, e.what, args)
         }
-        if name == "run" || name == "doFrame" { e.done() }
         if name == "onApplyWindowInsets" { return d.item(args, 1) }
         if name == "onKey" { return d.box_bool(back) }
         // While the page is pulled it does not scroll. It still hears that the finger left.
@@ -224,7 +246,6 @@ pub fn on_sound(stream: u64, shared: u64, out: u64, frames: i32) -> i32 {
         }
         std.hot.box_put<Maker>(box, move m)
         // 1 stops the stream: after the end of the timer the phone may sleep, even if nobody looks.
-        let s = bone.Sounder { shared }
-        if s.over() { 1 } else { 0 }
+        if bone.sound_played(shared) { 1 } else { 0 }
     }
 }

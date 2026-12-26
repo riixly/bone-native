@@ -1,0 +1,19 @@
+/// `View.keep_state` on the iPhone: the text lies in the app's settings, beside what `Cmds.save` writes.
+namespace bone
+
+/// The app leaves the screen. From now on iOS may end it without a word.
+pub fn Host.keep_give<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut h: Host<S, Msg>, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) needs { Kit } {
+    let text = h.app.keep_text(draw, on)
+    if text.len() > KEEP_MOST { text = "" }
+    Kit.save(Kit.defaults(Kit.class(c"NSUserDefaults")), words(text), words("bone.kept"))
+}
+
+/// Before the first drawing.
+pub fn keep_begin(mut w: Wire) needs { Kit } {
+    let saved = Kit.load(Kit.defaults(Kit.class(c"NSUserDefaults")), words("bone.kept"))
+    if saved == 0 { return }
+    let text = Kit.utf8(Obj { raw: saved }) ?? ""
+    if text.len() > 0 { keep_news(mut w, text) }
+}

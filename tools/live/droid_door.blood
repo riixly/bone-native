@@ -30,6 +30,12 @@ pub fn start(activity: u64, saved: u64, size: u64) {
     } }
 }
 
+/// True when newer code than this runs the app. Then this must not touch it.
+fn live_newer(d: bone.Droid) -> bool needs { std.Unsafe } {
+    let desk = d.get(bone.D_LIVE)
+    desk != 0 && bone.live_word(desk, bone.L_COUNT) != 0
+}
+
 /// Android always comes in through the first library. When newer code runs the app, that has to fill the new page.
 fn live_again(d: bone.Droid) -> bool needs { bone.Vm, std.Unsafe } {
     let desk = d.get(bone.D_LIVE)

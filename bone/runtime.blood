@@ -172,6 +172,9 @@ pub fn Runtime.step<S: std.Storable, Msg: std.Clone + std.Storable>(
         } else if kind == EV_NEWS {
             let text = src.str(input)
             r.ask_view(Probe { kind: P_NEWS, text: move text }, draw, on)
+        } else if HAS_KEEP && kind == EV_KEPT {
+            let text = src.str(input)
+            r.ask_view(Probe { kind: P_KEPT, text: move text }, draw, on)
         } else {
             break
         }
@@ -237,6 +240,7 @@ pub fn Runtime.dispatch<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: R
                     let token = r.set_timer(ms)
                     r.timers.push(Timer<Msg> { token, msg: move msg })
                 }
+                .Cancel { id } => r.net_cancel(id)
                 other => r.pending.push(move other)
             }
         }
@@ -823,6 +827,7 @@ priv fn Runtime.render<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Ru
     r.spare.start(r.env)
     draw(r.state, mut r.spare)
     r.spare.finish()
+    if HAS_RTL { r.spare.rtl_settle() }
     r.spare.scale_letters()
     r.spare.rest_tabs()
     r.listen_new(r.spare.needs)

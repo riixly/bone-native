@@ -1,0 +1,180 @@
+/// How Android carries a request: `net_fetch` does all of it on the thread that calls, with HttpURLConnection. That is the transport; what is
+/// made of the bytes is in `droidwork.blood`. The rest here gives each request a thread. The threads are Java's own pool: one that has
+/// nothing to do takes the next request, and after a minute without any it ends.
+namespace bone
+
+/// The time of a request is over.
+pub const AT_NET_LATE: u32 = 600
+/// On a thread of the pool: ends a connection. The main thread may not, because that can wait for the server.
+priv const AT_NET_END: u32 = 690
+
+priv const NET_POOL: Java = Java { at: 2140, on: c"java/util/concurrent/Executors", name: c"newCachedThreadPool", sig: c"()Ljava/util/concurrent/ExecutorService;" }
+priv const NET_POOL_DO: Java = Java { at: 2141, on: c"java/util/concurrent/Executor", name: c"execute", sig: c"(Ljava/lang/Runnable;)V" }
+priv const NET_NEW_STOP: Java = Java { at: 2142, on: c"java/util/concurrent/atomic/AtomicReference", name: c"<init>", sig: c"()V" }
+pub const NET_STOP_FIRST: Java = Java { at: 2143, on: c"java/util/concurrent/atomic/AtomicReference", name: c"compareAndSet", sig: c"(Ljava/lang/Object;Ljava/lang/Object;)Z" }
+pub const NET_STOP_SWAP: Java = Java { at: 2144, on: c"java/util/concurrent/atomic/AtomicReference", name: c"getAndSet", sig: c"(Ljava/lang/Object;)Ljava/lang/Object;" }
+priv const NET_END: Java = Java { at: 2145, on: c"java/net/HttpURLConnection", name: c"disconnect", sig: c"()V" }
+priv const NET_HEAD: Java = Java { at: 2146, on: c"java/net/URLConnection", name: c"getHeaderField", sig: c"(Ljava/lang/String;)Ljava/lang/String;" }
+priv const NET_NEW_PILE: Java = Java { at: 2147, on: c"java/io/ByteArrayOutputStream", name: c"<init>", sig: c"()V" }
+priv const NET_PILE_ADD: Java = Java { at: 2148, on: c"java/io/ByteArrayOutputStream", name: c"write", sig: c"([BII)V" }
+priv const NET_PILE_ALL: Java = Java { at: 2149, on: c"java/io/ByteArrayOutputStream", name: c"toByteArray", sig: c"()[B" }
+pub const NET_READ: Java = Java { at: 2150, on: c"java/io/InputStream", name: c"read", sig: c"([B)I" }
+priv const NET_IN_END: Java = Java { at: 2151, on: c"java/io/InputStream", name: c"close", sig: c"()V" }
+
+/// Milliseconds until there must be a connection, and without a sign after that, when the app does not say.
+priv const NET_CONNECT: f64 = 15000.0
+priv const NET_QUIET: f64 = 30.0
+priv const NET_PIECE: u64 = 16384
+
+/// Asks and waits for the whole answer, so never on the main thread. `stop` is from `net_stopper`, or 0 when nobody will stop it.
+pub fn Droid.net_fetch(d: Droid, ask: NetAsk, stop: u64) -> NetAnswer needs { Vm, std.Unsafe } {
+    if net_host(ask.url) == "" { return NetAnswer { why: "address" } }
+    let fault: u64 = 0
+    let link = d.obj(d.make(NEW_URL, [d.words(ask.url)]), URL_OPEN, [0])
+    if link == 0 { return NetAnswer { why: "address" } }
+    // From here on `net_stop` ends the connection. When it came first, there is nothing to do.
+    if stop != 0 && !d.yes(stop, NET_STOP_FIRST, [0, link]) { return NetAnswer { why: "broken" } }
+    let quiet = std.num.min(ask.silence(NET_QUIET), 86400.0) * 1000.0
+    d.run(link, HTTP_WAIT, [ji(std.num.max(std.num.min(quiet, NET_CONNECT), 1.0).to_i32())])
+    d.run(link, HTTP_READ_WAIT, [ji(std.num.max(quiet, 1.0).to_i32())])
+    d.run(link, HTTP_METHOD, [d.words(ask.method)])
+    for h in ask.headers { d.run(link, HTTP_HEADER, [d.words(h.0), d.words(h.1)]) }
+    // Android has nothing to end before it begins to connect, so look once more.
+    if stop != 0 && !d.yes(stop, NET_STOP_FIRST, [link, link]) { return NetAnswer { why: "broken" } }
+    if ask.has_body {
+        d.run(link, HTTP_OUT, [1])
+        let out = d.attempt(link, HTTP_BODY, JAVA_OBJECT, [0], mut fault)
+        if fault == 0 { let _ = d.attempt(out, OUT_WRITE, JAVA_NOTHING, [d.obj(d.words(ask.body), TEXT_BYTES, [0])], mut fault) }
+        if fault == 0 { let _ = d.attempt(out, OUT_CLOSE, JAVA_NOTHING, [0], mut fault) }
+        if fault != 0 { return d.net_failed(link, fault) }
+    }
+    let status = d.attempt(link, HTTP_STATUS, JAVA_INT, [0], mut fault) & 0xFFFF_FFFF
+    if fault != 0 { return d.net_failed(link, fault) }
+    if status == 0 || status > 999 { return NetAnswer { why: "broken" } }
+    let from = if status >= 400 { d.obj(link, HTTP_ERR, [0]) } else { d.attempt(link, HTTP_IN, JAVA_OBJECT, [0], mut fault) }
+    if fault != 0 { return d.net_failed(link, fault) }
+    if from == 0 { return NetAnswer { status, from: link } }
+    let bytes = d.net_read_all(from, mut fault)
+    d.run(from, NET_IN_END, [0])
+    if fault != 0 { return d.net_failed(link, fault) }
+    let a = NetAnswer { status, bytes, from: link }
+    // Not every Java minds when less comes than the server said. What was packed for the way has another length.
+    let long = list_numbers(d.net_header(a, "Content-Length"))
+    if long.len() == 1 && d.count_bytes(bytes).to_f64() < long[0] && ask.method != "HEAD" && d.net_header(a, "Content-Encoding") == "" { return NetAnswer { why: "broken" } }
+    a
+}
+
+priv fn Droid.net_failed(d: Droid, link: u64, fault: u64) -> NetAnswer needs { Vm, std.Unsafe } {
+    d.run(link, NET_END, [0])
+    NetAnswer { why: net_why_fault(d.str(fault)) }
+}
+
+/// All bytes of a stream.
+priv fn Droid.net_read_all(d: Droid, from: u64, mut fault: u64) -> u64 needs { Vm, std.Unsafe } {
+    let pile = d.make(NET_NEW_PILE, [0])
+    let piece = d.new_bytes(NET_PIECE)
+    if pile == 0 || piece == 0 { return 0 }
+    loop {
+        let n = d.attempt(from, NET_READ, JAVA_INT, [piece], mut fault) & 0xFFFF_FFFF
+        if fault != 0 { return 0 }
+        // Minus one is the end.
+        if n > NET_PIECE { break }
+        let _ = d.attempt(pile, NET_PILE_ADD, JAVA_NOTHING, [piece, 0, n], mut fault)
+        if fault != 0 { return 0 }
+    }
+    d.attempt(pile, NET_PILE_ALL, JAVA_OBJECT, [0], mut fault)
+}
+
+/// A header of the answer, or "".
+pub fn Droid.net_header(d: Droid, a: NetAnswer, name: str) -> str needs { Vm, std.Unsafe } { d.str(d.obj(a.from, NET_HEAD, [d.words(name)])) }
+
+/// With this one thread can stop what another one fetches. It holds the connection, once there is one, and itself, once it was used.
+pub fn Droid.net_stopper(d: Droid) -> u64 needs { Vm, std.Unsafe } { d.hold(d.make(NET_NEW_STOP, [0])) }
+
+pub fn Droid.net_stop(d: Droid, stop: u64) needs { Vm, std.Unsafe } {
+    let link = d.obj(stop, NET_STOP_SWAP, [stop])
+    if link != 0 && !d.same(link, stop) { d.net_do(AT_NET_END, d.hold(link)) }
+}
+
+/// Does a piece of work on a thread of the pool. It comes back as `kind`, which must be one for a thread: `AT_WORK`, or 90 to 99 of a part.
+pub fn Droid.net_do(d: Droid, kind: u32, about: u64) needs { Vm, std.Unsafe } {
+    if d.get(D_POOL) == 0 { d.set(D_POOL, d.hold(d.still(NET_POOL, [0]))) }
+    d.net_do_on(d.get(D_POOL), kind, about)
+}
+
+/// The same in a pool of its own.
+pub fn Droid.net_do_on(d: Droid, pool: u64, kind: u32, about: u64) needs { Vm, std.Unsafe } { d.run(pool, NET_POOL_DO, [d.listener(c"java/lang/Runnable", kind, about)]) }
+
+/// On a thread of the pool.
+pub fn Droid.net_work(d: Droid, kind: u32, about: u64) needs { Vm, std.Unsafe } {
+    if !HAS_NET || kind != AT_NET_END { return }
+    d.run(about, NET_END, [0])
+    d.let_go(about)
+}
+
+/// The request of the `Job` at this address begins, or waits until others are done.
+pub fn DroidHost.net_begin<S, Msg>(mut h: DroidHost<S, Msg>, at: u64, token: u32, ask: NetAsk) needs { Vm, std.Unsafe } {
+    let serial = h.net.add(at, token, net_host(ask.url))
+    h.d.later(AT_NET_LATE, serial, (std.num.min(ask.whole(), 86400.0) * 1000.0).to_i64())
+    h.net_go_on()
+}
+
+priv fn DroidHost.net_go_on<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    while h.net.next() is .Some(i) {
+        h.net.runs[i].going = true
+        h.net.runs[i].counts = true
+        h.net.runs[i].hold = h.d.net_stopper()
+        // Its thread finds it there, before the result takes that place.
+        let j = job_at(h.net.runs[i].at)
+        j.result = h.net.runs[i].hold
+        std.ffi.MutPtr.from_raw<Job>(h.net.runs[i].at).write(j)
+        h.d.net_do(AT_WORK, h.net.runs[i].at)
+    }
+}
+
+/// The app does not want the answer of this call any more.
+pub fn DroidHost.net_cancel<S, Msg>(mut h: DroidHost<S, Msg>, token: u32) needs { Vm, std.Unsafe } {
+    if !HAS_NET { return }
+    if h.net.by_token(token) is .Some(i) { h.net_drop(i) }
+}
+
+/// One that is on its way keeps its place until its thread is back.
+priv fn DroidHost.net_drop<S, Msg>(mut h: DroidHost<S, Msg>, i: u64) needs { Vm, std.Unsafe } {
+    let r = h.net.runs[i]
+    if r.going {
+        h.net.runs[i].gone = true
+        h.d.net_stop(r.hold)
+    } else if r.token == 0 {
+        // Whoever wants a picture always hears the end, here without one.
+        h.net.runs[i].gone = true
+        h.d.later(AT_DONE, r.at, 0)
+    } else {
+        let _ = h.net.finish(r.at)
+        h.d.end_job(r.at)
+    }
+}
+
+/// The time of a request is over. True when the app must hear of it.
+pub fn DroidHost.net_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, about: u64) -> bool needs { Vm, std.Unsafe } {
+    if !HAS_NET || what != AT_NET_LATE { return false }
+    let .Some(i) = h.net.by_serial(about) else { return false }
+    let r = h.net.runs[i]
+    // Its thread may hang where nothing can stop it, such as in the search for the server's name. The others need not wait for that.
+    h.net.runs[i].counts = false
+    if !r.gone {
+        h.net_drop(i)
+        if r.token != 0 { say_reply(mut w, r.token, false, 0, "timeout") }
+    }
+    h.net_go_on()
+    !r.gone && r.token != 0
+}
+
+/// Its answer is here, and the next one may begin. False when nobody waits for it any more. A picture is always waited for, also one whose
+/// time was over: it has no result then. Work of other parts comes this way too, and is always wanted.
+pub fn DroidHost.net_ended<S, Msg>(mut h: DroidHost<S, Msg>, at: u64) -> bool needs { Vm, std.Unsafe } {
+    if !HAS_NET { return true }
+    let .Some(r) = h.net.finish(at) else { return true }
+    h.d.let_go(r.hold)
+    h.net_go_on()
+    !r.gone || r.token == 0
+}

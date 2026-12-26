@@ -172,6 +172,8 @@ pub fn View.spinner<Msg>(mut v: View<Msg>, key: str, color: Color) {
 @derive(Copy, Eq)
 pub enum Fit { Cover, Contain, Stretch, Center }
 
+/// A picture of the app, such as `asset:home.png`, or one from an address. That one loads as soon as the view has a size, is decoded for this size, and
+/// stays in memory and on the disk for a while, as the server's `Cache-Control` allows.
 pub fn View.image<Msg>(mut v: View<Msg>, key: str, url: str, fit: Fit, s: Style) {
     let overflow: Overflow = .Hidden
     let i = v.leaf(key, V_IMAGE, Style { overflow, ..s })
@@ -253,6 +255,7 @@ pub fn View.above_home<Msg>(v: View<Msg>, s: Style) -> Style {
 
 pub fn View.open_scroll<Msg>(mut v: View<Msg>, key: str, s: Style, o: ScrollOptions, across: bool) -> u32 {
     let android = v.env.platform is .Android
+    let s = v.rtl_here(s)
     let dir: Dir = if across { .Row } else { .Column }
     let under = !across && v.starts_page()
     if under { v.slides = true }
@@ -338,6 +341,7 @@ pub fn View.refresh<Msg>(mut v: View<Msg>, key: str, busy: bool, tint: Color, mo
 
 pub fn View.open_content<Msg>(mut v: View<Msg>, s: Style, across: bool) -> u32 {
     let android = v.env.platform is .Android
+    let s = v.rtl_here(s)
     let dir: Dir = if across { .Row } else { .Column }
     let i = v.wrap("~content", if across && android { V_HSCROLL_CONTENT_ANDROID } else { V_VIEW }, s.content_part(dir))
     v.set_bool(i, K_COLLAPSABLE, false)
@@ -369,7 +373,7 @@ pub fn View.strip<Msg>(mut v: View<Msg>, key: str, s: Style, o: ScrollOptions, b
 
 pub fn View.list<Msg>(mut v: View<Msg>, key: str, count: u64, row: f32, s: Style, body: |mut View<Msg>, u64| -> ()) {
     let id = v.id(key)
-    let s = v.above_home(s)
+    let s = v.above_home(v.rtl_here(s))
     let i = v.open_scroll(key, s, ScrollOptions {}, false)
     v.tree.nodes[i.to_u64()].flags |= F_LIST
     defer v.close()

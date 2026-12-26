@@ -9,22 +9,10 @@ It copies examples/hello, gives it your name, and starts tools/live.py: from the
 """
 import argparse, os, pathlib, plistlib, re, shutil, subprocess, sys
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import doctor
 
-
-def missing():
-    """What this computer lacks to show an app, by phone, in plain words."""
-    say = {"iPhone": [], "Android": []}
-    if sys.platform != "darwin":
-        say["iPhone"].append("a Mac with Xcode")
-    elif subprocess.run(["xcrun", "--find", "simctl"], capture_output=True).returncode:
-        say["iPhone"].append("Xcode, opened once")
-    for name, what in (("ANDROID_HOME", "the Android SDK"), ("ANDROID_NDK_HOME", "the Android NDK")):
-        if not os.path.isdir(os.environ.get(name, "")):
-            say["Android"].append(f"{what}, with {name} set to its folder")
-    if not shutil.which("keytool"):
-        say["Android"].append("a Java runtime with keytool")
-    return say
+ROOT = doctor.ROOT
 
 
 def main():
@@ -60,7 +48,7 @@ def main():
     (app / "Info.plist").write_bytes(plistlib.dumps(info, sort_keys=False))
     print(f"{info['CFBundleName']} is in {app}. Your code is app.blood.")
 
-    lacks = missing()
+    lacks = doctor.missing()
     if not shutil.which(os.environ.get("BLOOD", "blood").split()[0]):
         sys.exit("To run it you need Blood 0.0.24: bash tools/get-blood.sh, or https://github.com/anomalyco/blood/releases/tag/v0.0.24")
     if all(lacks.values()):
@@ -72,7 +60,7 @@ def main():
     if said.no_run:
         print(f"To see it: python {os.path.relpath(live[1])} {said.folder}")
         return
-    sys.exit(subprocess.run(live).returncode)
+    sys.exit(subprocess.run(live, env=doctor.settings()).returncode)
 
 
 if __name__ == "__main__":

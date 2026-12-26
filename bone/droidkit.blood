@@ -184,6 +184,8 @@ pub const NEW_SCANNER: Java = Java { at: 197, on: c"java/util/Scanner", name: c"
 pub const SCAN_BY: Java = Java { at: 198, on: c"java/util/Scanner", name: c"useDelimiter", sig: c"(Ljava/lang/String;)Ljava/util/Scanner;" }
 pub const SCAN_MORE: Java = Java { at: 199, on: c"java/util/Scanner", name: c"hasNext", sig: c"()Z" }
 pub const SCAN_NEXT: Java = Java { at: 200, on: c"java/util/Scanner", name: c"next", sig: c"()Ljava/lang/String;" }
+/// Of the phone's language: 0 from the left, 1 from the right.
+pub const RTL_PHONE: Java = Java { at: 2250, on: c"android/content/res/Configuration", name: c"getLayoutDirection", sig: c"()I" }
 pub const PAD_L: Java = Java { at: 201, on: c"android/view/View", name: c"getPaddingLeft", sig: c"()I" }
 pub const PAD_T: Java = Java { at: 202, on: c"android/view/View", name: c"getPaddingTop", sig: c"()I" }
 pub const PAD_R: Java = Java { at: 203, on: c"android/view/View", name: c"getPaddingRight", sig: c"()I" }

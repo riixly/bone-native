@@ -1,0 +1,83 @@
+/// An app that opens where it was, after the phone ended it out of sight. The app gives a function that turns its state into a text, and one
+/// that reads such a text. bone asks for the text when the app leaves the screen, and hands it back before the first page is drawn.
+namespace bone
+
+/// The text of an earlier run, before the first drawing.
+pub const EV_KEPT: u32 = 40
+/// The app is asked for its text, and whether it can read one.
+pub const P_KEEP: u32 = 40
+pub const P_KEPT: u32 = 41
+
+/// How long the whole text may be, in bytes. Android asks for less than 50 KB, because it keeps the texts of all apps in its own memory, and
+/// far more would end the app.
+pub const KEEP_MOST: u64 = 50_000
+
+/// Call this once, at the beginning of `draw`:
+///
+///     v.keep_state("notes 1", s, to_text, from_text)
+///
+/// `write` turns the state into a text. Later `read` makes a message of that text, such as `.Kept(old)`, and `on` puts the old state in
+/// place. Keep what the person would miss, such as the page, the chosen tab and a half written text; what must never be lost belongs into
+/// `Cmds.save`. When `read` answers `.None`, the app begins anew.
+///
+/// `form` names the form of the text. Change it whenever a newer version of the app writes another one. A text with another form, or one
+/// that is damaged, never reaches `read`, so that sees only whole texts of its own.
+///
+/// On Android the text goes when the person closes the app, as Android wants it. An iPhone keeps it in the app's settings and does not tell
+/// the two apart.
+pub fn View.keep_state<S, Msg>(mut v: View<Msg>, form: str, s: S, write: fn(S) -> str, read: fn(str) -> Option<Msg>) {
+    if v.probe.kind == P_KEEP && v.kept.len() == 0 { v.kept = keep_pack(form, write(s)) }
+    if v.probe.kind == P_KEPT && v.reply is .None {
+        if keep_open(form, v.probe.text) is .Some(text) { v.reply = read(text) }
+    }
+}
+
+/// A line with a sum over all the rest, a line with the form, and the app's own text.
+pub fn keep_pack(form: str, text: str) -> str {
+    let rest = "$form\n$text"
+    "${std.hash.fnv1a(rest)}\n$rest"
+}
+
+/// The app's own text, if all is as it was written.
+pub fn keep_open(form: str, kept: str) -> Option<str> {
+    let at: u64 = 0
+    while at < kept.len() && kept.byte(at) != '\n' { at += 1 }
+    if at >= kept.len() { return .None }
+    let rest = kept[at + 1..kept.len()]
+    if kept[0..at] != "${std.hash.fnv1a(rest)}" || !rest.starts_with("$form\n") { return .None }
+    .Some(rest[form.len() + 1..rest.len()].clone())
+}
+
+/// Asks the app for its text. "" when it has none.
+pub fn Runtime.keep_text<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut r: Runtime<S, Msg>, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) -> str {
+    if !r.started { return "" }
+    r.ask_view(Probe { kind: P_KEEP }, draw, on)
+    std.mem.take(mut r.spare.kept)
+}
+
+pub fn keep_news(mut w: Wire, text: str) {
+    w.word(EV_KEPT)
+    w.str(text)
+}
+
+/// In a test: what the phone would keep now. It fails when that is too long.
+pub fn Test.kept<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>) -> str {
+    let text = t.app.keep_text(t.draw, t.on)
+    assert text.len() <= KEEP_MOST
+    text
+}
+
+/// In a test: the app begins anew and finds the text of an earlier run.
+pub fn Test.open_kept<S: std.Storable, Msg: std.Clone + std.Storable>(
+    move state: S, kept: str, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) -> Test<S, Msg> {
+    let t = Test<S, Msg> { app: Runtime.new<S, Msg>(move state), draw, on, screen: Mirror {} }
+    let w = Wire {}
+    w.word(EV_START)
+    Env {}.write(mut w)
+    keep_news(mut w, kept)
+    t.feed(w)
+    t
+}

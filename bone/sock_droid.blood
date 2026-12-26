@@ -1,0 +1,385 @@
+/// WebSockets on Android, which has none of its own. What is said is in `sock.blood`; here is the way there, over Java's sockets, and the
+/// threads. Each line has two: one reads, on the pool of `net_droid.blood`, and one writes, because the main thread may do neither. They
+/// never touch the app, but post what came to the main thread.
+namespace bone
+
+/// Something came, and a wait is over.
+pub const AT_SOCK_NEWS: u32 = 700
+pub const AT_SOCK_LATE: u32 = 701
+/// On threads: reads a line, writes a frame, closes a socket, and gives everything back.
+priv const AT_SOCK_READ: u32 = 790
+priv const AT_SOCK_WRITE: u32 = 791
+priv const AT_SOCK_SHUT: u32 = 792
+priv const AT_SOCK_FREE: u32 = 793
+
+priv const SOCK_NEW: Java = Java { at: 2154, on: c"java/net/Socket", name: c"<init>", sig: c"()V" }
+priv const SOCK_CONNECT: Java = Java { at: 2155, on: c"java/net/Socket", name: c"connect", sig: c"(Ljava/net/SocketAddress;I)V" }
+priv const SOCK_ADDRESS: Java = Java { at: 2156, on: c"java/net/InetSocketAddress", name: c"<init>", sig: c"(Ljava/lang/String;I)V" }
+priv const SOCK_AT_ONCE: Java = Java { at: 2157, on: c"java/net/Socket", name: c"setTcpNoDelay", sig: c"(Z)V" }
+priv const SOCK_PATIENCE: Java = Java { at: 2158, on: c"java/net/Socket", name: c"setSoTimeout", sig: c"(I)V" }
+priv const SOCK_IN: Java = Java { at: 2159, on: c"java/net/Socket", name: c"getInputStream", sig: c"()Ljava/io/InputStream;" }
+priv const SOCK_OUT: Java = Java { at: 2160, on: c"java/net/Socket", name: c"getOutputStream", sig: c"()Ljava/io/OutputStream;" }
+priv const SOCK_SHUT: Java = Java { at: 2161, on: c"java/net/Socket", name: c"close", sig: c"()V" }
+priv const TLS_MAKER: Java = Java { at: 2162, on: c"javax/net/ssl/SSLSocketFactory", name: c"getDefault", sig: c"()Ljavax/net/SocketFactory;" }
+priv const TLS_AROUND: Java = Java { at: 2163, on: c"javax/net/ssl/SSLSocketFactory", name: c"createSocket", sig: c"(Ljava/net/Socket;Ljava/lang/String;IZ)Ljava/net/Socket;" }
+priv const TLS_RULES: Java = Java { at: 2164, on: c"javax/net/ssl/SSLSocket", name: c"getSSLParameters", sig: c"()Ljavax/net/ssl/SSLParameters;" }
+priv const TLS_SET_RULES: Java = Java { at: 2165, on: c"javax/net/ssl/SSLSocket", name: c"setSSLParameters", sig: c"(Ljavax/net/ssl/SSLParameters;)V" }
+priv const TLS_CHECK: Java = Java { at: 2166, on: c"javax/net/ssl/SSLParameters", name: c"setEndpointIdentificationAlgorithm", sig: c"(Ljava/lang/String;)V" }
+priv const TLS_CHECKS: Java = Java { at: 2167, on: c"javax/net/ssl/SSLParameters", name: c"getEndpointIdentificationAlgorithm", sig: c"()Ljava/lang/String;" }
+priv const TLS_GREET: Java = Java { at: 2168, on: c"javax/net/ssl/SSLSocket", name: c"startHandshake", sig: c"()V" }
+priv const TLS_SESSION: Java = Java { at: 2169, on: c"javax/net/ssl/SSLSocket", name: c"getSession", sig: c"()Ljavax/net/ssl/SSLSession;" }
+priv const TLS_VERIFIER: Java = Java { at: 2170, on: c"javax/net/ssl/HttpsURLConnection", name: c"getDefaultHostnameVerifier", sig: c"()Ljavax/net/ssl/HostnameVerifier;" }
+priv const TLS_VERIFY: Java = Java { at: 2171, on: c"javax/net/ssl/HostnameVerifier", name: c"verify", sig: c"(Ljava/lang/String;Ljavax/net/ssl/SSLSession;)Z" }
+priv const SOCK_POLICY: Java = Java { at: 2172, on: c"android/security/NetworkSecurityPolicy", name: c"getInstance", sig: c"()Landroid/security/NetworkSecurityPolicy;" }
+priv const SOCK_MAY_OPEN: Java = Java { at: 2173, on: c"android/security/NetworkSecurityPolicy", name: c"isCleartextTrafficPermitted", sig: c"(Ljava/lang/String;)Z" }
+priv const SOCK_DICE: Java = Java { at: 2174, on: c"java/security/SecureRandom", name: c"<init>", sig: c"()V" }
+priv const SOCK_THROW: Java = Java { at: 2175, on: c"java/util/Random", name: c"nextBytes", sig: c"([B)V" }
+priv const SOCK_WRITER: Java = Java { at: 2176, on: c"java/util/concurrent/Executors", name: c"newSingleThreadExecutor", sig: c"()Ljava/util/concurrent/ExecutorService;" }
+priv const SOCK_WRITER_END: Java = Java { at: 2177, on: c"java/util/concurrent/ExecutorService", name: c"shutdown", sig: c"()V" }
+priv const SOCK_NEW_GATE: Java = Java { at: 2178, on: c"java/util/concurrent/Semaphore", name: c"<init>", sig: c"(I)V" }
+priv const SOCK_GATE_IN: Java = Java { at: 2179, on: c"java/util/concurrent/Semaphore", name: c"acquire", sig: c"()V" }
+priv const SOCK_GATE_OUT: Java = Java { at: 2180, on: c"java/util/concurrent/Semaphore", name: c"release", sig: c"()V" }
+
+// The way there. All of this is for the thread that reads.
+
+/// An open line. The objects live as long as the frame they were made in.
+pub struct SockWire { pub from: u64 = 0, pub to: u64 = 0, pub dice: u64 = 0, socket: u64 = 0, early: std.bytes.Bytes = std.bytes.Bytes.new() }
+
+priv const SOCK_WAIT: i32 = 15000
+priv const SOCK_PIECE: u64 = 16384
+
+/// Connects and greets. The answer is "" or why there is no line. `stop` is from `net_stopper`: it holds the socket from the beginning.
+pub fn Droid.sock_dial(d: Droid, w: SockWish, stop: u64, mut wire: SockWire) -> str needs { Vm, std.Unsafe } {
+    let p = sock_place(w.url)
+    if p.host == "" { return "address" }
+    // Android keeps only its own ways from talking openly when the app must not, so ask.
+    if !p.secure && d.get(D_SDK) != 0 && !d.yes(d.still(SOCK_POLICY, [0]), SOCK_MAY_OPEN, [d.words(p.host)]) { return "insecure" }
+    let fault: u64 = 0
+    let raw = d.make(SOCK_NEW, [0])
+    if raw == 0 || !d.yes(stop, NET_STOP_FIRST, [0, raw]) { return "broken" }
+    let _ = d.attempt(raw, SOCK_CONNECT, JAVA_NOTHING, [d.make(SOCK_ADDRESS, [d.words(p.host), ji(p.port.to_i32())]), ji(SOCK_WAIT)], mut fault)
+    if fault != 0 { return net_why_fault(d.str(fault)) }
+    d.run(raw, SOCK_AT_ONCE, [1])
+    d.run(raw, SOCK_PATIENCE, [ji(SOCK_WAIT)])
+    wire.socket = raw
+    if p.secure {
+        let why = d.sock_lock(raw, p, mut wire)
+        if why != "" { return why }
+    }
+    wire.from = d.attempt(wire.socket, SOCK_IN, JAVA_OBJECT, [0], mut fault)
+    if fault == 0 { wire.to = d.attempt(wire.socket, SOCK_OUT, JAVA_OBJECT, [0], mut fault) }
+    if fault != 0 { return net_why_fault(d.str(fault)) }
+    wire.dice = d.make(SOCK_DICE, [0])
+    let sixteen = d.sock_throw(wire.dice, 16)
+    if sixteen.len() != 16 { return "broken" }
+    let key = sock_key(sixteen)
+    let _ = d.attempt(wire.to, OUT_WRITE, JAVA_NOTHING, [d.bytes(sock_greeting(p, w, key))], mut fault)
+    if fault != 0 { return net_why_fault(d.str(fault)) }
+    let piece = d.new_bytes(SOCK_PIECE)
+    loop {
+        let more = d.sock_read(wire.from, piece, mut fault)
+        if fault != 0 { return net_why_fault(d.str(fault)) }
+        if more.is_empty() { return "broken" }
+        wire.early.push_bytes(more)
+        let hello = sock_hello(wire.early.view_of(), key, w.protocol)
+        if hello.why != "" { return hello.why }
+        if hello.used == 0 { continue }
+        wire.early.consume(hello.used)
+        d.run(wire.socket, SOCK_PATIENCE, [ji((SOCK_BEAT * 1000.0).to_i32())])
+        return ""
+    }
+}
+
+/// Puts TLS around a socket. The certificate must be one that the phone trusts, and it must be for this host: Java checks only the first
+/// by itself. Whatever goes wrong on the way, there is no line then.
+priv fn Droid.sock_lock(d: Droid, raw: u64, p: SockPlace, mut wire: SockWire) -> str needs { Vm, std.Unsafe } {
+    let fault: u64 = 0
+    let host = d.words(p.host)
+    let s = d.attempt(d.still(TLS_MAKER, [0]), TLS_AROUND, JAVA_OBJECT, [raw, host, ji(p.port.to_i32()), 1], mut fault)
+    if fault != 0 { return net_why_fault(d.str(fault)) }
+    if s == 0 { return "insecure" }
+    let rules = d.obj(s, TLS_RULES, [0])
+    d.run(rules, TLS_CHECK, [d.words("HTTPS")])
+    d.run(s, TLS_SET_RULES, [rules])
+    // Is it really switched on?
+    if d.str(d.obj(d.obj(s, TLS_RULES, [0]), TLS_CHECKS, [0])) != "HTTPS" { return "insecure" }
+    let _ = d.attempt(s, TLS_GREET, JAVA_NOTHING, [0], mut fault)
+    if fault != 0 { return net_why_fault(d.str(fault)) }
+    // Once more, with what Android uses for its own https. On a PC the same call says no to every host.
+    if d.get(D_SDK) != 0 && !d.yes(d.still(TLS_VERIFIER, [0]), TLS_VERIFY, [host, d.obj(s, TLS_SESSION, [0])]) { return "insecure" }
+    wire.socket = s
+    ""
+}
+
+/// What came, or nothing at the end of the line.
+priv fn Droid.sock_read(d: Droid, from: u64, piece: u64, mut fault: u64) -> Vec<u8> needs { Vm, std.Unsafe } {
+    let n = d.attempt(from, NET_READ, JAVA_INT, [piece], mut fault) & 0xFFFF_FFFF
+    if fault != 0 || n > SOCK_PIECE { return [] }
+    d.read_bytes(piece, n)
+}
+
+/// Bytes that nobody can guess.
+priv fn Droid.sock_throw(d: Droid, dice: u64, n: u64) -> Vec<u8> needs { Vm, std.Unsafe } {
+    if dice == 0 { return [] }
+    let a = d.new_bytes(n)
+    d.run(dice, SOCK_THROW, [a])
+    d.read_bytes(a, n)
+}
+
+/// Sends one frame. False when that did not work.
+pub fn Droid.sock_put(d: Droid, to: u64, dice: u64, kind: u8, data: [u8]) -> bool needs { Vm, std.Unsafe } {
+    let mask = d.sock_throw(dice, 4)
+    if mask.len() != 4 { return false }
+    let fault: u64 = 0
+    let _ = d.attempt(to, OUT_WRITE, JAVA_NOTHING, [d.bytes(sock_frame(kind, data, mask).view_of())], mut fault)
+    fault == 0
+}
+
+/// Waits for the next bytes and reads them. `why` is "" while the line holds: "timeout" only says that it was quiet for `SOCK_BEAT`.
+pub fn Droid.sock_next(d: Droid, mut wire: SockWire, piece: u64, mut r: SockReader, mut why: str) -> Vec<SockPiece> needs { Vm, std.Unsafe } {
+    why = ""
+    if !wire.early.is_empty() { return r.feed(std.mem.replace(mut wire.early, std.bytes.Bytes.new()).view_of()) }
+    d.frame()
+    let fault: u64 = 0
+    let data = d.sock_read(wire.from, piece, mut fault)
+    if fault != 0 { why = net_why_fault(d.str(fault)) } else if data.is_empty() { why = "broken" }
+    d.end_frame()
+    if why != "" { return [] }
+    r.feed(data)
+}
+
+pub fn sock_new_piece(d: Droid) -> u64 needs { Vm, std.Unsafe } { d.new_bytes(SOCK_PIECE) }
+
+// What the threads of one line share: words in memory of its own, which is given back after the last of them is done.
+priv const SK_SERIAL: u64 = 0
+priv const SK_STOP: u64 = 1
+priv const SK_WRITER: u64 = 2
+priv const SK_GATE: u64 = 3
+priv const SK_WORDS: u64 = 4
+priv const SK_COUNT: u64 = 5
+/// Set by the reader before anybody writes.
+priv const SK_TO: u64 = 6
+priv const SK_DICE: u64 = 7
+/// Only for the writer: nothing may follow a goodbye.
+priv const SK_SILENT: u64 = 8
+
+/// So many texts may wait for the app. A server that is quicker than that has to wait too.
+priv const SOCK_MANY: i32 = 64
+
+priv fn sk(at: u64, i: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(at + i * 8).read() }
+
+priv fn sk_set(at: u64, i: u64, v: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(at + i * 8).write(v) }
+
+// What the reader tells: the line, what it is, a number, and a held `byte[]` with a text.
+priv const TOLD_OPEN: u64 = 1
+priv const TOLD_TEXT: u64 = 2
+priv const TOLD_CLOSED: u64 = 3
+priv const TOLD_FAILED: u64 = 4
+
+priv fn Droid.sock_tell(d: Droid, s: u64, what: u64, code: u32, text: str) needs { Vm, std.Unsafe } {
+    d.frame()
+    if what == TOLD_TEXT { d.run(sk(s, SK_GATE), SOCK_GATE_IN, [0]) }
+    let note = Vm.room(4, 8)
+    sk_set(note, 0, s)
+    sk_set(note, 1, what)
+    sk_set(note, 2, code.to_u64())
+    sk_set(note, 3, d.hold(d.bytes(text)))
+    d.later(AT_SOCK_NEWS, note, 0)
+    d.end_frame()
+}
+
+/// The writer sends one frame, after all that it was given before.
+priv fn Droid.sock_write(d: Droid, s: u64, kind: u8, data: [u8]) needs { Vm, std.Unsafe } {
+    d.frame()
+    let note = Vm.room(3, 8)
+    sk_set(note, 0, s)
+    sk_set(note, 1, kind.to_u64())
+    sk_set(note, 2, d.hold(d.bytes(data)))
+    d.net_do_on(sk(s, SK_WRITER), AT_SOCK_WRITE, note)
+    d.end_frame()
+}
+
+/// Closes the socket, which ends whatever its threads wait for. Any thread may do this, but the main one must leave it to another.
+priv fn Droid.sock_cut(d: Droid, s: u64, main: bool) needs { Vm, std.Unsafe } {
+    let stop = sk(s, SK_STOP)
+    d.frame()
+    let socket = d.obj(stop, NET_STOP_SWAP, [stop])
+    if socket != 0 && !d.same(socket, stop) { if main { d.net_do(AT_SOCK_SHUT, d.hold(socket)) } else { d.run(socket, SOCK_SHUT, [0]) } }
+    d.end_frame()
+}
+
+/// On a thread.
+pub fn Droid.sock_work(d: Droid, kind: u32, about: u64) needs { Vm, std.Unsafe } {
+    d.frame()
+    if kind == AT_SOCK_READ { d.sock_live(about) }
+    if kind == AT_SOCK_WRITE {
+        let s = sk(about, 0)
+        let data = sk(about, 2)
+        if sk(s, SK_SILENT) == 0 {
+            let frame = sk(about, 1).to_u8()
+            if frame == SOCK_END { sk_set(s, SK_SILENT, 1) }
+            if !d.sock_put(sk(s, SK_TO), sk(s, SK_DICE), frame, d.read_bytes(data, d.count_bytes(data))) { d.sock_cut(s, false) }
+        }
+        d.let_go(data)
+        Vm.give_back(about)
+    }
+    if kind == AT_SOCK_SHUT {
+        d.run(about, SOCK_SHUT, [0])
+        d.let_go(about)
+    }
+    if kind == AT_SOCK_FREE {
+        d.sock_cut(about, false)
+        for i in [SK_STOP, SK_WRITER, SK_GATE, SK_WORDS, SK_TO, SK_DICE] { d.let_go(sk(about, i)) }
+        Vm.give_back(about)
+    }
+    d.end_frame()
+}
+
+/// The whole life of a line, for its reader. The last thing it tells is `TOLD_CLOSED` or `TOLD_FAILED`.
+priv fn Droid.sock_live(d: Droid, s: u64) needs { Vm, std.Unsafe } {
+    let texts: Vec<str> = []
+    for i in 0..sk(s, SK_COUNT) { texts.push(d.str(d.item(sk(s, SK_WORDS), i))) }
+    let wish = sock_wish(texts)
+    let wire = SockWire {}
+    let why = d.sock_dial(wish, sk(s, SK_STOP), mut wire)
+    if why != "" {
+        d.sock_tell(s, TOLD_FAILED, 0, why)
+        return
+    }
+    sk_set(s, SK_TO, d.hold(wire.to))
+    sk_set(s, SK_DICE, d.hold(wire.dice))
+    d.sock_tell(s, TOLD_OPEN, 0, "")
+    let piece = sock_new_piece(d)
+    let r = SockReader { limit: wish.limit }
+    let quiet: u32 = 0
+    loop {
+        let pieces = d.sock_next(mut wire, piece, mut r, mut why)
+        if why == "timeout" && quiet < 2 {
+            quiet += 1
+            d.sock_write(s, SOCK_PING, "")
+            continue
+        }
+        if why != "" {
+            d.sock_tell(s, TOLD_FAILED, 0, why)
+            return
+        }
+        quiet = 0
+        for p in pieces {
+            match p {
+                .Text(t) => d.sock_tell(s, TOLD_TEXT, 0, t)
+                .Ping(same) => d.sock_write(s, SOCK_PONG, same)
+                .Pong => {}
+                .Close(code, reason) => {
+                    if code == 1005 { d.sock_write(s, SOCK_END, "") } else { d.sock_write(s, SOCK_END, sock_goodbye(code).view_of()) }
+                    d.sock_tell(s, TOLD_CLOSED, code, reason)
+                    return
+                }
+                .Broken(code) => {
+                    d.sock_write(s, SOCK_END, sock_goodbye(code).view_of())
+                    d.sock_tell(s, TOLD_FAILED, 0, if code == 1009 { "large" } else { "broken" })
+                    return
+                }
+            }
+        }
+    }
+}
+
+// The main thread.
+
+pub fn DroidHost.sock_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
+    let t = list_words(args)
+    if t.is_empty() { return .No }
+    let d = h.d
+    let there = h.sock.named(t[0])
+    if method == "open" {
+        // Its reader still says goodbye, and then its memory goes. Nobody hears that.
+        if there is .Some(i) { h.sock_leave(i) }
+        let list: Vec<u64> = []
+        for one in t { list.push(d.words(one)) }
+        h.sock.serial += 1
+        let s = Vm.room(9, 8)
+        sk_set(s, SK_SERIAL, h.sock.serial)
+        sk_set(s, SK_STOP, d.net_stopper())
+        sk_set(s, SK_WRITER, d.hold(d.still(SOCK_WRITER, [0])))
+        sk_set(s, SK_GATE, d.hold(d.make(SOCK_NEW_GATE, [ji(SOCK_MANY)])))
+        sk_set(s, SK_WORDS, d.hold(d.list(c"java/lang/String", list)))
+        sk_set(s, SK_COUNT, t.len())
+        h.sock.lines.push(SockLine { name: t[0].clone(), serial: h.sock.serial, at: s })
+        d.net_do(AT_SOCK_READ, s)
+        d.later(AT_SOCK_LATE, h.sock.serial, (SOCK_OPENS * 1000.0).to_i64())
+        return .Yes
+    }
+    let .Some(i) = there else { return .No }
+    if h.sock.lines[i].closing { return .No }
+    let s = h.sock.lines[i].at
+    if method == "send" && t.len() == 2 {
+        if h.sock.lines[i].open { d.sock_write(s, SOCK_TEXT, t[1]) } else { h.sock.lines[i].waiting.push(t[1].clone()) }
+        return .Yes
+    }
+    if method != "close" { return .No }
+    h.sock.lines[i].closing = true
+    if h.sock.lines[i].open {
+        d.sock_write(s, SOCK_END, sock_goodbye(1000).view_of())
+        d.later(AT_SOCK_LATE, h.sock.lines[i].serial, (SOCK_CLOSES * 1000.0).to_i64())
+    } else {
+        d.sock_cut(s, true)
+    }
+    .Yes
+}
+
+/// Takes a line from the list and cuts it.
+priv fn DroidHost.sock_leave<S, Msg>(mut h: DroidHost<S, Msg>, i: u64) needs { Vm, std.Unsafe } {
+    h.d.sock_cut(h.sock.lines[i].at, true)
+    let serial = h.sock.lines[i].serial
+    h.sock.lines.retain { l => l.serial != serial }
+}
+
+/// True when the app must hear of it.
+pub fn DroidHost.sock_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, about: u64) -> bool needs { Vm, std.Unsafe } {
+    let d = h.d
+    if what == AT_SOCK_LATE {
+        let .Some(i) = h.sock.numbered(about) else { return false }
+        let closing = h.sock.lines[i].closing
+        if h.sock.lines[i].open && !closing { return false }
+        let name = h.sock.lines[i].name.clone()
+        h.sock_leave(i)
+        say_news(mut w, if closing { sock_text(name, "closed", "1000", "") } else { sock_text(name, "failed", "timeout", "") })
+        return true
+    }
+    if what != AT_SOCK_NEWS { return false }
+    let s = sk(about, 0)
+    let kind = sk(about, 1)
+    let code = sk(about, 2)
+    let bytes = sk(about, 3)
+    let text = std.bytes.Bytes.from_vec(d.read_bytes(bytes, d.count_bytes(bytes))).into_str_lossy()
+    d.let_go(bytes)
+    Vm.give_back(about)
+    if kind == TOLD_TEXT { d.run(sk(s, SK_GATE), SOCK_GATE_OUT, [0]) }
+    let line = h.sock.numbered(sk(s, SK_SERIAL))
+    let ends = kind == TOLD_CLOSED || kind == TOLD_FAILED
+    if ends {
+        // The writer does what it still has to do, then gives everything back, and then its thread ends.
+        let writer = d.hold(sk(s, SK_WRITER))
+        d.net_do_on(writer, AT_SOCK_FREE, s)
+        d.run(writer, SOCK_WRITER_END, [0])
+        d.let_go(writer)
+    }
+    let .Some(i) = line else { return false }
+    let name = h.sock.lines[i].name.clone()
+    let closing = h.sock.lines[i].closing
+    if ends {
+        h.sock.lines.retain { l => l.name != name }
+        say_news(mut w, if kind == TOLD_CLOSED { sock_text(name, "closed", "$code", text) } else if closing { sock_text(name, "closed", "1000", "") } else { sock_text(name, "failed", text, "") })
+        return true
+    }
+    // Who has ended a line hears only that end.
+    if closing { return false }
+    if kind == TOLD_OPEN {
+        h.sock.lines[i].open = true
+        for one in std.mem.take(mut h.sock.lines[i].waiting) { d.sock_write(s, SOCK_TEXT, one) }
+        say_news(mut w, sock_text(name, "opened", "", ""))
+    } else {
+        say_news(mut w, sock_text(name, "text", text, ""))
+    }
+    true
+}

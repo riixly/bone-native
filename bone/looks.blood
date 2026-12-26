@@ -47,7 +47,9 @@ pub fn View.rolling<Msg>(mut v: View<Msg>, key: str, value: i64, s: Style, group
     let letters = Style { tabular: true, ..s.type_part() }
     let tall = if s.line_height != UNSET { s.line_height } else if s.font_size != UNSET { s.font_size * 1.2 } else { 17.0 }
     let (dir, align): (Dir, Align) = (.Row, .Start)
-    let _ = v.begin(key, V_VIEW, Style { dir, ..s.box_part(align, s.justify) })
+    // Digits run from the left everywhere.
+    let i = v.begin(key, V_VIEW, Style { dir, ..s.box_part(align, if HAS_RTL && v.is_rtl() { s.justify.rtl() } else { s.justify }) })
+    if HAS_RTL { v.rtl_still(i) }
     defer v.close()
     if v.skips() { return }
     v.label("$value")

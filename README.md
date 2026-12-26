@@ -97,6 +97,8 @@ Seen in the iPhone simulator and in the Android emulator; a real iPhone has run 
 | Slider | yes | add-on |
 | The phone's own wheel for a time of day or a length | yes, tried in the simulator and the emulator | add-on |
 | Pictures from the internet, `fetch` | yes | yes |
+| Requests that are cancelled, have a time limit and say why they failed | built; Android's part asked real servers on a PC, neither ran on a phone yet | yes |
+| WebSockets | the same | yes |
 | Scrolling pages, sideways strips | yes | yes |
 | Lists of 1,000 rows, also with rows of different heights | yes | yes |
 | Springs and timers | yes | yes |
@@ -128,12 +130,14 @@ Seen in the iPhone simulator and in the Android emulator; a real iPhone has run 
 | Purchases and subscriptions | built, but nothing was ever bought with it | add-on |
 | Notifications from a server | built, but none was ever sent | add-on |
 | Seeing a change in the running app, with its state kept | yes, 2 to 3 seconds in the simulator and the emulator; a real iPhone installs the app again, untried | yes |
+| Pages that run from the right, for Arabic and Hebrew | built, not yet seen on a phone: rows, texts and `padding_start` turn; gestures, page transitions and sideways strips do not | yes |
+| An app that opens where it was, after the phone ended it | built, not yet tried on a phone | add-on |
 | Released apps in the stores | not yet | yes |
 
 ## Not yet
 
 - Everything marked "not yet" above.
-- WebSockets, Bluetooth, motion sensors, contacts and calendars, home screen widgets, location and downloads while the app is closed.
+- Bluetooth, motion sensors, contacts and calendars, home screen widgets, location and downloads while the app is closed.
 - Web and desktop.
 
 If you need any of this today, take React Native.
@@ -209,6 +213,21 @@ git clone https://github.com/tuancookiez-hub/bone-native.git
 cd bone-native
 ```
 
+### One command
+
+Put the folder `bin` on your PATH. Then `bone` works from any folder, and inside an app's folder it takes that app:
+
+```sh
+bone doctor                                                # what this computer lacks, in plain words
+bone new my-app                                            # a small app, shown in a running simulator or emulator
+bone dev                                                   # shows every change at once
+bone test                                                  # the tests, without a phone
+bone build ios                                             # on a Mac: for the simulator, or with --phone for an iPhone
+bone build android                                         # an .apk
+```
+
+It calls the scripts below. So far we have tried `doctor`, `new` and `test`, on Windows.
+
 ### iPhone
 
 You need a Mac with Xcode. We used Xcode 27; the apps ask for iOS 17.4 or newer.
@@ -239,8 +258,8 @@ adb install build/android/Rain.apk                         # an emulator that is
 adb shell am start -n app.tuandev.bonerain/bone.Main
 ```
 
-The app is for arm64 only and asks for Android 9 or newer. We ran it on Android 15 and 11, in an x86 emulator with Google's `google_apis` system image,
-which translates arm64. The script signs with a test key it makes itself; set `BONE_KEY` and `BONE_KEY_PASS` for your own.
+The app is for arm64 only unless you set `BONE_ABIS` (see [Limits](#limits)), and asks for Android 9 or newer. We ran it on Android 15 and 11, in an x86 emulator with Google's `google_apis` system image,
+which translates arm64. The build ends with an error when a library in the app does not fit the memory pages of 16 KB that newer phones have. The script signs with a test key it makes itself; set `BONE_KEY` and `BONE_KEY_PASS` for your own.
 
 ### Your own app
 
@@ -280,6 +299,33 @@ Other features ask in the same way, so that no app carries permissions or librar
 With `BoneShop` or `BonePush` the Android build fetches Google's own Java libraries, each checked against [a list](tools/libs/lock.txt), and the app grows by about 1 MB.
 The parts of Bone Native that an app does not call are left out of it.
 
+### The internet
+
+```blood
+if s.loading {
+    v.fetch("get", bone.Request { url: "https://example.com/list", timeout: 20.0 }) { move r => .Loaded(r.why, r.status, r.body.clone()) }
+}
+```
+
+- The request runs while `draw` asks for it. Leave it out, or call `cmds.cancel("get")`, and it is stopped: no answer comes any more. For one inside other views the path is
+  like that of `cmds.focus`, such as `"page/get"`.
+- `r.ok` is false when no answer came, and `r.why` says why: `.Offline`, `.Timeout`, `.NoHost`, `.Refused`, `.Insecure`, `.BadAddress`, `.TooLarge` or `.Broken`. A 404 is an answer.
+  Android cannot tell `.Offline` from `.NoHost`.
+- `timeout` is for the whole request, in seconds. Without one it is five minutes, or less when the server says nothing for a minute (30 seconds on Android).
+- In a test, `t.reply("http", 200, "body")` answers and `t.fail_fetch(.Timeout)` fails.
+
+A line that stays open is a WebSocket:
+
+```blood
+cmds.sock_open("chat", "wss://example.com/chat")           // also with bone.SockOptions { protocol, headers, limit }
+cmds.sock_send("chat", "hello")
+cmds.sock_close("chat")
+```
+
+What happens on it comes to `v.on_news`. `if bone.read_sock(text) is .Some(n)` gives its name and `n.what`: `.Opened`, `.Text(text)`, `.Closed(code, reason)` or `.Failed(why)`. Texts sent before
+it is open wait. A message above `limit` (1 MB) ends the line, and messages of bytes are skipped. A line that broke is not opened again by itself, and iOS cuts all lines when it puts the app to sleep.
+In a test, `t.sock_opens("chat")`, `t.sock_says("chat", "hi")`, `t.sock_closes("chat")` and `t.sock_fails("chat", .Offline)` play the server, and `t.sock_sent("chat")` has what the app sent.
+
 ### See changes at once
 
 ```sh
@@ -304,6 +350,9 @@ For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for
 | [`ink`](examples/ink/app.blood) | An SVG drawing, mixed text styles and a font of its own |
 | [`alarm`](examples/alarm/app.blood) | An alarm, a dark screen that stays on, and sound until it rings |
 | [`parts`](examples/parts/app.blood) | Gestures and tabs, dates, photos, camera, film, web page, map, location, secrets, links and purchases |
+| [`reach`](examples/reach/app.blood) | Letters in English and Arabic: a page that runs from the right with `v.rtl`, and an app that opens where it was with `v.keep_state` |
+| [`talk`](examples/talk/app.blood) | A WebSocket, a request that is cancelled, and what is said when one fails |
+| [`pictures`](examples/pictures/app.blood) | A long list of large photos from the internet |
 | [`tour`](examples/tour/app.blood) | Most of the table above in one app: typing, controls, internet, pages, long lists, notifications, questions, sharing, saving |
 
 ## How it works
@@ -331,11 +380,11 @@ For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for
 
 | Folder | What is in it |
 |---|---|
-| `bone` | The framework. `kit`, `host`, `work` and `start` are the iPhone side; `java` and the files that begin with `droid` are the Android side |
+| `bone` | The framework. `kit`, `host`, `work`, `start` and the files that end in `phone` are the iPhone side; `java` and those with `droid` in their name are the Android side |
 | `entry`, `droid` | The functions that iOS and Android call, the same for every app |
-| `examples` | The six apps above |
+| `examples` | The apps above |
 | `tools` | The scripts that build, and the one for TestFlight |
-| `bench` | The same screen in other frameworks, the measuring scripts and the robot |
+| `bench` | The same screen in other frameworks, the measuring scripts and the robot. `java` tries Android's internet on a PC, see `tools/javatest.py` |
 | `docs/art` | The pictures of this page, made with [bloodyframes](https://github.com/tuancookiez-hub/bloodyframes) |
 
 Apps are built for size. If yours calculates a lot, put `BONE_OPT=3` before the build command: it makes the code faster and larger.
@@ -351,7 +400,8 @@ After adding a call to `kit.blood` or `java.blood`, run `python tools/names.py`:
   On a phone with a PIN it rings before the first unlock after a restart, but the app itself can only show after it.
 - **Notifications on Android may come some minutes late** while the phone sleeps, and "Force stop" ends them too. They show the system's bell, not the app's icon.
 - **A list with rows of different heights guesses those it has not seen,** so its scroll bar can be a little off until then.
-- **Android builds are arm64 only.** When Android ends the whole app, it starts fresh unless you saved your data.
+- **Android builds are arm64 only.** `BONE_ABIS="arm64-v8a x86_64"` is there for emulators, but Blood 0.0.23 cannot build for Android on x86_64 yet
+  ([its issue](https://github.com/anomalyco/blood/issues/335)). When Android ends the whole app, it starts fresh unless you saved your data.
 - On the iPhone all rounded corners of a view share one radius. On Android letter spacing is for a whole text. Own fonts keep the weight of their file.
 - It is version 0.1.0, and Blood itself is an early pre-alpha. Expect both to change.
 

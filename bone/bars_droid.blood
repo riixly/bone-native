@@ -1,0 +1,84 @@
+/// The bars at the edges of an Android phone, and how much room they take. Android 11 has new calls for them. Below that the old ones stay.
+namespace bone
+
+priv const BARS_GUIDE: Java = Java { at: 2240, on: c"android/view/Window", name: c"getInsetsController", sig: c"()Landroid/view/WindowInsetsController;" }
+priv const BARS_LOOK: Java = Java { at: 2241, on: c"android/view/WindowInsetsController", name: c"setSystemBarsAppearance", sig: c"(II)V" }
+priv const BARS_HIDE: Java = Java { at: 2242, on: c"android/view/WindowInsetsController", name: c"hide", sig: c"(I)V" }
+priv const BARS_SHOW: Java = Java { at: 2243, on: c"android/view/WindowInsetsController", name: c"show", sig: c"(I)V" }
+priv const BARS_WAY: Java = Java { at: 2244, on: c"android/view/WindowInsetsController", name: c"setSystemBarsBehavior", sig: c"(I)V" }
+priv const BARS_FIT: Java = Java { at: 2245, on: c"android/view/Window", name: c"setDecorFitsSystemWindows", sig: c"(Z)V" }
+priv const BARS_ALL: Java = Java { at: 2246, on: c"android/view/WindowInsets$$Type", name: c"systemBars", sig: c"()I" }
+priv const BARS_CUTOUT: Java = Java { at: 2247, on: c"android/view/WindowInsets$$Type", name: c"displayCutout", sig: c"()I" }
+priv const BARS_KEYS: Java = Java { at: 2248, on: c"android/view/WindowInsets$$Type", name: c"ime", sig: c"()I" }
+priv const BARS_ROOM: Java = Java { at: 2249, on: c"android/view/WindowInsets", name: c"getInsets", sig: c"(I)Landroid/graphics/Insets;" }
+
+/// Dark icons in the bar at the top and in the one at the bottom.
+priv const BARS_LIGHT: i32 = 24
+/// The old way has one number for everything. In all three the page lies below the bars: with light icons, with dark icons, and with both
+/// bars away until a finger pulls them in.
+priv const BARS_OLD_DARK: i32 = 0x700
+priv const BARS_OLD_LIGHT: i32 = 0x2710
+priv const BARS_OLD_GONE: i32 = 0x1706
+
+priv fn Droid.bars_new(d: Droid) -> bool needs { std.Unsafe } { d.get(D_SDK) >= 30 }
+
+/// A window has this only once it has its content.
+priv fn Droid.bars_guide(d: Droid) -> u64 needs { Vm, std.Unsafe } { d.obj(d.obj(d.get(D_ACTIVITY), WINDOW, [0]), BARS_GUIDE, [0]) }
+
+/// The page takes the whole screen, and the bars lie over it without a color of their own. From Android 15 on it is always so.
+pub fn Droid.bars_open(d: Droid) needs { Vm, std.Unsafe } {
+    let window = d.obj(d.get(D_ACTIVITY), WINDOW, [0])
+    if d.get(D_SDK) < 35 {
+        d.run(window, BAR_COLOR, [0])
+        d.run(window, NAV_COLOR, [0])
+    }
+    if d.bars_new() { d.run(window, BARS_FIT, [0]) } else { d.run(d.get(D_ROOT), SYSTEM_UI, [ji(BARS_OLD_DARK)]) }
+}
+
+/// Light icons for a dark page, dark ones for a light page.
+pub fn Droid.bars_look(d: Droid, dark: bool) needs { Vm, std.Unsafe } {
+    if d.bars_new() {
+        d.run(d.bars_guide(), BARS_LOOK, [ji(if dark { 0 } else { BARS_LIGHT }), ji(BARS_LIGHT)])
+    } else {
+        d.run(d.get(D_ROOT), SYSTEM_UI, [ji(if dark { BARS_OLD_DARK } else { BARS_OLD_LIGHT })])
+    }
+}
+
+/// Takes both bars away, as for a film. A finger at the edge pulls them in for a moment.
+pub fn Droid.bars_hide(d: Droid) needs { Vm, std.Unsafe } {
+    if !d.bars_new() {
+        d.run(d.get(D_ROOT), SYSTEM_UI, [ji(BARS_OLD_GONE)])
+        return
+    }
+    let guide = d.bars_guide()
+    d.run(guide, BARS_WAY, [ji(2)])
+    d.run(guide, BARS_HIDE, [ji(d.still_int(BARS_ALL, [0]))])
+}
+
+/// Brings them back. The new way still knows how their icons looked.
+pub fn Droid.bars_show(d: Droid, dark: bool) needs { Vm, std.Unsafe } {
+    if d.bars_new() { d.run(d.bars_guide(), BARS_SHOW, [ji(d.still_int(BARS_ALL, [0]))]) } else { d.bars_look(dark) }
+}
+
+/// What the bars, the camera and the keyboard take from each side of the page, in pixels.
+@derive(Copy, Eq)
+pub struct Bars { pub left: i32 = 0, pub top: i32 = 0, pub right: i32 = 0, pub bottom: i32 = 0, pub keys: i32 = 0 }
+
+pub fn Droid.bars_room(d: Droid) -> Bars needs { Vm, std.Unsafe } {
+    let all = d.obj(d.get(D_ROOT), INSETS, [0])
+    if !d.bars_new() {
+        let low = d.int(all, STABLE_B, [0])
+        let bottom = d.int(all, INSET_B, [0])
+        return Bars {
+            left: d.int(all, INSET_L, [0]), top: d.int(all, INSET_T, [0]), right: d.int(all, INSET_R, [0])
+            bottom: std.num.min(low, bottom), keys: std.num.max(bottom - low, 0)
+        }
+    }
+    let safe = d.obj(all, BARS_ROOM, [ji(d.still_int(BARS_ALL, [0]) | d.still_int(BARS_CUTOUT, [0]))])
+    let keys = d.obj(all, BARS_ROOM, [ji(d.still_int(BARS_KEYS, [0]))])
+    let bottom = d.bars_side(safe, c"bottom")
+    // The keyboard covers the bar at the bottom too.
+    Bars { left: d.bars_side(safe, c"left"), top: d.bars_side(safe, c"top"), right: d.bars_side(safe, c"right"), bottom, keys: std.num.max(d.bars_side(keys, c"bottom") - bottom, 0) }
+}
+
+priv fn Droid.bars_side(d: Droid, room: u64, side: std.ffi.CStr) -> i32 needs { Vm, std.Unsafe } { d.int_field(room, c"android/graphics/Insets", side) }

@@ -1,0 +1,198 @@
+namespace bone
+
+priv const PIC_ROW: PicBox = PicBox { w: 100, h: 100 }
+
+priv fn pic_a(picture: u64, w: u32, bytes: u64) -> PicGot { PicGot { picture, w, h: w, bytes, until: 1000 } }
+
+/// Loads a picture of 100 dots for a view of its own.
+priv fn pic_load(mut p: Pics, slot: u64, address: str, picture: u64, bytes: u64, room: u64) -> PicDo {
+    p.show(slot, slot + 1, address, false)
+    let ask = p.fit(slot, slot + 1, PIC_ROW, 10)
+    p.came(ask.load, pic_a(picture, 100, bytes), room, 11)
+}
+
+test "a picture is decoded for its room and the dots of the screen" {
+    let box = pic_box(120.0, 80.0, 3.0, 1.0, S_COVER)
+    assert box == PicBox { w: 384, h: 240 }
+    // 48 MB as a whole, 0.5 MB like this.
+    assert pic_size(4000, 3000, box) == (384, 288, false)
+    assert pic_sample(4000, 3000, box) == (8, false)
+    // Contained, the other side decides.
+    assert pic_size(4000, 3000, pic_box(120.0, 80.0, 3.0, 1.0, S_CONTAIN)) == (320, 240, false)
+    // Zoomed in it needs more, zoomed out not less.
+    assert pic_box(100.0, 100.0, 2.0, 2.0, S_COVER).w == 416
+    assert pic_box(100.0, 100.0, 2.0, 0.5, S_COVER).w == 208
+}
+
+test "no picture grows beyond its original or fills the memory" {
+    let box = PicBox { w: 1200, h: 1200 }
+    assert pic_size(64, 64, box) == (64, 64, true)
+    assert pic_sample(64, 64, box) == (1, true)
+    let own = pic_box(50.0, 50.0, 3.0, 1.0, S_CENTER)
+    assert own.fit == PIC_WHOLE
+    assert pic_size(800, 600, own) == (800, 600, true)
+    assert pic_size(16000, 9000, own) == (5333, 3000, true)
+    assert pic_sample(16000, 9000, own) == (4, true)
+    // Between a half and the whole Android takes the whole, which cannot get better.
+    assert pic_sample(1000, 1000, PicBox { w: 600, h: 600 }) == (1, true)
+    assert pic_sample(1, 1, PicBox { w: 1, h: 1 }) == (1, true)
+}
+
+test "without a size nothing is loaded" {
+    assert pic_box(0.0, 80.0, 3.0, 1.0, S_COVER).w == 0
+    let p = Pics {}
+    p.show(0, 1, "a", false)
+    assert p.fit(0, 1, PicBox {}, 10).load == 0
+    assert p.fit(0, 1, PIC_ROW, 10).load == 1
+    // Once is enough.
+    assert p.fit(0, 1, PIC_ROW, 10).load == 0
+}
+
+test "two views share one load, and a third finds it in memory" {
+    let p = Pics {}
+    p.show(0, 1, "a", false)
+    p.show(1, 2, "a", false)
+    let ask = p.fit(0, 1, PIC_ROW, 10)
+    assert p.order(ask.load).0 == "a"
+    assert p.fit(1, 2, PIC_ROW, 10).load == 0
+    let done = p.came(ask.load, pic_a(77, 100, 40), 1000, 11)
+    assert done.keep && done.free.is_empty() && done.load == 0
+    assert done.set == [PicSet { slot: 0, serial: 1, picture: 77 }, PicSet { slot: 1, serial: 2, picture: 77 }]
+    p.show(2, 3, "a", false)
+    let third = p.fit(2, 3, PIC_ROW, 12)
+    assert third.load == 0 && third.set == [PicSet { slot: 2, serial: 3, picture: 77 }]
+}
+
+test "a view that shows another source now gets nothing" {
+    let p = Pics {}
+    p.show(0, 1, "a", false)
+    let first = p.fit(0, 1, PIC_ROW, 10)
+    p.show(0, 2, "b", true)
+    let second = p.fit(0, 2, PIC_ROW, 10)
+    // What it showed before goes at once.
+    assert second.load == 2 && second.set == [PicSet { slot: 0, serial: 2, picture: 0 }]
+    let late = p.came(first.load, pic_a(5, 100, 40), 1000, 11)
+    assert late.set.is_empty() && late.keep
+    assert p.came(second.load, pic_a(6, 100, 40), 1000, 11).set == [PicSet { slot: 0, serial: 2, picture: 6 }]
+}
+
+test "a view that grows clearly gets a sharper picture, and keeps the old one until then" {
+    let p = Pics {}
+    let _ = pic_load(mut p, 0, "a", 5, 40, 1000)
+    assert p.fit(0, 1, PicBox { w: 120, h: 120 }, 12).load == 0
+    let more = p.fit(0, 1, PicBox { w: 300, h: 300 }, 12)
+    assert more.load == 2 && more.set.is_empty()
+    // It grew once more while the picture was on its way.
+    assert p.fit(0, 1, PicBox { w: 600, h: 600 }, 12).load == 0
+    let came = p.came(2, pic_a(6, 300, 360), 1000, 13)
+    assert came.set == [PicSet { slot: 0, serial: 1, picture: 6 }] && came.load == 3
+    assert p.order(3).1.w == 600
+    let whole = p.came(3, PicGot { best: true, ..pic_a(7, 400, 500) }, 1000, 14)
+    assert whole.load == 0
+    // The original has no more.
+    assert p.fit(0, 1, PicBox { w: 2000, h: 2000 }, 15).load == 0
+}
+
+test "a larger view that joined a small load gets its own" {
+    let p = Pics {}
+    p.show(0, 1, "a", false)
+    p.show(1, 2, "a", false)
+    let _ = p.fit(0, 1, PIC_ROW, 10)
+    assert p.fit(1, 2, PicBox { w: 800, h: 800 }, 10).load == 0
+    let done = p.came(1, pic_a(5, 100, 40), 1000, 11)
+    assert done.set == [PicSet { slot: 0, serial: 1, picture: 5 }] && done.load == 2
+    // Far too large for a small one, so that is decoded anew.
+    assert p.came(2, pic_a(6, 800, 100), 1000, 12).set == [PicSet { slot: 1, serial: 2, picture: 6 }]
+}
+
+test "what was used longest ago goes first" {
+    let p = Pics {}
+    let _ = pic_load(mut p, 0, "a", 1, 40, 100)
+    let _ = pic_load(mut p, 1, "b", 2, 40, 100)
+    p.show(2, 9, "a", false)
+    assert p.fit(2, 9, PIC_ROW, 12).set.len() == 1
+    assert pic_load(mut p, 3, "c", 3, 40, 100).free == [2]
+    assert p.bytes() == 80
+    // One that is larger than all the room is shown and not kept.
+    let huge = pic_load(mut p, 4, "d", 4, 400, 100)
+    assert huge.set.len() == 1 && huge.free == [1, 3, 4]
+    assert p.bytes() == 0
+}
+
+test "a warning about memory empties the store" {
+    let p = Pics {}
+    let _ = pic_load(mut p, 0, "a", 1, 40, 100)
+    let _ = pic_load(mut p, 1, "b", 2, 40, 100)
+    assert p.empty().free == [1, 2]
+    assert p.bytes() == 0
+    // The view keeps what it shows.
+    assert p.fit(0, 1, PIC_ROW, 12).load == 0
+}
+
+test "a load that failed is not tried again by the same view" {
+    let p = Pics {}
+    p.show(0, 1, "a", false)
+    let ask = p.fit(0, 1, PIC_ROW, 10)
+    let done = p.came(ask.load, PicGot {}, 1000, 11)
+    assert !done.keep && done.set.is_empty() && done.load == 0
+    assert p.fit(0, 1, PicBox { w: 500, h: 500 }, 12).load == 0
+    p.show(1, 2, "a", false)
+    assert p.fit(1, 2, PIC_ROW, 12).load == 2
+}
+
+test "a load that never came back holds nobody up" {
+    let p = Pics {}
+    p.show(0, 1, "a", false)
+    p.show(1, 2, "a", false)
+    assert p.fit(0, 1, PIC_ROW, 10).load == 1
+    assert p.fit(1, 2, PIC_ROW, 500).load == 2
+    let late = p.came(1, pic_a(5, 100, 40), 1000, 501)
+    assert !late.keep && late.set.is_empty()
+}
+
+test "what must not be kept is shown and forgotten" {
+    let p = Pics {}
+    p.show(0, 1, "a", false)
+    let ask = p.fit(0, 1, PIC_ROW, 10)
+    let done = p.came(ask.load, PicGot { until: 0, ..pic_a(5, 100, 40) }, 1000, 11)
+    assert !done.keep && done.set.len() == 1 && p.bytes() == 0
+}
+
+test "the server says how long a picture is good" {
+    assert pic_until("", 100) == 100 + PIC_DAY
+    assert pic_until("public, Max-Age=300", 100) == 400
+    assert pic_until("max-age=\"60\", s-maxage=9", 100) == 160
+    assert pic_until("max-age=31536000, immutable", 100) == 100 + 30 * PIC_DAY
+    assert pic_until("max-age=99999999999999999999999", 100) == 100 + 30 * PIC_DAY
+    assert pic_until("max-age=300, no-cache", 100) == 100
+    assert pic_until("max-age=300, No-Store", 100) == 0
+    assert pic_until(",,", 100) == 100 + PIC_DAY
+}
+
+test "a file name is safe and its own" {
+    let name = pic_file("https://example.com/../a b?x=1&y=/etc")
+    assert name.len() == 32
+    for i in 0..name.len() { assert name.byte(i) >= '0' && name.byte(i) <= '9' || name.byte(i) >= 'a' && name.byte(i) <= 'f' }
+    assert name == pic_file("https://example.com/../a b?x=1&y=/etc")
+    assert name != pic_file("https://example.com/../a b?x=1&y=/etd")
+    // The known value of xxHash for an empty text.
+    assert pic_file("").starts_with("ef46db3751d8e999")
+}
+
+test "files go when they are old or too many" {
+    let now = 100 * PIC_DAY
+    let files: Vec<PicFile> = [PicFile { bytes: 40, until: now + 5 }, PicFile { bytes: 40, until: now + 1 }, PicFile { bytes: 40, until: now + 9 }, PicFile { bytes: 1, until: now - 31 * PIC_DAY }]
+    assert pic_sweep(files, 1000, now) == [3]
+    assert pic_sweep(files, 100, now) == [3, 1, 0]
+    let p = Pics {}
+    assert p.look(0)
+    assert !p.look(15_000_000)
+    assert p.look(2_000_000)
+    assert !p.look(1)
+}
+
+test "the memory for pictures follows the screen" {
+    assert pic_room(393.0, 852.0, 3.0) == 72_324_576
+    assert pic_room(320.0, 480.0, 1.0) == 24_000_000
+    assert pic_room(1024.0, 1366.0, 2.0) == 96_000_000
+}
