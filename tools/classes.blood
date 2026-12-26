@@ -1088,8 +1088,8 @@ fn Names.know(mut n: Names, m: Method) {
 fn collect(list: Vec<Class>) -> Names {
     let n = Names {}
     for c in list {
-        for t in [c.name, c.above, c.promise] { if t.len() > 0 { add(mut n.types, t) } }
-        for fields in [c.still, c.own] { for f in fields {
+        for t in [c.name.clone(), c.above.clone(), c.promise.clone()] { if t.len() > 0 { add(mut n.types, t) } }
+        for fields in [c.still.clone(), c.own.clone()] { for f in fields {
             add(mut n.strings, f.name)
             add(mut n.types, f.kind)
         } }
@@ -1116,7 +1116,7 @@ fn collect(list: Vec<Class>) -> Names {
     }
     n.protos.sort()
     for c in list {
-        for fields in [c.still, c.own] { for f in fields { let k = n.field(c.name, f.name, f.kind); add(mut n.fields, k) } }
+        for fields in [c.still.clone(), c.own.clone()] { for f in fields { let k = n.field(c.name, f.name, f.kind); add(mut n.fields, k) } }
         for m in c.methods {
             let mine = n.method(c.name, m)
             add(mut n.methods, mine)

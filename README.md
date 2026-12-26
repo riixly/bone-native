@@ -206,7 +206,7 @@ If you need any of this today, take React Native.
 
 ## Build it
 
-Both need Blood 0.0.23 from its [releases](https://github.com/anomalyco/blood/releases/tag/v0.0.23), Python 3 and Git.
+Both need Blood 0.0.24 from its [releases](https://github.com/anomalyco/blood/releases/tag/v0.0.24), Python 3 and Git.
 
 ```sh
 git clone https://github.com/tuancookiez-hub/bone-native.git
