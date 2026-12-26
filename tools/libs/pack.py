@@ -122,8 +122,8 @@ def open_all(features, store, out, manifest_file, app):
                     (out / "jars" / f"{file.stem}-{pathlib.PurePosixPath(n).name}").write_bytes(pack.read(n))
                 elif n.startswith("res/"):
                     inside(out / "res", f"{file.stem}/{n[4:]}").write_bytes(pack.read(n))
-                elif n.startswith("jni/arm64-v8a/"):
-                    inside(out / "lib", n[14:]).write_bytes(pack.read(n))
+                elif n.startswith(("jni/arm64-v8a/", "jni/x86_64/")):
+                    inside(out / "lib", n[4:]).write_bytes(pack.read(n))
                 elif n == "proguard.txt":
                     rules.append(f"# {file.name}\n" + pack.read(n).decode("utf-8"))
             text = pack.read("AndroidManifest.xml").decode("utf-8")
@@ -229,8 +229,10 @@ def put(out, apk):
                 (apk / f"classes{int(found[1] or 1) + 1}.dex").write_bytes(pack.read(n))
             elif n.startswith("META-INF/services/") and not n.endswith("/"):
                 inside(apk, n).write_bytes(pack.read(n))
-    for file in (out / "lib").glob("*.so"):
-        shutil.copyfile(file, apk / "lib/arm64-v8a" / file.name)
+    # Only for the processors that the app itself is built for.
+    for abi in (apk / "lib").iterdir():
+        for file in (out / "lib" / abi.name).glob("*.so"):
+            shutil.copyfile(file, abi / file.name)
 
 
 {"open": open_all, "names": write_names, "put": put}[sys.argv[1]](*sys.argv[2:])
