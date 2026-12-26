@@ -30,6 +30,8 @@ pub extern service Vm {
     @indirect fn join(f: u64, vm: u64, mut env: u64, how: u64) -> i32;
     fn room(count: u64, size: u64) -> u64 = "calloc";
     fn give_back(p: u64) = "free";
+    /// Our own function in `ota_ship_droid.blood`.
+    fn ota_door(env: u64, at: u64, box: u64) = "bone_ota_door";
 }
 
 /// A method of an Android class. `at` is its place in the memory of found methods: each has its own number.

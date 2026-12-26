@@ -1,0 +1,221 @@
+/// Updates on the iPhone: what `ota_ship.blood` decides is done here. The files are in the app's own folder, and iOS checks the signatures.
+/// The download is written and summed on the thread that iOS gives it, everything else happens on the main thread.
+namespace bone
+
+/// The number of the update that runs, and beside it whether this run began with a restart. It hangs on a class, because it has to be known
+/// before there is a page, and lives as long as the process.
+priv const OTA_ANEW: u64 = 1 << 32
+
+priv fn ota_memory() -> u64 needs { Kit } { Kit.tied(Kit.class(c"BoneApp"), Kit.sel(c"boneOta")) }
+
+priv fn ota_remember(v: u64) needs { Kit } { Kit.tie(Kit.class(c"BoneApp"), Kit.sel(c"boneOta"), v, 0) }
+
+priv fn ota_running() -> u32 needs { Kit } { (ota_memory() & 0xFFFF_FFFF).to_u32() }
+
+/// Not in the caches, which iOS empties when it likes.
+priv fn ota_folder() -> Obj needs { Kit } { Kit.path_with(Kit.pic_home(), words("Library/Application Support/bone_updates")) }
+
+priv fn ota_path(name: str) -> Obj needs { Kit } { Kit.path_with(ota_folder(), words(name)) }
+
+priv fn ota_same_name(from: Obj, to: Obj) -> bool needs { Kit } {
+    provide { std.mem.Arena } {
+        let a = std.ffi.CStr.from_str(Kit.utf8(from) ?? "") catch { std.Malformed { .. } => c"" }
+        let b = std.ffi.CStr.from_str(Kit.utf8(to) ?? "") catch { std.Malformed { .. } => c"" }
+        Kit.ota_rename(a, b) == 0
+    }
+}
+
+/// The folder is made when something is written. It does not go into the person's backup: all of it can be loaded again.
+priv fn ota_make_folder() needs { Kit } {
+    let _ = Kit.pic_folder(Kit.pic_files(Kit.class(c"NSFileManager")), ota_folder(), true, 0, 0)
+    let _ = Kit.ota_url_fact(Kit.file_url(Kit.class(c"NSURL"), ota_folder()), Kit.number(Kit.class(c"NSNumber"), 1), words("NSURLIsExcludedFromBackupKey"), 0)
+}
+
+priv fn ota_bytes_of(bytes: [u8]) -> Obj needs { Kit } { Kit.ota_data(Kit.class(c"NSData"), bytes, bytes.len) }
+
+pub layer OtaPhone: OtaDisk needs { Kit, std.Unsafe } {
+    fn text(o: OtaSpot, name: str) -> str { ota_text_in(Kit.pic_read(Kit.class(c"NSData"), ota_path(name))) }
+    fn put(o: OtaSpot, name: str, text: str) -> bool {
+        ota_make_folder()
+        // iOS writes it under another name first.
+        Kit.keep_data(ota_bytes_of(text), ota_path(name), true)
+    }
+    fn sum(o: OtaSpot, name: str) -> (u64, str) {
+        let data = Kit.pic_read(Kit.class(c"NSData"), ota_path(name))
+        if data == 0 { return (0, "") }
+        let n = Kit.pic_long(Obj { raw: data })
+        let out: [u8; 32] = [0; 32]
+        if n == 0 || n > OTA_MOST { return (n, "") }
+        let _ = Kit.ota_sha256(Kit.sock_bytes(Obj { raw: data }), n.to_u32(), mut out)
+        (n, std.enc.hex_32(out))
+    }
+    fn rename(o: OtaSpot, from: str, to: str) -> bool { ota_same_name(ota_path(from), ota_path(to)) }
+    fn drop(o: OtaSpot, name: str) { let _ = Kit.pic_drop(Kit.pic_files(Kit.class(c"NSFileManager")), ota_path(name), 0) }
+    fn signed(o: OtaSpot, key: [u8], text: str, sign: [u8]) -> bool {
+        let how = constant(c"kSecKeyAlgorithmECDSASignatureMessageX962SHA256")
+        let (kind, half) = (constant(c"kSecAttrKeyTypeECSECPrimeRandom"), constant(c"kSecAttrKeyClassPublic"))
+        if how == 0 || kind == 0 || half == 0 { return false }
+        let facts = Kit.make(Kit.class(c"NSMutableDictionary"))
+        put_fact(facts, c"kSecAttrKeyType", Obj { raw: kind })
+        put_fact(facts, c"kSecAttrKeyClass", Obj { raw: half })
+        let point = Kit.ota_key(ota_bytes_of(key), facts, 0)
+        Kit.release(facts)
+        if point == 0 { return false }
+        let ok = Kit.ota_verify(Obj { raw: point }, Obj { raw: how }, ota_bytes_of(text), ota_bytes_of(sign), 0) != 0
+        Kit.release(Obj { raw: point })
+        ok
+    }
+}
+
+/// The text in an NSData, "" when it is none.
+priv fn ota_text_in(data: u64) -> str needs { Kit } {
+    if data == 0 { return "" }
+    let text = Kit.text_of(Kit.alloc(Kit.class(c"NSString")), Obj { raw: data }, 4)
+    if text == 0 { return "" }
+    let out = (Kit.utf8(Obj { raw: text }) ?? "").clone()
+    Kit.release(Obj { raw: text })
+    out
+}
+
+priv fn ota_here() -> OtaHere { OtaHere { app: OTA_APP, fits: ota_fingerprint(), key: OTA_KEY, base: OTA_BASE } }
+
+/// What this start runs, already checked, or nothing for the version from the store. Each call counts as a start.
+pub fn ota_active() -> Option<OtaPick> needs { Kit, std.Unsafe } {
+    if !HAS_OTA { return .None }
+    provide { OtaPhone } {
+        let p = ota_begin(ota_here())
+        ota_remember(ota_memory() & OTA_ANEW | p.number.to_u64())
+        if p.at == 0 { return .None }
+        .Some(OtaPick { path: (Kit.utf8(ota_path(ota_module(p.at))) ?? "").clone(), number: p.number })
+    }
+}
+
+pub fn ota_started_well(number: u32) needs { Kit, std.Unsafe } { if HAS_OTA { provide { OtaPhone } { ota_well(ota_here(), number) } } }
+
+pub fn ota_failed(number: u32) needs { Kit, std.Unsafe } { if HAS_OTA { provide { OtaPhone } { ota_broke(ota_here(), number) } } }
+
+// ---------------------------------------------------------------- asking
+
+/// What the thread of a request is told, and what it tells back.
+@repr(C) @derive(Copy)
+priv struct OtaJob { load: u64, size: u64, sum: u64, text: u64 = 0 }
+
+/// `ota` calls of the app.
+pub fn Host.ota_ship_call<S, Msg>(mut h: Host<S, Msg>, token: u32, method: str, args: str) -> Did needs { Kit, std.Unsafe } {
+    if method == "use" {
+        let ready = provide { OtaPhone } { ota_waits(ota_here(), ota_running()) }
+        if ready { let _ = h.ota_do(.Restart) }
+        return if ready { .Yes } else { .No }
+    }
+    if method != "look" || token == 0 { return .No }
+    let (now, wait) = ota_call(args)
+    let anew = ota_memory() & OTA_ANEW != 0
+    ota_remember(ota_memory() & 0xFFFF_FFFF)
+    let what = provide { OtaPhone } { h.ota.ask.look(ota_here(), token, now, OTA_URL, OTA_LOCAL, anew) }
+    Kit.net_later(Obj { raw: h.root }, Kit.sel(c"boneNews:"), words("\u{1}ota late ${h.ota.ask.turn}"), wait)
+    if h.ota_do(move what) is .Some(say) { reply_later(mut h.replies, say.0, true, say.1) }
+    .Later
+}
+
+/// The answer for the app, if there is one now.
+priv fn Host.ota_do<S, Msg>(mut h: Host<S, Msg>, move what: OtaDo) -> Option<(u32, str)> needs { Kit, std.Unsafe } {
+    match move what {
+        .Rest => .None
+        .Say { token, text } => .Some((token, text))
+        .Restart => {
+            ota_remember(ota_memory() | OTA_ANEW)
+            h.ota_restart()
+            .None
+        }
+        .Get { url, size, sum } => {
+            if h.ota_get(url, size, sum) { return .None }
+            let next = provide { OtaPhone } { h.ota.ask.came(ota_here(), OTA_URL, h.ota.ask.load, "address", "", ota_running()) }
+            h.ota_do(move next)
+        }
+    }
+}
+
+priv fn Host.ota_get<S, Msg>(mut h: Host<S, Msg>, url: str, size: u64, sum: str) -> bool needs { Kit, std.Unsafe } {
+    let at = Kit.memory(4, 8)
+    std.ffi.MutPtr.from_raw<OtaJob>(at).write(OtaJob { load: h.ota.ask.load.to_u64(), size, sum: Kit.hold(words(sum)).raw })
+    // A block that lives forever, like those of `net_phone.blood`. There are two for a question, 64 bytes each.
+    let block = Kit.memory(8, 8)
+    let word = [Kit.symbol(-2, c"_NSConcreteGlobalBlock"), 1u64 << 28, Kit.ota_on_came().raw(), block + 48, h.root, at, 0, 48]
+    for i in 0u64..8u64 { std.ffi.MutPtr.from_raw<u64>(block + i * 8).write(word[i]) }
+    h.ota.hold = net_send(NetAsk { url: url.clone(), timeout: OTA_SILENCE, fresh: true }, block)
+    if h.ota.hold == 0 { return false }
+    h.ota.most = if size == 0 { OTA_NOTE_MOST } else { size }
+    h.ota.ticks = 0
+    h.ota_tick(h.ota.ask.load)
+    true
+}
+
+/// Each second: whether the request takes too long, or sends more than was promised. iOS itself has no limit for either.
+priv fn Host.ota_tick<S, Msg>(mut h: Host<S, Msg>, load: u32) needs { Kit } {
+    if h.ota.hold == 0 || load != h.ota.ask.load { return }
+    let task = Obj { raw: h.ota.hold }
+    h.ota.ticks += 1
+    if h.ota.ticks.to_f64() > NET_WHOLE || Kit.ota_received(task) > h.ota.most.to_i64() {
+        // The block is still called, with an error.
+        Kit.net_stop(task)
+        return
+    }
+    Kit.net_later(Obj { raw: h.root }, Kit.sel(c"boneNews:"), words("\u{1}ota tick $load"), 1.0)
+}
+
+/// On a thread of iOS. The text of the answer begins with "=" when it is a note or an empty one for a module, else with "!" and the reason.
+@c_fn("bone_ota_came")
+pub fn ota_came(block: u64, data: u64, answer: u64, error: u64) {
+    provide { std.Unsafe } { provide { Kit } {
+        let pool = Kit.pool()
+        let at = std.ffi.MutPtr.from_raw<u64>(block + 40).read()
+        let j = std.ffi.MutPtr.from_raw<OtaJob>(at).read()
+        let a = net_result(data, answer, error)
+        let said = ota_status(a.status, a.why)
+        let long = if a.bytes == 0 { 0 } else { Kit.pic_long(Obj { raw: a.bytes }) }
+        if said == "" && j.size == 0 {
+            said = if long > OTA_NOTE_MOST { "!note" } else { "=${ota_text_in(a.bytes)}" }
+        } else if said == "" {
+            said = if long != j.size { "!size" } else { provide { OtaPhone } { ota_keep_part(a.bytes, j.size, Kit.utf8(Obj { raw: j.sum }) ?? "") } }
+        }
+        Kit.release(Obj { raw: j.sum })
+        j.text = Kit.hold(words(said)).raw
+        std.ffi.MutPtr.from_raw<OtaJob>(at).write(j)
+        tell_page("\u{1}ota came $at")
+        Kit.end_pool(pool)
+    } }
+}
+
+priv fn ota_keep_part(data: u64, size: u64, sum: str) -> str needs { Kit, OtaDisk } {
+    ota_make_folder()
+    if !Kit.keep_data(Obj { raw: data }, ota_path(OTA_PART), true) { return "!disk" }
+    let why = ota_part_ok(OtaSpot {}, size, sum)
+    if why == "" { "=" } else { "!$why" }
+}
+
+/// What `more_news` hears for this part.
+pub fn Host.ota_ship_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) needs { Kit, std.Unsafe } {
+    let n = list_numbers(text[5..text.len()])
+    if n.len() != 1 { return }
+    if text.starts_with("tick ") {
+        h.ota_tick(n[0].to_u32())
+        return
+    }
+    let what: OtaDo = .Rest
+    if text.starts_with("late ") {
+        what = h.ota.ask.late(n[0].to_u32())
+    } else if text.starts_with("came ") {
+        let at = n[0].to_u64()
+        let j = std.ffi.MutPtr.from_raw<OtaJob>(at).read()
+        let said = (Kit.utf8(Obj { raw: j.text }) ?? "").clone()
+        Kit.release(Obj { raw: j.text })
+        Kit.give_back(at)
+        if j.load == h.ota.ask.load.to_u64() && h.ota.hold != 0 {
+            Kit.release(Obj { raw: h.ota.hold })
+            h.ota.hold = 0
+        }
+        let (why, note) = ota_split(said)
+        what = provide { OtaPhone } { h.ota.ask.came(ota_here(), OTA_URL, j.load.to_u32(), why, note, ota_running()) }
+    }
+    if h.ota_do(move what) is .Some(say) { say_reply(mut w, say.0, true, 200, say.1) }
+}

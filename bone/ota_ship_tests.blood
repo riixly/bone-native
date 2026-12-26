@@ -42,38 +42,38 @@ priv fn ShipDisk.move_file(mut d: ShipDisk, from: str, to: str) -> bool {
     true
 }
 
-/// `at` is where the disk lies: a layer cannot change what it holds itself.
-priv layer ShipFake(at: u64): OtaDisk {
-    fn text(name: str) -> str {
-        let d = std.hot.box_take<ShipDisk>(at)
+/// The spot is where the disk lies: a layer cannot change what it holds itself.
+priv layer ShipFake: OtaDisk {
+    fn text(o: OtaSpot, name: str) -> str {
+        let d = std.hot.box_take<ShipDisk>(o.at)
         let out = d.get(name) ?? ""
-        std.hot.box_put<ShipDisk>(at, move d)
+        std.hot.box_put<ShipDisk>(o.at, move d)
         out
     }
-    fn put(name: str, text: str) -> bool {
-        let d = std.hot.box_take<ShipDisk>(at)
+    fn put(o: OtaSpot, name: str, text: str) -> bool {
+        let d = std.hot.box_take<ShipDisk>(o.at)
         let ok = d.put(name, text)
-        std.hot.box_put<ShipDisk>(at, move d)
+        std.hot.box_put<ShipDisk>(o.at, move d)
         ok
     }
-    fn sum(name: str) -> (u64, str) {
-        let d = std.hot.box_take<ShipDisk>(at)
+    fn sum(o: OtaSpot, name: str) -> (u64, str) {
+        let d = std.hot.box_take<ShipDisk>(o.at)
         let text = d.get(name) ?? ""
-        std.hot.box_put<ShipDisk>(at, move d)
+        std.hot.box_put<ShipDisk>(o.at, move d)
         if text == "" { (0u64, "") } else { (text.len(), std.enc.hex_32(std.crypto.sha256(text))) }
     }
-    fn rename(from: str, to: str) -> bool {
-        let d = std.hot.box_take<ShipDisk>(at)
+    fn rename(o: OtaSpot, from: str, to: str) -> bool {
+        let d = std.hot.box_take<ShipDisk>(o.at)
         let ok = d.move_file(from, to)
-        std.hot.box_put<ShipDisk>(at, move d)
+        std.hot.box_put<ShipDisk>(o.at, move d)
         ok
     }
-    fn drop(name: str) {
-        let d = std.hot.box_take<ShipDisk>(at)
+    fn drop(o: OtaSpot, name: str) {
+        let d = std.hot.box_take<ShipDisk>(o.at)
         if d.may() { d.files.retain { f => f.0 != name } }
-        std.hot.box_put<ShipDisk>(at, move d)
+        std.hot.box_put<ShipDisk>(o.at, move d)
     }
-    fn signed(key: [u8], text: str, sign: [u8]) -> bool { ship_sign(key, text) == (std.bytes.to_str(sign) catch { std.Malformed { .. } => "" }) }
+    fn signed(o: OtaSpot, key: [u8], text: str, sign: [u8]) -> bool { ship_sign(key, text) == (std.bytes.to_str(sign) catch { std.Malformed { .. } => "" }) }
 }
 
 /// What the test itself does to the disk.
@@ -94,7 +94,7 @@ priv const SHIP_LONG: i64 = 1_000_000
 
 const SHIP_KEY: str = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4/QA=="
 
-priv fn ship_here() -> OtaHere { OtaHere { app: "com.me.app", fits: "f1", key: SHIP_KEY } }
+priv fn ship_here(disk: u64) -> OtaHere { OtaHere { app: "com.me.app", fits: "f1", key: SHIP_KEY, spot: OtaSpot { at: disk } } }
 
 priv fn ship_disk() -> u64 { std.hot.box_new<ShipDisk>(ShipDisk {}) }
 
@@ -108,31 +108,31 @@ priv fn ship_text(here: OtaHere, n: u32, file: str, code: str) -> str {
     "${head}sign ${std.enc.base64_str(sign, .Standard)}\n"
 }
 
-priv fn ship_note(n: u32) -> str { ship_text(ship_here(), n, "update-$n.wasm", ship_code(n)) }
+priv fn ship_note(n: u32) -> str { ship_text(ship_here(0), n, "update-$n.wasm", ship_code(n)) }
 
-priv fn ship_back(n: u32) -> str { ship_text(ship_here(), n, "none", "") }
+priv fn ship_back(n: u32) -> str { ship_text(ship_here(0), n, "none", "") }
 
 /// One whole question: the note comes, and the module if it is wanted. `code` is what the server sends. The answer of the last step.
-priv fn ship_ask(mut a: OtaAsk, text: str, now: bool, running: u32, code: str) -> OtaDo needs { OtaDisk } {
-    let here = ship_here()
-    let first = a.look(7, now, "https://a.test/u", false, false)
+priv fn ship_ask(mut a: OtaAsk, disk: u64, text: str, now: bool, running: u32, code: str) -> OtaDo needs { OtaDisk } {
+    let here = ship_here(disk)
+    let first = a.look(ship_here(disk), 7, now, "https://a.test/u", false, false)
     assert first is .Get { url, .. } && url == "https://a.test/u/update.txt"
     let next = a.came(here, "https://a.test/u", a.load, "", text, running)
     if next is .Get { size, sum, .. } {
-        let why = if OtaDisk.put(OTA_PART, code) { ota_part_ok(size, sum) } else { "disk" }
+        let why = if OtaDisk.put(OtaSpot { at: disk }, OTA_PART, code) { ota_part_ok(OtaSpot { at: disk }, size, sum) } else { "disk" }
         return a.came(here, "https://a.test/u", a.load, why, "", running)
     }
     move next
 }
 
 /// Loads update `n` for the next start.
-priv fn ship_get(n: u32, running: u32) -> str needs { OtaDisk } {
+priv fn ship_get(disk: u64, n: u32, running: u32) -> str needs { OtaDisk } {
     let a = OtaAsk {}
-    let done = ship_ask(mut a, ship_note(n), false, running, ship_code(n))
+    let done = ship_ask(mut a, disk, ship_note(n), false, running, ship_code(n))
     if done is .Say { text, .. } { text.clone() } else { "?" }
 }
 
-priv fn ship_runs() -> u32 needs { OtaDisk } { ota_begin(ship_here()).number }
+priv fn ship_runs(disk: u64) -> u32 needs { OtaDisk } { ota_begin(ship_here(disk)).number }
 
 test "a note is read only in its one form" {
     let good = ship_note(3)
@@ -156,17 +156,18 @@ test "a note is read only in its one form" {
 }
 
 test "only the maker's own signature opens a note" {
-    provide { ShipFake(ship_disk()) } {
-        let here = ship_here()
+    let disk = ship_disk()
+    provide { ShipFake } {
+        let here = ship_here(disk)
         let good = ship_note(3)
         assert ota_open(here, good) is .Ok(_)
         assert ota_open(here, good.replace("number 3", "number 4")) is .Err(why) && why == "signature"
         assert ota_open(here, good.replace("What is new", "Something else")) is .Err(why) && why == "signature"
-        let other = OtaHere { key: SHIP_KEY.replace("AQID", "AQIE"), ..ship_here() }
+        let other = OtaHere { key: SHIP_KEY.replace("AQID", "AQIE"), ..ship_here(disk) }
         assert ota_open(other, good) is .Err(why) && why == "signature"
-        assert ota_open(OtaHere { key: "", ..ship_here() }, good) is .Err(why) && why == "key"
+        assert ota_open(OtaHere { key: "", ..ship_here(disk) }, good) is .Err(why) && why == "key"
         // Two apps of one maker with one key.
-        assert ota_open(here, ship_text(OtaHere { app: "com.me.other", ..ship_here() }, 3, "x.wasm", "x")) is .Err(why) && why == "app"
+        assert ota_open(here, ship_text(OtaHere { app: "com.me.other", ..ship_here(disk) }, 3, "x.wasm", "x")) is .Err(why) && why == "app"
     }
 }
 
@@ -195,75 +196,75 @@ test "where updates may come from" {
 
 test "an update runs from the next start on" {
     let disk = ship_disk()
-    provide { ShipFake(disk) } {
-        assert ship_runs() == 0
-        assert ship_get(1, 0) == "ready\n1\n\nWhat is new"
-        assert ship_runs() == 1
-        ota_well(ship_here(), 1)
-        assert ship_get(2, 1) == "ready\n2\n\nWhat is new"
-        assert ship_runs() == 2
-        ota_well(ship_here(), 2)
+    provide { ShipFake } {
+        assert ship_runs(disk) == 0
+        assert ship_get(disk, 1, 0) == "ready\n1\n\nWhat is new"
+        assert ship_runs(disk) == 1
+        ota_well(ship_here(disk), 1)
+        assert ship_get(disk, 2, 1) == "ready\n2\n\nWhat is new"
+        assert ship_runs(disk) == 2
+        ota_well(ship_here(disk), 2)
         for _ in 0..20 {
-            assert ship_runs() == 2
-            ota_well(ship_here(), 2)
+            assert ship_runs(disk) == 2
+            ota_well(ship_here(disk), 2)
         }
     }
 }
 
 test "an update that never begins well is given up after two starts, and never comes again" {
     let disk = ship_disk()
-    provide { ShipFake(disk) } {
-        let _ = ship_get(1, 0)
-        assert ship_runs() == 1
-        ota_well(ship_here(), 1)
-        let _ = ship_get(2, 1)
-        assert ship_runs() == 2
-        assert ship_runs() == 2
-        assert ship_runs() == 1
-        assert ship_get(2, 1) == "nothing\n0\nbad\n"
-        assert ship_runs() == 1
+    provide { ShipFake } {
+        let _ = ship_get(disk, 1, 0)
+        assert ship_runs(disk) == 1
+        ota_well(ship_here(disk), 1)
+        let _ = ship_get(disk, 2, 1)
+        assert ship_runs(disk) == 2
+        assert ship_runs(disk) == 2
+        assert ship_runs(disk) == 1
+        assert ship_get(disk, 2, 1) == "nothing\n0\nbad\n"
+        assert ship_runs(disk) == 1
         // The next number is another chance.
-        assert ship_get(3, 1) == "ready\n3\n\nWhat is new"
-        assert ship_runs() == 3
+        assert ship_get(disk, 3, 1) == "ready\n3\n\nWhat is new"
+        assert ship_runs(disk) == 3
     }
 }
 
 test "without a good one before it the store's version comes back" {
     let disk = ship_disk()
-    provide { ShipFake(disk) } {
-        let _ = ship_get(1, 0)
-        assert ship_runs() == 1
-        ota_broke(ship_here(), 1)
-        assert ship_runs() == 1
-        ota_broke(ship_here(), 1)
-        assert ship_runs() == 0
-        assert ship_runs() == 0
-        assert ship_get(1, 0) == "nothing\n0\nbad\n"
+    provide { ShipFake } {
+        let _ = ship_get(disk, 1, 0)
+        assert ship_runs(disk) == 1
+        ota_broke(ship_here(disk), 1)
+        assert ship_runs(disk) == 1
+        ota_broke(ship_here(disk), 1)
+        assert ship_runs(disk) == 0
+        assert ship_runs(disk) == 0
+        assert ship_get(disk, 1, 0) == "nothing\n0\nbad\n"
     }
 }
 
 test "when the good one breaks too, the store's version is left" {
     let disk = ship_disk()
-    provide { ShipFake(disk) } {
-        let _ = ship_get(1, 0)
-        let _ = ship_runs()
-        ota_well(ship_here(), 1)
-        let _ = ship_get(2, 1)
-        for want in [2u32, 2, 1, 1, 1, 1, 1, 0, 0] { assert ship_runs() == want }
+    provide { ShipFake } {
+        let _ = ship_get(disk, 1, 0)
+        let _ = ship_runs(disk)
+        ota_well(ship_here(disk), 1)
+        let _ = ship_get(disk, 2, 1)
+        for want in [2u32, 2, 1, 1, 1, 1, 1, 0, 0] { assert ship_runs(disk) == want }
         // Giving up the older one does not free the newer one.
-        assert ship_get(2, 0) == "nothing\n0\nbad\n"
+        assert ship_get(disk, 2, 0) == "nothing\n0\nbad\n"
     }
 }
 
 test "one that always breaks after a while is given up too" {
     let disk = ship_disk()
-    provide { ShipFake(disk) } {
-        let _ = ship_get(1, 0)
+    provide { ShipFake } {
+        let _ = ship_get(disk, 1, 0)
         let runs: u32 = 0
-        while ship_runs() == 1 && runs < 100 {
+        while ship_runs(disk) == 1 && runs < 100 {
             runs += 1
-            ota_well(ship_here(), 1)
-            ota_broke(ship_here(), 1)
+            ota_well(ship_here(disk), 1)
+            ota_broke(ship_here(disk), 1)
         }
         assert runs == OTA_CHANCES_KNOWN
     }
@@ -271,14 +272,14 @@ test "one that always breaks after a while is given up too" {
 
 test "news of an older run do not touch the one that waits" {
     let disk = ship_disk()
-    provide { ShipFake(disk) } {
-        let _ = ship_get(1, 0)
-        assert ship_runs() == 1
-        let _ = ship_get(2, 1)
-        ota_well(ship_here(), 1)
-        ota_broke(ship_here(), 1)
-        ota_broke(ship_here(), 1)
-        let s = ota_load(ship_here())
+    provide { ShipFake } {
+        let _ = ship_get(disk, 1, 0)
+        assert ship_runs(disk) == 1
+        let _ = ship_get(disk, 2, 1)
+        ota_well(ship_here(disk), 1)
+        ota_broke(ship_here(disk), 1)
+        ota_broke(ship_here(disk), 1)
+        let s = ota_load(ship_here(disk))
         assert s.active.number == 2 && !s.known && s.breaks == 0
         // Update 1 had not begun well, so it gave its place away.
         assert s.good.at == 0
@@ -287,61 +288,61 @@ test "news of an older run do not touch the one that waits" {
 
 test "an old note does not bring an old update back" {
     let disk = ship_disk()
-    provide { ShipFake(disk) } {
-        let _ = ship_get(5, 0)
-        let _ = ship_runs()
-        ota_well(ship_here(), 5)
-        for n in [1u32, 4] { assert ship_get(n, 5) == "nothing\n0\nold\n" }
-        assert ship_get(5, 5) == "nothing\n0\n\n"
+    provide { ShipFake } {
+        let _ = ship_get(disk, 5, 0)
+        let _ = ship_runs(disk)
+        ota_well(ship_here(disk), 5)
+        for n in [1u32, 4] { assert ship_get(disk, n, 5) == "nothing\n0\nold\n" }
+        assert ship_get(disk, 5, 5) == "nothing\n0\n\n"
         // Also not after everything failed and nothing runs.
-        for _ in 0..OTA_CHANCES_KNOWN { let _ = ship_runs() }
-        assert ship_runs() == 0
-        for n in [1u32, 4] { assert ship_get(n, 0) != "ready\n$n\n\nWhat is new" }
-        assert ship_runs() == 0
+        for _ in 0..OTA_CHANCES_KNOWN { let _ = ship_runs(disk) }
+        assert ship_runs(disk) == 0
+        for n in [1u32, 4] { assert ship_get(disk, n, 0) != "ready\n$n\n\nWhat is new" }
+        assert ship_runs(disk) == 0
     }
 }
 
 test "the way back to the store's version is a note of its own" {
     let disk = ship_disk()
-    provide { ShipFake(disk) } {
-        let _ = ship_get(1, 0)
-        let _ = ship_runs()
-        ota_well(ship_here(), 1)
+    provide { ShipFake } {
+        let _ = ship_get(disk, 1, 0)
+        let _ = ship_runs(disk)
+        ota_well(ship_here(disk), 1)
         let a = OtaAsk {}
-        assert ship_ask(mut a, ship_back(2), true, 1, "") is .Restart
-        assert ship_runs() == 0
-        assert ship_get(1, 0) == "nothing\n0\nold\n"
+        assert ship_ask(mut a, disk, ship_back(2), true, 1, "") is .Restart
+        assert ship_runs(disk) == 0
+        assert ship_get(disk, 1, 0) == "nothing\n0\nold\n"
         assert std.hot.with_box<ShipDisk, u64>(disk) { d => d.files.len() } == 1
         // Seen again, it is no news.
         let b = OtaAsk {}
-        assert ship_ask(mut b, ship_back(2), true, 0, "") is .Say { text, .. } && text == "nothing\n0\n\n"
-        assert ship_get(3, 0) == "ready\n3\n\nWhat is new"
+        assert ship_ask(mut b, disk, ship_back(2), true, 0, "") is .Say { text, .. } && text == "nothing\n0\n\n"
+        assert ship_get(disk, 3, 0) == "ready\n3\n\nWhat is new"
     }
     // A phone that never had an update learns from it that the numbers before are old.
-    let fresh = ship_disk()
-    provide { ShipFake(fresh) } {
+    disk = ship_disk()
+    provide { ShipFake } {
         let a = OtaAsk {}
-        assert ship_ask(mut a, ship_back(6), true, 0, "") is .Say { text, .. } && text == "nothing\n0\n\n"
-        assert ship_get(5, 0) == "nothing\n0\nold\n"
+        assert ship_ask(mut a, disk, ship_back(6), true, 0, "") is .Say { text, .. } && text == "nothing\n0\n\n"
+        assert ship_get(disk, 5, 0) == "nothing\n0\nold\n"
     }
 }
 
 test "a new version from the store wins, by its native part or by its number" {
     let disk = ship_disk()
-    provide { ShipFake(disk) } {
-        let _ = ship_get(4, 0)
-        assert ship_runs() == 4
-        ota_well(ship_here(), 4)
+    provide { ShipFake } {
+        let _ = ship_get(disk, 4, 0)
+        assert ship_runs(disk) == 4
+        ota_well(ship_here(disk), 4)
         // The same native part, but its own code has everything up to update 4 in it.
-        let newer = OtaHere { base: 4, ..ship_here() }
+        let newer = OtaHere { base: 4, ..ship_here(disk) }
         assert ota_begin(newer).number == 0
         assert ota_judge(newer, ship_note(4), 0) is .Nothing { why } && why == "old"
         assert ota_judge(newer, ship_note(5), 0) is .Load { .. }
     }
-    let other = ship_disk()
-    provide { ShipFake(other) } {
-        let _ = ship_get(4, 0)
-        let next = OtaHere { fits: "f2", ..ship_here() }
+    disk = ship_disk()
+    provide { ShipFake } {
+        let _ = ship_get(disk, 4, 0)
+        let next = OtaHere { fits: "f2", ..ship_here(disk) }
         assert ota_begin(next).number == 0
         assert ota_judge(next, ship_note(5), 0) is .Nothing { why } && why == "other"
         // Its own numbers may begin anew.
@@ -353,12 +354,12 @@ test "a file that broke on the disk does not run, and may be loaded again" {
     for name in ["a.wasm", "a.txt"] {
         for damage in ["", "x", "module 2"] {
             let disk = ship_disk()
-            provide { ShipFake(disk) } {
-                let _ = ship_get(1, 0)
+            provide { ShipFake } {
+                let _ = ship_get(disk, 1, 0)
                 ship_put(disk, name, damage)
-                assert ship_runs() == 0
-                assert ship_get(1, 0) == "ready\n1\n\nWhat is new"
-                assert ship_runs() == 1
+                assert ship_runs(disk) == 0
+                assert ship_get(disk, 1, 0) == "ready\n1\n\nWhat is new"
+                assert ship_runs(disk) == 1
             }
         }
     }
@@ -367,54 +368,71 @@ test "a file that broke on the disk does not run, and may be loaded again" {
 test "a broken state is no reason to run something, nor to take an old one" {
     for damage in ["x", "123\nbone updates 1\nf1\n1 9 1 0 0 0 0 9 0\n"] {
         let disk = ship_disk()
-        provide { ShipFake(disk) } {
-            let _ = ship_get(4, 0)
-            assert ship_runs() == 4
+        provide { ShipFake } {
+            let _ = ship_get(disk, 4, 0)
+            assert ship_runs(disk) == 4
             ship_put(disk, OTA_STATE, damage)
-            assert ship_runs() == 0
-            assert ship_get(3, 0) == "nothing\n0\nold\n"
-            assert ship_get(4, 0) == "ready\n4\n\nWhat is new"
-            assert ship_runs() == 4
+            assert ship_runs(disk) == 0
+            assert ship_get(disk, 3, 0) == "nothing\n0\nold\n"
+            assert ship_get(disk, 4, 0) == "ready\n4\n\nWhat is new"
+            assert ship_runs(disk) == 4
         }
     }
 }
 
 test "a download that is cut, exchanged or refused changes nothing" {
     let disk = ship_disk()
-    provide { ShipFake(disk) } {
-        let _ = ship_get(1, 0)
-        let _ = ship_runs()
-        ota_well(ship_here(), 1)
+    provide { ShipFake } {
+        let _ = ship_get(disk, 1, 0)
+        let _ = ship_runs(disk)
+        ota_well(ship_here(disk), 1)
         for code in ["module", "module 3", "module 22"] {
             let a = OtaAsk {}
-            let done = ship_ask(mut a, ship_note(2), true, 1, code)
+            let done = ship_ask(mut a, disk, ship_note(2), true, 1, code)
             assert done is .Say { text, .. } && text == (if code == "module 3" { "failed\n0\nsum\n" } else { "failed\n0\nsize\n" })
-            assert OtaDisk.text(OTA_PART) == ""
-            assert ship_runs() == 1
-            ota_well(ship_here(), 1)
+            assert OtaDisk.text(OtaSpot { at: disk }, OTA_PART) == ""
+            assert ship_runs(disk) == 1
+            ota_well(ship_here(disk), 1)
         }
         let a = OtaAsk {}
-        let _ = a.look(7, false, "https://a.test/u", false, false)
-        assert a.came(ship_here(), "https://a.test/u", a.load, "offline", "", 1) is .Say { text, .. } && text == "failed\n0\noffline\n"
-        assert ship_get(2, 1) == "ready\n2\n\nWhat is new"
+        let _ = a.look(ship_here(disk), 7, false, "https://a.test/u", false, false)
+        assert a.came(ship_here(disk), "https://a.test/u", a.load, "offline", "", 1) is .Say { text, .. } && text == "failed\n0\noffline\n"
+        assert ship_get(disk, 2, 1) == "ready\n2\n\nWhat is new"
     }
 }
 
 test "a full disk leaves the old one, and a new one that cannot be counted does not run" {
     let disk = ship_disk()
-    provide { ShipFake(disk) } {
-        let _ = ship_get(1, 0)
-        let _ = ship_runs()
-        ota_well(ship_here(), 1)
+    provide { ShipFake } {
+        let _ = ship_get(disk, 1, 0)
+        let _ = ship_runs(disk)
+        ota_well(ship_here(disk), 1)
         ship_limit(disk, true, SHIP_LONG)
-        assert ship_get(2, 1) == "failed\n0\ndisk\n"
-        for _ in 0..10 { assert ship_runs() == 1 }
+        assert ship_get(disk, 2, 1) == "failed\n0\ndisk\n"
+        for _ in 0..10 { assert ship_runs(disk) == 1 }
         ship_limit(disk, false, SHIP_LONG)
-        let _ = ship_get(2, 1)
+        let _ = ship_get(disk, 2, 1)
         ship_limit(disk, true, SHIP_LONG)
-        for _ in 0..10 { assert ship_runs() == 1 }
+        for _ in 0..10 { assert ship_runs(disk) == 1 }
         ship_limit(disk, false, SHIP_LONG)
-        assert ship_runs() == 2
+        assert ship_runs(disk) == 2
+    }
+}
+
+test "a disk that is full only after the download leaves the one that runs" {
+    let disk = ship_disk()
+    provide { ShipFake } {
+        let _ = ship_get(disk, 1, 0)
+        assert ship_runs(disk) == 1
+        // Update 1 has not begun well yet, so its place would be the one for update 2.
+        let a = OtaAsk {}
+        let _ = a.look(ship_here(disk), 7, false, "https://a.test/u", false, false)
+        let _ = a.came(ship_here(disk), "https://a.test/u", a.load, "", ship_note(2), 1)
+        ship_put(disk, OTA_PART, ship_code(2))
+        ship_limit(disk, true, SHIP_LONG)
+        assert a.came(ship_here(disk), "https://a.test/u", a.load, "", "", 1) is .Say { text, .. } && text == "failed\n0\ndisk\n"
+        ship_limit(disk, false, SHIP_LONG)
+        assert ship_runs(disk) == 1
     }
 }
 
@@ -424,22 +442,22 @@ test "the app may be ended after any single change on the disk" {
         let steps: i64 = 0
         while steps < 40 {
             let disk = ship_disk()
-            provide { ShipFake(disk) } {
-                let _ = ship_get(1, 0)
-                let _ = ship_runs()
-                if known { ota_well(ship_here(), 1) }
+            provide { ShipFake } {
+                let _ = ship_get(disk, 1, 0)
+                let _ = ship_runs(disk)
+                if known { ota_well(ship_here(disk), 1) }
                 ship_limit(disk, false, steps)
-                let told = ship_get(2, 1)
+                let told = ship_get(disk, 2, 1)
                 ship_limit(disk, false, SHIP_LONG)
-                let n = ship_runs()
+                let n = ship_runs(disk)
                 // What runs is always whole: 2 once it was promised, before that 1 if that was good, else also the store's version.
                 assert n <= 2
                 if told.starts_with("ready") { assert n == 2 }
                 if known { assert n != 0 }
                 // Whatever happened, update 2 can still be had.
                 if n != 2 {
-                    assert ship_get(2, n) == "ready\n2\n\nWhat is new"
-                    assert ship_runs() == 2
+                    assert ship_get(disk, 2, n) == "ready\n2\n\nWhat is new"
+                    assert ship_runs(disk) == 2
                 }
             }
             steps += 1
@@ -450,27 +468,27 @@ test "the app may be ended after any single change on the disk" {
 test "the way back may be ended anywhere too" {
     for steps in [0i64, 1, 2, 3, 4, 5, 6, 7] {
         let disk = ship_disk()
-        provide { ShipFake(disk) } {
-            let _ = ship_get(1, 0)
-            let _ = ship_runs()
-            ota_well(ship_here(), 1)
+        provide { ShipFake } {
+            let _ = ship_get(disk, 1, 0)
+            let _ = ship_runs(disk)
+            ota_well(ship_here(disk), 1)
             ship_limit(disk, false, steps)
             let a = OtaAsk {}
-            let _ = ship_ask(mut a, ship_back(2), false, 1, "")
+            let _ = ship_ask(mut a, disk, ship_back(2), false, 1, "")
             ship_limit(disk, false, SHIP_LONG)
             // One change goes to an old download, the next is the state.
-            assert ship_runs() == (if steps < 2 { 1 } else { 0 })
+            assert ship_runs(disk) == (if steps < 2 { 1 } else { 0 })
         }
     }
 }
 
 test "the limit is told once, and the update is there for the next start" {
     let disk = ship_disk()
-    provide { ShipFake(disk) } {
+    provide { ShipFake } {
         let a = OtaAsk {}
-        let here = ship_here()
+        let here = ship_here(disk)
         let url = "https://a.test/u"
-        let _ = a.look(7, true, url, false, false)
+        let _ = a.look(ship_here(disk), 7, true, url, false, false)
         let turn = a.turn
         assert a.came(here, url, a.load, "", ship_note(1), 0) is .Get { .. }
         assert a.late(turn) is .Say { token, text } && token == 7 && text == "late\n0\n\n"
@@ -478,19 +496,19 @@ test "the limit is told once, and the update is there for the next start" {
         ship_put(disk, OTA_PART, ship_code(1))
         // No restart under the person's hands.
         assert a.came(here, url, a.load, "", "", 0) is .Rest
-        assert ship_runs() == 1
+        assert ship_runs(disk) == 1
     }
 }
 
 test "a second question takes over what is on its way, and old answers do not count" {
     let disk = ship_disk()
-    provide { ShipFake(disk) } {
+    provide { ShipFake } {
         let a = OtaAsk {}
-        let here = ship_here()
+        let here = ship_here(disk)
         let url = "https://a.test/u"
-        let _ = a.look(7, false, url, false, false)
+        let _ = a.look(ship_here(disk), 7, false, url, false, false)
         let first = a.turn
-        assert a.look(8, false, url, false, false) is .Rest
+        assert a.look(ship_here(disk), 8, false, url, false, false) is .Rest
         assert a.late(first) is .Rest
         let load = a.load
         assert a.came(here, url, load, "", ship_note(1), 0) is .Get { .. }
@@ -499,21 +517,23 @@ test "a second question takes over what is on its way, and old answers do not co
         ship_put(disk, OTA_PART, ship_code(1))
         assert a.came(here, url, a.load, "", "", 0) is .Say { token, .. } && token == 8
         // Asked once more: it is here already.
-        assert ship_get(1, 0) == "ready\n1\n\nWhat is new"
+        assert ship_get(disk, 1, 0) == "ready\n1\n\nWhat is new"
     }
 }
 
 test "after a restart into an update nothing is asked, and a wrong address is told" {
-    provide { ShipFake(ship_disk()) } {
+    let disk = ship_disk()
+    provide { ShipFake } {
         let a = OtaAsk {}
-        assert a.look(7, true, "https://a.test/u", false, true) is .Say { text, .. } && text == "nothing\n0\n\n"
-        assert a.look(7, true, "http://a.test/u", false, false) is .Say { text, .. } && text == "failed\n0\naddress\n"
+        assert a.look(ship_here(disk), 7, true, "https://a.test/u", false, true) is .Say { text, .. } && text == "nothing\n0\n\n"
+        assert a.look(ship_here(disk), 7, true, "http://a.test/u", false, false) is .Say { text, .. } && text == "failed\n0\naddress\n"
     }
 }
 
 test "one that is too large is not even asked for" {
-    provide { ShipFake(ship_disk()) } {
-        let here = ship_here()
+    let disk = ship_disk()
+    provide { ShipFake } {
+        let here = ship_here(disk)
         let head = "bone update 1\nnumber 1\napp ${here.app}\nfits f1\nfile x.wasm\nsize ${OTA_MOST + 1}\nsha256 ${std.enc.hex_32(std.crypto.sha256("x"))}\nnote \n"
         let text = "${head}sign ${std.enc.base64_str(ship_sign(ota_point(here.key) ?? [], head), .Standard)}\n"
         assert ota_judge(here, text, 0) is .Wrong { why } && why == "large"

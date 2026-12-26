@@ -54,9 +54,13 @@ pub fn Droid.net_fetch(d: Droid, ask: NetAsk, stop: u64) -> NetAnswer needs { Vm
     let from = if status >= 400 { d.obj(link, HTTP_ERR, [0]) } else { d.attempt(link, HTTP_IN, JAVA_OBJECT, [0], mut fault) }
     if fault != 0 { return d.net_failed(link, fault) }
     if from == 0 { return NetAnswer { status, from: link } }
-    let bytes = d.net_read_all(from, mut fault)
+    let bytes = d.net_read_all(from, ask.most, mut fault)
     d.run(from, NET_IN_END, [0])
     if fault != 0 { return d.net_failed(link, fault) }
+    if ask.most > 0 && d.count_bytes(bytes) > ask.most {
+        d.run(link, NET_END, [0])
+        return NetAnswer { why: "large" }
+    }
     let a = NetAnswer { status, bytes, from: link }
     // Not every Java minds when less comes than the server said. What was packed for the way has another length.
     let long = list_numbers(d.net_header(a, "Content-Length"))
@@ -69,11 +73,12 @@ priv fn Droid.net_failed(d: Droid, link: u64, fault: u64) -> NetAnswer needs { V
     NetAnswer { why: net_why_fault(d.str(fault)) }
 }
 
-/// All bytes of a stream.
-priv fn Droid.net_read_all(d: Droid, from: u64, mut fault: u64) -> u64 needs { Vm, std.Unsafe } {
+/// All bytes of a stream. When `most` is not 0, it stops soon after so many.
+priv fn Droid.net_read_all(d: Droid, from: u64, most: u64, mut fault: u64) -> u64 needs { Vm, std.Unsafe } {
     let pile = d.make(NET_NEW_PILE, [0])
     let piece = d.new_bytes(NET_PIECE)
     if pile == 0 || piece == 0 { return 0 }
+    let all: u64 = 0
     loop {
         let n = d.attempt(from, NET_READ, JAVA_INT, [piece], mut fault) & 0xFFFF_FFFF
         if fault != 0 { return 0 }
@@ -81,6 +86,8 @@ priv fn Droid.net_read_all(d: Droid, from: u64, mut fault: u64) -> u64 needs { V
         if n > NET_PIECE { break }
         let _ = d.attempt(pile, NET_PILE_ADD, JAVA_NOTHING, [piece, 0, n], mut fault)
         if fault != 0 { return 0 }
+        all += n
+        if most > 0 && all > most { break }
     }
     d.attempt(pile, NET_PILE_ALL, JAVA_OBJECT, [0], mut fault)
 }
