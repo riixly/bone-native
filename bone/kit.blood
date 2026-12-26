@@ -265,6 +265,7 @@ pub extern service Kit {
     @objc("contentsOfDirectoryAtPath:error:") fn pic_list(o: Obj, path: Obj, error: u64) -> u64;
     @objc("removeItemAtPath:error:") fn pic_drop(o: Obj, path: Obj, error: u64) -> bool;
     @c_symbol("bone_pic_tight") fn pic_on_tight() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_pic_look") fn pic_on_look() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_pic_sweep") fn pic_on_sweep() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
 
     // The wheel for a time.

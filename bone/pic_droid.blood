@@ -115,7 +115,7 @@ priv fn Droid.pic_decode(d: Droid, mut o: PicOrder, bytes: u64) -> u64 needs { V
 }
 
 /// Everything that a stream has, as Java's bytes, or 0 when it broke off.
-priv fn Droid.pic_pour(d: Droid, from: u64) -> u64 needs { Vm, std.Unsafe } {
+pub fn Droid.pic_pour(d: Droid, from: u64) -> u64 needs { Vm, std.Unsafe } {
     if from == 0 { return 0 }
     let cup = d.still(PIC_CUP, [d.obj(d.words(""), TEXT_BYTES, [0]), ji(65536)])
     let pot = d.make(PIC_POT, [0])
@@ -145,11 +145,11 @@ pub fn Droid.pic_from_disk(d: Droid, at: u64) -> u64 needs { Vm, std.Unsafe } {
     picture
 }
 
-/// The same from what the internet answered on `link`. `from` is the stream, or 0, and `status` is 0 when nobody answered.
-pub fn Droid.pic_from_net(d: Droid, at: u64, link: u64, from: u64, status: u64) -> u64 needs { Vm, std.Unsafe } {
+/// The same from what the internet answered on `link`. `at` is the slot of the job. `bytes` are Java's, 0 when it broke off, and `status` is 0 when
+/// nobody answered.
+pub fn Droid.pic_from_net(d: Droid, at: u64, link: u64, bytes: u64, status: u64) -> u64 needs { Vm, std.Unsafe } {
     let o = std.ffi.MutPtr.from_raw<PicOrder>(at).read()
     let now = d.pic_now()
-    let bytes = d.pic_pour(from)
     let picture = d.pic_decode(mut o, bytes)
     let file = d.make(PIC_FILE_AT, [o.path])
     if picture != 0 && status == 200 {

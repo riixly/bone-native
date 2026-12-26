@@ -21,8 +21,8 @@ priv const PIC_MOST_DOTS: f64 = 16_000_000.0
 priv const PIC_SOFT: f64 = 1.25
 /// A picture that is shown smaller than this part of its dots flickers, and wastes the work of drawing.
 priv const PIC_SMALL: f64 = 0.25
-/// After so many seconds a load counts as lost, and the next view that wants the picture asks again.
-priv const PIC_LOST: u64 = 100
+/// After so many seconds a load counts as lost, and the next view that wants the picture asks again. No request takes that long.
+priv const PIC_LOST: u64 = 330
 
 /// The room that a picture has on the screen, in dots. Without a width it is not known yet.
 @derive(Copy, Eq, Show)

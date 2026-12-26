@@ -124,6 +124,7 @@ Package {
             "bone_person_lost"
             "bone_person_places"
             "bone_person_unlocked"
+            "bone_pic_look"
             "bone_pic_sweep"
             "bone_pic_tight"
             "bone_pick_allowed"

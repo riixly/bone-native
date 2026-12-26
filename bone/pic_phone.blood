@@ -9,6 +9,7 @@ pub fn pic_classes() needs { Kit } {
     let c = Kit.new_class(Kit.class(c"NSObject"), c"BonePic", 0)
     let _ = Kit.add_method(c, Kit.sel(c"picTight:"), Kit.pic_on_tight().raw(), c"v@:@")
     let _ = Kit.add_method(c, Kit.sel(c"picSweep:"), Kit.pic_on_sweep().raw(), c"v@:@")
+    let _ = Kit.add_method(c, Kit.sel(c"picLook:"), Kit.pic_on_look().raw(), c"v@:@")
     Kit.end_class(c)
     // It lives as long as the app.
     Kit.listen(Kit.center(Kit.class(c"NSNotificationCenter")), Kit.make(c), Kit.sel(c"picTight:"), words("UIApplicationDidReceiveMemoryWarningNotification"), 0)
@@ -17,7 +18,7 @@ pub fn pic_classes() needs { Kit } {
 @c_fn("bone_pic_tight")
 pub fn pic_tights(this: u64, cmd: u64, note: u64) { provide { std.Unsafe } { provide { Kit } { tell_page("\u{1}pic tight") } } }
 
-pub fn Host.pic_tight<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+priv fn Host.pic_tight<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
     let what = h.pic.pics.empty()
     h.pic_do(what)
 }
@@ -41,16 +42,55 @@ priv fn Host.pic_do<S, Msg>(mut h: Host<S, Msg>, what: PicDo) needs { Kit, std.U
     for one in what.free { Kit.release(Obj { raw: one }) }
     if what.load == 0 { return }
     let (address, box) = h.pic.pics.order(what.load)
-    let at = Kit.memory(11, 8)
-    std.ffi.MutPtr.from_raw<PicOrder>(at).write(PicOrder { id: what.load, w: box.w.to_u64(), h: box.h.to_u64(), fit: box.fit.to_u64(), path: 0 })
+    let path = Kit.hold(Kit.path_with(pic_folder(), words(pic_file(address)))).raw
+    let order = Kit.memory(11, 8)
+    std.ffi.MutPtr.from_raw<PicOrder>(order).write(PicOrder { id: what.load, w: box.w.to_u64(), h: box.h.to_u64(), fit: box.fit.to_u64(), path })
+    let at = Kit.memory(7, 8)
+    std.ffi.MutPtr.from_raw<Job>(at).write(Job { token: 0, slot: order, serial: PIC_LOAD, words: 0, count: 0, status: 0, result: 0 })
     h.jobs += 1
-    begin_work(h.root, 0, at, PIC_LOAD, [address])
+    pic_thread(c"picLook:", Kit.big_number(Kit.class(c"NSNumber"), at))
+}
+
+priv fn pic_thread(what: std.ffi.CStr, about: Obj) needs { Kit } {
+    let who = Kit.make(Kit.class(c"BonePic"))
+    Kit.detach(Kit.class(c"NSThread"), Kit.sel(what), who, about)
+    Kit.release(who)
+}
+
+/// On a thread of its own: the picture from its file, or a word to the main thread that the internet must be asked.
+@c_fn("bone_pic_look")
+pub fn pic_looks(this: u64, cmd: u64, note: u64) {
+    provide { std.Unsafe } { provide { Kit } {
+        let pool = Kit.pool()
+        let at = Kit.big_number_of(Obj { raw: note })
+        let j = job_at(at)
+        j.result = pic_from_disk(j.slot)
+        std.ffi.MutPtr.from_raw<Job>(at).write(j)
+        let page = page_now()
+        if j.result == 0 { tell_page("\u{1}pic net $at") } else if page != 0 { Kit.on_main(Obj { raw: page }, Kit.sel(c"boneDone:"), Obj { raw: note }, false) }
+        Kit.end_pool(pool)
+    } }
+}
+
+/// What `more_news` hears for this part.
+pub fn Host.pic_news<S, Msg>(mut h: Host<S, Msg>, text: str) needs { Kit, std.Unsafe } {
+    if text == "tight" { h.pic_tight() }
+    if !text.starts_with("net ") { return }
+    let n = list_numbers(text[4..text.len()])
+    if n.len() != 1 { return }
+    // No file. The order goes on to the internet, with a new job.
+    let at = n[0].to_u64()
+    let order = job_at(at).slot
+    Kit.give_back(at)
+    let (address, _) = h.pic.pics.order(std.ffi.MutPtr.from_raw<PicOrder>(order).read().id)
+    begin_work(h.root, 0, order, PIC_LOAD, [address])
 }
 
 /// A load came back. `at` is its job, whose picture `end_work` gives back unless it stays in memory.
 pub fn Host.pic_done<S, Msg>(mut h: Host<S, Msg>, at: u64) needs { Kit, std.Unsafe } {
     let j = job_at(at)
     let order = std.ffi.MutPtr.from_raw<PicOrder>(j.slot).read()
+    Kit.release(Obj { raw: order.path })
     Kit.give_back(j.slot)
     let what = h.pic.pics.came(order.id, order.got(j.result), pic_room(h.env.width, h.env.height, h.env.scale), pic_now())
     if what.keep {
@@ -58,16 +98,10 @@ pub fn Host.pic_done<S, Msg>(mut h: Host<S, Msg>, at: u64) needs { Kit, std.Unsa
         std.ffi.MutPtr.from_raw<Job>(at).write(j)
     }
     h.pic_do(what)
-    if h.pic.pics.look(order.wrote) {
-        let who = Kit.make(Kit.class(c"BonePic"))
-        Kit.detach(Kit.class(c"NSThread"), Kit.sel(c"picSweep:"), who, who)
-        Kit.release(who)
-    }
+    if h.pic.pics.look(order.wrote) { pic_thread(c"picSweep:", Kit.number(Kit.class(c"NSNumber"), 0)) }
 }
 
 priv fn pic_folder() -> Obj needs { Kit } { Kit.path_with(Kit.pic_home(), words("Library/Caches/bone_pictures")) }
-
-priv fn pic_path(address: Obj) -> Obj needs { Kit } { Kit.path_with(pic_folder(), words(pic_file(Kit.utf8(address) ?? ""))) }
 
 priv fn pic_manager() -> Obj needs { Kit } { Kit.pic_files(Kit.class(c"NSFileManager")) }
 
@@ -101,9 +135,9 @@ priv fn pic_decode(mut o: PicOrder, data: u64) -> u64 needs { Kit } {
 }
 
 /// The picture of a load from its file, held, while that is good. Otherwise 0, and the internet is asked.
-pub fn pic_from_disk(at: u64, address: Obj) -> u64 needs { Kit, std.Unsafe } {
+priv fn pic_from_disk(at: u64) -> u64 needs { Kit, std.Unsafe } {
     let o = std.ffi.MutPtr.from_raw<PicOrder>(at).read()
-    let path = pic_path(address)
+    let path = Obj { raw: o.path }
     let until = pic_fact(path).until
     if until <= pic_now() { return 0 }
     let picture = pic_decode(mut o, Kit.pic_read(Kit.class(c"NSData"), path))
@@ -112,10 +146,11 @@ pub fn pic_from_disk(at: u64, address: Obj) -> u64 needs { Kit, std.Unsafe } {
     picture
 }
 
-/// The same from what the internet answered. `data` and `answer` are 0 when it did not.
-pub fn pic_from_net(at: u64, address: Obj, data: u64, answer: u64) -> u64 needs { Kit, std.Unsafe } {
+/// The same from what the internet answered, on any thread but the main one. `at` is the slot of the job. `data` is its NSData and `answer` its
+/// NSHTTPURLResponse, both 0 when nobody answered.
+pub fn pic_from_net(at: u64, data: u64, answer: u64) -> u64 needs { Kit, std.Unsafe } {
     let o = std.ffi.MutPtr.from_raw<PicOrder>(at).read()
-    let path = pic_path(address)
+    let path = Obj { raw: o.path }
     let now = pic_now()
     let status = if answer == 0 { 0 } else { Kit.status(Obj { raw: answer }).to_u64() }
     let picture = pic_decode(mut o, data)

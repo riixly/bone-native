@@ -58,7 +58,7 @@ pub fn Droid.work(d: Droid, at: u64) needs { Vm, std.Unsafe } {
         }
         j.status = d.int(link, HTTP_STATUS, [0]).to_u32().to_u64()
         let from = if j.status >= 400 { d.obj(link, HTTP_ERR, [0]) } else if j.status > 0 { d.obj(link, HTTP_IN, [0]) } else { 0 }
-        if HAS_PIC && j.token == 0 { j.result = d.pic_from_net(j.slot, link, from, j.status) }
+        if HAS_PIC && j.token == 0 { j.result = d.pic_from_net(j.slot, link, d.pic_pour(from), j.status) }
         if from != 0 {
             if j.token != 0 {
                 // The whole text at once: "\A" is the beginning, which comes only once.
