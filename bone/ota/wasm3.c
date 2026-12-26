@@ -1,5 +1,5 @@
 // The interpreter for updates. This is the only file that knows wasm3 (MIT license, see tools/ota/fetch.py), and all that Blood knows of it is
-// `bone_ota_door`, see bone/ota_engine.blood. Another interpreter takes its place by answering the same five wishes.
+// `bone_ota_door`, see bone/ota_engine.blood. Another interpreter takes its place by answering the same wishes.
 // It is compiled into an app only when the app takes updates (HAS_OTA): then tools/names.py names it in
 // bone/package.blood.
 //
@@ -138,7 +138,8 @@ static M3Result call_box(Box *b, const void *in, uint32_t len, uint64_t *out) {
 }
 
 // The wishes: 1 opens the file whose path is at `in` and gives its number, 2 hands the module `box` the `n` bytes at `in` and gives the address of
-// the answer, 3 closes it, 4 gives the address of the reason why the last wish failed, 5 lets one step do only `n` units of work, for tests.
+// the answer, 3 closes it, 4 gives the address of the reason why the last wish failed, and for tests: 5 lets one step
+// do only `n` units of work, 6 gives about how many instructions the last one took.
 uint64_t bone_ota_door(uint64_t what, uint64_t box, const uint8_t *in, uint64_t n) {
     Box *b = (Box *)(uintptr_t)box;
     uint64_t out = 0;
@@ -150,5 +151,6 @@ uint64_t bone_ota_door(uint64_t what, uint64_t box, const uint8_t *in, uint64_t 
     if (what == 3) leave(b);
     if (what == 4) return (uint64_t)(uintptr_t)why;
     if (what == 5) b->work = n;
+    if (what == 6) return m3_GetResourceUsage(b->run, c_m3Limit_GasUnits) / 100;
     return out;
 }

@@ -45,8 +45,8 @@ def attempt(app, name, *how):
 
 def main():
     bad = []
-    if sys.argv[1:] == ["--pace"]:
-        for rows in (30, 100, 300):
+    if sys.argv[1:2] == ["--pace"]:
+        for rows in map(int, sys.argv[2:] or (30, 100, 300)):
             app = work / "pace-app"
             shutil.rmtree(app, ignore_errors=True)
             shutil.copytree(root / "bench/pace/app", app)

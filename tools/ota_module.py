@@ -83,7 +83,7 @@ def main():
         shutil.copy(root / "b.ps1", tree)
         blood = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(tree / "b.ps1")]
     made = tree / "out.wasm"
-    for words in (["pkg", "lock"], ["build", "ota_module", "--target", "wasm32-unknown-unknown", "--emit", "cdylib", "--release", f"--opt={os.environ.get('BONE_OPT', 'z')}", "-o", "out.wasm"]):
+    for words in (["pkg", "lock"], ["build", "ota_module", "--target", "wasm32-unknown-unknown", "--emit", "cdylib", "--release", f"--opt={os.environ.get('BONE_OPT', '2')}", "-o", "out.wasm"]):
         done = subprocess.run(blood + words, cwd=tree, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
         if done.returncode:
             sys.exit(f"blood {' '.join(words)} failed:\n{done.stdout}")

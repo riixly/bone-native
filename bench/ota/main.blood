@@ -413,7 +413,10 @@ fn pace(path: str) needs { std.sys.Stdio, std.sys.Clock, bone.OtaDoor, std.Unsaf
         taken.push(us(c, d))
         if w.failed { return }
     }
-    say("PACE ${w.t.app.view.tree.nodes.len()} views, one update: compiled ${middle(mut near)} us, as an update ${middle(mut far)} us, of them outside the interpreter ${middle(mut taken)} us. Opening and first drawing of both ${us(x, y).round()} us")
+    let used = bone.OtaDoor.ask(bone.DOOR_USED, w.o.box, [])
+    let _ = w.o.keep_text()
+    let drawing = bone.OtaDoor.ask(bone.DOOR_USED, w.o.box, [])
+    say("PACE ${w.t.app.view.tree.nodes.len()} views, one update: compiled ${middle(mut near)} us, as an update ${middle(mut far)} us, of them outside the interpreter ${middle(mut taken)} us, about $used instructions, $drawing of them for `draw` alone. Opening and first drawing of both ${us(x, y).round()} us")
 }
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Clock, std.sys.Env } {

@@ -1,4 +1,4 @@
-/// The interpreter for updates, as the rest of the framework sees it: one door with five wishes. Behind it is C, in bone/ota/wasm3.c, and only
+/// The interpreter for updates, as the rest of the framework sees it: one door with a few wishes. Behind it is C, in bone/ota/wasm3.c, and only
 /// that file knows which interpreter it is. It comes into an app only with HAS_OTA.
 namespace bone
 
@@ -8,6 +8,8 @@ pub const DOOR_CLOSE: u64 = 3
 pub const DOOR_WHY: u64 = 4
 /// How much work one step may be, for tests.
 pub const DOOR_WORK: u64 = 5
+/// About how many instructions the last step took, for tests.
+pub const DOOR_USED: u64 = 6
 
 pub extern service OtaEngine { fn door(what: u64, box: u64, @ptr input: [u8], n: u64) -> u64 = "bone_ota_door"; }
 
