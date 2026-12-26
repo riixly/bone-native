@@ -62,7 +62,7 @@ def main():
 
     lacks = missing()
     if not shutil.which(os.environ.get("BLOOD", "blood").split()[0]):
-        sys.exit("To run it you need Blood 0.0.23: bash tools/get-blood.sh, or https://github.com/anomalyco/blood/releases/tag/v0.0.23")
+        sys.exit("To run it you need Blood 0.0.24: bash tools/get-blood.sh, or https://github.com/anomalyco/blood/releases/tag/v0.0.24")
     if all(lacks.values()):
         print("To see it on a phone you need one of these:")
         for phone, what in lacks.items():
