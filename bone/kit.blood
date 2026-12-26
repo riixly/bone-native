@@ -324,6 +324,8 @@ pub extern service Kit {
     fn end_pool(p: u64) = "objc_autoreleasePoolPop";
     fn give_back(p: u64) = "free";
     fn symbol(lib: i64, name: std.ffi.CStr) -> u64 = "dlsym";
+    fn copy_block(block: u64) -> u64 = "_Block_copy";
+    fn drop_block(block: u64) = "_Block_release";
 
     // Questions, and other parts of the phone.
     @objc("alertControllerWithTitle:message:preferredStyle:") fn alert(class: Obj, title: Obj, text: Obj, style: i64) -> Obj;

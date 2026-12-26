@@ -108,7 +108,7 @@ pub fn note_arrives(done: u64) needs { Blocks, std.Unsafe } { Blocks.one(block_c
 
 priv fn block_code(block: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(block + 16).read() }
 
-/// A block that lives forever and knows only its page. See `answer_block`.
+/// A block that lives forever and knows only its page. It is marked as one, so nobody copies or frees it.
 pub fn plain_block(root: u64, call: u64) -> u64 needs { Kit, std.Unsafe } {
     let b = Kit.memory(7, 8)
     let word = [Kit.symbol(-2, c"_NSConcreteGlobalBlock"), 1u64 << 28, call, b + 40, root, 0, 40]

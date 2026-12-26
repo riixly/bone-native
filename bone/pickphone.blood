@@ -706,6 +706,7 @@ priv fn Host.pick_chosen<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, list: Obj) ne
     for i in 0..n {
         let block = answer_block(h.root, PickKit.on_loaded().raw(), h.pick.run, i)
         let _ = PickKit.load_file(PickKit.provider(Kit.item(list, i)), words(if h.pick.video { "public.movie" } else { "public.image" }), block)
+        Kit.drop_block(block)
     }
     Kit.release(list)
 }

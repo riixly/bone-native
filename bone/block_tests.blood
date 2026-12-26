@@ -1,0 +1,27 @@
+namespace bone
+
+extern service BlockRoom {
+    fn room(count: u64, size: u64) -> u64 = "calloc";
+    fn give_back(p: u64) = "free";
+}
+
+priv fn block_word(at: u64, i: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(at + i * 8).read() }
+
+test "a copied block needs nothing of the one it was made from" {
+    provide { BlockRoom, std.Unsafe } {
+        let first = BlockRoom.room(8, 8)
+        fix_block_write(first, 11, 22, 33, 44)
+        // What `_Block_copy` does: it asks the note for the size and copies so many bytes.
+        let size = block_word(block_word(first, 3), 1)
+        assert size == 64
+        let copy = BlockRoom.room(1, size)
+        for i in 0u64..size / 8 { std.ffi.MutPtr.from_raw<u64>(copy + i * 8).write(block_word(first, i)) }
+        fix_block_own(copy)
+        for i in 0u64..8u64 { std.ffi.MutPtr.from_raw<u64>(first + i * 8).write(0xDEAD) }
+        BlockRoom.give_back(first)
+        assert block_word(copy, 2) == 22 && block_word(copy, 4) == 33 && block_word(copy, 5) == 44
+        assert block_word(copy, 3) == copy + 48
+        assert block_word(block_word(copy, 3), 0) == 0 && block_word(block_word(copy, 3), 1) == 64
+        BlockRoom.give_back(copy)
+    }
+}

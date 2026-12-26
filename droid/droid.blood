@@ -200,7 +200,6 @@ pub fn heard(env: u64, this: u64, proxy: u64, method: u64, args: u64) -> u64 {
         // On a thread of its own: it must not touch the app.
         if e.kind == bone.AT_WORK {
             d.work(e.what)
-            e.done()
             return 0
         }
         // Answers that must be known before the app hears the news, which may change them.
@@ -218,19 +217,12 @@ pub fn heard(env: u64, this: u64, proxy: u64, method: u64, args: u64) -> u64 {
             }
             return 0
         }
-        if live_heard(d, e.kind, args) {
-            if name == "run" { e.done() }
-            return 0
-        }
-        if d.more_work(e.kind, e.what, args) {
-            if name == "run" { e.done() }
-            return 0
-        }
+        if live_heard(d, e.kind, args) { return 0 }
+        if d.more_work(e.kind, e.what, args) { return 0 }
         let given = if e.kind >= 100 { d.more_answer(e.kind, name, args) } else { 0 }
         if name != "onStartTrackingTouch" && name != "onStopTrackingTouch" && name != "beforeTextChanged" && name != "onTextChanged" {
             tell(d, e.kind, e.what, args)
         }
-        if name == "run" || name == "doFrame" { e.done() }
         if name == "onApplyWindowInsets" { return d.item(args, 1) }
         if name == "onKey" { return d.box_bool(back) }
         // While the page is pulled it does not scroll. It still hears that the finger left.
@@ -254,7 +246,6 @@ pub fn on_sound(stream: u64, shared: u64, out: u64, frames: i32) -> i32 {
         }
         std.hot.box_put<Maker>(box, move m)
         // 1 stops the stream: after the end of the timer the phone may sleep, even if nobody looks.
-        let s = bone.Sounder { shared }
-        if s.over() { 1 } else { 0 }
+        if bone.sound_played(shared) { 1 } else { 0 }
     }
 }

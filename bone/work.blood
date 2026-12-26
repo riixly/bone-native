@@ -54,12 +54,14 @@ pub fn do_work(root: u64, note: u64) needs { Kit, std.Unsafe } {
     Kit.end_pool(pool)
 }
 
-/// What UIKit calls when an answer is chosen: a block of Objective-C, written by hand. After the five words that every block has
-/// come the page and the answer. It is marked as one that lives forever, so nobody copies or frees it.
+/// What UIKit calls when an answer is chosen: a block of Objective-C with the page and the answer in it, see `block.blood`. Whoever made it
+/// drops it with `Kit.drop_block` once iOS has it. iOS keeps it as long as it can still be called, and then its memory is given back.
 pub fn answer_block(root: u64, call: u64, token: u32, pick: u64) -> u64 needs { Kit, std.Unsafe } {
-    let b = Kit.memory(8, 8)
-    let word = [Kit.symbol(-2, c"_NSConcreteGlobalBlock"), 1u64 << 28, call, b + 48, root, pick << 32 | token.to_u64(), 0, 48]
-    for i in 0u64..8u64 { std.ffi.MutPtr.from_raw<u64>(b + i * 8).write(word[i]) }
+    let first = Kit.memory(8, 8)
+    fix_block_write(first, Kit.symbol(-2, c"_NSConcreteStackBlock"), call, root, pick << 32 | token.to_u64())
+    let b = Kit.copy_block(first)
+    if b != 0 { fix_block_own(b) }
+    Kit.give_back(first)
     b
 }
 

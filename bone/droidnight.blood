@@ -431,6 +431,7 @@ pub fn DroidHost.again<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe 
         let old = h.parts[slot]
         d.let_go(old.obj)
         d.let_go(old.ball)
+        d.let_go(old.brush)
         if old.note != 0 { Vm.give_back(old.note) }
         h.parts[slot] = Part {}
     }

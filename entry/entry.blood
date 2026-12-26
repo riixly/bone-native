@@ -259,6 +259,7 @@ pub fn on_sound(shared: u64, flags: u64, time: u64, bus: u32, frames: u32, buffe
             let (l, r) = m.sound.step(knobs)
             bone.put_frame(shared, buffers, i, l, r)
         }
+        let _ = bone.sound_played(shared)
         std.hot.box_put<Maker>(box, move m)
         0
     }

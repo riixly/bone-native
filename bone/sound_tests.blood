@@ -9,11 +9,13 @@ priv fn hear(s: Sounder, n: u64) -> f32 needs { std.Unsafe } {
     let out = s.shared + SHARED_BYTES
     let _ = shared_knobs(s.shared)
     for _ in 0..n { put_sound(s.shared, out, 1.0, 1.0) }
+    let _ = sound_played(s.shared)
     std.ffi.MutPtr.from_raw<f32>(out + 4).read()
 }
 
 priv fn playing() -> Sounder needs { TestRoom, std.Unsafe } {
     let s = Sounder { shared: TestRoom.room(1, SHARED_BYTES + 8), playing: true }
+    share_sound(s.shared, 0)
     s.want(1.0)
     s
 }
@@ -101,6 +103,80 @@ test "there are 64 knobs" {
         assert s.knob([0.0, 0.25]) && s.knob([63.0, 0.75]) && !s.knob([64.0, 1.0]) && !s.knob([-1.0, 1.0])
         let k = shared_knobs(s.shared)
         assert k[0] == 0.25 && k[63] == 0.75
+    }
+}
+
+test "silence at once begins from nothing, and the app sees the timer only between two pieces of sound" {
+    provide { TestRoom, std.Unsafe } {
+        let s = playing()
+        assert hear(s, 20000) == 1.0
+        s.hush()
+        s.want(1.0)
+        assert hear(s, 1) < 0.001
+        let _ = s.end([1.0, 0.0])
+        // Nobody has played since, so all of it is left.
+        assert s.left() == 1.0 && !s.over()
+        let _ = shared_knobs(s.shared)
+        for _ in 0..48001 { put_sound(s.shared, s.shared + SHARED_BYTES, 1.0, 1.0) }
+        assert !s.over()
+        assert sound_played(s.shared)
+        assert s.over() && s.left() == 0.0
+    }
+}
+
+test "while the app has a box, the sound goes on with what it knew and tells its news later" {
+    provide { TestRoom, std.Unsafe } {
+        let s = playing()
+        assert s.knob([5.0, 0.5]) && s.end([1.0, 0.0])
+        assert hear(s, 24000) == 1.0
+        let wishes = std.ffi.MutPtr.from_raw<u64>(s.shared + AT_WISHES).read()
+        let news = std.ffi.MutPtr.from_raw<u64>(s.shared + AT_NEWS_BOX).read()
+        let .Some(w) = std.hot.try_box_take<Wishes>(wishes) else { return }
+        let .Some(n) = std.hot.try_box_take<SoundNews>(news) else { return }
+        assert shared_knobs(s.shared)[5] == 0.5
+        assert hear(s, 24000) == 1.0 && hear(s, 1) == 0.0
+        // The end is not told, so the phone goes on asking.
+        assert !sound_played(s.shared)
+        std.hot.box_put<Wishes>(wishes, move w)
+        std.hot.box_put<SoundNews>(news, move n)
+        assert !s.over() && s.left() == 0.5
+        assert sound_played(s.shared)
+        assert s.over()
+    }
+}
+
+/// The other thread: pieces of 480 frames until the timer ends, or for a minute of sound.
+priv fn hear_beside(shared: u64) -> u64 needs { std.Unsafe } {
+    let pieces: u64 = 0
+    while pieces < 6000 {
+        pieces += 1
+        let knobs = shared_knobs(shared)
+        for _ in 0..480 { put_sound(shared, shared + SHARED_BYTES, knobs[0], knobs[63]) }
+        if sound_played(shared) { break }
+    }
+    pieces
+}
+
+test "the app turns knobs and sets timers while another thread plays" {
+    provide { TestRoom, std.Unsafe, std.tasks.PoolTasks } {
+        let s = playing()
+        let shared = s.shared
+        let _ = s.end([30.0, 1.0])
+        let played: u64 = 0
+        scope {
+            let t = fork { hear_beside(shared) }
+            for i in 0u64..20000u64 {
+                // Every one arrives: neither thread is ever turned away by the other.
+                assert s.knob([(i % 64).to_f64(), i.to_f64()])
+                let left = s.left()
+                assert left <= 30.0 && left >= 0.0
+            }
+            played = t.join_ok()
+        }
+        assert played == 3001
+        assert s.over()
+        let k = shared_knobs(shared)
+        assert k[63] == 19967.0 && k[0] == 19968.0
     }
 }
 
