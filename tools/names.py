@@ -3,7 +3,7 @@ that is built: python tools/names.py [examples/rain]
 
 The app may be in a folder of its own, anywhere. Blood wants everything it builds inside one folder, so such an app is copied
 to build/app first."""
-import pathlib, plistlib, re, shutil, sys
+import base64, os, pathlib, plistlib, re, shutil, sys
 
 root = pathlib.Path(__file__).resolve().parent.parent
 source = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else root / "examples/rain"
@@ -43,6 +43,32 @@ def ffi(folder):
 
 
 
+def ota_words(info):
+    """Where updates come from and whose they are, for an app that calls `v.updates`. An update can not change these, because they are in the compiled app.
+    BONE_UPDATE_LOCAL=http://10.0.2.2:8377 (localhost for the simulator) builds an app that asks this computer instead, for trying it. Only such a one
+    does without https. BONE_UPDATE_KEY may then name another public key."""
+    url = key = name = ""
+    base, local = 0, os.environ.get("BONE_UPDATE_LOCAL", "") if info is not None else ""
+    if info is not None:
+        url = local or info.get("BoneUpdateURL", "")
+        key = "".join(((local and os.environ.get("BONE_UPDATE_KEY")) or info.get("BoneUpdateKey", "")).split())
+        name, base = info.get("CFBundleIdentifier", ""), info.get("BoneUpdateNumber", 0)
+        if local and not re.fullmatch(r"http://(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?(/[\w./~-]*)?", local):
+            sys.exit(f"BONE_UPDATE_LOCAL is for this computer, such as http://10.0.2.2:8377, and not {local}")
+        if not local and not re.fullmatch(r"https://[\w.-]+(:\d+)?(/[\w./~%-]*)?", url):
+            sys.exit("v.updates needs the folder of the updates in Info.plist, as BoneUpdateURL. It begins with https://")
+        try:
+            whole = base64.b64decode(key, validate=True)
+        except ValueError:
+            whole = b""
+        if len(whole) != 91 or whole[:27].hex() != "3059301306072a8648ce3d020106082a8648ce3d03010703420004":
+            sys.exit("v.updates needs your public key in Info.plist, as BoneUpdateKey. `bone update keys` makes one and says what to write.")
+        if not re.fullmatch(r"[\w.-]+", name) or not isinstance(base, int) or not 0 <= base < 4_000_000_000:
+            sys.exit("v.updates needs a CFBundleIdentifier in Info.plist, and BoneUpdateNumber is a whole number.")
+    return [f'pub const OTA_URL: str = "{url}"', f'pub const OTA_KEY: str = "{key}"', f'pub const OTA_APP: str = "{name}"',
+            f"pub const OTA_BASE: u32 = {base}", f"pub const OTA_LOCAL: bool = {'true' if local else 'false'}"]
+
+
 def parts():
     """Which of the larger parts the app uses: those of which it calls something, or that its Info.plist asks for. The others stay out."""
     keys = {"pick": ["BoneCamera"], "frame": ["BoneVideo", "BoneWeb", "BoneMaps"], "person": ["BoneLocation", "BoneFace", "BoneDomain", "CFBundleURLTypes"],
@@ -63,13 +89,17 @@ def parts():
         others = re.findall(r"^pub (?:fn|struct|enum) (\w+)\b(?!\.)", offers, re.M)
         used = any(info.get(k) for k in wants) or re.search(r"\.(?:" + "|".join(calls) + r")\b", code) or re.search(r"\bbone\.(?:" + "|".join(others) + r")\b", code)
         out.append(f"pub const HAS_{part.upper()}: bool = {'true' if used else 'false'}")
+    # Updates without a store bring their own calls of the internet.
+    ota = bool(re.search(r"\.updates\(", code))
     # Asking the internet is a call of "http" or a picture's address. Looks of texts are fields of a style, and small sounds a single call.
-    for name, sign in (("NET", r"\.fetch\(|\.image\(|\bpicture(?:_on)?:|\"http\""), ("LOOKS", r"\b(?:color_to|outline|glow):"), ("BLIP", r"\.blip\("), ("KEEP", r"\.keep_state\("),
+    for name, sign in (("NET", r"\.fetch\(|\.image\(|\.updates\(|\bpicture(?:_on)?:|\"http\""), ("LOOKS", r"\b(?:color_to|outline|glow):"), ("BLIP", r"\.blip\("), ("KEEP", r"\.keep_state\("),
                        ("RTL", r"\.(?:rtl|is_rtl)\b|\b(?:padding|margin)_(?:start|end):")):
         out.append(f"pub const HAS_{name}: bool = " + ("true" if re.search(sign, code) else "false"))
     # Pictures from an address. Those of the app itself, `asset:`, need none of it when the code says so in the same place.
     sign = r'\bimage\((?!\s*"[^"]*"\s*,\s*"asset:)|\bpicture(?:_on)?:(?!\s*"asset:)'
     out.append("pub const HAS_PIC: bool = " + ("true" if re.search(sign, code) else "false"))
+    out.append(f"pub const HAS_OTA: bool = {'true' if ota else 'false'}")
+    out += ota_words(info if ota else None)
     write("bone/parts.blood", "\n".join(out) + "\n")
 
 

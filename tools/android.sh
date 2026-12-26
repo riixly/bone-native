@@ -54,6 +54,10 @@ else
   without alarm
 fi
 python3 tools/features.py android "$app/Info.plist" "$out/$name/AndroidManifest.xml"
+# Updates from this computer, for trying them: Android wants to know of an address without https.
+if [ -n "${BONE_UPDATE_LOCAL:-}" ]; then
+  sed -i.old 's/<application /<application android:usesCleartextTraffic="true" /' "$out/$name/AndroidManifest.xml"; rm "$out/$name/AndroidManifest.xml.old"
+fi
 # Pictures and fonts of the app, if it has any. Fonts belong in assets/fonts.
 extra=(); if [ -d "$app/assets" ]; then extra=(-A "$app/assets"); fi
 # The icon, when the app folder has an icon-192.png.

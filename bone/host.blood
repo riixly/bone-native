@@ -81,6 +81,7 @@ pub struct Host<S, Msg> {
     live: LiveState = LiveState {}
     net: NetLine = NetLine {}
     sock: SockList = SockList {}
+    ota: OtaShip = OtaShip {}
 }
 
 pub const AT_LAYOUT: u32 = 1

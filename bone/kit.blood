@@ -345,6 +345,16 @@ pub extern service Kit {
     @objc("code") fn net_code(o: Obj) -> i64;
     @objc("valueForHTTPHeaderField:") fn net_header(o: Obj, name: Obj) -> u64;
     @objc("performSelector:withObject:afterDelay:") fn net_later(o: Obj, sel: Sel, with: Obj, seconds: f64);
+    // Updates, see `ota_ship_phone.blood`.
+    @objc("setCachePolicy:") fn net_fresh(o: Obj, how: u64);
+    @objc("countOfBytesReceived") fn ota_received(o: Obj) -> i64;
+    @objc("setResourceValue:forKey:error:") fn ota_url_fact(o: Obj, value: Obj, name: Obj, error: u64) -> bool;
+    @objc("dataWithBytes:length:") fn ota_data(class: Obj, @ptr bytes: [u8], n: u64) -> Obj;
+    fn ota_rename(from: std.ffi.CStr, to: std.ffi.CStr) -> i32 = "rename";
+    fn ota_sha256(bytes: u64, n: u32, @ptr mut out: [u8]) -> u64 = "CC_SHA256";
+    fn ota_key(point: Obj, facts: Obj, error: u64) -> u64 = "SecKeyCreateWithData";
+    fn ota_verify(key: Obj, how: Obj, text: Obj, sign: Obj, error: u64) -> u8 = "SecKeyVerifySignature";
+    @c_symbol("bone_ota_came") fn ota_on_came() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
     // Lines that stay open, see `sock_phone.blood`.
     @objc("defaultSessionConfiguration") fn sock_manner(class: Obj) -> Obj;
     @objc("mainQueue") fn sock_queue(class: Obj) -> Obj;

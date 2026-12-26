@@ -4,6 +4,8 @@
 /// javabench.exe JVM.DLL fetch METHOD ADDRESS SECONDS [BODY]      prints the status, the reason, how many bytes, and one header
 /// javabench.exe JVM.DLL sock ADDRESS PROTOCOL LIMIT [TEXT ..]   opens a WebSocket, sends the texts, and prints what comes. When as many
 ///                                                               texts came back, it says goodbye.
+/// javabench.exe JVM.DLL update FOLDER ADDRESS KEY RUNNING     asks for an update as an app does, keeps it in FOLDER, and prints the answer. ADDRESS
+///                                                               "-" asks nobody. Then it begins a start and prints which update that runs.
 namespace javabench
 
 extern service Windows {
@@ -95,11 +97,29 @@ fn talk(d: bone.Droid, args: Vec<str>) needs { bone.Vm, std.Unsafe, std.sys.Stdi
     }
 }
 
+/// All of an app's question but the threads and the timers.
+fn update(d: bone.Droid, args: Vec<str>) needs { bone.Vm, bone.OtaDisk, std.Unsafe, std.sys.Stdio } {
+    d.ota_in(args[2])
+    let mine = bone.OtaMine { app: "com.me.app", fits: "f1", key: args[4].clone(), spot: bone.OtaSpot { env: d.env, at: d.at } }
+    let running = bone.list_numbers(args[5])[0].to_u32()
+    let a = bone.OtaAsk {}
+    let todo = if args[3] == "-" { bone.OtaDo.Rest } else { a.look(mine, 1, false, args[3], true, false) }
+    loop {
+        let said = ""
+        if todo is .Get { url, size, sum } { said = d.ota_fetch(url, size, sum, d.net_stopper()) } else { break }
+        let (why, text) = bone.ota_split(said)
+        todo = a.came(mine, args[3], a.load, why, text, running)
+    }
+    if todo is .Say { text, .. } { std.sys.Stdio.eprintln("said ${bone.quoted(text)}") }
+    let p = bone.ota_begin(mine)
+    std.sys.Stdio.eprintln("runs ${p.number} from ${if p.at == 0 { "the store" } else { bone.ota_module(p.at) }}")
+}
+
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } {
     let args = std.os.args()
     provide { std.Unsafe } { provide { bone.Vm, Windows } {
         let d = java(args[0])
-        if args[1] == "fetch" { fetch(d, args) } else { talk(d, args) }
+        if args[1] == "fetch" { fetch(d, args) } else if args[1] == "sock" { talk(d, args) } else { provide { bone.OtaShipDroid } { update(d, args) } }
     } }
     0
 }

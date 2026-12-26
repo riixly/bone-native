@@ -81,8 +81,9 @@ pub fn Test.fail_fetch<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Te
 /// How long a request may take as a whole when it does not say, in seconds.
 pub const NET_WHOLE: f64 = 300.0
 
-/// A request, as `net_send` and `net_fetch` take it. `timeout` is in seconds, 0 when the app said nothing.
-pub struct NetAsk { pub url: str = "", pub method: str = "GET", pub has_body: bool = false, pub body: str = "", pub timeout: f64 = 0.0, pub headers: Vec<(str, str)> = [] }
+/// A request, as `net_send` and `net_fetch` take it. `timeout` is in seconds, 0 when the app said nothing. `most`: Android gives up when more
+/// bytes than that come, 0 is no limit. `fresh`: the iPhone does not answer from its cache.
+pub struct NetAsk { pub url: str = "", pub method: str = "GET", pub has_body: bool = false, pub body: str = "", pub timeout: f64 = 0.0, pub headers: Vec<(str, str)> = [], pub most: u64 = 0, pub fresh: bool = false }
 
 /// From the words that `View.fetch` sends: address, "method", its name, perhaps "body" and its text, perhaps "timeout" and its seconds,
 /// "headers", then pairs of name and value. A picture has only the address.

@@ -21,6 +21,7 @@ jobs:
         run: |
           python3 tools/pages_test.py
           python3 tools/bone_test.py
+          python3 tools/ota_test.py
           ln -s "$PWD/bin/bone" "$RUNNER_TEMP/bone"
           "$RUNNER_TEMP/bone" doctor
           "$RUNNER_TEMP/bone" new "$RUNNER_TEMP/my-app" --no-run
