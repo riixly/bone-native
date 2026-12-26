@@ -120,7 +120,8 @@ if engine:
 more = '        Dep { name: "ota", source: .Path { path: "../ota" }, allow_ffi: true }\n' if engine else ""
 write("bone/package.blood", 
     'Package {\n    name: "bone"\n    version: "0.1.0"\n' + ffi("bone") + "}\n")
-write("workspace.blood", f'Workspace {{ members: ["bone", {'"ota", ' if engine else ''}"entry", "droid", "{app}"] }}\n')
+first = '"ota", ' if engine else ""
+write("workspace.blood", f'Workspace {{ members: ["bone", {first}"entry", "droid", "{app}"] }}\n')
 # One front door for each phone.
 for door in ("entry", "droid"):
     write(f"{door}/package.blood",
