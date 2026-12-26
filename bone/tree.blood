@@ -129,6 +129,9 @@ pub struct Scratch {
     moved: Vec<bool> = []
     dirty: Vec<bool> = []
     taken: Vec<bool> = []
+    /// Where the old children of one view are, by their id. Made only when they were searched for longer than `patience` steps.
+    index: Vec<u32> = []
+    patience: u64 = 64
 }
 
 priv fn write_attr(mut w: Wire, t: Tree, at: u32) {
@@ -202,15 +205,58 @@ priv fn can_reuse(old: Tree, from: u64, new: Tree, to: u64) -> bool {
     true
 }
 
-priv fn seek(old: Tree, taken: Vec<bool>, new: Tree, c: u64, from: u64, to: u64) -> u64 {
+priv fn seek(old: Tree, taken: Vec<bool>, new: Tree, c: u64, from: u64, to: u64, mut walked: u64) -> u64 {
     let id = new.nodes[c].id
     let view = new.nodes[c].view
     let at = from
     while at < to {
         if old.nodes[at].id == id && old.nodes[at].view == view && !taken[at] && can_reuse(old, at, new, c) { return at }
         at = old.nodes[at].end.to_u64()
+        walked += 1
     }
     to
+}
+
+/// Where the search for an id begins in the index. The number of places is a power of two.
+@overflow(wrap)
+priv fn index_place(id: Id, places: u64) -> u64 { (id.bits * 0x9E37_79B9_7F4A_7C15 >> 32) & places - 1 }
+
+/// Writes down where the old children between `first` and `last` are. False when two of them have one id: then only looking at each finds the
+/// right one.
+priv fn Scratch.index_children(mut s: Scratch, old: Tree, first: u64, last: u64) -> bool {
+    let count: u64 = 0
+    let at = first
+    while at < last {
+        count += 1
+        at = old.nodes[at].end.to_u64()
+    }
+    let places: u64 = 16
+    while places < count * 2 { places *= 2 }
+    s.index.clear()
+    for _ in 0..places { s.index.push(NONE) }
+    at = first
+    while at < last {
+        let k = index_place(old.nodes[at].id, places)
+        while s.index[k] != NONE {
+            if old.nodes[s.index[k].to_u64()].id == old.nodes[at].id { return false }
+            k = k + 1 & places - 1
+        }
+        s.index[k] = at.to_u32()
+        at = old.nodes[at].end.to_u64()
+    }
+    true
+}
+
+/// The same answer as `seek` over all children: the place of the old view, or `last`.
+priv fn Scratch.look_up(s: Scratch, old: Tree, new: Tree, c: u64, last: u64) -> u64 {
+    let places = s.index.len()
+    let k = index_place(new.nodes[c].id, places)
+    while s.index[k] != NONE {
+        let at = s.index[k].to_u64()
+        if old.nodes[at].id == new.nodes[c].id { return if old.nodes[at].view == new.nodes[c].view && !s.taken[at] && can_reuse(old, at, new, c) { at } else { last } }
+        k = k + 1 & places - 1
+    }
+    last
 }
 
 priv fn match_children(old: Tree, mut new: Tree, mut s: Scratch, p: u64) {
@@ -219,14 +265,21 @@ priv fn match_children(old: Tree, mut new: Tree, mut s: Scratch, p: u64) {
     let last = old.nodes[was].end.to_u64()
     let hint = first
     let moved = false
+    let walked: u64 = 0
+    // Whether there is an index, and whether one is of use.
+    let (indexed, useful) = (false, true)
     let c = p + 1
     let end = new.nodes[p].end.to_u64()
     while c < end {
         let id = new.nodes[c].id
         let view = new.nodes[c].view
-        let found = seek(old, s.taken, new, c, hint, last)
+        if useful && !indexed && walked > s.patience {
+            indexed = s.index_children(old, first, last)
+            useful = indexed
+        }
+        let found = if indexed { s.look_up(old, new, c, last) } else { seek(old, s.taken, new, c, hint, last, mut walked) }
         if found != hint { moved = true }
-        if found == last { found = seek(old, s.taken, new, c, first, hint) }
+        if found == last && !indexed { found = seek(old, s.taken, new, c, first, hint, mut walked) }
         let hit = found < last && old.nodes[found].id == id && old.nodes[found].view == view && !s.taken[found] && can_reuse(old, found, new, c)
         if hit {
             s.matched[c] = found.to_u32()

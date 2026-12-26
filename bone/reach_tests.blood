@@ -1,0 +1,64 @@
+/// The index of children finds the same views as looking at each.
+namespace bone
+
+/// A page with rows in some order. A few hold something, are of another kind, or are drawings that cannot always be used again.
+priv fn reach_page(dice: u64, rows: u64, twins: bool) -> Tree {
+    let v = View.new<u8>()
+    v.start(Env {})
+    let x = dice
+    let _ = v.begin("page", V_VIEW, Style {})
+    for i in 0..rows {
+        x = x * 48_271 % 2_147_483_647
+        if x % 11 == 0 { continue }
+        let n = match dice % 4 {
+            0 => i
+            1 => rows - 1 - i
+            2 => x % 3 * rows + i
+            _ => (i * 7919 + dice) % rows
+        }
+        let key = if twins && x % 13 == 0 { "twin" } else { "$n" }
+        let kind = if x % 17 == 0 { V_IMAGE } else if n % 19 == 0 { V_SVG_PATH } else { V_VIEW }
+        let at = v.begin(key, kind, Style { height: (n % 5).to_f32() })
+        if kind == V_SVG_PATH && x % 2 == 0 { v.set_num(at, K_STROKE_WIDTH, 1.0) }
+        if n % 7 == 0 { v.text("t", "$n", Style {}) }
+        v.close()
+    }
+    v.close()
+    v.finish()
+    v.tree
+}
+
+priv fn reach_copy(t: Tree) -> Tree { Tree { nodes: t.nodes.clone(), attrs: t.attrs.clone(), text: t.text.clone() } }
+
+test "children in any order are found with and without an index, and the phone hears the same" {
+    let indexed = false
+    for seed in 1u64..25 {
+        for twins in [false, true] {
+            let rows = 20 + seed * 9
+            let nothing = Tree { text: std.bytes.Bytes.new() }
+            let (one, two) = (Slots {}, Slots {})
+            let quick = Scratch { patience: seed % 3 * 20 }
+            let plain = Scratch { patience: 0xFFFF_FFFF }
+            let a = reach_page(seed * 7, rows, twins)
+            let b = reach_copy(a)
+            let (w, x) = (Wire {}, Wire {})
+            let _ = reconcile(nothing, mut a, mut one, mut quick, mut w, .Ios)
+            let _ = reconcile(nothing, mut b, mut two, mut plain, mut x, .Ios)
+            for step in 1u64..5 {
+                let next = reach_page(seed * 7 + step * 5, rows + step, twins)
+                let copy = reach_copy(next)
+                w.words.clear()
+                x.words.clear()
+                let _ = reconcile(a, mut next, mut one, mut quick, mut w, .Ios)
+                let _ = reconcile(b, mut copy, mut two, mut plain, mut x, .Ios)
+                assert w.words == x.words
+                for i in 0..next.nodes.len() { assert next.nodes[i].slot == copy.nodes[i].slot }
+                a = move next
+                b = move copy
+            }
+            if !quick.index.is_empty() { indexed = true }
+            assert plain.index.is_empty()
+        }
+    }
+    assert indexed
+}
