@@ -132,6 +132,7 @@ Seen in the iPhone simulator and in the Android emulator; a real iPhone has run 
 | Seeing a change in the running app, with its state kept | yes, 2 to 3 seconds in the simulator and the emulator; a real iPhone installs the app again, untried | yes |
 | Pages that run from the right, for Arabic and Hebrew | built, not yet seen on a phone: rows, texts and `padding_start` turn; gestures, page transitions and sideways strips do not | yes |
 | An app that opens where it was, after the phone ended it | built, not yet tried on a phone | add-on |
+| Updates without a store, signed, and back again when one fails | built, not yet tried on a phone | add-on |
 | Released apps in the stores | not yet | yes |
 
 ## Not yet
@@ -326,6 +327,49 @@ What happens on it comes to `v.on_news`. `if bone.read_sock(text) is .Some(n)` g
 it is open wait. A message above `limit` (1 MB) ends the line, and messages of bytes are skipped. A line that broke is not opened again by itself, and iOS cuts all lines when it puts the app to sleep.
 In a test, `t.sock_opens("chat")`, `t.sock_says("chat", "hi")`, `t.sock_closes("chat")` and `t.sock_fails("chat", .Offline)` play the server, and `t.sock_sent("chat")` has what the app sent.
 
+### Updates without a store
+
+An app can bring its own code up to date: it asks while its first page plays, loads the update, and starts anew into it. [`examples/update`](examples/update/app.blood) does that, and shows the number of the
+update at the bottom left.
+
+```blood
+v.updates("update", bone.Updates { now: true, wait: 3.0 }) { move u => .Asked(u.what) }
+```
+
+- It asks while `draw` has it. The answer is `.Nothing`, `.Ready`, `.Late` or `.Failed`, with `u.number`, `u.note` and `u.why`. After `wait` seconds it is `.Late` in any case, and the download goes on for the
+  next start. With `now` the app starts into an update at once; without it at the next start, or when you call `cmds.use_update()`.
+- `v.env.update` is the number that runs, and 0 the version from the store.
+
+To publish one you need the program `openssl`, which comes with Git for Windows, and any web server with https that shows a folder:
+
+```sh
+bone update keys                                           # once: makes your keys, and says what belongs into Info.plist
+bone update publish ../updates --note "Larger buttons"     # builds, signs, and puts it into the folder
+bone update publish ../updates --again 2                   # brings update 2 back, --store the version from the store
+bone update serve ../updates                               # for trying it with a simulator or an emulator on this computer
+```
+
+The private key stays in `~/.bone/keys`, outside your project. Whoever has it can put code into your app on every phone, and without it you can publish nothing more, so keep a copy.
+
+| Key in `Info.plist` | |
+|---|---|
+| `BoneUpdateURL` | the folder on your server, with https |
+| `BoneUpdateKey` | your public key. Both are in the compiled app, so an update cannot change them |
+| `BoneUpdateNumber` | for a new version in the stores: the last update that it has in it already. Phones then take only later ones |
+
+- **Checked twice.** An app takes only what was signed with your key, for this app, with a higher number than it ever had, and with the right size and SHA-256. It checks the signature and the sum again before
+  each start.
+- **A bad update ends by itself.** After two starts in which it did not live for a few seconds, the last good one runs again, or else the version from the store, and that number never comes back. One that had
+  begun well before gets five.
+- **What an update cannot bring:** another sound that the app calculates, and other pictures and fonts of the app's folder: those of the installed app stay. Nor a permission, or a part of Bone Native that the
+  installed app does not have, such as its first `v.fetch`. Such an update does not fit the installed apps, so they leave it alone, and you need a new version in the stores.
+- **The stores' rules.** An update is WebAssembly, which an interpreter in the app reads, and never machine code. Apple's
+  [license agreement](https://developer.apple.com/support/terms/apple-developer-program-license-agreement/) (3.3.1 B) allows interpreted code that does not change what the app is for; its
+  [review guidelines](https://developer.apple.com/app-store/review/guidelines/) (2.5.2) say more strictly that an app may not load code that changes its features. Google Play
+  [forbids](https://support.google.com/googleplay/android-developer/answer/9888379) apps to update themselves and to load executable code, except for code in an interpreter that reaches Android only indirectly.
+  Read both before you rely on it. No app with this has been through a review.
+- **Tried so far:** the rules above in tests with broken files, wrong keys, cut downloads, a full disk and an end at every step, and Android's part with a real server and real signatures on a PC. It has not run on a phone yet.
+
 ### See changes at once
 
 ```sh
@@ -353,6 +397,7 @@ For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for
 | [`reach`](examples/reach/app.blood) | Letters in English and Arabic: a page that runs from the right with `v.rtl`, and an app that opens where it was with `v.keep_state` |
 | [`talk`](examples/talk/app.blood) | A WebSocket, a request that is cancelled, and what is said when one fails |
 | [`pictures`](examples/pictures/app.blood) | A long list of large photos from the internet |
+| [`update`](examples/update/app.blood) | An app that brings itself up to date while its first page plays |
 | [`tour`](examples/tour/app.blood) | Most of the table above in one app: typing, controls, internet, pages, long lists, notifications, questions, sharing, saving |
 
 ## How it works
@@ -364,7 +409,7 @@ For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for
   <img src="docs/assets/how.webp" width="100%" alt="Diagram. You write app.blood. Bone Native finds only what is new and lays it out with flexbox written in Blood. From there it goes to UIKit, for real iOS views, or to Android, for real Android views. A tap, a slide or a timer goes back to your app.">
 </picture>
 
-- **Your app is one compiled program** for each phone. Nothing in it is interpreted.
+- **Your app is one compiled program** for each phone. Nothing in it is interpreted, unless it loads an [update without a store](#updates-without-a-store).
 - **On the iPhone it sends Objective-C messages to UIKit.** [`kit.blood`](bone/kit.blood) lists every one that is used.
 - **On Android it calls the system through JNI,** the table of functions that Android gives to native apps. [`java.blood`](bone/java.blood) makes the
   calls and [`droidkit.blood`](bone/droidkit.blood) lists them.
@@ -384,7 +429,7 @@ For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for
 | `entry`, `droid` | The functions that iOS and Android call, the same for every app |
 | `examples` | The apps above |
 | `tools` | The scripts that build, and the one for TestFlight |
-| `bench` | The same screen in other frameworks, the measuring scripts and the robot. `java` tries Android's internet on a PC, see `tools/javatest.py` |
+| `bench` | The same screen in other frameworks, the measuring scripts and the robot. `java` tries Android's internet and updates on a PC, see `tools/javatest.py` |
 | `docs/art` | The pictures of this page, made with [bloodyframes](https://github.com/tuancookiez-hub/bloodyframes) |
 
 Apps are built for size. If yours calculates a lot, put `BONE_OPT=3` before the build command: it makes the code faster and larger.

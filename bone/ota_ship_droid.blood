@@ -168,7 +168,7 @@ pub fn ota_errand(env: u64, at: u64, box: u64) -> u64 {
 
 priv fn Droid.ota_send(d: Droid, move e: OtaErrand) -> OtaErrand needs { Vm } {
     let box = std.hot.box_new<OtaErrand>(move e)
-    // By its address: Blood leaves out what it only sees called by name.
+    // By its address: called by name only, it is missing in a program for the PC, such as bench/java.
     let _ = Vm.word2(Vm.ota_errand().raw(), d.env, d.at, box)
     std.hot.box_into_inner<OtaErrand>(box)
 }
