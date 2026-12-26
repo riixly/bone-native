@@ -78,9 +78,13 @@ pub fn Droid.more_answer(d: Droid, kind: u32, name: str, args: u64) -> u64 needs
     }
 }
 
+/// Whether work of this kind is done on the thread it comes on. Any other kind goes to the main thread as news, so a wrong number here is work that
+/// nobody does.
+pub fn for_thread(kind: u32) -> bool { kind >= 100 && kind % 100 >= 90 }
+
 /// True when this belongs on the thread it came on.
 pub fn Droid.more_work(d: Droid, kind: u32, about: u64, args: u64) -> bool needs { Vm, std.Unsafe } {
-    if kind < 100 || kind % 100 < 90 { return false }
+    if !for_thread(kind) { return false }
     match kind / 100 {
         1 => if HAS_PICK { d.pick_work(kind, about, args) } else {  }
         5 => if HAS_FRAME { d.frame_work(kind, about, args) } else {  }

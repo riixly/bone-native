@@ -576,3 +576,8 @@ test "an app hears one answer" {
     f.reply_update(Update { what: .Failed, why: "offline" })
     assert f.app.state.what == .Failed && f.app.state.why == "offline"
 }
+
+test "work for a thread on Android has a number that a thread takes" {
+    assert for_thread(AT_OTA_WORK) && for_thread(AT_PIC_SWEEP)
+    assert !for_thread(AT_OTA_CAME) && !for_thread(AT_NET_LATE) && !for_thread(AT_SOCK_NEWS)
+}

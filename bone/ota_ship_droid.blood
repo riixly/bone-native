@@ -6,7 +6,8 @@ namespace bone
 pub const AT_OTA_CAME: u32 = 2340
 priv const AT_OTA_LATE: u32 = 2341
 priv const AT_OTA_WHOLE: u32 = 2342
-priv const AT_OTA_WORK: u32 = 2343
+/// For a thread, so it ends in 90 to 99: see `for_thread`.
+pub const AT_OTA_WORK: u32 = 2390
 
 /// The app's memory: the number of the update that runs, and beside it whether this run began with a restart.
 priv const D_OTA: u64 = 27
