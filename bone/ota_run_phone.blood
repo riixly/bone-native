@@ -59,6 +59,9 @@ pub fn Host.ota_run_step<S: std.Storable, Msg: std.Clone + std.Storable>(
         }
         if h.ota_run_ask(first.view_of()) { return }
     }
+    h.app.ota_clear(mut h.far)
+    h.env.update = 0
+    h.app.step(h.far.begins(h.env).stamped(now, zone_word()).view_of(), draw, on)
 }
 
 /// One step of the update. False when it was given up.

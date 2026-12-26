@@ -41,9 +41,9 @@
 #define MOST_MEMORY (128ull << 20)
 #define MOST_WORDS (8u << 20)
 #define STACK (512u << 10)
-// One gas unit is a ten-thousandth of a gas, and a plain instruction costs a hundredth of a gas. So this is about two thousand million
-// instructions for one step, some seconds: an app that takes so long hangs.
-#define MOST_WORK (2000000000ull * 100)
+// One gas unit is a ten-thousandth of a gas, and a plain instruction costs a hundredth of a gas. So this is about 300 million instructions for one
+// step, a third of a second on a computer. A screen with 300 rows takes 4 million. Android ends an app that is busy for five seconds.
+#define MOST_WORK (300000000ull * 100)
 
 typedef struct { uint8_t *file; IM3Environment env; IM3Runtime run; IM3Module module; IM3Function room, give, call, take; uint64_t app, work; uint32_t *answer; } Box;
 static const char *why = "";

@@ -391,6 +391,16 @@ Apps are built for size. If yours calculates a lot, put `BONE_OPT=3` before the 
 
 After adding a call to `kit.blood` or `java.blood`, run `python tools/names.py`: Blood wants every outside name listed.
 
+### How an update runs
+
+`tools/ota_module.py` builds your app's code and the part of the framework that calls it as WebAssembly without a single import. An app with `v.updates` has the interpreter [wasm3](https://github.com/wasm3/wasm3) in it.
+For each step the update gets what the phone has to say, and answers with the finished tree. The installed app checks every number of that, and does all the rest as always: comparing, layout, views, sound.
+
+- An update that stops, takes too long or answers nonsense is given up at once, and the compiled app begins in its place, in the same process.
+- One change on a screen with 30 rows took 0.46 ms as an update and 0.02 ms compiled, with 100 rows 1.4 and 0.1 ms, with 300 rows 4.3 and 0.3 ms. Measured on a PC, not on a phone.
+- A module has 260 to 540 KB, or 96 to 190 KB with gzip.
+- `python3 tools/ota/try.py examples/hello` gives the same taps, texts, timers and frames to an app and to its update, and stops at the first difference.
+
 ## Limits
 
 - **It has run on one real iPhone, with one app, and on no real Android phone.** Not checked there yet: sound with the screen locked, and the sleep timer.
@@ -412,6 +422,7 @@ After adding a call to `kit.blood` or `java.blood`, run `python tools/names.py`:
 - [Blood](https://github.com/anomalyco/blood) by Anomaly: the language and its `audio` package. The look of this page follows the art direction of
   [blood-lang.org](https://blood-lang.org); the pictures are our own.
 - [Anton](https://github.com/googlefonts/AntonFont) and [OpenMono](https://github.com/anomalyco/openmono) (SIL Open Font License 1.1) are the letters in the pictures.
+- [wasm3](https://github.com/wasm3/wasm3) (MIT) runs updates. It is fetched when an app that takes updates is built, and is in no other app.
 
 Bone Native is MIT licensed. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 

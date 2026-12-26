@@ -36,7 +36,7 @@ pub const OTA_LIFE: f32 = 5000.0
 /// So many updates are tried at one start. `ota_active` itself stops earlier.
 pub const OTA_TRIES: u32 = 4
 /// So many fresh states one event may use.
-pub const OTA_FRESH: u64 = 6
+pub const OTA_FRESH: u64 = 7
 
 /// Remembers the first news.
 pub fn OtaRun.note_first<S>(mut o: OtaRun<S>, w: Wire) {
