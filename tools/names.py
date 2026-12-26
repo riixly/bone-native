@@ -64,7 +64,8 @@ def parts():
         used = any(info.get(k) for k in wants) or re.search(r"\.(?:" + "|".join(calls) + r")\b", code) or re.search(r"\bbone\.(?:" + "|".join(others) + r")\b", code)
         out.append(f"pub const HAS_{part.upper()}: bool = {'true' if used else 'false'}")
     # Looks of texts are fields of a style, and small sounds a single call.
-    for name, sign in (("LOOKS", r"\b(?:color_to|outline|glow):"), ("BLIP", r"\.blip\(")):
+    for name, sign in (("LOOKS", r"\b(?:color_to|outline|glow):"), ("BLIP", r"\.blip\("), ("KEEP", r"\.keep_state\("),
+                       ("RTL", r"\.(?:rtl|is_rtl)\b|\b(?:padding|margin)_(?:start|end):")):
         out.append(f"pub const HAS_{name}: bool = " + ("true" if re.search(sign, code) else "false"))
     write("bone/parts.blood", "\n".join(out) + "\n")
 

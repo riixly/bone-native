@@ -253,6 +253,7 @@ pub fn View.above_home<Msg>(v: View<Msg>, s: Style) -> Style {
 
 pub fn View.open_scroll<Msg>(mut v: View<Msg>, key: str, s: Style, o: ScrollOptions, across: bool) -> u32 {
     let android = v.env.platform is .Android
+    let s = v.rtl_here(s)
     let dir: Dir = if across { .Row } else { .Column }
     let under = !across && v.starts_page()
     if under { v.slides = true }
@@ -338,6 +339,7 @@ pub fn View.refresh<Msg>(mut v: View<Msg>, key: str, busy: bool, tint: Color, mo
 
 pub fn View.open_content<Msg>(mut v: View<Msg>, s: Style, across: bool) -> u32 {
     let android = v.env.platform is .Android
+    let s = v.rtl_here(s)
     let dir: Dir = if across { .Row } else { .Column }
     let i = v.wrap("~content", if across && android { V_HSCROLL_CONTENT_ANDROID } else { V_VIEW }, s.content_part(dir))
     v.set_bool(i, K_COLLAPSABLE, false)
@@ -369,7 +371,7 @@ pub fn View.strip<Msg>(mut v: View<Msg>, key: str, s: Style, o: ScrollOptions, b
 
 pub fn View.list<Msg>(mut v: View<Msg>, key: str, count: u64, row: f32, s: Style, body: |mut View<Msg>, u64| -> ()) {
     let id = v.id(key)
-    let s = v.above_home(s)
+    let s = v.above_home(v.rtl_here(s))
     let i = v.open_scroll(key, s, ScrollOptions {}, false)
     v.tree.nodes[i.to_u64()].flags |= F_LIST
     defer v.close()

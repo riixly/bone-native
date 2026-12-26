@@ -7,3 +7,5 @@ pub const HAS_PERSON: bool = false
 pub const HAS_SHOP: bool = false
 pub const HAS_LOOKS: bool = false
 pub const HAS_BLIP: bool = false
+pub const HAS_KEEP: bool = false
+pub const HAS_RTL: bool = false

@@ -85,6 +85,8 @@ priv struct RowButton { label: str, msg: u32, color: Color, ink: Color, icon: st
 pub fn View.swipe_row<Msg>(mut v: View<Msg>, key: str, s: Style, move right: Vec<RowAction<Msg>>, move left: Vec<RowAction<Msg>>, body: |mut View<Msg>| -> ()) {
     let overflow: Overflow = .Hidden
     let i = v.begin(key, V_VIEW, Style { overflow, ..s })
+    // A row goes where the finger goes, so its buttons keep their sides.
+    if HAS_RTL { v.rtl_still(i) }
     defer v.close()
     if v.skips() { return }
     let id = v.tree.nodes[i.to_u64()].id
@@ -134,15 +136,19 @@ priv fn View.row_side<Msg>(mut v: View<Msg>, side: str, list: Vec<RowButton>, op
     if list.is_empty() { return }
     let right = side == "right"
     let overflow: Overflow = .Hidden
-    let _ = v.wrap("~$side", V_VIEW, Style {
+    let outer = v.wrap("~$side", V_VIEW, Style {
         position: .Absolute, top: 0.0, bottom: 0.0, width: open, overflow
         right: if right { 0.0 } else { UNSET }, left: if right { UNSET } else { 0.0 }
     })
     // They keep their size at first, and grow when the row goes further.
-    let _ = v.wrap("~${side}s", V_VIEW, Style {
+    let inner = v.wrap("~${side}s", V_VIEW, Style {
         position: .Absolute, top: 0.0, bottom: 0.0, width: std.num.max(open, buttons_width(list)), dir: .Row, align: .Stretch
         left: if right { 0.0 } else { UNSET }, right: if right { UNSET } else { 0.0 }
     })
+    if HAS_RTL {
+        v.rtl_still(outer)
+        v.rtl_still(inner)
+    }
     for k in 0..list.len() {
         let n = if right { list.len() - 1 - k } else { k }
         let hides = all && n > 0
@@ -392,7 +398,7 @@ pub fn View.sort_list<Msg>(mut v: View<Msg>, key: str, count: u64, row: f32, s: 
 
 pub fn View.sort_list_with<Msg>(mut v: View<Msg>, key: str, count: u64, row: f32, s: Style, o: SortOptions, moved: |u64, u64| -> Msg, body: |mut View<Msg>, u64| -> ()) {
     let id = v.id(key)
-    let s = v.above_home(s)
+    let s = v.above_home(v.rtl_here(s))
     let i = v.open_scroll(key, s, ScrollOptions {}, false)
     v.tree.nodes[i.to_u64()].flags |= F_LIST
     defer v.close()

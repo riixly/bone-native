@@ -133,6 +133,7 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         w.word(if h.started { EV_ENV } else { EV_START })
         env.write(mut w)
         if !h.started {
+            if HAS_KEEP { keep_begin(mut w) }
             h.started = true
             put_switch(Obj { raw: h.root }, "multipleTouchEnabled", true)
             h.send(move w, draw, on)
@@ -183,6 +184,7 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         let picked = Kit.big_number_of(Obj { raw: a })
         say_reply(mut w, (picked & 0xFFFF_FFFF).to_u32(), true, (picked >> 32).to_u32(), "")
     } else if what >= AT_REFRESH {
+        if HAS_KEEP && what == AT_SLEEP { h.keep_give(draw, on) }
         if !h.phone_news(mut w, what, a) { return }
     } else if what == AT_DONE {
         h.job_ended()
@@ -238,6 +240,7 @@ priv fn Host.read_env<S, Msg>(h: Host<S, Msg>) -> Env needs { Kit } {
         reduce_motion: Kit.less_motion()
         keyboard: h.keyboard
         full_day: full_day()
+        rtl: HAS_RTL && rtl_phone()
     }
 }
 
@@ -456,7 +459,7 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameK
     }
     let resized = h.resized
     h.resized = false
-    if resized { provide { PhoneRuler } { h.layout.run(h.app.view.tree, h.env.width, h.env.height) } }
+    if resized { provide { PhoneRuler } { if HAS_RTL { h.layout.rtl_run(mut h.app.view.tree, h.env.width, h.env.height) } else { h.layout.run(h.app.view.tree, h.env.width, h.env.height) } } }
     if resized && h.app.view.learn(h.layout) { h.replies.word(EV_REDRAW) }
     for i in 0..n {
         let slot = h.app.view.tree.nodes[i].slot.to_u64()
@@ -646,6 +649,7 @@ priv fn Host.dress_field<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, i: u64,
             Kit.set_left_mode(o, 3)
             Kit.release(gap)
         }
+        if HAS_RTL && !many && s.text_align is .Right { rtl_field_gap(o, right) }
         Kit.set_text(o, words(t.attr_str(node, K_TEXT)))
         if t.attr_true(node, K_AUTO_FOCUS) { let _ = Kit.focus(o) }
     }

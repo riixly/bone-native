@@ -257,6 +257,8 @@ pub extern service Kit {
     @objc("localeWithLocaleIdentifier:") fn locale_named(class: Obj, name: Obj) -> Obj;
     @objc("setLocale:") fn set_locale(o: Obj, locale: Obj);
     @objc("currentLocale") fn locale(class: Obj) -> Obj;
+    @objc("preferredLanguages") fn languages(class: Obj) -> Obj;
+    @objc("characterDirectionForLanguage:") fn language_way(class: Obj, code: Obj) -> u64;
     @objc("dateFormatFromTemplate:options:locale:") fn date_form(class: Obj, form: Obj, options: u64, locale: Obj) -> u64;
 
     // Scrolling and touches.
@@ -289,6 +291,8 @@ pub extern service Kit {
     @objc("setTintColor:") fn set_tint(o: Obj, c: Obj);
     @objc("setLeftView:") fn set_left(o: Obj, v: Obj);
     @objc("setLeftViewMode:") fn set_left_mode(o: Obj, mode: i64);
+    @objc("setRightView:") fn set_right(o: Obj, v: Obj);
+    @objc("setRightViewMode:") fn set_right_mode(o: Obj, mode: i64);
     @objc("setTextContainerInset:") fn set_insides(o: Obj, move r: Four);
     @objc("becomeFirstResponder") fn focus(o: Obj) -> bool;
     @objc("resignFirstResponder") fn blur(o: Obj) -> bool;

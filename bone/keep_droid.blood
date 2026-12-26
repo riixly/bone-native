@@ -1,0 +1,33 @@
+/// `View.keep_state` on Android: the text travels with what Android itself keeps of a page, its "saved instance state".
+namespace bone
+
+/// Android opens the page again and gives back `size` bytes at `saved`. They wait until the page has a size.
+pub fn DroidHost.keep_take<S, Msg>(mut h: DroidHost<S, Msg>, saved: u64, size: u64) needs { std.Unsafe } {
+    if saved == 0 || size == 0 || size > KEEP_MOST { return }
+    let all = std.bytes.Bytes.with_capacity(size)
+    for i in 0..size { all.push_byte(std.ffi.MutPtr.from_raw<u8>(saved + i).read()) }
+    // Damaged letters change the sum, and then the whole text does not count.
+    h.kept = all.into_str_lossy()
+}
+
+/// Before the first drawing.
+pub fn DroidHost.keep_begin<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) {
+    let text = std.mem.take(mut h.kept)
+    if text.len() > 0 { keep_news(mut w, text) }
+}
+
+/// Android asks what to keep. The answer is memory that Android frees, and its length goes to `size`.
+pub fn DroidHost.keep_give<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut h: DroidHost<S, Msg>, size: u64, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) -> u64 needs { Vm, std.Unsafe } {
+    // A page that was never drawn gives back what it got.
+    let text = if h.started { h.app.keep_text(draw, on) } else { h.kept.clone() }
+    let n = text.len()
+    if n > KEEP_MOST { let _ = h.d.still_int(LOG, [h.d.words("bone"), h.d.words("the state is too long to be kept: $n bytes, and $KEEP_MOST are allowed")]) }
+    if n == 0 || n > KEEP_MOST { return 0 }
+    let at = Vm.room(n, 1)
+    if at == 0 { return 0 }
+    for i in 0..n { std.ffi.MutPtr.from_raw<u8>(at + i).write(text.byte(i)) }
+    std.ffi.MutPtr.from_raw<u64>(size).write(n)
+    at
+}

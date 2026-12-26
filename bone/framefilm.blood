@@ -245,7 +245,7 @@ pub fn DroidHost.film_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
     } else if what == AT_FILM_FIT {
         film_fits(d, mut h.frame.films[k])
         // Turning the phone brought the bars back.
-        if h.frame.films[k].full { d.run(d.get(D_ROOT), SYSTEM_UI, [ji(0x1706)]) }
+        if h.frame.films[k].full { d.bars_hide() }
     } else if what == AT_FILM_CONTROL {
         h.film_look(mut w, k)
     } else if what == AT_FILM_END {
@@ -411,7 +411,7 @@ pub fn DroidHost.film_whole<S, Msg>(mut h: DroidHost<S, Msg>, k: u64, on: bool) 
     }
     h.frame.films[k].full = true
     // No bars at the edges until a finger pulls them in.
-    d.run(root, SYSTEM_UI, [ji(0x1706)])
+    d.bars_hide()
     view_says(mut h.replies, slot, "full 1")
 }
 
@@ -436,7 +436,7 @@ priv fn film_small(d: Droid, mut f: DroidFilm) needs { Vm, std.Unsafe } {
 }
 
 /// The bars at the edges as they were: see AT_LAYOUT in droid.blood.
-pub fn DroidHost.film_bars<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } { h.d.run(h.d.get(D_ROOT), SYSTEM_UI, [ji(if h.env.dark { 0x700 } else { 0x2710 })]) }
+pub fn DroidHost.film_bars<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } { h.d.bars_show(h.env.dark) }
 
 /// The app goes out of sight, or comes back. Films, pages and the search for the person rest meanwhile.
 pub fn DroidHost.frame_sleeps<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, asleep: bool) needs { Vm, std.Unsafe } {

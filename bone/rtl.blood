@@ -1,0 +1,130 @@
+/// Pages for those who read from the right, as in Arabic and Hebrew. An app asks for it with `v.rtl(v.env.rtl)`, or `v.rtl(true)`.
+///
+/// The page is laid out as always, with left and right of each style exchanged, and then turned around like in a mirror. So the layout has one
+/// way for both, and an app that never asks has nothing of this in it.
+namespace bone
+
+/// This view and what is inside it runs from the right. Set in `rtl_settle` only.
+pub const F_RTL: u32 = 1 << 30
+/// What stands directly in this view keeps its places, such as the digits of a number. Further inside it all turns again.
+pub const F_RTL_STILL: u32 = 1 << 31
+
+/// The view that is open now, and all inside it, runs from the right when `on`, else from the left. Call it first in `draw` for the whole
+/// app: `v.rtl(v.env.rtl)` follows the language of the phone. Inside a page of the other direction it turns a part back, such as a row of
+/// buttons for music.
+///
+/// What turns: rows and lines that wrap, `Align.Start` and `.End` across a column, `padding_start` and its three siblings, and texts whose
+/// `text_align` is left open. What names a side stays there: `left`, `right`, `padding_left`, `margin_right`, `TextAlign.Left`, `move_x`.
+pub fn View.rtl<Msg>(mut v: View<Msg>, on: bool) {
+    let i = v.parent()
+    let at = v.tree.attr(i, K_RTL)
+    if at == NONE { v.set_bool(i, K_RTL, on) } else { v.tree.attrs[at.to_u64()].kind = if on { T_TRUE } else { T_FALSE } }
+}
+
+/// Whether the view that is open now runs from the right, for drawings that point somewhere.
+pub fn View.is_rtl<Msg>(v: View<Msg>) -> bool {
+    let i = v.parent()
+    while i != NONE {
+        let at = v.tree.attr(i, K_RTL)
+        if at != NONE { return v.tree.attrs[at.to_u64()].kind == T_TRUE }
+        i = v.tree.nodes[i.to_u64()].parent
+    }
+    false
+}
+
+/// For bone's own parts whose places are counted from the left: what stands directly in view `i` does not turn.
+pub fn View.rtl_still<Msg>(mut v: View<Msg>, i: u32) { v.tree.nodes[i.to_u64()].flags |= F_RTL_STILL }
+
+/// `padding_start` and the others as the sides that they mean here. `inside` is the direction in the view, `around` that of the one it is in.
+pub fn Style.rtl_sides(s: Style, inside: bool, around: bool) -> Style {
+    if s.padding_start == UNSET && s.padding_end == UNSET && s.margin_start == UNSET && s.margin_end == UNSET { return s }
+    let (pl, pr) = if inside { (s.padding_end, s.padding_start) } else { (s.padding_start, s.padding_end) }
+    let (ml, mr) = if around { (s.margin_end, s.margin_start) } else { (s.margin_start, s.margin_end) }
+    Style {
+        padding_left: if pl == UNSET { s.padding_left } else { pl }, padding_right: if pr == UNSET { s.padding_right } else { pr }
+        margin_left: if ml == UNSET { s.margin_left } else { ml }, margin_right: if mr == UNSET { s.margin_right } else { mr }
+        padding_start: UNSET, padding_end: UNSET, margin_start: UNSET, margin_end: UNSET, ..s
+    }
+}
+
+/// The same for bone's own parts that hand the padding of a style on to a view inside. It is about a child of the view that is open now.
+pub fn View.rtl_here<Msg>(v: View<Msg>, s: Style) -> Style {
+    if !HAS_RTL { return s }
+    let on = v.is_rtl()
+    s.rtl_sides(on, on)
+}
+
+/// Once all is drawn: every view learns its direction, and the styles name real sides only. So the phones need to know nothing of this.
+pub fn View.rtl_settle<Msg>(mut v: View<Msg>) {
+    for i in 0..v.tree.nodes.len() {
+        let parent = v.tree.nodes[i].parent
+        let around = parent != NONE && v.tree.nodes[parent.to_u64()].flags & F_RTL != 0
+        let still_around = parent != NONE && v.tree.nodes[parent.to_u64()].flags & F_RTL_STILL != 0
+        let at = v.tree.attr(i.to_u32(), K_RTL)
+        let on = if at == NONE { around } else { v.tree.attrs[at.to_u64()].kind == T_TRUE }
+        let view = v.tree.nodes[i].view
+        if on {
+            v.tree.nodes[i].flags |= F_RTL
+            // A strip opens at its left end, so what is in it still begins there.
+            if view == V_HSCROLL_ANDROID || view == V_SCROLL && v.tree.attr_true(i.to_u32(), K_HORIZONTAL) {
+                v.tree.nodes[i].flags |= F_RTL_STILL
+                if i + 1 < v.tree.nodes.len() { v.tree.nodes[i + 1].flags |= F_RTL_STILL }
+            }
+        }
+        let s = v.tree.nodes[i].style.rtl_sides(on && v.tree.nodes[i].flags & F_RTL_STILL == 0, around && !still_around)
+        if on && (view == V_TEXT || v.tree.nodes[i].flags & F_FIELD != 0) && s.text_align is .Auto { s.text_align = .Right }
+        v.tree.nodes[i].style = s
+    }
+}
+
+/// Whether the places of what stands directly in view `i` are turned around.
+priv fn Tree.rtl_turns(t: Tree, i: u64) -> bool { t.nodes[i].flags & (F_RTL | F_RTL_STILL) == F_RTL }
+
+/// Exchanges left and right in all styles that will be turned around. Twice is as before.
+priv fn Tree.rtl_swap(mut t: Tree) {
+    for i in 0..t.nodes.len() {
+        if t.rtl_turns(i) {
+            let s = t.nodes[i].style
+            t.nodes[i].style = Style { padding_left: s.padding_right, padding_right: s.padding_left, border_left: s.border_right, border_right: s.border_left, ..s }
+        }
+        let parent = t.nodes[i].parent
+        if parent != NONE && t.rtl_turns(parent.to_u64()) {
+            let s = t.nodes[i].style
+            t.nodes[i].style = Style { margin_left: s.margin_right, margin_right: s.margin_left, left: s.right, right: s.left, ..s }
+        }
+    }
+}
+
+/// `Layout.run` for an app that may run from the right. Fill `pieces` first.
+pub fn Layout.rtl_run(mut l: Layout, mut t: Tree, w: f32, h: f32) needs { Ruler } {
+    let any = false
+    for i in 0..t.nodes.len() {
+        if t.nodes[i].flags & F_RTL != 0 {
+            any = true
+            break
+        }
+    }
+    if any { t.rtl_swap() }
+    l.run(t, w, h)
+    if !any { return }
+    t.rtl_swap()
+    for i in 1..t.nodes.len() {
+        let parent = t.nodes[i].parent.to_u64()
+        let f = l.frames[i]
+        // What is hidden has no place.
+        if t.nodes[i].style.hidden || !t.rtl_turns(parent) { continue }
+        l.frames[i] = Frame { x: l.frames[parent].w - f.x - f.w, ..f }
+    }
+}
+
+/// Start and end as a row that is still has to say them.
+pub fn Justify.rtl(j: Justify) -> Justify {
+    match j {
+        .Auto | .Start => .End
+        .End => .Start
+        _ => j
+    }
+}
+
+/// The words of a button that leads back, with an arrow. The sign of the iPhone is one that turns by itself in a text from the right.
+pub fn rtl_back(android: bool, words: str) -> str { if android { "\u{2192}" } else if words.len() > 0 { "\u{202B}\u{2039} $words\u{202C}" } else { "\u{202B}\u{2039}\u{202C}" } }
