@@ -147,3 +147,26 @@ test "the direction of the phone travels to the app" {
     let r = Reader {}
     assert Env.read(mut r, bytes.view_of()) == Env { rtl: true, full_day: true }
 }
+
+priv fn rtl_place(f: Vec<Frame>, t: Tree, path: str) -> f32 { f[t.find(Id.of(path)).to_u64()].x }
+
+test "bone's own parts on a page from the right" {
+    // These are in an app only when it asks for them, as examples/reach does. The checks of all examples run this too.
+    if !HAS_RTL { return }
+    let (f, t) = rtl_laid() { mut v =>
+        v.rtl(true)
+        v.rolling("n", 12, Style {})
+        v.swipe_row("mail", Style { height: 40.0 }, [RowAction<u8> { label: "Delete", msg: 1 }], []) { mut v => v.row("in", Style {}) { mut v => v.space("a", Style { width: 10.0, height: 10.0 }) } }
+        v.list("list", 2, 50.0, Style { height: 100.0, padding_start: 30.0, padding_end: 5.0 }) { mut v, i => v.text("t", "$i", Style {}) }
+        v.scroll("page", Style { height: 100.0, padding_start: 30.0, padding_end: 5.0 }) { mut v => v.space("a", Style { width: 10.0, height: 10.0, align_self: .Start }) }
+        v.strip("strip", Style { height: 40.0 }, ScrollOptions {}) { mut v => v.space("s", Style { width: 90.0, height: 10.0 }) }
+    }
+    // The digits stand at the right, the ten before the one.
+    assert rtl_place(f, t, "n/d1") == 200.0 && rtl_place(f, t, "n/d0") == 300.0
+    // The row itself follows the finger, what is in it turns.
+    assert rtl_place(f, t, "mail/~front") == 0.0 && rtl_place(f, t, "mail/in/a") == 390.0
+    let row = f[t.find(Id.of("list/0")).to_u64()]
+    assert row.x == 5.0 && row.w == 365.0
+    assert rtl_place(f, t, "page/a") == 360.0
+    assert rtl_place(f, t, "strip/s") == 0.0
+}

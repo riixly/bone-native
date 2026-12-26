@@ -344,9 +344,9 @@ def write_forms(tree, bare=False):
         forms.can = lambda t, space: False
     pieces = {}
     pieces.setdefault("app", []).extend([state, forms.enum(msg, whole=False)] if not forms.known.get("app.Msg") else [state])
+    # `State` is among them only when something holds one, such as the message of `View.keep_state`.
     for t in forms.need:
-        if t.path != "app.State":
-            pieces.setdefault(t.space, []).append(forms.struct(t) if t.kind == "struct" else forms.enum(t))
+        pieces.setdefault(t.space, []).append(forms.struct(t) if t.kind == "struct" else forms.enum(t))
     note = "/// Written by tools/live.py: how the types of the app are put down and read again."
     ours = {space: texts for space, texts in pieces.items() if space == "bone" or space.startswith("bone.")}
     theirs = {space: texts for space, texts in pieces.items() if space not in ours}

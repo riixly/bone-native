@@ -128,6 +128,8 @@ Seen in the iPhone simulator and in the Android emulator; a real iPhone has run 
 | Purchases and subscriptions | built, but nothing was ever bought with it | add-on |
 | Notifications from a server | built, but none was ever sent | add-on |
 | Seeing a change in the running app, with its state kept | yes, 2 to 3 seconds in the simulator and the emulator; a real iPhone installs the app again, untried | yes |
+| Pages that run from the right, for Arabic and Hebrew | built, not yet seen on a phone: rows, texts and `padding_start` turn; gestures, page transitions and sideways strips do not | yes |
+| An app that opens where it was, after the phone ended it | built, not yet tried on a phone | add-on |
 | Released apps in the stores | not yet | yes |
 
 ## Not yet
@@ -304,6 +306,7 @@ For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for
 | [`ink`](examples/ink/app.blood) | An SVG drawing, mixed text styles and a font of its own |
 | [`alarm`](examples/alarm/app.blood) | An alarm, a dark screen that stays on, and sound until it rings |
 | [`parts`](examples/parts/app.blood) | Gestures and tabs, dates, photos, camera, film, web page, map, location, secrets, links and purchases |
+| [`reach`](examples/reach/app.blood) | Letters in English and Arabic: a page that runs from the right with `v.rtl`, and an app that opens where it was with `v.keep_state` |
 | [`tour`](examples/tour/app.blood) | Most of the table above in one app: typing, controls, internet, pages, long lists, notifications, questions, sharing, saving |
 
 ## How it works
