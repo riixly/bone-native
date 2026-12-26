@@ -124,6 +124,27 @@ test "silence at once begins from nothing, and the app sees the timer only betwe
     }
 }
 
+test "while the app has a box, the sound goes on with what it knew and tells its news later" {
+    provide { TestRoom, std.Unsafe } {
+        let s = playing()
+        assert s.knob([5.0, 0.5]) && s.end([1.0, 0.0])
+        assert hear(s, 24000) == 1.0
+        let wishes = std.ffi.MutPtr.from_raw<u64>(s.shared + AT_WISHES).read()
+        let news = std.ffi.MutPtr.from_raw<u64>(s.shared + AT_NEWS_BOX).read()
+        let .Some(w) = std.hot.try_box_take<Wishes>(wishes) else { return }
+        let .Some(n) = std.hot.try_box_take<SoundNews>(news) else { return }
+        assert shared_knobs(s.shared)[5] == 0.5
+        assert hear(s, 24000) == 1.0 && hear(s, 1) == 0.0
+        // The end is not told, so the phone goes on asking.
+        assert !sound_played(s.shared)
+        std.hot.box_put<Wishes>(wishes, move w)
+        std.hot.box_put<SoundNews>(news, move n)
+        assert !s.over() && s.left() == 0.5
+        assert sound_played(s.shared)
+        assert s.over()
+    }
+}
+
 /// The other thread: pieces of 480 frames until the timer ends, or for a minute of sound.
 priv fn hear_beside(shared: u64) -> u64 needs { std.Unsafe } {
     let pieces: u64 = 0
