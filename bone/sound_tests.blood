@@ -173,8 +173,9 @@ test "the app turns knobs and sets timers while another thread plays" {
             }
             played = t.join_ok()
         }
-        // The other thread never waits: when the app has the box just then, the end is told some pieces of 10 ms later.
-        assert played >= 3001 && played < 3050
+        // The other thread never waits: when the app has the box just then, the end is told at a later piece.
+        // Here the pieces come as fast as they can and not every 10 ms, so only that it is told at all counts.
+        assert played >= 3001 && played < 6000
         assert s.over()
         let k = shared_knobs(shared)
         assert k[63] == 19967.0 && k[0] == 19968.0
