@@ -84,6 +84,8 @@ pub struct Reply {
     pub ok: bool
     pub status: u32
     pub body: str
+    /// What went wrong, after a `View.fetch` that got no answer. Then `ok` is false, `status` 0 and `body` empty.
+    pub why: NetWhy = .Nothing
 }
 
 pub struct View<Msg> {

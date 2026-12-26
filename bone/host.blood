@@ -78,6 +78,7 @@ pub struct Host<S, Msg> {
     person: PersonState = PersonState {}
     shop: ShopState = ShopState {}
     live: LiveState = LiveState {}
+    net: NetLine = NetLine {}
 }
 
 pub const AT_LAYOUT: u32 = 1
@@ -188,6 +189,10 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         h.job_ended()
         let at = Kit.big_number_of(Obj { raw: a })
         let j = job_at(at)
+        if !h.net_ended(at) {
+            end_work(at)
+            return
+        }
         if j.token == 0 {
             if j.result != 0 && j.slot < h.pieces.len() && h.pieces[j.slot].serial == j.serial { Kit.set_image(Obj { raw: h.pieces[j.slot].obj }, Obj { raw: j.result }) }
             end_work(at)
@@ -314,6 +319,7 @@ priv fn Host.apply<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: Host<S
             .Call { token, module, method, args } => h.call(token, module, method, args)
             .Back { on } => h.hear_back(on)
             .Measure { slot } => h.measure(slot)
+            .Cancel { token } => h.net_cancel(token)
             .Pass => {}
         }
     }
@@ -674,7 +680,7 @@ priv fn Host.dress_image<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, node: u
         }
         if texts.len() == 2 {
             h.jobs += 1
-            begin_work(h.root, 0, slot, h.serial, [texts[1].clone()])
+            h.begin_work(0, slot, h.serial, [texts[1].clone()])
         }
     } else {
         let picture = Kit.image_named(Kit.class(c"UIImage"), words(source))
@@ -784,7 +790,7 @@ priv fn Host.call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: 
         if ok { Kit.announce(1008, words(texts[0]).raw) }
     } else if module == "http" {
         h.jobs += 1
-        begin_work(h.root, token, 0, 0, list_words(args))
+        h.begin_work(token, 0, 0, list_words(args))
         return
     } else if module == "alert" {
         h.ask(token, list_words(args))

@@ -42,14 +42,17 @@ pub struct Request {
     pub method: str = "GET"
     pub body: str = ""
     pub headers: Vec<(str, str)> = []
+    /// So many seconds the whole request may take, from the asking to the last byte. 0 is as usual: up to five minutes, but less when the
+    /// server says nothing for a while.
+    pub timeout: f32 = 0.0
 }
 
 pub fn View.fetch<Msg>(mut v: View<Msg>, key: str, req: Request, send: |move Reply| -> Msg) {
     let args = req.to_json()
-    v.call(key, "http", "fetch", args, send)
+    v.call(key, "http", "fetch", args) { move r => send(net_reply(move r)) }
 }
 
-priv fn Request.to_json(r: Request) -> str {
+fn Request.to_json(r: Request) -> str {
     let out = std.bytes.Bytes.new()
     out.push_str("[")
     quote(mut out, r.url)
@@ -58,6 +61,10 @@ priv fn Request.to_json(r: Request) -> str {
     if r.body.len() > 0 {
         out.push_str(",\"body\":")
         quote(mut out, r.body)
+    }
+    if r.timeout > 0.0 {
+        out.push_str(",\"timeout\":")
+        quote(mut out, "${r.timeout}")
     }
     out.push_str(",\"headers\":{")
     for i in 0..r.headers.len() {

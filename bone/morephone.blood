@@ -37,6 +37,7 @@ pub fn Host.more_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) -> bo
     if HAS_FRAME && rest.starts_with("frame ") { h.frame_news(mut w, rest[6..rest.len()]) }
     if HAS_PERSON && rest.starts_with("person ") { h.person_news(mut w, rest[7..rest.len()]) }
     if HAS_SHOP && rest.starts_with("shop ") { h.shop_news(mut w, rest[5..rest.len()]) }
+    if rest.starts_with("net ") { h.net_news(mut w, rest[4..rest.len()]) }
     if rest.starts_with("live ") { h.live_news(mut w, rest[5..rest.len()]) }
     true
 }

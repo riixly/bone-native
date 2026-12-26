@@ -1,0 +1,268 @@
+/// Asking the internet: what both phones share, and all of it runs without one. How each phone carries a request is in `net_phone.blood`
+/// and `net_droid.blood`, and what is made of the answer in `work.blood` and `droidwork.blood`.
+namespace bone
+
+/// Why a request came to nothing. `Reply.why` has it when `Reply.ok` is false.
+@derive(Copy, Eq)
+pub enum NetWhy {
+    /// Nothing went wrong. An answer such as 404 is an answer too.
+    Nothing
+    /// The phone has no internet. Android does not tell this apart from `NoHost`.
+    Offline
+    /// It took longer than `Request.timeout`, or nothing came for too long.
+    Timeout
+    /// No server has this name.
+    NoHost
+    /// The server is there and does not want to talk.
+    Refused
+    /// The certificate is wrong, or the phone does not allow an address without https.
+    Insecure
+    /// This is no address of the internet.
+    BadAddress
+    /// More than the phone can hold, or than was allowed.
+    TooLarge
+    /// It broke off, or for any other reason.
+    Broken
+}
+
+/// The words that the phones send for them.
+pub fn NetWhy.word(w: NetWhy) -> str {
+    match w {
+        .Nothing => ""
+        .Offline => "offline"
+        .Timeout => "timeout"
+        .NoHost => "nohost"
+        .Refused => "refused"
+        .Insecure => "insecure"
+        .BadAddress => "address"
+        .TooLarge => "large"
+        .Broken => "broken"
+    }
+}
+
+pub fn net_why(word: str) -> NetWhy {
+    for w in [NetWhy.Offline, NetWhy.Timeout, NetWhy.NoHost, NetWhy.Refused, NetWhy.Insecure, NetWhy.BadAddress, NetWhy.TooLarge] { if w.word() == word { return w } }
+    .Broken
+}
+
+/// Stops a `View.fetch`, or any other `View.call`, that has not answered yet. `path` is its key with those of the views around it, as in
+/// `Cmds.focus`. No answer comes any more. It begins again as after an answer: when `draw` left it out once, or asks for something else.
+/// A request that `draw` leaves out is stopped as well, without this.
+pub fn Cmds.cancel<Msg>(mut c: Cmds<Msg>, path: str) { c.list.push(.Cancel { id: Id.of(path) }) }
+
+/// At once, so that an answer which arrives together with the message is not heard either.
+pub fn Runtime.net_cancel<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, id: Id) {
+    for i in 0..r.view.tasks.len() {
+        if r.view.tasks[i].id != id || r.view.tasks[i].kind != TASK_CALL || r.view.tasks[i].token == 0 { continue }
+        r.out.word(OP_CANCEL)
+        r.out.word(r.view.tasks[i].token)
+        r.view.tasks[i].token = 0
+        r.view.tasks[i].done = true
+    }
+}
+
+/// Of a failure the phones send the word in the place of the body.
+pub fn net_reply(move r: Reply) -> Reply {
+    if r.ok || r.status != 0 { return r }
+    Reply { ok: false, status: 0, body: "", why: net_why(r.body) }
+}
+
+/// Lets the first request that waits fail, in a test.
+pub fn Test.fail_fetch<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, why: NetWhy) {
+    let token: u32 = 0
+    for c in t.screen.calls { if c.module == "http" && c.token != 0 && token == 0 { token = c.token } }
+    assert token != 0
+    t.screen.calls.retain { c => c.token != token }
+    let w = Wire {}
+    say_reply(mut w, token, false, 0, why.word())
+    t.feed(w)
+}
+
+/// How long a request may take as a whole when it does not say, in seconds.
+pub const NET_WHOLE: f64 = 300.0
+
+/// A request, as `net_send` and `net_fetch` take it. `timeout` is in seconds, 0 when the app said nothing.
+pub struct NetAsk { pub url: str = "", pub method: str = "GET", pub has_body: bool = false, pub body: str = "", pub timeout: f64 = 0.0, pub headers: Vec<(str, str)> = [] }
+
+/// From the words that `View.fetch` sends: address, "method", its name, perhaps "body" and its text, perhaps "timeout" and its seconds,
+/// "headers", then pairs of name and value. A picture has only the address.
+pub fn net_ask(t: Vec<str>) -> NetAsk {
+    let a = NetAsk {}
+    if t.len() > 0 { a.url = t[0].clone() }
+    if t.len() > 2 { a.method = t[2].clone() }
+    let i: u64 = 3
+    if i + 1 < t.len() && t[i] == "body" {
+        a.has_body = true
+        a.body = t[i + 1].clone()
+        i += 2
+    }
+    if i + 1 < t.len() && t[i] == "timeout" {
+        let n = list_numbers(t[i + 1])
+        if n.len() == 1 && n[0] > 0.0 { a.timeout = n[0] }
+        i += 2
+    }
+    // Past the word "headers".
+    i += 1
+    while i + 1 < t.len() {
+        a.headers.push((t[i].clone(), t[i + 1].clone()))
+        i += 2
+    }
+    a
+}
+
+/// Seconds until the whole request is given up.
+pub fn NetAsk.whole(a: NetAsk) -> f64 { if a.timeout > 0.0 { a.timeout } else { NET_WHOLE } }
+
+/// Seconds without a sign from the server. `usual` when the app said nothing: who allows two minutes waits them out.
+pub fn NetAsk.silence(a: NetAsk, usual: f64) -> f64 { if a.timeout > 0.0 { a.timeout } else { usual } }
+
+/// The server of an http or https address, in small letters and with its port, or "" when the address is none.
+pub fn net_host(url: str) -> str {
+    let (_, rest) = net_scheme(url, "https://", "http://")
+    if rest == 0 { return "" }
+    let out = std.bytes.Bytes.new()
+    for i in rest..url.len() {
+        let c = url.byte(i)
+        if c == '/' || c == '?' || c == '#' { break }
+        // Whatever stands before it is a name and a password.
+        if c == '@' { out.clear() } else { out.push_byte(net_small(c)) }
+    }
+    out.into_str_lossy()
+}
+
+/// Whether it begins with the first one, and where the rest begins. 0 when it begins with neither.
+pub fn net_scheme(url: str, secure: str, open: str) -> (bool, u64) {
+    if net_begins(url, secure) { return (true, secure.len()) }
+    if net_begins(url, open) { return (false, open.len()) }
+    (false, 0)
+}
+
+priv fn net_begins(s: str, small: str) -> bool {
+    if s.len() < small.len() { return false }
+    for i in 0..small.len() { if net_small(s.byte(i)) != small.byte(i) { return false } }
+    true
+}
+
+pub fn net_small(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+
+/// The iPhone's numbers for what went wrong.
+pub fn net_why_code(code: i64) -> str {
+    let why: NetWhy = match code {
+        -1001 => .Timeout
+        -1009 => .Offline
+        -1018 => .Offline
+        -1019 => .Offline
+        -1020 => .Offline
+        -1003 => .NoHost
+        -1006 => .NoHost
+        -1004 => .Refused
+        -1022 => .Insecure
+        -1000 => .BadAddress
+        -1002 => .BadAddress
+        -1103 => .TooLarge
+        _ => if code <= -1200 && code >= -1206 { .Insecure } else { .Broken }
+    }
+    why.word()
+}
+
+/// The same for Android: what a Java error says of itself.
+pub fn net_why_fault(text: str) -> str {
+    let why: NetWhy = if text.contains("OutOfMemoryError") {
+        .TooLarge
+    } else if text.contains("ENETUNREACH") || text.contains("Network is unreachable") {
+        .Offline
+    } else if text.contains("SocketTimeoutException") || text.contains("ETIMEDOUT") || text.contains("timed out") {
+        .Timeout
+    } else if text.contains("UnknownHostException") {
+        .NoHost
+    } else if text.contains("MalformedURLException") || text.contains("URISyntaxException") || text.contains("IllegalArgumentException") {
+        .BadAddress
+    } else if text.contains("leartext") || text.contains("CLEARTEXT") || text.contains("CertificateException") || text.contains("CertPath") || text.contains("SSLPeerUnverifiedException") {
+        .Insecure
+    } else if text.contains("onnection closed") || text.contains("onnection reset") || text.contains("ECONNRESET") {
+        .Broken
+    } else if text.contains("SSLHandshakeException") {
+        .Insecure
+    } else if text.contains("ConnectException") || text.contains("NoRouteToHostException") {
+        .Refused
+    } else {
+        .Broken
+    }
+    why.word()
+}
+
+/// What came back from `net_result` on the iPhone and `net_fetch` on Android: the status and the bytes, or `why` there is nothing. The bytes
+/// are an NSData or a `byte[]` of Java, 0 when there are none, and live as long as the call from iOS or the frame on Android. For a header
+/// see `net_header`.
+pub struct NetAnswer { pub status: u64 = 0, pub bytes: u64 = 0, pub why: str = "", from: u64 = 0 }
+
+/// One request on its way. `at` is the address of its `Job`, `hold` and `block` belong to the phone.
+@derive(Copy)
+pub struct NetRun {
+    pub at: u64
+    pub token: u32
+    pub host: u64 = 0
+    pub serial: u64 = 0
+    /// It has begun, and it still takes a place among those that are on their way.
+    pub going: bool = false
+    pub counts: bool = false
+    /// Nobody waits for the answer any more.
+    pub gone: bool = false
+    pub hold: u64 = 0
+    pub block: u64 = 0
+}
+
+/// All requests that are on their way or wait for a place.
+pub struct NetLine { pub runs: Vec<NetRun> = [], pub serial: u64 = 0, pub spare: Vec<u64> = [] }
+
+/// How many may be on their way at once, to all servers and to one. Pictures (without a token) never take all places, so a page full of them
+/// does not hold up the app's own questions, and one slow server does not hold up the others.
+priv const NET_MOST: u64 = 20
+priv const NET_MOST_HOST: u64 = 6
+priv const NET_PICTURES: u64 = 12
+priv const NET_PICTURES_HOST: u64 = 4
+
+/// Gives the number under which it is known.
+pub fn NetLine.add(mut l: NetLine, at: u64, token: u32, host: str) -> u64 {
+    l.serial += 1
+    l.runs.push(NetRun { at, token, host: std.hash.fnv1a(host), serial: l.serial })
+    l.serial
+}
+
+/// The place of the request that should begin now: the app's questions first, then pictures, each in the order they came.
+pub fn NetLine.next(l: NetLine) -> Option<u64> {
+    let all: u64 = 0
+    for r in l.runs { if r.counts { all += 1 } }
+    for pictures in [false, true] {
+        if all >= (if pictures { NET_PICTURES } else { NET_MOST }) { return .None }
+        for i in 0..l.runs.len() {
+            if l.runs[i].going || l.runs[i].gone || (l.runs[i].token == 0) != pictures { continue }
+            let same: u64 = 0
+            for r in l.runs { if r.counts && r.host == l.runs[i].host { same += 1 } }
+            if same < (if pictures { NET_PICTURES_HOST } else { NET_MOST_HOST }) { return .Some(i) }
+        }
+    }
+    .None
+}
+
+pub fn NetLine.by_token(l: NetLine, token: u32) -> Option<u64> {
+    if token == 0 { return .None }
+    for i in 0..l.runs.len() { if l.runs[i].token == token { return .Some(i) } }
+    .None
+}
+
+pub fn NetLine.by_serial(l: NetLine, serial: u64) -> Option<u64> {
+    for i in 0..l.runs.len() { if l.runs[i].serial == serial { return .Some(i) } }
+    .None
+}
+
+/// Takes it out, when it is one of these.
+pub fn NetLine.finish(mut l: NetLine, at: u64) -> Option<NetRun> {
+    for i in 0..l.runs.len() {
+        if l.runs[i].at != at { continue }
+        let r = l.runs[i]
+        l.runs.retain { x => x.at != at }
+        return .Some(r)
+    }
+    .None
+}

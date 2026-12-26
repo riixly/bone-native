@@ -1,0 +1,210 @@
+namespace bone
+
+@derive(Eq)
+enum NetMsg { Got(NetWhy, u32, str), Stop, StopAndAskOther, Again }
+
+struct NetPage { asks: bool = true, address: str = "https://a.test/one", heard: u32 = 0, why: NetWhy = .Nothing, status: u32 = 0, body: str = "" }
+
+priv fn draw_net(s: NetPage, mut v: View<NetMsg>) {
+    v.col("page", Style {}) { v =>
+        v.text("body", s.body, Style {})
+        v.button("stop", "Stop", .Stop, Style {})
+        v.button("other", "Other", .StopAndAskOther, Style {})
+        v.button("again", "Again", .Again, Style {})
+        if s.asks { v.fetch("get", Request { url: s.address.clone(), timeout: 20.0 }) { move r => .Got(r.why, r.status, r.body.clone()) } }
+    }
+}
+
+priv fn on_net(mut s: NetPage, move msg: NetMsg, mut cmds: Cmds<NetMsg>) {
+    match move msg {
+        .Got(why, status, body) => {
+            s.heard += 1
+            s.why = why
+            s.status = status
+            s.body = move body
+        }
+        .Stop => cmds.cancel("page/get")
+        .StopAndAskOther => {
+            cmds.cancel("page/get")
+            s.address = "https://a.test/two"
+        }
+        .Again => { s.asks = !s.asks }
+    }
+}
+
+/// The answer to a call that the phone was told to forget.
+priv fn late(mut t: Test<NetPage, NetMsg>, token: u32) {
+    let w = Wire {}
+    say_reply(mut w, token, true, 200, "late")
+    t.feed(w)
+}
+
+test "a request that fails says why, and has no body" {
+    for why in [NetWhy.Offline, NetWhy.Timeout, NetWhy.NoHost, NetWhy.Refused, NetWhy.Insecure, NetWhy.BadAddress, NetWhy.TooLarge, NetWhy.Broken] {
+        let t = Test.open<NetPage, NetMsg>(NetPage {}, draw_net, on_net)
+        t.fail_fetch(why)
+        assert t.app.state.heard == 1
+        assert t.app.state.why == why
+        assert t.app.state.status == 0
+        assert t.app.state.body == ""
+    }
+}
+
+test "an answer of the server is no failure, whatever it says" {
+    let t = Test.open<NetPage, NetMsg>(NetPage {}, draw_net, on_net)
+    t.reply("http", 503, "timeout")
+    assert t.app.state.why == .Nothing
+    assert t.app.state.status == 503
+    assert t.app.state.body == "timeout"
+}
+
+test "a cancelled request is told to the phone and gives no late answer" {
+    let t = Test.open<NetPage, NetMsg>(NetPage {}, draw_net, on_net)
+    let token = t.screen.calls[0].token
+    assert t.called("http", "fetch") != ""
+    t.tap("page/stop")
+    assert t.called("http", "fetch") == ""
+    late(mut t, token)
+    assert t.app.state.heard == 0
+    // Twice does nothing, and it does not begin again by itself.
+    t.tap("page/stop")
+    assert t.called("http", "fetch") == ""
+    // Left out once, it begins anew.
+    t.tap("page/again")
+    t.tap("page/again")
+    assert t.called("http", "fetch") != ""
+    t.reply("http", 200, "new")
+    assert t.app.state.body == "new"
+}
+
+test "an answer in the same moment as the cancelling is not heard" {
+    let t = Test.open<NetPage, NetMsg>(NetPage {}, draw_net, on_net)
+    let token = t.screen.calls[0].token
+    let slot = t.app.view.tree.nodes[t.app.view.tree.find(Id.of("page/stop")).to_u64()].slot
+    t.press("page/stop")
+    let w = Wire {}
+    view_moved(mut w, E_TOUCH_END, slot, [0.0, 0.0, 1.0, 1.0])
+    say_reply(mut w, token, true, 200, "late")
+    t.feed(w)
+    assert t.called("http", "fetch") == ""
+    assert t.app.state.heard == 0
+}
+
+test "cancelling one request does not touch the next under the same key" {
+    let t = Test.open<NetPage, NetMsg>(NetPage {}, draw_net, on_net)
+    t.tap("page/other")
+    assert t.called("http", "fetch").contains("/two")
+    t.reply("http", 200, "two")
+    assert t.app.state.body == "two"
+}
+
+test "a request that is not drawn any more is stopped too" {
+    let t = Test.open<NetPage, NetMsg>(NetPage {}, draw_net, on_net)
+    let token = t.screen.calls[0].token
+    t.tap("page/again")
+    assert t.called("http", "fetch") == ""
+    late(mut t, token)
+    assert t.app.state.heard == 0
+}
+
+test "the phone reads a request as the app wrote it" {
+    let r = Request { url: "https://a.test/?q=\"x\"", method: "POST", body: "headers", headers: [("A", "1"), ("timeout", "2")], timeout: 2.5 }
+    let a = net_ask(list_words(r.to_json()))
+    assert a.url == "https://a.test/?q=\"x\""
+    assert a.method == "POST"
+    assert a.has_body
+    assert a.body == "headers"
+    assert a.timeout == 2.5
+    assert a.headers.len() == 2
+    assert a.headers[1].0 == "timeout"
+    assert a.headers[1].1 == "2"
+    assert a.whole() == 2.5
+    assert a.silence(60.0) == 2.5
+    let plain = net_ask(list_words(Request { url: "http://a.test", headers: [("B", "2")] }.to_json()))
+    assert !plain.has_body
+    assert plain.timeout == 0.0
+    assert plain.whole() == NET_WHOLE
+    assert plain.silence(60.0) == 60.0
+    assert plain.headers.len() == 1
+    let picture = net_ask(["https://a.test/x.png"])
+    assert picture.method == "GET"
+    assert picture.headers.len() == 0
+}
+
+test "the server of an address" {
+    assert net_host("https://Example.COM/a/B") == "example.com"
+    assert net_host("HTTP://me:pw@example.com:8080?x") == "example.com:8080"
+    assert net_host("https://a.test#@evil.test") == "a.test"
+    assert net_host("file:///etc/passwd") == ""
+    assert net_host("jar:http://a.test") == ""
+    assert net_host("https://") == ""
+    assert net_host("") == ""
+    assert net_host("http:/") == ""
+}
+
+test "what the phones say of a failure" {
+    assert net_why_code(-1001) == "timeout"
+    assert net_why_code(-1009) == "offline"
+    assert net_why_code(-1202) == "insecure"
+    assert net_why_code(-1022) == "insecure"
+    assert net_why_code(-1005) == "broken"
+    assert net_why_code(7) == "broken"
+    assert net_why_fault("java.net.UnknownHostException: Unable to resolve host \"a.test\": No address associated with hostname") == "nohost"
+    assert net_why_fault("java.net.SocketTimeoutException: failed to connect to a.test/1.2.3.4 (port 443) after 15000ms") == "timeout"
+    assert net_why_fault("java.net.ConnectException: Failed to connect to a.test/1.2.3.4:81") == "refused"
+    assert net_why_fault("java.net.ConnectException: failed to connect to /1.2.3.4 (port 80): connect failed: ENETUNREACH (Network is unreachable)") == "offline"
+    assert net_why_fault("javax.net.ssl.SSLHandshakeException: java.security.cert.CertPathValidatorException: Trust anchor for certification path not found.") == "insecure"
+    assert net_why_fault("javax.net.ssl.SSLHandshakeException: connection closed") == "broken"
+    assert net_why_fault("java.io.IOException: Cleartext HTTP traffic to a.test not permitted") == "insecure"
+    assert net_why_fault("java.net.SocketException: Socket closed") == "broken"
+    assert net_why_fault("java.lang.OutOfMemoryError: Failed to allocate") == "large"
+}
+
+priv fn begin_all(mut l: NetLine) -> u64 {
+    let n: u64 = 0
+    while l.next() is .Some(i) {
+        l.runs[i].going = true
+        l.runs[i].counts = true
+        n += 1
+    }
+    n
+}
+
+test "one slow server does not hold up the others, nor pictures the app's questions" {
+    let l = NetLine {}
+    for i in 0u64..30u64 { let _ = l.add(100 + i, 0, "slow.test") }
+    assert begin_all(mut l) == 4
+    for i in 0u64..30u64 { let _ = l.add(200 + i, 1 + i.to_u32(), "slow.test") }
+    // Two more to the same server, because the app's questions may have six.
+    assert begin_all(mut l) == 2
+    let _ = l.add(300, 99, "quick.test")
+    assert begin_all(mut l) == 1
+    assert l.runs[l.by_token(99) ?? 0].going
+    // As soon as one is done, the oldest question follows and not a picture.
+    assert l.finish(100) is .Some(_)
+    let next = l.next() ?? 0
+    assert l.runs[next].at == 202
+}
+
+test "no more than twenty at once, and what is gone does not begin" {
+    let l = NetLine {}
+    for i in 0u64..40u64 { let _ = l.add(i + 1, i.to_u32() + 1, "s$i.test") }
+    assert begin_all(mut l) == 20
+    assert l.next() is .None
+    // The time of one is over: its place is free, though its thread still hangs.
+    let at = l.by_serial(5) ?? 0
+    l.runs[at].counts = false
+    l.runs[at].gone = true
+    assert begin_all(mut l) == 1
+    assert l.finish(5) is .Some(r) && r.gone
+    assert l.finish(5) is .None
+    assert l.by_token(0) is .None
+}
+
+test "forty pictures leave room" {
+    let l = NetLine {}
+    for i in 0u64..40u64 { let _ = l.add(i + 1, 0, "s$i.test") }
+    assert begin_all(mut l) == 12
+    let _ = l.add(99, 7, "s1.test")
+    assert begin_all(mut l) == 1
+}

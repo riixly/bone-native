@@ -60,6 +60,8 @@ pub const D_NEWS: u64 = 3001
 pub const D_VM: u64 = 3002
 /// One helper of the screen reader for each kind of view: six roles, and for each no switch, off and on.
 pub const D_ROLES: u64 = 3003
+/// The threads that fetch things from the internet.
+pub const D_POOL: u64 = 3040
 pub const D_WORDS: u64 = 3072
 
 /// Android as one thread sees it: the table of this thread, and the app's memory.
@@ -147,6 +149,31 @@ pub fn Droid.float(d: Droid, o: u64, m: Java, args: [u64]) -> f32 needs { Vm, st
     let r = Vm.call_float(d.f(57), d.env, o, id, args)
     if d.calm() { r } else { 0.0 }
 }
+
+/// What a method called with `attempt` gives back.
+pub const JAVA_OBJECT: u64 = 36
+pub const JAVA_INT: u64 = 51
+pub const JAVA_NOTHING: u64 = 63
+
+/// A call that may well fail, and whose error tells why. It comes back in `fault`, and nothing is written into the phone's log. An int is in
+/// the lower half of the answer.
+pub fn Droid.attempt(d: Droid, o: u64, m: Java, gives: u64, args: [u64], mut fault: u64) -> u64 needs { Vm, std.Unsafe } {
+    let id = d.id(m, false)
+    if o == 0 || id == 0 { return 0 }
+    let r = Vm.call_word(d.f(gives), d.env, o, id, args)
+    if Vm.word1(d.f(228), d.env, 0) & 255 == 0 { return r }
+    fault = Vm.word1(d.f(15), d.env, 0)
+    Vm.none0(d.f(17), d.env)
+    0
+}
+
+/// An empty `byte[]`.
+pub fn Droid.new_bytes(d: Droid, n: u64) -> u64 needs { Vm, std.Unsafe } {
+    let a = Vm.word1(d.f(176), d.env, n)
+    if d.calm() { a } else { 0 }
+}
+
+pub fn Droid.count_bytes(d: Droid, bytes: u64) -> u64 needs { Vm, std.Unsafe } { if bytes == 0 { 0 } else { Vm.word1(d.f(171), d.env, bytes) & 0x7FFF_FFFF } }
 
 /// For methods that answer with a long number, such as a time.
 pub fn Droid.long(d: Droid, o: u64, m: Java, args: [u64]) -> i64 needs { Vm, std.Unsafe } {

@@ -312,7 +312,15 @@ pub extern service Kit {
     @objc("setHTTPBody:") fn set_body(o: Obj, data: Obj);
     @objc("setValue:forHTTPHeaderField:") fn set_header(o: Obj, value: Obj, name: Obj);
     @objc("dataUsingEncoding:") fn data_of(o: Obj, how: u64) -> u64;
-    @objc("sendSynchronousRequest:returningResponse:error:") fn fetch_now(class: Obj, request: Obj, mut answer: u64, error: u64) -> u64;
+    @objc("sharedSession") fn net_session(class: Obj) -> Obj;
+    @objc("dataTaskWithRequest:completionHandler:") fn net_task(o: Obj, request: Obj, block: u64) -> Obj;
+    @objc("resume") fn net_go(o: Obj);
+    @objc("cancel") fn net_stop(o: Obj);
+    @objc("setTimeoutInterval:") fn net_silence(o: Obj, seconds: f64);
+    @objc("code") fn net_code(o: Obj) -> i64;
+    @objc("valueForHTTPHeaderField:") fn net_header(o: Obj, name: Obj) -> u64;
+    @objc("performSelector:withObject:afterDelay:") fn net_later(o: Obj, sel: Sel, with: Obj, seconds: f64);
+    @c_symbol("bone_net_done") fn net_call() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
     @objc("statusCode") fn status(o: Obj) -> i64;
     @objc("initWithData:encoding:") fn text_of(o: Obj, data: Obj, how: u64) -> u64;
     fn hold(o: Obj) -> Obj = "objc_retain";
