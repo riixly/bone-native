@@ -35,7 +35,7 @@ for abi in ${abis//,/ }; do
 done
 # The few Java classes that Android wants to find in an app. Blood writes them too.
 # That program runs here, so it needs a clang for this machine: the one of the NDK will do.
-if ! command -v clang >/dev/null; then export BLOOD_CC=${BLOOD_CC:-$(ls "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin/clang | head -1)}; fi
+if ! command -v clang >/dev/null; then export BLOOD_CC=${BLOOD_CC:-$(ls "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin/clang{,.exe} 2>/dev/null | head -1)}; fi
 wants=" $(python3 tools/features.py classes "$app/Info.plist") "
 libs=$(python3 tools/features.py libs "$app/Info.plist")
 alarm=; notes=
@@ -78,7 +78,8 @@ if [ -n "$libs" ]; then rm -r "$out/$name.libs"; fi
 "$tools/zipalign" -f -P 16 4 "$out/$name.raw" "$out/$name.apk"
 key=${BONE_KEY:-$out/debug.keystore}
 [ -f "$key" ] || keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias bone -dname CN=debug -keyalg RSA -validity 10000 2>/dev/null
-"$tools/apksigner" sign --ks "$key" --ks-pass "pass:${BONE_KEY_PASS:-android}" "$out/$name.apk"
+signer=$tools/apksigner; [ -f "$signer" ] || signer=$signer.bat   # as it is called on Windows
+"$signer" sign --ks "$key" --ks-pass "pass:${BONE_KEY_PASS:-android}" "$out/$name.apk"
 rm "$out/$name.raw"
 # Newer phones have memory pages of 16 KB. An app whose libraries do not fit them is no good, so the build ends here.
 python3 -I tools/pages.py "$out/$name.apk" || { rm "$out/$name.apk"; exit 1; }

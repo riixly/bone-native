@@ -209,6 +209,21 @@ git clone https://github.com/tuancookiez-hub/bone-native.git
 cd bone-native
 ```
 
+### One command
+
+Put the folder `bin` on your PATH. Then `bone` works from any folder, and inside an app's folder it takes that app:
+
+```sh
+bone doctor                                                # what this computer lacks, in plain words
+bone new my-app                                            # a small app, shown in a running simulator or emulator
+bone dev                                                   # shows every change at once
+bone test                                                  # the tests, without a phone
+bone build ios                                             # on a Mac: for the simulator, or with --phone for an iPhone
+bone build android                                         # an .apk
+```
+
+It calls the scripts below. So far we have tried `doctor`, `new` and `test`, on Windows.
+
 ### iPhone
 
 You need a Mac with Xcode. We used Xcode 27; the apps ask for iOS 17.4 or newer.
@@ -239,8 +254,8 @@ adb install build/android/Rain.apk                         # an emulator that is
 adb shell am start -n app.tuandev.bonerain/bone.Main
 ```
 
-The app is for arm64 only and asks for Android 9 or newer. We ran it on Android 15 and 11, in an x86 emulator with Google's `google_apis` system image,
-which translates arm64. The script signs with a test key it makes itself; set `BONE_KEY` and `BONE_KEY_PASS` for your own.
+The app is for arm64 only unless you set `BONE_ABIS` (see [Limits](#limits)), and asks for Android 9 or newer. We ran it on Android 15 and 11, in an x86 emulator with Google's `google_apis` system image,
+which translates arm64. The build ends with an error when a library in the app does not fit the memory pages of 16 KB that newer phones have. The script signs with a test key it makes itself; set `BONE_KEY` and `BONE_KEY_PASS` for your own.
 
 ### Your own app
 
@@ -351,7 +366,8 @@ After adding a call to `kit.blood` or `java.blood`, run `python tools/names.py`:
   On a phone with a PIN it rings before the first unlock after a restart, but the app itself can only show after it.
 - **Notifications on Android may come some minutes late** while the phone sleeps, and "Force stop" ends them too. They show the system's bell, not the app's icon.
 - **A list with rows of different heights guesses those it has not seen,** so its scroll bar can be a little off until then.
-- **Android builds are arm64 only.** When Android ends the whole app, it starts fresh unless you saved your data.
+- **Android builds are arm64 only.** `BONE_ABIS="arm64-v8a x86_64"` is there for emulators, but Blood 0.0.23 cannot build for Android on x86_64 yet
+  ([its issue](https://github.com/anomalyco/blood/issues/335)). When Android ends the whole app, it starts fresh unless you saved your data.
 - On the iPhone all rounded corners of a view share one radius. On Android letter spacing is for a whole text. Own fonts keep the weight of their file.
 - It is version 0.1.0, and Blood itself is an early pre-alpha. Expect both to change.
 

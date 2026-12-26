@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""One command for everything.
+
+    bone new NAME                 makes an app in the folder NAME and shows it. Also: --name "My App", --id com.me.myapp, --no-run
+    bone dev [APP]                shows every change at once, in what is running. Also: android, sim or phone, and --device SERIAL
+    bone test [APP]               its tests, without a phone. What follows goes to `blood test`, for example -k "a tap"
+    bone build ios [APP]          for the simulator, or with --phone for a real iPhone
+    bone build android [APP]      an .apk. --abis arm64-v8a,x86_64 says for which processors
+    bone doctor                   what this computer lacks
+
+APP is the folder of an app. Without it, the app you are in."""
+import os, pathlib, subprocess, sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import doctor
+
+ROOT = doctor.ROOT
+# What tools/names.py and `blood pkg lock` write for the app at hand. Afterwards these are as before.
+WRITTEN = ("package.lock", "workspace.blood", "bone/package.blood", "bone/parts.blood", "droid/package.blood", "entry/package.blood")
+
+
+def is_app(folder):
+    return (folder / "package.blood").is_file() and (folder / "Info.plist").is_file()
+
+
+def take_app(words):
+    """The app that is named first in `words`, or else the one around the present folder. Takes it out of `words`."""
+    if words and not words[0].startswith("-"):
+        app = pathlib.Path(words.pop(0)).resolve()
+        if not is_app(app):
+            sys.exit(f"{app} is no app: it has no package.blood and Info.plist.")
+        return app
+    here = pathlib.Path.cwd()
+    for folder in (here, *here.parents):
+        if is_app(folder):
+            return folder
+    sys.exit("There is no app here. Go into its folder, or name it: bone test ../my-app")
+
+
+def run(words, **more):
+    return subprocess.run([str(w) for w in words], cwd=ROOT, **more).returncode
+
+
+def need(lack, what):
+    if lack:
+        sys.exit(f"{what} needs what this computer lacks:\n  " + "\n  ".join(lack))
+
+
+def kept(work):
+    """Does the work and puts the framework's own files back, so that its folder stays as it was."""
+    before = {name: (ROOT / name).read_bytes() for name in WRITTEN if (ROOT / name).is_file()}
+    try:
+        return work()
+    finally:
+        for name, data in before.items():
+            if not (ROOT / name).is_file() or (ROOT / name).read_bytes() != data:
+                (ROOT / name).write_bytes(data)
+
+
+def test(words):
+    app = take_app(words)
+    need(doctor.code()[1], "A test")
+    blood = doctor.blood()
+    return kept(lambda: run([sys.executable, "tools/names.py", app], stdout=subprocess.DEVNULL) or run([*blood, "pkg", "lock"], stdout=subprocess.DEVNULL)
+                or run([*blood, "test", *words]))
+
+
+def build(words):
+    phone = words.pop(0) if words else ""
+    if phone not in ("ios", "android"):
+        sys.exit("bone build ios, or bone build android")
+    app, env = take_app(words), doctor.settings()
+    if phone == "ios":
+        script = ["tools/iphone.sh", "phone" if words == ["--phone"] else "sim", app.as_posix()]
+        words = [] if words == ["--phone"] else words
+        need(doctor.iphone()[1] + doctor.code()[1], "An iPhone app")
+    else:
+        if len(words) == 2 and words[0] == "--abis":
+            env["BONE_ABIS"], words = words[1], []
+        script = ["tools/android.sh", app.as_posix()]
+        need(doctor.android()[1] + doctor.code()[1], "An Android app")
+    if words:
+        sys.exit(f"bone build {phone} does not know {' '.join(words)}. See: bone help")
+    return kept(lambda: run([doctor.bash() or "bash", *script], env=env))
+
+
+def dev(words):
+    # `bone dev android` is a phone, unless there is an app of that name.
+    phone = bool(words) and words[0] in ("android", "sim", "phone") and not is_app(pathlib.Path(words[0]))
+    app = take_app([] if phone else words)
+    need(doctor.code()[1], "bone dev")
+    lack = doctor.missing()
+    if all(lack.values()):
+        sys.exit("To see an app you need one of these:\n" + "\n".join(f"  {phone}: " + "; ".join(what) for phone, what in lack.items()))
+    return run([sys.executable, "tools/live.py", app, *words], env=doctor.settings())
+
+
+def main():
+    what, words = (sys.argv[1] if len(sys.argv) > 1 else "help"), sys.argv[2:]
+    if what in ("help", "-h", "--help"):
+        print(__doc__)
+        return 0
+    if what == "new":
+        # From where you are, because the new folder belongs there.
+        return subprocess.run([sys.executable, str(ROOT / "tools/new.py"), *words], env=doctor.settings()).returncode
+    if what == "doctor":
+        return 0 if doctor.tell() else 1
+    work = {"dev": dev, "test": test, "build": build}.get(what)
+    if not work:
+        sys.exit(f"bone does not know {what}. See: bone help")
+    return work(words)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)
