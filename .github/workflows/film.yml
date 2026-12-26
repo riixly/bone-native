@@ -2,13 +2,18 @@
 name: Film
 on:
   pull_request:
-    paths: ["bone/**", "droid/**", "entry/**", "examples/**", "tools/film.sh", ".github/workflows/film.yml"]
+    paths: ["bone/**", "droid/**", "entry/**", "examples/**", "ota/**", "tools/film.sh", "tools/film-update.sh", ".github/workflows/film.yml"]
   workflow_dispatch:
+    inputs:
+      apps: { description: "Which examples", default: "looks reach talk pictures update" }
 permissions:
   contents: read
 concurrency:
   group: film-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  APPS: ${{ inputs.apps || 'looks reach talk pictures update' }}
 
 defaults:
   run:
@@ -27,7 +32,7 @@ jobs:
           xcrun simctl boot "$phone"; xcrun simctl bootstatus "$phone"
           sleep 45
       - run: |
-          for app in looks reach talk pictures; do bash tools/film.sh iphone examples/$app || bad="$bad $app"; done; [ -z "${bad:-}" ] || { echo "failed:$bad"; exit 1; }
+          for app in $APPS; do if [ $app = update ]; then bash tools/film-update.sh iphone; else bash tools/film.sh iphone examples/$app; fi || bad="${bad:-} $app"; done; [ -z "${bad:-}" ] || { echo "failed:$bad"; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: iphone, path: build/film }
@@ -53,7 +58,7 @@ jobs:
           sleep 45
       - run: |
           export ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
-          for app in looks reach talk pictures; do bash tools/film.sh android examples/$app || bad="$bad $app"; done; [ -z "${bad:-}" ] || { echo "failed:$bad"; exit 1; }
+          for app in $APPS; do if [ $app = update ]; then bash tools/film-update.sh android; else bash tools/film.sh android examples/$app; fi || bad="${bad:-} $app"; done; [ -z "${bad:-}" ] || { echo "failed:$bad"; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: android, path: build/film }
