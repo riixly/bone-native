@@ -57,7 +57,11 @@ pub fn Droid.net_fetch(d: Droid, ask: NetAsk, stop: u64) -> NetAnswer needs { Vm
     let bytes = d.net_read_all(from, mut fault)
     d.run(from, NET_IN_END, [0])
     if fault != 0 { return d.net_failed(link, fault) }
-    NetAnswer { status, bytes, from: link }
+    let a = NetAnswer { status, bytes, from: link }
+    // Not every Java minds when less comes than the server said. What was packed for the way has another length.
+    let long = list_numbers(d.net_header(a, "Content-Length"))
+    if long.len() == 1 && d.count_bytes(bytes).to_f64() < long[0] && ask.method != "HEAD" && d.net_header(a, "Content-Encoding") == "" { return NetAnswer { why: "broken" } }
+    a
 }
 
 priv fn Droid.net_failed(d: Droid, link: u64, fault: u64) -> NetAnswer needs { Vm, std.Unsafe } {

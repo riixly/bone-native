@@ -1,0 +1,58 @@
+/// Android's side of the internet, tried on a PC: Java for the desktop has the same classes and the same table of functions, so
+/// `Droid.net_fetch` runs here as it is. Only for Windows. `tools/javatest.py` starts it, and the servers that it talks to.
+///
+/// javabench.exe JVM.DLL fetch METHOD ADDRESS SECONDS [BODY]      prints the status, the reason, how many bytes, and one header
+namespace javabench
+
+extern service Windows {
+    fn open(name: std.ffi.CStr, file: u64, how: u32) -> u64 = "LoadLibraryExA";
+    fn find(lib: u64, name: std.ffi.CStr) -> u64 = "GetProcAddress";
+    @indirect fn begin(f: u64, mut vm: u64, mut env: u64, args: u64) -> i32;
+}
+
+/// Starts Java. Nothing of an app is there, only its memory.
+fn java(lib: str) -> bone.Droid needs { Windows, bone.Vm, std.Unsafe } {
+    let at = bone.Vm.room(bone.D_WORDS, 8)
+    let vm: u64 = 0
+    let env: u64 = 0
+    provide { std.mem.Arena } {
+        let name = std.ffi.CStr.from_str(lib) catch { std.Malformed { .. } => c"jvm.dll" }
+        let begin = Windows.find(Windows.open(name, 0, 8), c"JNI_CreateJavaVM")
+        let args = bone.Vm.room(4, 8)
+        std.ffi.MutPtr.from_raw<u32>(args).write(0x10008)
+        let ok = Windows.begin(begin, mut vm, mut env, args)
+        assert ok == 0
+    }
+    let d = bone.Droid { env, at }
+    d.set(bone.D_ENV, env)
+    d.set(bone.D_VM, vm)
+    d
+}
+
+fn fetch(d: bone.Droid, args: Vec<str>) needs { bone.Vm, std.Unsafe, std.sys.Stdio } {
+    let words: Vec<str> = [args[3].clone(), "method", args[2].clone()]
+    if args.len() > 5 {
+        words.push("body")
+        words.push(args[5].clone())
+    }
+    words.push("timeout")
+    words.push(args[4].clone())
+    words.push("headers")
+    words.push("X-Bone")
+    words.push("yes")
+    let stop = d.net_stopper()
+    d.frame()
+    let a = d.net_fetch(bone.net_ask(words), stop)
+    let kind = d.net_header(a, "Content-Type")
+    std.sys.Stdio.eprintln("status=${a.status} why=${a.why} bytes=${d.count_bytes(a.bytes)} type=$kind")
+    d.end_frame()
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } {
+    let args = std.os.args()
+    provide { std.Unsafe } { provide { bone.Vm, Windows } {
+        let d = java(args[0])
+        if args[1] == "fetch" { fetch(d, args) }
+    } }
+    0
+}
