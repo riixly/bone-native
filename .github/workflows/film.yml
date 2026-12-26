@@ -26,6 +26,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: bash tools/get-blood.sh
+      - name: Apple's compiler cannot make WebAssembly
+        if: contains(env.APPS, 'update')
+        run: brew install --quiet llvm lld
       - name: Start a simulator
         run: |
           phone=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print([d["udid"] for r, l in sorted(json.load(sys.stdin)["devices"].items()) if "iOS" in r for d in l if d["name"].startswith("iPhone")][-1])')

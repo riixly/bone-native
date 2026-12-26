@@ -64,6 +64,15 @@ def main():
             shutil.copytree(folder, tree / folder.relative_to(root), ignore=skip, dirs_exist_ok=True)
         source = tree / app.relative_to(root)
     env = dict(os.environ, BONE_OTA_INSIDE="1", BLOOD_CPU="-mno-simd128")
+    if sys.platform == "darwin" and "BLOOD_CC" not in env:
+        # Apple's clang cannot make WebAssembly, Homebrew's can.
+        for brew in ("/opt/homebrew/opt", "/usr/local/opt"):
+            clang, linker = pathlib.Path(brew, "llvm/bin/clang"), pathlib.Path(brew, "lld/bin/wasm-ld")
+            if clang.exists() and linker.exists():
+                env.update(BLOOD_CC=str(clang), BLOOD_WASM_LD=str(linker))
+                break
+        else:
+            sys.exit("Apple's compiler cannot build updates. This one can, and is free: brew install llvm lld")
     subprocess.run([sys.executable, tree / "tools/names.py", source], check=True, env=env, stdout=subprocess.DEVNULL)
     parts = (tree / "bone/parts.blood").read_text("utf-8")
     mark = re.search(r'OTA_MARK: str = "([^"]*)"', parts)[1]

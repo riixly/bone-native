@@ -340,7 +340,7 @@ v.updates("update", bone.Updates { now: true, wait: 3.0 }) { move u => .Asked(u.
   next start. With `now` the app starts into an update at once; without it at the next start, or when you call `cmds.use_update()`.
 - `v.env.update` is the number that runs, and 0 the version from the store.
 
-To publish one you need the program `openssl`, which comes with Git for Windows, and any web server with https that shows a folder:
+To publish one you need the program `openssl`, which comes with Git for Windows, on a Mac also `brew install llvm lld`, because Apple's compiler cannot make WebAssembly, and any web server with https that shows a folder:
 
 ```sh
 bone update keys                                           # once: makes your keys, and says what belongs into Info.plist
