@@ -1,11 +1,11 @@
-"""Fetches wasm3, the interpreter for updates (MIT license, github.com/wasm3/wasm3), into bone/ota/wasm3: python3 tools/ota/fetch.py
+"""Fetches wasm3, the interpreter for updates (MIT license, github.com/wasm3/wasm3), into ota/wasm3: python3 tools/ota/fetch.py
 One fixed commit, and a checksum over the files themselves, because GitHub may pack the same files in another way tomorrow."""
 import hashlib, io, pathlib, re, sys, tarfile, time, urllib.request
 
 COMMIT = "ae46669c1ef5999c5838d03172cf34c4d25fd1cc"
 SHA256 = "8705d42c6a1aaac20c8d2d9c223b0a4daa84014450896abde764005d8ad35134"
 root = pathlib.Path(__file__).resolve().parent.parent.parent
-out = root / "bone/ota/wasm3"
+out = root / "ota/wasm3"
 
 
 def checksum(files):

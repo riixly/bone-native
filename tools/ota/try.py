@@ -26,6 +26,7 @@ def link(tree, *words):
     """Builds the trial. Blood may leave a function in that only a phone has. Nobody calls it here, so it gets a stand-in that ends the program."""
     phone = set(re.findall(r'^ +"(\w+)"$', (tree / "bone/package.blood").read_text("utf-8"), re.M))
     package, names = tree / "bench/ota/package.blood", set()
+    whole = package.read_text("utf-8")
     while True:
         done = blood(tree, *words)
         more = {n for n in re.findall(r"undefined (?:symbol|reference)[^\w]+(\w+)", done.stdout) if n in phone and not n.startswith("bone_")} - names
@@ -33,7 +34,7 @@ def link(tree, *words):
             return must(done)
         names |= more
         (tree / "bench/ota/none.c").write_bytes(("#include <stdlib.h>\n" + "".join(f"void {n}(void) {{ abort(); }}\n" for n in sorted(names))).encode())
-        package.write_bytes(re.sub(r"ffi: Ffi \{.*\}\n\}", 'ffi: Ffi { common: Link { c_sources: ["none.c"] } }\n}', package.read_text("utf-8")).encode())
+        package.write_bytes(whole.replace("ffi: Ffi {}", 'ffi: Ffi { common: Link { c_sources: ["none.c"] } }').encode())
         must(blood(tree, "pkg", "lock"))
 
 
@@ -80,10 +81,11 @@ def attempt(app, name, *how):
     subprocess.run([sys.executable, root / "tools/ota_module.py", "--any", app, "-o", wasm], check=True, stdout=subprocess.DEVNULL)
     size, small = wasm.stat().st_size, len(gzip.compress(wasm.read_bytes(), 9))
     print(f"--- {name}: module {size} bytes, gzip {small}", flush=True)
+    subprocess.run([sys.executable, root / "tools/ota/fetch.py"], check=True)
     tree = work / "try"
     shutil.rmtree(tree, ignore_errors=True)
     skip = shutil.ignore_patterns(".*", "build", "__pycache__")
-    for folder in ("bone", "tools", "bench/ota"):
+    for folder in ("bone", "ota", "tools", "bench/ota"):
         shutil.copytree(root / folder, tree / folder, ignore=skip)
     # With everything beside the app that it names.
     shutil.copytree(root / "examples", tree / "examples", ignore=skip)
@@ -92,8 +94,8 @@ def attempt(app, name, *how):
     package.write_bytes(re.sub(r'(name: "bone", source: \.Path \{ path: ")[^"]*', r"\1../bone", package.read_text("utf-8")).encode())
     for door in ("entry", "droid"):
         (tree / door).mkdir()
-    subprocess.run([sys.executable, tree / "tools/names.py", tree / "app"], check=True, stdout=subprocess.DEVNULL, env=dict(os.environ, BONE_OTA_ENGINE="1"))
-    (tree / "workspace.blood").write_bytes(b'Workspace { members: ["bone", "app", "bench/ota"] }\n')
+    subprocess.run([sys.executable, tree / "tools/names.py", tree / "app"], check=True, stdout=subprocess.DEVNULL)
+    (tree / "workspace.blood").write_bytes(b'Workspace { members: ["bone", "ota", "app", "bench/ota"] }\n')
     exe = tree / ("try.exe" if os.name == "nt" else "try")
     must(blood(tree, "pkg", "lock"))
     link(tree, "build", "bench/ota", "--release", f"--opt={os.environ.get('BONE_OPT', 'z')}", "-o", exe.name)

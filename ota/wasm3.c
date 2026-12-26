@@ -1,7 +1,7 @@
 // The interpreter for updates. This is the only file that knows wasm3 (MIT license, see tools/ota/fetch.py), and all that Blood knows of it is
 // `bone_ota_door`, see bone/ota_engine.blood. Another interpreter takes its place by answering the same wishes.
 // It is compiled into an app only when the app takes updates (HAS_OTA): then tools/names.py names it in
-// bone/package.blood.
+// workspace.blood.
 //
 // A module has no imports: it can calculate and nothing else. Its memory, its depth and its time have limits, and whatever goes wrong in it is
 // an answer of 0 here, never the end of the app.

@@ -1,4 +1,4 @@
-/// The interpreter for updates, as the rest of the framework sees it: one door with a few wishes. Behind it is C, in bone/ota/wasm3.c, and only
+/// The interpreter for updates, as the rest of the framework sees it: one door with a few wishes. Behind it is C, in ota/wasm3.c, and only
 /// that file knows which interpreter it is. It comes into an app only with HAS_OTA.
 namespace bone
 

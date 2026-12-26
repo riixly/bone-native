@@ -1,0 +1,6 @@
+/// The interpreter for updates, which is C: see wasm3.c. It is a package of its own, because Blood links each test by itself when a package under
+/// test has C in it, and that takes minutes. tools/names.py gives it to the front doors `entry` and `droid` of an app that takes updates.
+namespace ota
+
+/// Blood wants something in a namespace.
+pub const HERE: bool = true

@@ -383,6 +383,9 @@ class Build:
                         path.unlink()
         for name, to in PARTS.items():
             put(TREE / to, (ROOT / "tools/live" / name).read_bytes())
+        # The interpreter, for an app that takes updates.
+        for path in files(ROOT / "ota"):
+            put(TREE / path.relative_to(ROOT), path.read_bytes())
         script = TREE / "tools/android.sh"
         text = script.read_text("utf-8")
         if "BONE_BUILD" not in text:

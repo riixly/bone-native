@@ -111,24 +111,20 @@ def parts():
     return ota
 
 
-def engine():
-    """The interpreter for updates, in C. Blood compiles it for the phone, or for this computer when it tests such an app."""
-    subprocess.run([sys.executable, root / "tools/ota/fetch.py"], check=True)
-    link = '        common: Link { c_sources: ["ota/wasm3.c"], include_dirs: ["ota/wasm3"], c_flags: ["-O2", "-w"] }\n'
-    return ffi("bone").replace("        ]\n    }\n", "        ]\n" + link + "    }\n")
-
-
-# The inside of an update needs no interpreter.
+# The inside of an update needs no interpreter. All other apps with updates have it as one more package behind their front doors, see ota/ota.blood.
 inside = os.environ.get("BONE_OTA_INSIDE") == "1"
 write_style()
-has_ota = parts()
+engine = parts() and not inside
+if engine:
+    subprocess.run([sys.executable, root / "tools/ota/fetch.py"], check=True)
+more = '        Dep { name: "ota", source: .Path { path: "../ota" }, allow_ffi: true }\n' if engine else ""
 write("bone/package.blood", 
-    'Package {\n    name: "bone"\n    version: "0.1.0"\n' + (engine() if (has_ota or os.environ.get("BONE_OTA_ENGINE")) and not inside else ffi("bone")) + "}\n")
-write("workspace.blood", f'Workspace {{ members: ["bone", "entry", "droid", "{app}"] }}\n')
+    'Package {\n    name: "bone"\n    version: "0.1.0"\n' + ffi("bone") + "}\n")
+write("workspace.blood", f'Workspace {{ members: ["bone", {'"ota", ' if engine else ''}"entry", "droid", "{app}"] }}\n')
 # One front door for each phone.
 for door in ("entry", "droid"):
     write(f"{door}/package.blood",
         'Package {\n    name: "' + door + '"\n    version: "0.1.0"\n    deps: [\n'
         '        Dep { name: "bone", source: .Path { path: "../bone" }, allow_ffi: true }\n'
-        '        Dep { name: "app", source: .Path { path: "../' + app + '" }, allow_ffi: true, caps: [.Fs] }\n    ]\n' + ffi(door) + "}\n")
+        '        Dep { name: "app", source: .Path { path: "../' + app + '" }, allow_ffi: true, caps: [.Fs] }\n' + more + '    ]\n' + ffi(door) + "}\n")
 print(len(names("bone")), "names for bone")
