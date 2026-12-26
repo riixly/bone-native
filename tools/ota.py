@@ -295,7 +295,12 @@ def main(words, take_app):
     s = kinds.add_parser("serve")
     s.add_argument("folder", type=pathlib.Path)
     s.add_argument("--port", type=int, default=8377)
-    said = p.parse_args(words)
+    said, rest = p.parse_known_args(words)
+    # Before Python 3.12, an app named after the options is left over.
+    if len(rest) == 1 and not rest[0].startswith("-") and getattr(said, "app", "") is None:
+        said.app = rest.pop()
+    if rest:
+        p.error("unrecognized arguments: " + " ".join(rest))
     if said.what == "serve":
         return serve(said)
     app = take_app([said.app] if said.app else [])

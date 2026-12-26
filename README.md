@@ -368,7 +368,7 @@ The private key stays in `~/.bone/keys`, outside your project. Whoever has it ca
   [review guidelines](https://developer.apple.com/app-store/review/guidelines/) (2.5.2) say more strictly that an app may not load code that changes its features. Google Play
   [forbids](https://support.google.com/googleplay/android-developer/answer/9888379) apps to update themselves and to load executable code, except for code in an interpreter that reaches Android only indirectly.
   Read both before you rely on it. No app with this has been through a review.
-- **Tried so far:** the rules above in tests with broken files, wrong keys, cut downloads, a full disk and an end at every step, and Android's part with a real server and real signatures on a PC. It has not run on a phone yet.
+- **Tried so far:** the rules above in tests with broken files, wrong keys, cut downloads, a full disk and an end at every step, and Android's part with a real server and real signatures on a PC. On a simulator and an emulator `examples/update` changed from update 0 to 1 while its first page was shown, and kept it without a server. On the simulator it also went on with 1 by itself when update 2 broke. It has not run on a real phone yet.
 
 ### See changes at once
 

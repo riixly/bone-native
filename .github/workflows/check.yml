@@ -17,6 +17,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: bash tools/get-blood.sh
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.9", update-environment: false }
+        id: old
+      - name: The tools with a Python as old as Apple's
+        run: for t in pages bone ota; do "${{ steps.old.outputs.python-path }}" tools/${t}_test.py; done
       - name: The tools, and the command bone with an app in a folder of its own
         run: |
           python3 tools/pages_test.py
