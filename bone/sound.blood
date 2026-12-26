@@ -1,7 +1,9 @@
 /// Sound that the app makes itself, a few milliseconds at a time, on the phone's audio thread.
 ///
-/// The screen and that thread share a small piece of memory: 64 knobs that the app turns, whether it should play, and a timer
-/// that this thread counts itself, so that it also ends while the phone is locked. Each word has one writer.
+/// The screen and that thread share the `Dials`: 64 knobs that the app turns, whether it should play, and a timer that the audio thread
+/// counts itself, so that it also ends while the phone is locked. Each of them is an atomic with one writer. Blood lets only its own library
+/// use atomics at an address, so the dials are in a `std.sync.Shared`, and each side has its own hold on it. The audio thread reads all of them
+/// once for each piece of sound that the phone asks for, tells once what became of it, and in between looks only at words of its own. It never waits.
 /// How each phone plays it is in `night.blood` and `droidsound.blood`.
 namespace bone
 
@@ -9,15 +11,19 @@ pub const KNOBS: u64 = 64
 pub const SHARED_BYTES: u64 = 512
 /// Frames in a second, on both phones.
 pub const RATE: f64 = 48000.0
-// The app writes these. Bytes 0 to 255 are the knobs.
-priv const AT_BOX: u64 = 256
-priv const AT_WANT: u64 = 264
-/// How much louder or quieter one frame may be than the last. 0 is the usual third of a second.
-priv const AT_PACE: u64 = 268
-/// The timer in one word, so that nobody reads half of it: frames, the fade in thousandths of a second, and a number that makes
-/// each order a new one. `ORDER_FRAMES` is 0 for no timer.
+// A small piece of memory whose address the phone hands to the audio thread. Only the app's thread uses these: its own knobs, bytes 0 to 255,
+// and its last order for the timer, in one word: frames, the fade in thousandths of a second, and a number that makes each order a new one.
+// `ORDER_FRAMES` is 0 for no timer.
 priv const AT_ORDER: u64 = 272
-// The audio thread writes these.
+// Written before there is an audio thread: the app's sound, and the hold of each side on the dials.
+priv const AT_BOX: u64 = 256
+priv const AT_APP_DIALS: u64 = 312
+priv const AT_PLAY_DIALS: u64 = 320
+// Only the audio thread uses these. First what it read from the dials.
+priv const AT_WANT: u64 = 264
+priv const AT_PACE: u64 = 268
+priv const AT_ASKED: u64 = 328
+priv const AT_HUSHED: u64 = 336
 priv const AT_FADE: u64 = 280
 /// How loud the timer lets it be.
 priv const AT_GAIN: u64 = 284
@@ -36,6 +42,30 @@ pub const WATCH: u32 = 0xFFFF_FFF1
 /// About a third of a second from silence to full.
 priv const FADE_STEP: f32 = 1.0 / 16000.0
 
+/// What both threads see. `ear` is what the audio thread tells, all others are the app's.
+struct Dials {
+    knobs: [[std.sync.Atomic<u32>; 8]; 8]
+    /// How loud it should be, and in the upper half how much louder or quieter one frame may be than the last. 0 is the usual third of a second.
+    want: std.sync.Atomic<u64>
+    order: std.sync.Atomic<u64>
+    /// How often it was silenced at once.
+    hushes: std.sync.Atomic<u64>
+    ear_left: std.sync.Atomic<u64>
+    ear_seen: std.sync.Atomic<u64>
+    ear_ended: std.sync.Atomic<u64>
+}
+
+priv fn dial() -> std.sync.Atomic<u32> { std.sync.Atomic.new(0u32) }
+
+priv fn dials8() -> [std.sync.Atomic<u32>; 8] { [dial(), dial(), dial(), dial(), dial(), dial(), dial(), dial()] }
+
+priv fn Dials.new() -> Dials {
+    Dials {
+        knobs: [dials8(), dials8(), dials8(), dials8(), dials8(), dials8(), dials8(), dials8()], want: std.sync.Atomic.new(0u64), order: std.sync.Atomic.new(0u64), hushes: std.sync.Atomic.new(0u64)
+        ear_left: std.sync.Atomic.new(0u64), ear_seen: std.sync.Atomic.new(0u64), ear_ended: std.sync.Atomic.new(0u64)
+    }
+}
+
 @derive(Copy)
 pub struct Sounder { shared: u64 = 0, call: u64 = 0, unit: u64 = 0, playing: bool = false }
 
@@ -43,8 +73,51 @@ pub fn Sounder.want(s: Sounder, level: f32) needs { std.Unsafe } { s.want_in(lev
 
 /// The same, but so slowly that silence to full takes `seconds`. For sound that comes back at night.
 pub fn Sounder.want_in(s: Sounder, level: f32, seconds: f32) needs { std.Unsafe } {
-    std.ffi.MutPtr.from_raw<f32>(s.shared + AT_PACE).write(if seconds > 0.0 { 1.0 / (seconds * RATE.to_f32()) } else { 0.0 })
-    std.ffi.MutPtr.from_raw<f32>(s.shared + AT_WANT).write(level)
+    let pace: f32 = if seconds > 0.0 { 1.0 / (seconds * RATE.to_f32()) } else { 0.0 }
+    let v = pace.to_bits().to_u64() << 32 | level.to_bits().to_u64()
+    let _ = with_dials(s.app_dials()) { d => dials_want(d, v) }
+}
+
+priv fn Sounder.app_dials(s: Sounder) -> u64 needs { std.Unsafe } { if s.shared == 0 { 0 } else { std.ffi.MutPtr.from_raw<u64>(s.shared + AT_APP_DIALS).read() } }
+
+/// Looks at the dials through one of the two holds. Each belongs to one thread, so nobody ever waits here. Nothing happens without dials.
+priv fn with_dials<R>(hold: u64, f: |Dials| -> R from { f }) -> Option<R> {
+    let .Some(s) = std.hot.try_box_take<std.sync.Shared<Dials>>(hold) else { return .None }
+    let r = s.with { d => f(d) }
+    std.hot.box_put(hold, move s)
+    .Some(r)
+}
+
+// What is written with `Release` brings along all that the same thread wrote before, for one who reads it with `Acquire`: who hears that the sound
+// should play also has the knobs that were turned before.
+priv fn dials_want(d: Dials, v: u64) { d.want.store(v, .Release) }
+
+priv fn dials_turn(d: Dials, i: u64, v: u32) { d.knobs[i / 8][i % 8].store(v, .Relaxed) }
+
+priv fn dials_order(d: Dials, v: u64) { d.order.store(v, .Release) }
+
+priv fn dials_hush(d: Dials) { let _ = d.hushes.fetch_add(1, .Release) }
+
+/// Which order the audio thread counts, which came to its end, and the frames that are left. The last belongs to the first, or is newer.
+priv fn dials_heard(d: Dials) -> (u64, u64, u64) {
+    let seen = d.ear_seen.load(.Acquire)
+    (seen, d.ear_ended.load(.Acquire), d.ear_left.load(.Relaxed))
+}
+
+priv fn dials_tell(d: Dials, seen: u64, ended: u64, left: u64) {
+    d.ear_left.store(left, .Relaxed)
+    d.ear_ended.store(ended, .Release)
+    d.ear_seen.store(seen, .Release)
+}
+
+/// What the audio thread needs of the app's side. The want is read first: a new one is only seen together with all that was set before it.
+priv fn dials_read(d: Dials) -> (u64, u64, u64, [f32; 64]) {
+    let out: [f32; 64] = [0.0; 64]
+    let want = d.want.load(.Acquire)
+    let order = d.order.load(.Acquire)
+    let hushes = d.hushes.load(.Acquire)
+    for i in 0u64..KNOBS { out[i] = std.f32.from_bits(d.knobs[i / 8][i % 8].load(.Relaxed)) }
+    (want, order, hushes, out)
 }
 
 /// `Cmds.sound_end`: seconds, and how many of them at the end are a fade. 0 seconds is no timer.
@@ -55,15 +128,17 @@ pub fn Sounder.end(s: Sounder, n: Vec<f64>) -> bool needs { std.Unsafe } {
     let fade = std.num.min(std.num.max(n[1], 0.0) * 1000.0, frames.to_f64() / RATE * 1000.0)
     let place = std.ffi.MutPtr.from_raw<u64>(s.shared + AT_ORDER)
     let number = ((place.read() >> 56) + 1) & 255
-    place.write(number << 56 | std.num.min(fade.to_u64(), ORDER_FADE) << 32 | frames)
-    true
+    let order = number << 56 | std.num.min(fade.to_u64(), ORDER_FADE) << 32 | frames
+    place.write(order)
+    with_dials(s.app_dials()) { d => dials_order(d, order) } is .Some(_)
 }
 
 /// Whether the timer came to its end. It stays so until there is a new order.
 pub fn Sounder.over(s: Sounder) -> bool needs { std.Unsafe } {
     if s.shared == 0 { return false }
     let order = std.ffi.MutPtr.from_raw<u64>(s.shared + AT_ORDER).read()
-    order & ORDER_FRAMES != 0 && std.ffi.MutPtr.from_raw<u64>(s.shared + AT_ENDED).read() == order
+    let (_, ended, _) = with_dials(s.app_dials()) { d => dials_heard(d) } ?? (0, 0, 0)
+    order & ORDER_FRAMES != 0 && ended == order
 }
 
 /// The seconds of sound until the end, or less than 0 without a timer. While the sound rests this stands still.
@@ -71,8 +146,8 @@ pub fn Sounder.left(s: Sounder) -> f64 needs { std.Unsafe } {
     if s.shared == 0 { return -1.0 }
     let order = std.ffi.MutPtr.from_raw<u64>(s.shared + AT_ORDER).read()
     if order & ORDER_FRAMES == 0 { return -1.0 }
-    if std.ffi.MutPtr.from_raw<u64>(s.shared + AT_SEEN).read() != order { return (order & ORDER_FRAMES).to_f64() / RATE }
-    std.ffi.MutPtr.from_raw<u32>(s.shared + AT_LEFT).read().to_f64() / RATE
+    let (seen, _, left) = with_dials(s.app_dials()) { d => dials_heard(d) } ?? (0, 0, 0)
+    (if seen == order { left } else { order & ORDER_FRAMES }).to_f64() / RATE
 }
 
 /// Before the sound plays: a timer that came to its end is gone. One that still counts goes on.
@@ -80,25 +155,74 @@ pub fn Sounder.fresh(s: Sounder) needs { std.Unsafe } { if s.over() { let _ = s.
 
 pub fn Sounder.knob(s: Sounder, n: Vec<f64>) -> bool needs { std.Unsafe } {
     if n.len() != 2 || n[0] < 0.0 || n[0] >= KNOBS.to_f64() { return false }
-    std.ffi.MutPtr.from_raw<f32>(s.shared + n[0].to_u64() * 4).write(n[1].to_f32())
-    true
+    let i = n[0].to_u64()
+    let v = n[1].to_f32().to_bits()
+    std.ffi.MutPtr.from_raw<u32>(s.shared + i * 4).write(v)
+    with_dials(s.app_dials()) { d => dials_turn(d, i, v) } is .Some(_)
 }
 
-/// Silence at once, so that the sound begins again from nothing. Only while the phone does not call the audio thread's function.
+/// Silence at once: the next piece of sound begins from nothing.
 pub fn Sounder.hush(s: Sounder) needs { std.Unsafe } {
     s.want(0.0)
-    std.ffi.MutPtr.from_raw<f32>(s.shared + AT_FADE).write(0.0)
+    let _ = with_dials(s.app_dials()) { d => dials_hush(d) }
 }
 
-/// Puts the app's sound into the shared memory. Its box belongs to the audio thread from then on.
-pub fn share_sound(shared: u64, box: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(shared + AT_BOX).write(box) }
+/// Puts the app's sound into the shared memory, and the dials beside it. Its box belongs to the audio thread from then on.
+pub fn share_sound(shared: u64, box: u64) needs { std.Unsafe } {
+    let mine = std.sync.Shared.new(Dials.new())
+    let theirs = mine.share()
+    std.ffi.MutPtr.from_raw<u64>(shared + AT_BOX).write(box)
+    std.ffi.MutPtr.from_raw<u64>(shared + AT_APP_DIALS).write(hold_dials(move mine))
+    std.ffi.MutPtr.from_raw<u64>(shared + AT_PLAY_DIALS).write(hold_dials(move theirs))
+}
+
+/// 0 when there is no memory for it.
+priv fn hold_dials(move s: std.sync.Shared<Dials>) -> u64 {
+    match std.hot.try_box_new_shared(move s) {
+        .Ok(hold) => hold
+        .Err(back) => {
+            std.sync.Shared.release(move back)
+            0
+        }
+    }
+}
+
+/// Gives the knobs and the order in the app's own words to the dials once more: tools/live.py has written them there.
+pub fn sound_again(shared: u64) needs { std.Unsafe } {
+    let hold = Sounder { shared }.app_dials()
+    for i in 0u64..KNOBS {
+        let v = std.ffi.MutPtr.from_raw<u32>(shared + i * 4).read()
+        let _ = with_dials(hold) { d => dials_turn(d, i, v) }
+    }
+    let order = std.ffi.MutPtr.from_raw<u64>(shared + AT_ORDER).read()
+    let _ = with_dials(hold) { d => dials_order(d, order) }
+}
 
 pub fn shared_box(shared: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(shared + AT_BOX).read() }
 
+/// Before a piece of sound, on the audio thread: reads what the app wants, once for the whole piece. `sound_played` comes after it.
 pub fn shared_knobs(shared: u64) -> [f32; 64] needs { std.Unsafe } {
-    let out: [f32; 64] = [0.0; 64]
-    for i in 0u64..KNOBS { out[i] = std.ffi.MutPtr.from_raw<f32>(shared + i * 4).read() }
-    out
+    let hold = std.ffi.MutPtr.from_raw<u64>(shared + AT_PLAY_DIALS).read()
+    let .Some(now) = with_dials(hold) { d => dials_read(d) } else { return [0.0; 64] }
+    let (want, order, hushes, knobs) = now
+    // The level, then the pace: two numbers of 32 bits.
+    std.ffi.MutPtr.from_raw<u64>(shared + AT_WANT).write(want)
+    std.ffi.MutPtr.from_raw<u64>(shared + AT_ASKED).write(order)
+    let hushed = std.ffi.MutPtr.from_raw<u64>(shared + AT_HUSHED)
+    if hushed.read() != hushes {
+        hushed.write(hushes)
+        std.ffi.MutPtr.from_raw<f32>(shared + AT_FADE).write(0.0)
+    }
+    knobs
+}
+
+/// After a piece of sound, on the audio thread: tells the app how far the timer is. True when it came to its end.
+pub fn sound_played(shared: u64) -> bool needs { std.Unsafe } {
+    let seen = std.ffi.MutPtr.from_raw<u64>(shared + AT_SEEN).read()
+    let ended = std.ffi.MutPtr.from_raw<u64>(shared + AT_ENDED).read()
+    let left = std.ffi.MutPtr.from_raw<u32>(shared + AT_LEFT).read().to_u64()
+    let _ = with_dials(std.ffi.MutPtr.from_raw<u64>(shared + AT_PLAY_DIALS).read()) { d => dials_tell(d, seen, ended, left) }
+    seen & ORDER_FRAMES != 0 && ended == seen
 }
 
 /// Writes one frame, faded in or out. `buffers` is Apple's `AudioBufferList`.
@@ -126,7 +250,7 @@ pub fn put_sound(shared: u64, out: u64, left: f32, right: f32) needs { std.Unsaf
 
 /// One frame of the timer. Returns how much of the sound it lets through, or -1 once it has ended.
 priv fn count_down(shared: u64, playing: bool) -> f32 needs { std.Unsafe } {
-    let order = std.ffi.MutPtr.from_raw<u64>(shared + AT_ORDER).read()
+    let order = std.ffi.MutPtr.from_raw<u64>(shared + AT_ASKED).read()
     let seen = std.ffi.MutPtr.from_raw<u64>(shared + AT_SEEN)
     let rest = std.ffi.MutPtr.from_raw<u32>(shared + AT_LEFT)
     let ended = std.ffi.MutPtr.from_raw<u64>(shared + AT_ENDED)
@@ -141,7 +265,6 @@ priv fn count_down(shared: u64, playing: bool) -> f32 needs { std.Unsafe } {
     let aim: f32 = 1.0
     if order & ORDER_FRAMES != 0 {
         if left == 0 {
-            // The word goes out again with each frame, so nothing is lost when the app looks late.
             ended.write(order)
             gain.write(0.0)
             return -1.0

@@ -216,7 +216,6 @@ pub fn on_sound(stream: u64, shared: u64, out: u64, frames: i32) -> i32 {
         }
         std.hot.box_put<Maker>(box, move m)
         // 1 stops the stream: after the end of the timer the phone may sleep, even if nobody looks.
-        let s = bone.Sounder { shared }
-        if s.over() { 1 } else { 0 }
+        if bone.sound_played(shared) { 1 } else { 0 }
     }
 }
