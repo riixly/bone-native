@@ -73,6 +73,7 @@ pub struct Host<S, Msg> {
     notes: Notes = Notes {}
     /// Small sounds that were played, and their numbers.
     blips: Vec<(str, u32)> = []
+    pic: PicState = PicState {}
     pick: PickState = PickState {}
     frame: FrameState = FrameState {}
     person: PersonState = PersonState {}
@@ -189,7 +190,7 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         let at = Kit.big_number_of(Obj { raw: a })
         let j = job_at(at)
         if j.token == 0 {
-            if j.result != 0 && j.slot < h.pieces.len() && h.pieces[j.slot].serial == j.serial { Kit.set_image(Obj { raw: h.pieces[j.slot].obj }, Obj { raw: j.result }) }
+            if HAS_PIC && j.serial == PIC_LOAD { h.pic_done(at) } else if j.result != 0 && j.slot < h.pieces.len() && h.pieces[j.slot].serial == j.serial { Kit.set_image(Obj { raw: h.pieces[j.slot].obj }, Obj { raw: j.result }) }
             end_work(at)
             return
         }
@@ -463,6 +464,7 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameK
         let o = Obj { raw: h.pieces[slot].obj }
         let f = h.layout.frames[i]
         if HAS_LOOKS && o.raw != 0 { h.paint_looks(o, i, slot, f) }
+        if HAS_PIC && h.pieces[slot].view == V_IMAGE { h.pic_fit(i, slot, f) }
         if o.raw != 0 { h.draw_ink(i, slot, f) }
         if !resized { continue }
         if o.raw != 0 && f != h.pieces[slot].frame && h.pieces[slot].view != V_REFRESH {
@@ -662,6 +664,7 @@ priv fn Host.dress_image<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, node: u
     let source = t.attr_str(node, K_SOURCE)
     let told = std.hash.fnv1a(source)
     if told == h.pieces[slot].told { return }
+    let had = h.pieces[slot].told != 0
     h.pieces[slot].told = told
     h.serial += 1
     h.pieces[slot].serial = h.serial
@@ -672,10 +675,8 @@ priv fn Host.dress_image<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, node: u
             pick_show(h.root, slot, h.serial, texts[1])
             return
         }
-        if texts.len() == 2 {
-            h.jobs += 1
-            begin_work(h.root, 0, slot, h.serial, [texts[1].clone()])
-        }
+        // It loads when its size is known: see `pic_fit`.
+        if HAS_PIC && texts.len() == 2 { h.pic.pics.show(slot, h.serial, texts[1], had) }
     } else {
         let picture = Kit.image_named(Kit.class(c"UIImage"), words(source))
         if picture != 0 { Kit.set_image(o, Obj { raw: picture }) }

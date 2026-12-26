@@ -66,6 +66,9 @@ def parts():
     # Looks of texts are fields of a style, and small sounds a single call.
     for name, sign in (("LOOKS", r"\b(?:color_to|outline|glow):"), ("BLIP", r"\.blip\(")):
         out.append(f"pub const HAS_{name}: bool = " + ("true" if re.search(sign, code) else "false"))
+    # Pictures from an address. Those of the app itself, `asset:`, need none of it when the code says so in the same place.
+    sign = r'\bimage\((?!\s*"[^"]*"\s*,\s*"asset:)|\bpicture(?:_on)?:(?!\s*"asset:)'
+    out.append("pub const HAS_PIC: bool = " + ("true" if re.search(sign, code) else "false"))
     write("bone/parts.blood", "\n".join(out) + "\n")
 
 

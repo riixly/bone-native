@@ -26,7 +26,8 @@ pub fn do_work(root: u64, note: u64) needs { Kit, std.Unsafe } {
     let at = Kit.big_number_of(Obj { raw: note })
     let j = job_at(at)
     let list = Obj { raw: j.words }
-    let url = Obj { raw: Kit.url(Kit.class(c"NSURL"), Kit.item(list, 0)) }
+    if HAS_PIC && j.token == 0 { j.result = pic_from_disk(j.slot, Kit.item(list, 0)) }
+    let url = Obj { raw: if j.result != 0 { 0 } else { Kit.url(Kit.class(c"NSURL"), Kit.item(list, 0)) } }
     if url.raw != 0 {
         let ask = Kit.request(Kit.class(c"NSMutableURLRequest"), url)
         if j.count > 2 { Kit.set_method(ask, Kit.item(list, 2)) }
@@ -45,9 +46,9 @@ pub fn do_work(root: u64, note: u64) needs { Kit, std.Unsafe } {
         let data = Obj { raw: Kit.fetch_now(Kit.class(c"NSURLConnection"), ask, mut answer, 0) }
         if data.raw != 0 && answer != 0 {
             j.status = Kit.status(Obj { raw: answer }).to_u64()
-            let picture = if j.token == 0 { Kit.image_of(Kit.class(c"UIImage"), data) } else { 0 }
-            j.result = if picture != 0 { Kit.hold(Obj { raw: picture }).raw } else if j.token == 0 { 0 } else { Obj { raw: Kit.text_of(Kit.alloc(Kit.class(c"NSString")), data, UTF8) }.raw }
+            if j.token != 0 { j.result = Kit.text_of(Kit.alloc(Kit.class(c"NSString")), data, UTF8) }
         }
+        if HAS_PIC && j.token == 0 { j.result = pic_from_net(j.slot, Kit.item(list, 0), data.raw, answer) }
     }
     std.ffi.MutPtr.from_raw<Job>(at).write(j)
     Kit.on_main(Obj { raw: root }, Kit.sel(c"boneDone:"), Obj { raw: note }, false)

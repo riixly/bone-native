@@ -247,6 +247,26 @@ pub extern service Kit {
     @objc("setColor:") fn set_spin_color(o: Obj, c: Obj);
     @objc("startAnimating") fn spin(o: Obj);
 
+    // Pictures from the internet, and their files.
+    @objc("setImage:") fn pic_none(o: Obj, none: u64);
+    @objc("imageByPreparingThumbnailOfSize:") fn pic_smaller(o: Obj, move size: Pair) -> u64;
+    @objc("imageByPreparingForDisplay") fn pic_ready(o: Obj) -> u64;
+    @objc("valueForHTTPHeaderField:") fn pic_header(answer: Obj, name: Obj) -> u64;
+    fn pic_home() -> Obj = "NSHomeDirectory";
+    @objc("dataWithContentsOfFile:") fn pic_read(class: Obj, path: Obj) -> u64;
+    @objc("length") fn pic_long(data: Obj) -> u64;
+    @objc("defaultManager") fn pic_files(class: Obj) -> Obj;
+    @objc("createDirectoryAtPath:withIntermediateDirectories:attributes:error:") fn pic_folder(o: Obj, path: Obj, between: bool, facts: u64, error: u64) -> bool;
+    @objc("attributesOfItemAtPath:error:") fn pic_facts(o: Obj, path: Obj, error: u64) -> u64;
+    @objc("setAttributes:ofItemAtPath:error:") fn pic_set_facts(o: Obj, facts: Obj, path: Obj, error: u64) -> bool;
+    @objc("fileSize") fn pic_bytes(facts: Obj) -> u64;
+    @objc("timeIntervalSince1970") fn pic_time(date: Obj) -> f64;
+    @objc("dateWithTimeIntervalSince1970:") fn pic_date(class: Obj, seconds: f64) -> Obj;
+    @objc("contentsOfDirectoryAtPath:error:") fn pic_list(o: Obj, path: Obj, error: u64) -> u64;
+    @objc("removeItemAtPath:error:") fn pic_drop(o: Obj, path: Obj, error: u64) -> bool;
+    @c_symbol("bone_pic_tight") fn pic_on_tight() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_pic_sweep") fn pic_on_sweep() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+
     // The wheel for a time.
     @objc("setPreferredDatePickerStyle:") fn set_wheels(o: Obj, how: i64);
     @objc("setDatePickerMode:") fn set_picks(o: Obj, what: i64);

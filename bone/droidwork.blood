@@ -32,7 +32,8 @@ pub fn Droid.end_job(d: Droid, at: u64) needs { Vm, std.Unsafe } {
 pub fn Droid.work(d: Droid, at: u64) needs { Vm, std.Unsafe } {
     let j = job_at(at)
     d.frame()
-    let link = d.obj(d.make(NEW_URL, [d.item(j.words, 0)]), URL_OPEN, [0])
+    if HAS_PIC && j.token == 0 { j.result = d.pic_from_disk(j.slot) }
+    let link = if j.result != 0 { 0 } else { d.obj(d.make(NEW_URL, [d.item(j.words, 0)]), URL_OPEN, [0]) }
     if link != 0 {
         d.run(link, HTTP_WAIT, [ji(15000)])
         d.run(link, HTTP_READ_WAIT, [ji(30000)])
@@ -57,10 +58,9 @@ pub fn Droid.work(d: Droid, at: u64) needs { Vm, std.Unsafe } {
         }
         j.status = d.int(link, HTTP_STATUS, [0]).to_u32().to_u64()
         let from = if j.status >= 400 { d.obj(link, HTTP_ERR, [0]) } else if j.status > 0 { d.obj(link, HTTP_IN, [0]) } else { 0 }
+        if HAS_PIC && j.token == 0 { j.result = d.pic_from_net(j.slot, link, from, j.status) }
         if from != 0 {
-            if j.token == 0 {
-                j.result = d.hold(d.still(DECODE, [from]))
-            } else {
+            if j.token != 0 {
                 // The whole text at once: "\A" is the beginning, which comes only once.
                 let scan = d.obj(d.make(NEW_SCANNER, [from, d.words("UTF-8")]), SCAN_BY, [d.words("\\A")])
                 if d.yes(scan, SCAN_MORE, [0]) { j.result = d.hold(d.obj(scan, SCAN_NEXT, [0])) }

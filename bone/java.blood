@@ -227,6 +227,11 @@ pub fn Droid.set_int_field(d: Droid, o: u64, class: std.ffi.CStr, name: std.ffi.
     if d.calm() && o != 0 && id != 0 { Vm.none3(d.f(109), d.env, o, id, ji(v)) }
 }
 
+pub fn Droid.set_bool_field(d: Droid, o: u64, class: std.ffi.CStr, name: std.ffi.CStr, v: bool) needs { Vm, std.Unsafe } {
+    let id = Vm.member(d.f(94), d.env, d.class(class), name, c"Z")
+    if d.calm() && o != 0 && id != 0 { Vm.none3(d.f(105), d.env, o, id, jb(v)) }
+}
+
 pub fn Droid.set_float_field(d: Droid, o: u64, class: std.ffi.CStr, name: std.ffi.CStr, v: f32) needs { Vm, std.Unsafe } {
     let id = Vm.member(d.f(94), d.env, d.class(class), name, c"F")
     if d.calm() && o != 0 && id != 0 { Vm.set_float(d.f(111), d.env, o, id, v) }
