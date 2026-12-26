@@ -35,6 +35,8 @@ priv struct Part {
 }
 
 pub struct DroidHost<S, Msg> {
+    /// The update that runs in the place of the compiled app, if one does.
+    pub far: OtaRun<S>
     /// Small sounds that were played, and their tracks.
     blips: Vec<(str, u64)> = []
     app: Runtime<S, Msg>
@@ -71,8 +73,6 @@ pub struct DroidHost<S, Msg> {
     kept: str = ""
     net: NetLine = NetLine {}
     sock: SockList = SockList {}
-    /// The update that runs in the place of the compiled app, if one does.
-    pub far: OtaRun<S>
 }
 
 /// News that only Android has.

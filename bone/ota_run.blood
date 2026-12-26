@@ -93,7 +93,7 @@ pub fn ota_answer(at: u64) -> Vec<u32> needs { std.Unsafe } {
 }
 
 /// The path of a module, as `DOOR_OPEN` takes it.
-pub fn ota_path(path: str) -> std.bytes.Bytes {
+pub fn ota_run_path(path: str) -> std.bytes.Bytes {
     let name = std.bytes.Bytes.new()
     name.push_str(path)
     name.push_byte(0)

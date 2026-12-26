@@ -11,7 +11,7 @@ pub fn DroidHost.ota_run_pick<S: std.Storable, Msg: std.Clone + std.Storable>(mu
 }
 
 priv fn DroidHost.ota_run_open<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: DroidHost<S, Msg>, path: str, number: u32) -> bool needs { Vm, std.Unsafe } {
-    let name = ota_path(path)
+    let name = ota_run_path(path)
     let box = Vm.ota_door(DOOR_OPEN, 0, name.view_of(), name.len())
     if box == 0 { return false }
     let hello = h.app.ota_hello(mut h.far, box, number)

@@ -21,7 +21,7 @@ pub fn OtaRun.ask<S>(o: OtaRun<S>, what: u32, input: [u8]) -> Vec<u32> needs { O
 }
 
 pub fn Runtime.ota_open<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, mut o: OtaRun<S>, path: str, number: u32) -> bool needs { OtaEngine, std.Unsafe } {
-    let name = ota_path(path)
+    let name = ota_run_path(path)
     let box = OtaEngine.door(DOOR_OPEN, 0, name.view_of(), name.len())
     if box == 0 { return false }
     let hello = r.ota_hello(mut o, box, number)
