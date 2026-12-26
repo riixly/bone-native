@@ -14,8 +14,27 @@ def blood(tree, *words):
         shutil.copy(root / "b.ps1", tree)
         line = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(tree / "b.ps1")]
     done = subprocess.run([*line, *words], cwd=tree, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    return done
+
+
+def must(done):
     if done.returncode:
-        sys.exit(f"blood {' '.join(words)} failed:\n{done.stdout[-6000:]}")
+        sys.exit(f"{done.args} failed:\n{done.stdout[-6000:]}")
+
+
+def link(tree, *words):
+    """Builds the trial. Blood may leave a function in that only a phone has. Nobody calls it here, so it gets a stand-in that ends the program."""
+    phone = set(re.findall(r'^ +"(\w+)"$', (tree / "bone/package.blood").read_text("utf-8"), re.M))
+    package, names = tree / "bench/ota/package.blood", set()
+    while True:
+        done = blood(tree, *words)
+        more = {n for n in re.findall(r"undefined (?:symbol|reference)[^\w]+(\w+)", done.stdout) if n in phone and not n.startswith("bone_")} - names
+        if not done.returncode or not more:
+            return must(done)
+        names |= more
+        (tree / "bench/ota/none.c").write_bytes(("#include <stdlib.h>\n" + "".join(f"void {n}(void) {{ abort(); }}\n" for n in sorted(names))).encode())
+        package.write_bytes(re.sub(r"ffi: Ffi \{.*\}\n\}", 'ffi: Ffi { common: Link { c_sources: ["none.c"] } }\n}', package.read_text("utf-8")).encode())
+        must(blood(tree, "pkg", "lock"))
 
 
 def attempt(app, name, *how):
@@ -38,8 +57,8 @@ def attempt(app, name, *how):
     subprocess.run([sys.executable, tree / "tools/names.py", tree / "app"], check=True, stdout=subprocess.DEVNULL, env=dict(os.environ, BONE_OTA_ENGINE="1"))
     (tree / "workspace.blood").write_bytes(b'Workspace { members: ["bone", "app", "bench/ota"] }\n')
     exe = tree / ("try.exe" if os.name == "nt" else "try")
-    blood(tree, "pkg", "lock")
-    blood(tree, "build", "bench/ota", "--release", f"--opt={os.environ.get('BONE_OPT', 'z')}", "-o", exe.name)
+    must(blood(tree, "pkg", "lock"))
+    link(tree, "build", "bench/ota", "--release", f"--opt={os.environ.get('BONE_OPT', 'z')}", "-o", exe.name)
     return subprocess.run([exe, wasm, *how]).returncode
 
 
