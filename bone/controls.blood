@@ -172,6 +172,8 @@ pub fn View.spinner<Msg>(mut v: View<Msg>, key: str, color: Color) {
 @derive(Copy, Eq)
 pub enum Fit { Cover, Contain, Stretch, Center }
 
+/// A picture of the app, such as `asset:home.png`, or one from an address. That one loads as soon as the view has a size, is decoded for this size, and
+/// stays in memory and on the disk for a while, as the server's `Cache-Control` allows.
 pub fn View.image<Msg>(mut v: View<Msg>, key: str, url: str, fit: Fit, s: Style) {
     let overflow: Overflow = .Hidden
     let i = v.leaf(key, V_IMAGE, Style { overflow, ..s })

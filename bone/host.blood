@@ -73,11 +73,14 @@ pub struct Host<S, Msg> {
     notes: Notes = Notes {}
     /// Small sounds that were played, and their numbers.
     blips: Vec<(str, u32)> = []
+    pic: PicState = PicState {}
     pick: PickState = PickState {}
     frame: FrameState = FrameState {}
     person: PersonState = PersonState {}
     shop: ShopState = ShopState {}
     live: LiveState = LiveState {}
+    net: NetLine = NetLine {}
+    sock: SockList = SockList {}
 }
 
 pub const AT_LAYOUT: u32 = 1
@@ -190,8 +193,13 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         h.job_ended()
         let at = Kit.big_number_of(Obj { raw: a })
         let j = job_at(at)
+        let wanted = h.net_ended(at)
+        if !wanted && !(HAS_PIC && j.token == 0 && j.serial == PIC_LOAD) {
+            end_work(at)
+            return
+        }
         if j.token == 0 {
-            if j.result != 0 && j.slot < h.pieces.len() && h.pieces[j.slot].serial == j.serial { Kit.set_image(Obj { raw: h.pieces[j.slot].obj }, Obj { raw: j.result }) }
+            if HAS_PIC && j.serial == PIC_LOAD { h.pic_done(at) } else if j.result != 0 && j.slot < h.pieces.len() && h.pieces[j.slot].serial == j.serial { Kit.set_image(Obj { raw: h.pieces[j.slot].obj }, Obj { raw: j.result }) }
             end_work(at)
             return
         }
@@ -317,6 +325,7 @@ priv fn Host.apply<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: Host<S
             .Call { token, module, method, args } => h.call(token, module, method, args)
             .Back { on } => h.hear_back(on)
             .Measure { slot } => h.measure(slot)
+            .Cancel { token } => h.net_cancel(token)
             .Pass => {}
         }
     }
@@ -466,6 +475,7 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameK
         let o = Obj { raw: h.pieces[slot].obj }
         let f = h.layout.frames[i]
         if HAS_LOOKS && o.raw != 0 { h.paint_looks(o, i, slot, f) }
+        if HAS_PIC && h.pieces[slot].view == V_IMAGE { h.pic_fit(i, slot, f) }
         if o.raw != 0 { h.draw_ink(i, slot, f) }
         if !resized { continue }
         if o.raw != 0 && f != h.pieces[slot].frame && h.pieces[slot].view != V_REFRESH {
@@ -666,6 +676,7 @@ priv fn Host.dress_image<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, node: u
     let source = t.attr_str(node, K_SOURCE)
     let told = std.hash.fnv1a(source)
     if told == h.pieces[slot].told { return }
+    let had = h.pieces[slot].told != 0
     h.pieces[slot].told = told
     h.serial += 1
     h.pieces[slot].serial = h.serial
@@ -676,10 +687,8 @@ priv fn Host.dress_image<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, node: u
             pick_show(h.root, slot, h.serial, texts[1])
             return
         }
-        if texts.len() == 2 {
-            h.jobs += 1
-            begin_work(h.root, 0, slot, h.serial, [texts[1].clone()])
-        }
+        // It loads when its size is known: see `pic_fit`.
+        if HAS_PIC && texts.len() == 2 { h.pic.pics.show(slot, h.serial, texts[1], had) }
     } else {
         let picture = Kit.image_named(Kit.class(c"UIImage"), words(source))
         if picture != 0 { Kit.set_image(o, Obj { raw: picture }) }
@@ -788,7 +797,7 @@ priv fn Host.call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: 
         if ok { Kit.announce(1008, words(texts[0]).raw) }
     } else if module == "http" {
         h.jobs += 1
-        begin_work(h.root, token, 0, 0, list_words(args))
+        h.begin_work(token, 0, 0, list_words(args))
         return
     } else if module == "alert" {
         h.ask(token, list_words(args))

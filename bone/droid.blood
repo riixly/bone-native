@@ -61,6 +61,7 @@ pub struct DroidHost<S, Msg> {
     grip: u32 = 0
     /// All views are new, though the app is not.
     fresh: bool = false
+    pic: PicState = PicState {}
     pick: PickDroid = PickDroid {}
     frame: FrameDroid = FrameDroid {}
     person: PersonDroid = PersonDroid {}
@@ -68,6 +69,8 @@ pub struct DroidHost<S, Msg> {
     live: LiveDroid = LiveDroid {}
     /// What was kept of an earlier run: see `View.keep_state`.
     kept: str = ""
+    net: NetLine = NetLine {}
+    sock: SockList = SockList {}
 }
 
 /// News that only Android has.
@@ -274,9 +277,14 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         if !h.more_event(mut w, what, about, args) { return }
     } else if what == AT_DONE {
         let j = job_at(about)
+        let wanted = h.net_ended(about)
+        if !wanted && !(HAS_PIC && j.token == 0 && j.serial == PIC_LOAD) {
+            d.end_job(about)
+            return
+        }
         if j.token == 0 {
             let at = j.slot
-            if at < h.parts.len() && h.parts[at].serial == j.serial { d.run(h.parts[at].obj, SET_BITMAP, [j.result]) }
+            if HAS_PIC && j.serial == PIC_LOAD { h.pic_done(about) } else if at < h.parts.len() && h.parts[at].serial == j.serial { d.run(h.parts[at].obj, SET_BITMAP, [j.result]) }
             d.end_job(about)
             return
         }
@@ -378,6 +386,7 @@ priv fn DroidHost.apply<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: D
             .Call { token, module, method, args } => h.call(token, module, method, args)
             .Back { on } => h.d.hear_back(on)
             .Measure { slot } => h.measure(slot)
+            .Cancel { token } => h.net_cancel(token)
             .Pass => {}
         }
     }
@@ -519,6 +528,7 @@ priv fn DroidHost.dress_all<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Rul
         let slot = h.app.view.tree.nodes[i].slot.to_u64()
         let o = h.parts[slot].obj
         let f = h.layout.frames[i]
+        if HAS_PIC && h.parts[slot].view == V_IMAGE { h.pic_fit(i, slot, f) }
         h.draw_ink(i, slot, f)
         if !resized || o == 0 { continue }
         let measured = h.parts[slot].measured
@@ -796,6 +806,7 @@ priv fn DroidHost.dress_image<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u6
     let source = t.attr_str(node, K_SOURCE)
     let told = std.hash.fnv1a(source)
     if told == h.parts[slot].told { return }
+    let had = h.parts[slot].told != 0
     h.parts[slot].told = told
     h.serial += 1
     h.parts[slot].serial = h.serial
@@ -805,7 +816,8 @@ priv fn DroidHost.dress_image<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u6
             d.pick_show(slot, h.serial, texts[1])
             return
         }
-        if texts.len() == 2 { d.begin_job(0, slot, h.serial, [texts[1].clone()]) }
+        // It loads when its size is known: see `pic_fit`.
+        if HAS_PIC && texts.len() == 2 { h.pic.pics.show(slot, h.serial, texts[1], had) }
     } else {
         let file = d.obj(d.obj(d.get(D_ACTIVITY), ASSETS, [0]), ASSET, [d.words(source)])
         if file != 0 { d.run(o, SET_BITMAP, [d.still(DECODE, [file])]) }
@@ -914,7 +926,7 @@ priv fn DroidHost.call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module: str
         let dark = args == "[\"light\"]" || args != "[\"dark\"]" && h.env.dark
         d.bars_look(dark)
     } else if module == "http" {
-        d.begin_job(token, 0, 0, list_words(args))
+        h.begin_job(token, 0, 0, list_words(args))
         return
     } else if module == "alert" {
         h.ask(token, list_words(args))

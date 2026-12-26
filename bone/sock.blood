@@ -1,0 +1,453 @@
+/// WebSockets: a line to a server that stays open, on which both sides send texts at any time.
+///
+///     cmds.sock_open("chat", "wss://example.com/chat")
+///     cmds.sock_send("chat", "hello")
+///     cmds.sock_close("chat")
+///
+/// What happens on it comes to `View.on_news`, and `read_sock` takes it apart: `if read_sock(text) is .Some(n) { match n.what { .. } }`.
+/// Everything here runs without a phone. The iPhone has WebSockets of its own, see `sock_phone.blood`. Android has none, so it uses the
+/// second half of this file: the greeting and the frames of RFC 6455. The way to the server is in `sock_droid.blood`.
+namespace bone
+
+pub struct SockOptions {
+    /// What both sides want to speak, when the server asks for that.
+    pub protocol: str = ""
+    pub headers: Vec<(str, str)> = []
+    /// The longest text that may arrive, in bytes. A longer one ends the line with `.Failed(.TooLarge)`.
+    pub limit: u64 = 1_048_576
+}
+
+pub enum SockWhat {
+    Opened
+    Text(str)
+    /// It ended in order. 1000 is the usual number, 1005 means that the server gave none.
+    Closed(u32, str)
+    /// There was no line, or it broke. It is gone and must be opened again.
+    Failed(NetWhy)
+}
+
+pub struct SockNews { pub name: str, pub what: SockWhat }
+
+/// Opens a line under a name of your choice, with an address that begins with wss:// or, where the phone allows it, ws://. One that is
+/// open under the same name ends without a word.
+pub fn Cmds.sock_open<Msg>(mut c: Cmds<Msg>, name: str, url: str, options: SockOptions = SockOptions {}) {
+    let args = "[${quoted(name)},${quoted(url)},${quoted(options.protocol)},\"${options.limit}\""
+    for h in options.headers { args.push(",${quoted(h.0)},${quoted(h.1)}") }
+    args.push("]")
+    c.call("sock", "open", args)
+}
+
+/// Sends a text. Those sent before the line is open wait for that. Without such a line nothing happens.
+pub fn Cmds.sock_send<Msg>(mut c: Cmds<Msg>, name: str, text: str) { c.call("sock", "send", "[${quoted(name)},${quoted(text)}]") }
+
+/// Ends it. `.Closed` comes when the server has agreed, or after a few seconds without it.
+pub fn Cmds.sock_close<Msg>(mut c: Cmds<Msg>, name: str) { c.call("sock", "close", "[${quoted(name)}]") }
+
+/// What a text of `View.on_news` says about a line, or nothing when it is about something else.
+pub fn read_sock(text: str) -> Option<SockNews> {
+    if !text.starts_with("sock [") { return .None }
+    let t = list_words(text)
+    if t.len() != 4 { return .None }
+    let what: SockWhat = if t[1] == "opened" {
+        .Opened
+    } else if t[1] == "text" {
+        .Text(t[2].clone())
+    } else if t[1] == "closed" {
+        let code = list_numbers(t[2])
+        .Closed(if code.len() == 1 { code[0].to_u32() } else { 1005 }, t[3].clone())
+    } else if t[1] == "failed" {
+        .Failed(net_why(t[2]))
+    } else {
+        return .None
+    }
+    .Some(SockNews { name: t[0].clone(), what: move what })
+}
+
+/// The same the other way round, for the phones.
+pub fn sock_text(name: str, what: str, a: str, b: str) -> str { "sock [${quoted(name)},${quoted(what)},${quoted(a)},${quoted(b)}]" }
+
+/// What the app asks for in `sock_open`.
+pub struct SockWish { pub name: str = "", pub url: str = "", pub protocol: str = "", pub limit: u64 = 1_048_576, pub headers: Vec<(str, str)> = [] }
+
+pub fn sock_wish(t: Vec<str>) -> SockWish {
+    let w = SockWish {}
+    if t.len() < 4 { return w }
+    w.name = t[0].clone()
+    w.url = t[1].clone()
+    w.protocol = t[2].clone()
+    let n = list_numbers(t[3])
+    // The iPhone counts in words of 64 bits, and nobody has room for more than this.
+    if n.len() == 1 && n[0] >= 1.0 { w.limit = std.num.min(n[0], 1_073_741_824.0).to_u64() }
+    let i: u64 = 4
+    while i + 1 < t.len() {
+        w.headers.push((t[i].clone(), t[i + 1].clone()))
+        i += 2
+    }
+    w
+}
+
+/// A line as the phone knows it. `at` is its task on the iPhone and its memory on Android.
+pub struct SockLine {
+    pub name: str
+    pub serial: u64
+    pub at: u64
+    pub open: bool = false
+    /// The app has ended it, and the server may still say something.
+    pub closing: bool = false
+    /// Texts from before it was open.
+    pub waiting: Vec<str> = []
+    /// Beats without an answer.
+    pub missed: u32 = 0
+    pub hears: u64 = 0
+    pub beats: u64 = 0
+}
+
+pub struct SockList { pub lines: Vec<SockLine> = [], pub serial: u64 = 0, pub session: u64 = 0, pub spare: Vec<u64> = [], pub sent: u64 = 0 }
+
+pub fn SockList.named(l: SockList, name: str) -> Option<u64> {
+    for i in 0..l.lines.len() { if l.lines[i].name == name { return .Some(i) } }
+    .None
+}
+
+pub fn SockList.numbered(l: SockList, serial: u64) -> Option<u64> {
+    for i in 0..l.lines.len() { if l.lines[i].serial == serial { return .Some(i) } }
+    .None
+}
+
+/// Seconds until a line must be open, until a server must have agreed to the end, and between two beats. The third beat without an answer
+/// ends the line.
+pub const SOCK_OPENS: f64 = 30.0
+pub const SOCK_CLOSES: f64 = 5.0
+pub const SOCK_BEAT: f64 = 25.0
+
+// For tests: the other end of the line.
+
+/// Whether the app has opened a line under this name and not closed it.
+pub fn Test.sock_is_open<S: std.Storable, Msg: std.Clone + std.Storable>(t: Test<S, Msg>, name: str) -> bool {
+    let open = false
+    for c in t.screen.calls {
+        if c.module != "sock" || c.method == "send" { continue }
+        let words = list_words(c.args)
+        if words.len() > 0 && words[0] == name { open = c.method == "open" }
+    }
+    open
+}
+
+/// The texts that the app has sent since it opened the line.
+pub fn Test.sock_sent<S: std.Storable, Msg: std.Clone + std.Storable>(t: Test<S, Msg>, name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for c in t.screen.calls {
+        if c.module != "sock" { continue }
+        let words = list_words(c.args)
+        if words.len() == 0 || words[0] != name { continue }
+        if c.method == "open" { out.clear() }
+        if c.method == "send" && words.len() == 2 { out.push(words[1].clone()) }
+    }
+    out
+}
+
+/// The server answers.
+pub fn Test.sock_opens<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, name: str) {
+    assert t.sock_is_open(name)
+    t.news(sock_text(name, "opened", "", ""))
+}
+
+/// The server sends a text.
+pub fn Test.sock_says<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, name: str, text: str) {
+    assert t.sock_is_open(name)
+    t.news(sock_text(name, "text", text, ""))
+}
+
+/// The line ends, because one of the two wanted that.
+pub fn Test.sock_closes<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, name: str, code: u32 = 1000, reason: str = "") {
+    t.sock_forget(name)
+    t.news(sock_text(name, "closed", "$code", reason))
+}
+
+/// There is no line, or it broke.
+pub fn Test.sock_fails<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, name: str, why: NetWhy) {
+    t.sock_forget(name)
+    t.news(sock_text(name, "failed", why.word(), ""))
+}
+
+priv fn Test.sock_forget<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, name: str) {
+    let mine = "[${quoted(name)}"
+    t.screen.calls.retain { c => c.module != "sock" || !(c.args.starts_with("$mine,") || c.args.starts_with("$mine]")) }
+}
+
+// The greeting.
+
+/// An address, taken apart. `host` is "" when it is none.
+pub struct SockPlace { pub secure: bool = false, pub host: str = "", pub port: u32 = 0, pub path: str = "" }
+
+pub fn sock_place(url: str) -> SockPlace {
+    let (secure, from) = net_scheme(url, "wss://", "ws://")
+    if from == 0 { return SockPlace {} }
+    // What stands here is sent as it is, so nothing in it may end a line or a word.
+    for i in 0..url.len() { if url.byte(i) <= 32 || url.byte(i) >= 127 { return SockPlace {} } }
+    let end = from
+    while end < url.len() && url.byte(end) != '/' && url.byte(end) != '?' && url.byte(end) != '#' {
+        // Names and passwords have no place in a greeting.
+        if url.byte(end) == '@' { return SockPlace {} }
+        end += 1
+    }
+    let stop = end
+    while stop < url.len() && url.byte(stop) != '#' { stop += 1 }
+    // The port stands behind the last colon, which is not one inside an address such as [::1].
+    let name_end = end
+    for i in from..end {
+        if url.byte(i) == ':' && name_end == end { name_end = i }
+        if url.byte(i) == ']' { name_end = end }
+    }
+    let port: u32 = if secure { 443 } else { 80 }
+    if name_end < end {
+        port = 0
+        for i in name_end + 1..end {
+            let c = url.byte(i)
+            if c < '0' || c > '9' || port > 65535 { return SockPlace {} }
+            port = port * 10 + (c - '0').to_u32()
+        }
+        if port == 0 || port > 65535 { return SockPlace {} }
+    }
+    if name_end == from { return SockPlace {} }
+    let path = url[end..stop].clone()
+    if path == "" || path.byte(0) != '/' { path = "/$path" }
+    SockPlace { secure, host: url[from..name_end].clone(), port, path }
+}
+
+/// The key of a greeting, from 16 bytes that nobody can guess.
+pub fn sock_key(dice: [u8]) -> str { std.enc.base64_str(dice, .Standard) }
+
+/// What a server has to answer to a key, which proves that it knows WebSockets.
+pub fn sock_proof(key: str) -> str {
+    let h = std.crypto.Sha1.new()
+    h.update(key)
+    h.update("258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
+    let sum = h.finish()
+    std.enc.base64_str(sum, .Standard)
+}
+
+priv fn sock_plain(s: str) -> bool {
+    for i in 0..s.len() { if s.byte(i) < 32 || s.byte(i) == 127 { return false } }
+    true
+}
+
+/// Whether an app may send this header along: not when it would break the greeting or belongs to it.
+pub fn sock_may_send(header: str, value: str) -> bool {
+    let name = sock_lower(header)
+    if name == "" || !sock_plain(header) || !sock_plain(value) || name.contains(":") || name.contains(" ") { return false }
+    name != "host" && name != "upgrade" && name != "connection" && !name.starts_with("sec-websocket-")
+}
+
+/// The greeting itself.
+pub fn sock_greeting(p: SockPlace, w: SockWish, key: str) -> str {
+    let usual = p.port == (if p.secure { 443u32 } else { 80u32 })
+    let host = if usual { p.host.clone() } else { "${p.host}:${p.port}" }
+    let out = "GET ${p.path} HTTP/1.1\r\nHost: $host\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: $key\r\nSec-WebSocket-Version: 13\r\n"
+    if w.protocol != "" && sock_plain(w.protocol) { out.push("Sec-WebSocket-Protocol: ${w.protocol}\r\n") }
+    for h in w.headers { if sock_may_send(h.0, h.1) { out.push("${h.0}: ${h.1}\r\n") } }
+    out.push("\r\n")
+    out
+}
+
+priv fn sock_lower(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..s.len() { out.push_byte(net_small(s.byte(i))) }
+    out.into_str_lossy()
+}
+
+/// No greeting is longer than this.
+pub const SOCK_MOST_GREETING: u64 = 16384
+
+/// What the server's greeting is worth. `used` bytes of it are read, and what follows them are frames; 0 means that more must come. `why`
+/// is "" when all is well.
+pub struct SockHello { pub used: u64 = 0, pub why: str = "" }
+
+pub fn sock_hello(data: [u8], key: str, protocol: str) -> SockHello {
+    let end: u64 = 0
+    let i: u64 = 0
+    while i + 4 <= data.len && i < SOCK_MOST_GREETING {
+        if data[i] == 13 && data[i + 1] == 10 && data[i + 2] == 13 && data[i + 3] == 10 {
+            end = i + 4
+            break
+        }
+        i += 1
+    }
+    if end == 0 { return SockHello { why: if data.len >= SOCK_MOST_GREETING { "large" } else { "" } } }
+    let refused = SockHello { used: end, why: "refused" }
+    let text = std.bytes.to_str(data[0..end - 4]) catch { _ => "" }
+    let lines = text.split("\r\n")
+    if !lines[0].starts_with("HTTP/1.1 101") || lines[0].len() > 12 && lines[0].byte(12) != ' ' { return refused }
+    let (upgrade, joined, proofs, right): (bool, bool, u32, bool) = (false, false, 0, false)
+    for n in 1..lines.len() {
+        let line = lines[n]
+        let colon: u64 = 0
+        while colon < line.len() && line.byte(colon) != ':' { colon += 1 }
+        if colon == 0 || colon == line.len() { return refused }
+        let name = sock_lower(line[0..colon])
+        let value = line[colon + 1..line.len()].trim()
+        if name == "upgrade" { upgrade = sock_lower(value) == "websocket" }
+        if name == "connection" { for part in sock_lower(value).split(",") { if part.trim() == "upgrade" { joined = true } } }
+        if name == "sec-websocket-accept" {
+            proofs += 1
+            right = value == sock_proof(key)
+        }
+        // We asked for no extension, and for one protocol at most.
+        if name == "sec-websocket-extensions" && value != "" { return refused }
+        if name == "sec-websocket-protocol" && (value != protocol || protocol == "") { return refused }
+    }
+    if upgrade && joined && proofs == 1 && right { SockHello { used: end } } else { refused }
+}
+
+// The frames.
+
+pub const SOCK_TEXT: u8 = 1
+pub const SOCK_END: u8 = 8
+pub const SOCK_PING: u8 = 9
+pub const SOCK_PONG: u8 = 10
+
+/// One frame to the server. `mask` are four bytes that nobody can guess, others for each frame.
+pub fn sock_frame(kind: u8, data: [u8], mask: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(data.len + 14)
+    // 128 in the first byte says that nothing of it follows in another frame, in the second one that it is masked.
+    out.push_byte(128 | kind)
+    if data.len < 126 {
+        out.push_byte(128 | data.len.to_u8())
+    } else if data.len < 65536 {
+        out.push_byte(254)
+        out.push_u16_be(data.len.to_u16())
+    } else {
+        out.push_byte(255)
+        out.push_u64_be(data.len)
+    }
+    for i in 0u64..4u64 { out.push_byte(mask[i]) }
+    for i in 0..data.len { out.push_byte(data[i] ^ mask[i % 4]) }
+    out
+}
+
+/// What a frame that ends the line carries.
+pub fn sock_goodbye(code: u32) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_u16_be(code.to_u16())
+    out
+}
+
+pub enum SockPiece {
+    Text(str)
+    /// Wants the same bytes back.
+    Ping(Vec<u8>)
+    Pong
+    Close(u32, str)
+    /// The server does not keep to the rules, or sends more than allowed. The number is what to tell it before leaving.
+    Broken(u32)
+}
+
+/// Takes the bytes of a server, in pieces of any size, and gives what they mean. It never holds more than `limit` and one piece.
+pub struct SockReader {
+    pub limit: u64
+    waits: std.bytes.Bytes = std.bytes.Bytes.new()
+    /// A message that came in several frames so far, and its kind: 0 is none, 1 a text, 2 bytes, which nobody wants here.
+    whole: std.bytes.Bytes = std.bytes.Bytes.new()
+    kind: u8 = 0
+    over: bool = false
+}
+
+pub fn SockReader.feed(mut r: SockReader, data: [u8]) -> Vec<SockPiece> {
+    let out: Vec<SockPiece> = []
+    if r.over { return out }
+    r.waits.push_bytes(data)
+    while !r.over && r.one(mut out) {}
+    if r.over {
+        r.waits.clear()
+        r.whole.clear()
+    }
+    out
+}
+
+priv fn SockReader.breaks(mut r: SockReader, mut out: Vec<SockPiece>, code: u32) -> bool {
+    r.over = true
+    out.push(.Broken(code))
+    false
+}
+
+/// Reads one frame. False when it is not all here yet, or the line is over.
+priv fn SockReader.one(mut r: SockReader, mut out: Vec<SockPiece>) -> bool {
+    let have = r.waits.len()
+    if have < 2 { return false }
+    let first = r.waits.byte(0)
+    let second = r.waits.byte(1)
+    let last = first & 128 != 0
+    let kind = first & 15
+    let control = kind >= 8
+    // Three bits for extensions, which we have none of, and a server never masks.
+    if first & 112 != 0 || second & 128 != 0 { return r.breaks(mut out, 1002) }
+    if kind > 10 || kind > 2 && kind < 8 { return r.breaks(mut out, 1002) }
+    if kind == 0 && r.kind == 0 || (kind == 1 || kind == 2) && r.kind != 0 { return r.breaks(mut out, 1002) }
+    let size = (second & 127).to_u64()
+    if control && (!last || size > 125) { return r.breaks(mut out, 1002) }
+    let head: u64 = 2
+    if size == 126 {
+        if have < 4 { return false }
+        size = r.waits.byte(2).to_u64() << 8 | r.waits.byte(3).to_u64()
+        head = 4
+    } else if size == 127 {
+        if have < 10 { return false }
+        if r.waits.byte(2) & 128 != 0 { return r.breaks(mut out, 1002) }
+        size = 0
+        for i in 2u64..10u64 { size = size << 8 | r.waits.byte(i).to_u64() }
+        head = 10
+    }
+    // Before anything of it is kept.
+    if !control && size > r.limit - r.whole.len() { return r.breaks(mut out, 1009) }
+    if have - head < size { return false }
+    if control {
+        r.control(kind, head, size, mut out)
+    } else {
+        if kind != 0 { r.kind = kind }
+        // Bytes that nobody wants are only counted.
+        r.whole.push_bytes(r.waits.view_range(head, head + size))
+        if last {
+            if r.kind == 1 {
+                let text = std.mem.replace(mut r.whole, std.bytes.Bytes.new()).into_str() catch { _ => return r.breaks(mut out, 1007) }
+                out.push(.Text(move text))
+            }
+            r.whole.clear()
+            r.kind = 0
+        }
+    }
+    r.waits.consume(head + size)
+    true
+}
+
+priv fn SockReader.control(mut r: SockReader, kind: u8, head: u64, size: u64, mut out: Vec<SockPiece>) {
+    if kind == SOCK_PONG {
+        out.push(.Pong)
+        return
+    }
+    if kind == SOCK_PING {
+        let same: Vec<u8> = []
+        for i in head..head + size { same.push(r.waits.byte(i)) }
+        out.push(.Ping(move same))
+        return
+    }
+    r.over = true
+    if size == 0 {
+        out.push(.Close(1005, ""))
+        return
+    }
+    if size == 1 {
+        out.push(.Broken(1002))
+        return
+    }
+    let code = r.waits.byte(head).to_u32() << 8 | r.waits.byte(head + 1).to_u32()
+    let known = code >= 1000 && code <= 1003 || code >= 1007 && code <= 1014 || code >= 3000 && code <= 4999
+    if !known {
+        out.push(.Broken(1002))
+        return
+    }
+    let reason = std.bytes.to_str(r.waits.view_range(head + 2, head + size)) catch { _ => {
+        out.push(.Broken(1007))
+        return
+    } }
+    out.push(.Close(code, reason.clone()))
+}

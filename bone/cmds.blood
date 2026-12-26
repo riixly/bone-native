@@ -7,6 +7,7 @@ pub enum Cmd<Msg> {
     Blur
     ScrollTo { id: Id, x: f32, y: f32, animated: bool }
     ToRow { id: Id, row: u64 }
+    Cancel { id: Id }
     Animate { ms: f32, bouncy: bool }
     Call { module: str, method: str, args: str }
     Ask { title: str, message: str, choices: Vec<Choice<Msg>> }

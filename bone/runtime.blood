@@ -240,6 +240,7 @@ pub fn Runtime.dispatch<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: R
                     let token = r.set_timer(ms)
                     r.timers.push(Timer<Msg> { token, msg: move msg })
                 }
+                .Cancel { id } => r.net_cancel(id)
                 other => r.pending.push(move other)
             }
         }

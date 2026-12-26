@@ -23,7 +23,6 @@ extern service Calls {
     @c_symbol("bone_pick") fn on_pick() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_done") fn on_done() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_keys") fn on_keys() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
-    @c_symbol("bone_work") fn work() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_answer") fn answer() -> std.ffi.CFn<fn(u64, u64) -> ()>;
     @c_symbol("bone_refresh") fn on_refresh() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_edge") fn on_edge() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
@@ -211,10 +210,6 @@ pub fn hear_escape(this: u64, cmd: u64) -> u64 {
 @c_fn("bone_expire")
 pub fn hear_expire(block: u64) { provide { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, std.Unsafe } { tell(bone.block_page(block), bone.AT_EXPIRE, 0, 0) } }
 
-/// On a thread of its own: it must not touch the app.
-@c_fn("bone_work")
-pub fn on_work(this: u64, cmd: u64, note: u64) { provide { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, std.Unsafe } { bone.do_work(this, note) } }
-
 @c_fn("bone_answer")
 pub fn on_answer(block: u64, action: u64) { provide { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, std.Unsafe } { bone.answered(block) } }
 
@@ -300,7 +295,6 @@ fn page_methods() -> Vec<bone.Method> needs { Calls } {
         bone.Method { name: c"textViewDidChange:", call: Calls.on_type().raw(), types: c"v@:@" }
         bone.Method { name: c"textViewDidBeginEditing:", call: Calls.on_enter().raw(), types: c"v@:@" }
         bone.Method { name: c"textViewDidEndEditing:", call: Calls.on_leave().raw(), types: c"v@:@" }
-        bone.Method { name: c"boneWork:", call: Calls.work().raw(), types: c"v@:@" }
         bone.Method { name: c"boneRefresh:", call: Calls.on_refresh().raw(), types: c"v@:@" }
         bone.Method { name: c"boneEdge:", call: Calls.on_edge().raw(), types: c"v@:@" }
         bone.Method { name: c"boneResume:", call: Calls.on_resume().raw(), types: c"v@:@" }

@@ -1,0 +1,192 @@
+/// Pictures from the internet on the iPhone: what `pic.blood` decides is done here. `pic_from_disk` and `pic_from_net` run on the thread of
+/// a load and touch nothing of the app, everything else runs on the main thread.
+namespace bone
+
+priv fn pic_now() -> u64 needs { Kit } { (Kit.unix() + 978_307_200.0).to_u64() }
+
+/// When the app starts: one object that hears when the phone needs memory, and that looks for old files.
+pub fn pic_classes() needs { Kit } {
+    let c = Kit.new_class(Kit.class(c"NSObject"), c"BonePic", 0)
+    let _ = Kit.add_method(c, Kit.sel(c"picTight:"), Kit.pic_on_tight().raw(), c"v@:@")
+    let _ = Kit.add_method(c, Kit.sel(c"picSweep:"), Kit.pic_on_sweep().raw(), c"v@:@")
+    let _ = Kit.add_method(c, Kit.sel(c"picLook:"), Kit.pic_on_look().raw(), c"v@:@")
+    Kit.end_class(c)
+    // It lives as long as the app.
+    Kit.listen(Kit.center(Kit.class(c"NSNotificationCenter")), Kit.make(c), Kit.sel(c"picTight:"), words("UIApplicationDidReceiveMemoryWarningNotification"), 0)
+}
+
+@c_fn("bone_pic_tight")
+pub fn pic_tights(this: u64, cmd: u64, note: u64) { provide { std.Unsafe } { provide { Kit } { tell_page("\u{1}pic tight") } } }
+
+priv fn Host.pic_tight<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    let what = h.pic.pics.empty()
+    h.pic_do(what)
+}
+
+/// After each layout, for every picture: now its size is known, or another one.
+pub fn Host.pic_fit<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64, f: Frame) needs { Kit, std.Unsafe } {
+    let box = pic_box(f.w, f.h, h.env.scale, h.app.view.tree.nodes[i].style.scale, h.app.view.tree.attr_bits(i.to_u32(), K_RESIZE_MODE))
+    let serial = h.pieces[slot].serial
+    if !h.pic.pics.sees(slot, serial, box) { return }
+    let what = h.pic.pics.fit(slot, serial, box, pic_now())
+    h.pic_do(what)
+}
+
+priv fn Host.pic_do<S, Msg>(mut h: Host<S, Msg>, what: PicDo) needs { Kit, std.Unsafe } {
+    for s in what.set {
+        if s.slot >= h.pieces.len() || h.pieces[s.slot].serial != s.serial || h.pieces[s.slot].obj == 0 { continue }
+        let o = Obj { raw: h.pieces[s.slot].obj }
+        if s.picture == 0 { Kit.pic_none(o, 0) } else { Kit.set_image(o, Obj { raw: s.picture }) }
+    }
+    // The views hold what they show themselves.
+    for one in what.free { Kit.release(Obj { raw: one }) }
+    if what.load == 0 { return }
+    let (address, box) = h.pic.pics.order(what.load)
+    let path = Kit.hold(Kit.path_with(pic_folder(), words(pic_file(address)))).raw
+    let order = Kit.memory(11, 8)
+    std.ffi.MutPtr.from_raw<PicOrder>(order).write(PicOrder { id: what.load, w: box.w.to_u64(), h: box.h.to_u64(), fit: box.fit.to_u64(), path })
+    let at = Kit.memory(7, 8)
+    std.ffi.MutPtr.from_raw<Job>(at).write(Job { token: 0, slot: order, serial: PIC_LOAD, words: 0, count: 0, status: 0, result: 0 })
+    h.jobs += 1
+    pic_thread(c"picLook:", Kit.big_number(Kit.class(c"NSNumber"), at))
+}
+
+priv fn pic_thread(what: std.ffi.CStr, about: Obj) needs { Kit } {
+    let who = Kit.make(Kit.class(c"BonePic"))
+    Kit.detach(Kit.class(c"NSThread"), Kit.sel(what), who, about)
+    Kit.release(who)
+}
+
+/// On a thread of its own: the picture from its file, or a word to the main thread that the internet must be asked.
+@c_fn("bone_pic_look")
+pub fn pic_looks(this: u64, cmd: u64, note: u64) {
+    provide { std.Unsafe } { provide { Kit } {
+        let pool = Kit.pool()
+        let at = Kit.big_number_of(Obj { raw: note })
+        let j = job_at(at)
+        j.result = pic_from_disk(j.slot)
+        std.ffi.MutPtr.from_raw<Job>(at).write(j)
+        let page = page_now()
+        if j.result == 0 { tell_page("\u{1}pic net $at") } else if page != 0 { Kit.on_main(Obj { raw: page }, Kit.sel(c"boneDone:"), Obj { raw: note }, false) }
+        Kit.end_pool(pool)
+    } }
+}
+
+/// What `more_news` hears for this part.
+pub fn Host.pic_news<S, Msg>(mut h: Host<S, Msg>, text: str) needs { Kit, std.Unsafe } {
+    if text == "tight" { h.pic_tight() }
+    if !text.starts_with("net ") { return }
+    let n = list_numbers(text[4..text.len()])
+    if n.len() != 1 { return }
+    // No file. The order goes on to the internet, with a new job.
+    let at = n[0].to_u64()
+    let order = job_at(at).slot
+    Kit.give_back(at)
+    let (address, _) = h.pic.pics.order(std.ffi.MutPtr.from_raw<PicOrder>(order).read().id)
+    h.begin_work(0, order, PIC_LOAD, [address])
+}
+
+/// A load came back. `at` is its job, whose picture `end_work` gives back unless it stays in memory.
+pub fn Host.pic_done<S, Msg>(mut h: Host<S, Msg>, at: u64) needs { Kit, std.Unsafe } {
+    let j = job_at(at)
+    let order = std.ffi.MutPtr.from_raw<PicOrder>(j.slot).read()
+    Kit.release(Obj { raw: order.path })
+    Kit.give_back(j.slot)
+    let what = h.pic.pics.came(order.id, order.got(j.result), pic_room(h.env.width, h.env.height, h.env.scale), pic_now())
+    if what.keep {
+        j.result = 0
+        std.ffi.MutPtr.from_raw<Job>(at).write(j)
+    }
+    h.pic_do(what)
+    if h.pic.pics.look(order.wrote) { pic_thread(c"picSweep:", Kit.number(Kit.class(c"NSNumber"), 0)) }
+}
+
+priv fn pic_folder() -> Obj needs { Kit } { Kit.path_with(Kit.pic_home(), words("Library/Caches/bone_pictures")) }
+
+priv fn pic_manager() -> Obj needs { Kit } { Kit.pic_files(Kit.class(c"NSFileManager")) }
+
+/// Until when a file is good, and how long it is. Zeros when there is none.
+priv fn pic_fact(path: Obj) -> PicFile needs { Kit } {
+    let facts = Obj { raw: Kit.pic_facts(pic_manager(), path, 0) }
+    let date = if facts.raw == 0 { 0 } else { Kit.at_key(facts, words("NSFileModificationDate")) }
+    if date == 0 { return PicFile { bytes: 0, until: 0 } }
+    PicFile { bytes: Kit.pic_bytes(facts), until: std.num.max(Kit.pic_time(Obj { raw: date }), 0.0).to_u64() }
+}
+
+/// The picture for the box of the order, held, or 0.
+priv fn pic_decode(mut o: PicOrder, data: u64) -> u64 needs { Kit } {
+    if data == 0 { return 0 }
+    // This only reads the head of the file.
+    let raw = Kit.image_of(Kit.class(c"UIImage"), Obj { raw: data })
+    if raw == 0 { return 0 }
+    let whole = Obj { raw }
+    let size = Kit.image_size(whole)
+    if !(size.x >= 1.0 && size.y >= 1.0) { return 0 }
+    let (w, h, best) = pic_size(size.x.to_u32(), size.y.to_u32(), o.box())
+    let made = if w < size.x.to_u32() || h < size.y.to_u32() { Kit.pic_smaller(whole, Pair { x: w.to_f64(), y: h.to_f64() }) } else { Kit.pic_ready(whole) }
+    let picture = if made == 0 { whole } else { Obj { raw: made } }
+    let now = Kit.image_size(picture)
+    let k = Kit.scale(picture)
+    o.got_w = (now.x * k).round().to_u64()
+    o.got_h = (now.y * k).round().to_u64()
+    o.best = if best || made == 0 { 1 } else { 0 }
+    o.bytes = o.got_w * o.got_h * 4
+    Kit.hold(picture).raw
+}
+
+/// The picture of a load from its file, held, while that is good. Otherwise 0, and the internet is asked.
+priv fn pic_from_disk(at: u64) -> u64 needs { Kit, std.Unsafe } {
+    let o = std.ffi.MutPtr.from_raw<PicOrder>(at).read()
+    let path = Obj { raw: o.path }
+    let until = pic_fact(path).until
+    if until <= pic_now() { return 0 }
+    let picture = pic_decode(mut o, Kit.pic_read(Kit.class(c"NSData"), path))
+    o.until = until
+    std.ffi.MutPtr.from_raw<PicOrder>(at).write(o)
+    picture
+}
+
+/// The same from what the internet answered, on any thread but the main one. `at` is the slot of the job. `data` is its NSData and `answer` its
+/// NSHTTPURLResponse, both 0 when nobody answered.
+pub fn pic_from_net(at: u64, data: u64, answer: u64) -> u64 needs { Kit, std.Unsafe } {
+    let o = std.ffi.MutPtr.from_raw<PicOrder>(at).read()
+    let path = Obj { raw: o.path }
+    let now = pic_now()
+    let status = if answer == 0 { 0 } else { Kit.status(Obj { raw: answer }).to_u64() }
+    let picture = pic_decode(mut o, data)
+    if picture != 0 && status == 200 {
+        let control = Kit.pic_header(Obj { raw: answer }, words("Cache-Control"))
+        o.until = pic_until(if control == 0 { "" } else { Kit.utf8(Obj { raw: control }) ?? "" }, now)
+        if o.until == 0 {
+            let _ = Kit.pic_drop(pic_manager(), path, 0)
+        } else {
+            let _ = Kit.pic_folder(pic_manager(), pic_folder(), true, 0, 0)
+            // iOS writes it under another name first, so no half of a picture stays.
+            if Kit.keep_data(Obj { raw: data }, path, true) {
+                let date = Kit.pic_date(Kit.class(c"NSDate"), o.until.to_f64())
+                let _ = Kit.pic_set_facts(pic_manager(), Kit.pair(Kit.class(c"NSDictionary"), date, words("NSFileModificationDate")), path, 0)
+                o.wrote = Kit.pic_long(Obj { raw: data })
+            }
+        }
+    } else if picture == 0 && pic_may_be_old(status, data != 0) {
+        picture = pic_decode(mut o, Kit.pic_read(Kit.class(c"NSData"), path))
+        o.until = now + PIC_AGAIN
+    }
+    std.ffi.MutPtr.from_raw<PicOrder>(at).write(o)
+    picture
+}
+
+/// On a thread of its own.
+@c_fn("bone_pic_sweep")
+pub fn pic_sweeps(this: u64, cmd: u64, a: u64) {
+    provide { std.Unsafe } { provide { Kit } {
+        let pool = Kit.pool()
+        let folder = pic_folder()
+        let list = Kit.pic_list(pic_manager(), folder, 0)
+        let count = if list == 0 { 0 } else { Kit.count(Obj { raw: list }) }
+        let files: Vec<PicFile> = []
+        for i in 0..count { files.push(pic_fact(Kit.path_with(folder, Kit.item(Obj { raw: list }, i)))) }
+        for i in pic_sweep(files, PIC_DISK, pic_now()) { let _ = Kit.pic_drop(pic_manager(), Kit.path_with(folder, Kit.item(Obj { raw: list }, i)), 0) }
+        Kit.end_pool(pool)
+    } }
+}
