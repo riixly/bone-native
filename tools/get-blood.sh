@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # For the checks on GitHub: fetches the Blood that this version needs, and makes sure that it is the right file.
 set -euo pipefail
-version=0.0.24
+version=0.0.25
 case "$(uname -s)-$(uname -m)" in
-  Linux-x86_64) file=blood-$version-linux-x86_64.tar.gz; sum=e17a873659d8efbc8b772a50fdfda5d4caa34918f03d69b7bbc519028aceda94 ;;
-  Darwin-arm64) file=blood-$version-macos-arm64.tar.gz; sum=092cfc0b1a1b47b59e237d0ccf419a0c39ccc57e2f88b348fea947490574fac7 ;;
+  Linux-x86_64) file=blood-$version-linux-x86_64.tar.gz; sum=0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84 ;;
+  Darwin-arm64) file=blood-$version-macos-arm64.tar.gz; sum=d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566 ;;
   *) echo "No Blood for this machine here. See its releases." >&2; exit 1 ;;
 esac
 to=${RUNNER_TEMP:-$HOME}/blood; mkdir -p "$to"
