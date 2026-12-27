@@ -3,7 +3,9 @@ import os, pathlib, re, shlex, shutil, subprocess, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WINDOWS, MAC = os.name == "nt", sys.platform == "darwin"
-BLOOD = "0.0.23"
+BLOOD = "0.0.24"
+# Of Bone Native itself. tools/names.py writes it into the packages, and a release has the same as its tag.
+VERSION = "0.1.0"
 
 
 def hear(*words, cwd=None):
@@ -83,6 +85,12 @@ def code():
         have.append(f"Blood {number[0]}. Bone Native is made with {BLOOD}, so another version may refuse it")
     else:
         lack.append(f"Blood {BLOOD}, on the PATH or named by BLOOD: https://github.com/anomalyco/blood/releases/tag/v{BLOOD}")
+    # Blood makes its programs with Clang, also for a test.
+    clang = os.environ.get("BLOOD_CC") or "clang"
+    if hear(clang, "--version") is not None:
+        have.append("Clang")
+    else:
+        lack.append("Clang, on the PATH or named by BLOOD_CC. " + ("On Windows: winget install LLVM.LLVM, and Visual Studio Build Tools with C++" if WINDOWS else "On a Mac: xcode-select --install" if MAC else "On Ubuntu: sudo apt install clang"))
     return have, lack
 
 
