@@ -75,6 +75,15 @@ pub fn pic_sample(w: u32, h: u32, box: PicBox) -> (u32, bool) {
     (part, part == 1 || need >= most)
 }
 
+/// How Android decodes: `part` as in `pic_sample`, then in the same step from `from` dots to `to`, when that saves a good piece. Otherwise both are 0.
+pub fn pic_steps(w: u32, h: u32, box: PicBox) -> (u32, u32, u32, bool) {
+    let (part, best) = pic_sample(w, h, box)
+    let (to, _, whole) = pic_size(w, h, box)
+    let from = std.num.max(w / part, 1u32)
+    if to.to_f64() > from.to_f64() * 0.85 { return (part, 0, 0, best) }
+    (part, from, to, whole)
+}
+
 /// A decoded picture. `best` is one that no larger box makes better.
 @derive(Copy, Eq, Show)
 pub struct PicGot { pub picture: u64 = 0, pub w: u32 = 0, pub h: u32 = 0, pub best: bool = false, pub bytes: u64 = 0, pub until: u64 = 0 }
