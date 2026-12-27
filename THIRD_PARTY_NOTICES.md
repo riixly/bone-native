@@ -34,7 +34,7 @@ SOFTWARE.
 
 ## Fonts and drawing code in `docs/art`
 
-- `blood.blood` and `make_assets.py` come from [bloodyframes](https://github.com/tuancookiez-hub/bloodyframes) (MIT).
+- `blood.blood` and `make_assets.py` come from [bloodyframes](https://github.com/tuancookiez-hub/bloodyframes), by the same author (GPL 3.0).
 - `anton.blood` holds shapes of Anton, and `media/OpenMono-SemiBold.ttf` is a part of OpenMono. Both are under the SIL Open Font License 1.1:
   see `Anton-OFL.txt` and `media/OpenMono-OFL.txt`.
 
