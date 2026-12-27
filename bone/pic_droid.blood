@@ -12,6 +12,7 @@ priv const PIC_DECODE: Java = Java { at: 2101, on: c"android/graphics/BitmapFact
 priv const PIC_BYTES: Java = Java { at: 2102, on: c"android/graphics/Bitmap", name: c"getAllocationByteCount", sig: c"()I" }
 priv const PIC_W: Java = Java { at: 2103, on: c"android/graphics/Bitmap", name: c"getWidth", sig: c"()I" }
 priv const PIC_H: Java = Java { at: 2104, on: c"android/graphics/Bitmap", name: c"getHeight", sig: c"()I" }
+priv const PIC_DENSITY: Java = Java { at: 2105, on: c"android/graphics/Bitmap", name: c"setDensity", sig: c"(I)V" }
 priv const PIC_HEADER: Java = Java { at: 2111, on: c"java/net/URLConnection", name: c"getHeaderField", sig: c"(Ljava/lang/String;)Ljava/lang/String;" }
 priv const PIC_HOME: Java = Java { at: 2112, on: c"android/content/Context", name: c"getCacheDir", sig: c"()Ljava/io/File;" }
 priv const PIC_FILE_AT: Java = Java { at: 2113, on: c"java/io/File", name: c"<init>", sig: c"(Ljava/lang/String;)V" }
@@ -96,11 +97,16 @@ priv fn Droid.pic_decode(d: Droid, mut o: PicOrder, bytes: u64) -> u64 needs { V
     let w = d.int_field(how, PIC_CLASS, c"outWidth")
     let h = d.int_field(how, PIC_CLASS, c"outHeight")
     if w < 1 || h < 1 { return 0 }
-    let (part, best) = pic_sample(w.to_u32(), h.to_u32(), o.box())
+    let (part, from, to, best) = pic_steps(w.to_u32(), h.to_u32(), o.box())
     d.set_bool_field(how, PIC_CLASS, c"inJustDecodeBounds", false)
     d.set_int_field(how, PIC_CLASS, c"inSampleSize", part.to_i32())
+    // Android scales from one density to another, and only their ratio counts.
+    d.set_int_field(how, PIC_CLASS, c"inDensity", from.to_i32())
+    d.set_int_field(how, PIC_CLASS, c"inTargetDensity", to.to_i32())
     let picture = d.still(PIC_DECODE, [bytes, 0, n, how])
     if picture == 0 { return 0 }
+    // Without one again, or its view would take it for a picture of another size.
+    if to != 0 { d.run(picture, PIC_DENSITY, [0]) }
     o.got_w = d.int(picture, PIC_W, [0]).to_u32().to_u64()
     o.got_h = d.int(picture, PIC_H, [0]).to_u32().to_u64()
     o.best = if best { 1 } else { 0 }

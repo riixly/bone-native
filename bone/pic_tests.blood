@@ -13,15 +13,17 @@ priv fn pic_load(mut p: Pics, slot: u64, address: str, picture: u64, bytes: u64,
 
 test "a picture is decoded for its room and the dots of the screen" {
     let box = pic_box(120.0, 80.0, 3.0, 1.0, S_COVER)
-    assert box == PicBox { w: 384, h: 240 }
+    assert box == PicBox { w: 360, h: 240 }
     // 48 MB as a whole, 0.5 MB like this.
-    assert pic_size(4000, 3000, box) == (384, 288, false)
+    assert pic_size(4000, 3000, box) == (360, 270, false)
     assert pic_sample(4000, 3000, box) == (8, false)
     // Contained, the other side decides.
     assert pic_size(4000, 3000, pic_box(120.0, 80.0, 3.0, 1.0, S_CONTAIN)) == (320, 240, false)
+    // Exactly the room, or drawing it would scale and blur it once more.
+    assert pic_box(371.4286, 200.0, 2.625, 1.0, S_COVER) == PicBox { w: 975, h: 525 }
     // Zoomed in it needs more, zoomed out not less.
-    assert pic_box(100.0, 100.0, 2.0, 2.0, S_COVER).w == 416
-    assert pic_box(100.0, 100.0, 2.0, 0.5, S_COVER).w == 208
+    assert pic_box(100.0, 100.0, 2.0, 2.0, S_COVER).w == 400
+    assert pic_box(100.0, 100.0, 2.0, 0.5, S_COVER).w == 200
 }
 
 test "no picture grows beyond its original or fills the memory" {
@@ -36,6 +38,17 @@ test "no picture grows beyond its original or fills the memory" {
     // Between a half and the whole Android takes the whole, which cannot get better.
     assert pic_sample(1000, 1000, PicBox { w: 600, h: 600 }) == (1, true)
     assert pic_sample(1, 1, PicBox { w: 1, h: 1 }) == (1, true)
+}
+
+test "Android scales to the size on the screen when leaving out dots is not enough" {
+    // As wide as a screen of 1080 dots: not the whole 1600.
+    assert pic_steps(1600, 1200, PicBox { w: 1080, h: 810 }) == (1, 1600, 1080, false)
+    // Every fourth dot, then a little smaller.
+    assert pic_steps(4000, 3000, PicBox { w: 600, h: 450 }) == (4, 1000, 600, false)
+    // Nearly right already, or shown larger than it is: left alone.
+    assert pic_steps(1600, 1200, PicBox { w: 384, h: 288 }) == (4, 0, 0, false)
+    assert pic_steps(64, 64, PicBox { w: 1200, h: 1200 }) == (1, 0, 0, true)
+    assert pic_steps(1, 1, PicBox { w: 1, h: 1 }) == (1, 0, 0, true)
 }
 
 test "without a size nothing is loaded" {

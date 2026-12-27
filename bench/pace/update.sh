@@ -24,7 +24,8 @@ for old, new in (
     ("Msg { Mark, Tick, Begin, Step }", "Msg { Mark, Tick, Begin, Step, Told }"),
     ("        .Tick => { s.tick += 1 }\n", "        .Tick => { s.tick += 1 }\n        .Told => {}\n"),
     ("    if s.names.is_empty() { return }\n", "    v.updates(\"update\", bone.Updates { wait: 5.0 }) { move u => .Told }\n    if s.names.is_empty() { return }\n"),
-    ('"Mark ${s.mark}"', '"Update ${v.env.update} Mark ${s.mark}"'),
+    # Seen on the picture, and not behind the iPhone's camera: which version runs.
+    ('v.text("more", "more",', 'v.text("more", if i == 1 { "update ${v.env.update}" } else { "more" },'),
 ):
     assert code.count(old) == 1, old
     code = code.replace(old, new)
@@ -63,7 +64,9 @@ for round in $(seq "$rounds"); do
     else adb uninstall $id > /dev/null 2>&1 || true; adb install "$out/$rows.apk" > /dev/null; fi
     measure "compiled-$rows"; stop
     python3 tools/ota.py serve "$tmp/web$rows" --port $port > "$tmp/server.txt" 2>&1 & server=$!; sleep 2
-    start; sleep 6; stop; kill $server; wait $server 2> /dev/null || true; server=""
+    start; for _ in $(seq 20); do sleep 1; ! grep -q "GET /update-1.wasm" "$tmp/server.txt" || break; done; sleep 3; stop
+    grep -q "GET /update-1.wasm" "$tmp/server.txt" || { echo "the app never asked for the update:"; cat "$tmp/server.txt"; exit 1; }
+    kill $server; wait $server 2> /dev/null || true; server=""
     measure "update-$rows"; stop
   done
 done
