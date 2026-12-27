@@ -8,6 +8,7 @@
     bone build android [APP]      an .apk. --abis arm64-v8a,x86_64 says for which processors
     bone update ...               updates of an app without a store. See: bone update --help
     bone doctor                   what this computer lacks
+    bone version                  the version of Bone Native
 
 APP is the folder of an app. Without it, the app you are in."""
 import os, pathlib, subprocess, sys
@@ -111,6 +112,9 @@ def main():
     if what == "new":
         # From where you are, because the new folder belongs there.
         return subprocess.run([sys.executable, str(ROOT / "tools/new.py"), *words], env=doctor.settings()).returncode
+    if what in ("version", "--version"):
+        print("Bone Native " + doctor.VERSION)
+        return 0
     if what == "doctor":
         return 0 if doctor.tell() else 1
     work = {"dev": dev, "test": test, "build": build, "update": update}.get(what)

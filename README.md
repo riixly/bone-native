@@ -96,9 +96,9 @@ Seen in the iPhone simulator and in the Android emulator; a real iPhone has run 
 | Switch, spinner, text fields with the keyboard | yes | yes |
 | Slider | yes | add-on |
 | The phone's own wheel for a time of day or a length | yes, tried in the simulator and the emulator | add-on |
-| Pictures from the internet, `fetch` | yes | yes |
-| Requests that are cancelled, have a time limit and say why they failed | built; Android's part asked real servers on a PC, neither ran on a phone yet | yes |
-| WebSockets | the same | yes |
+| Pictures from the internet, `fetch` | yes. Pictures are decoded at the size they are shown, and kept in memory and on disk | yes |
+| Requests that are cancelled, have a time limit and say why they failed | yes, tried in the simulator and the emulator | yes |
+| WebSockets | yes, tried in the simulator and the emulator | yes |
 | Scrolling pages, sideways strips | yes | yes |
 | Lists of 1,000 rows, also with rows of different heights | yes | yes |
 | Springs and timers | yes | yes |
@@ -116,6 +116,8 @@ Seen in the iPhone simulator and in the Android emulator; a real iPhone has run 
 | An alarm on Android that rings when the app is closed, a screen that stays on, dimming | yes, but only tried in the emulator | add-on |
 | SVG drawings | yes | add-on |
 | Text with mixed styles, own fonts | yes | yes |
+| Letters with a gradient, an outline or a glow, numbers that roll, titles that arrive letter by letter | yes, tried in the simulator and the emulator | add-on |
+| Small sounds for a tap, success or an error, calculated by the app | built, but nobody has heard them on a phone yet | add-on |
 | Pull to refresh, rotation, the phone's text size | yes | yes |
 | Swiping back from the edge on iPhone, the back gesture on Android | yes | add-on |
 | Screen reader: names, roles, pressing, long press, whether your own switch is on | yes, tried with TalkBack in the emulator; never with VoiceOver | yes |
@@ -130,9 +132,9 @@ Seen in the iPhone simulator and in the Android emulator; a real iPhone has run 
 | Purchases and subscriptions | built, but nothing was ever bought with it | add-on |
 | Notifications from a server | built, but none was ever sent | add-on |
 | Seeing a change in the running app, with its state kept | yes, 2 to 3 seconds in the simulator and the emulator; a real iPhone installs the app again, untried | yes |
-| Pages that run from the right, for Arabic and Hebrew | built, not yet seen on a phone: rows, texts and `padding_start` turn; gestures, page transitions and sideways strips do not | yes |
-| An app that opens where it was, after the phone ended it | built, not yet tried on a phone | add-on |
-| Updates without a store, signed, and back again when one fails | built, not yet tried on a phone | add-on |
+| Pages that run from the right, for Arabic and Hebrew | rows, texts and `padding_start` turn, tried in the simulator and the emulator; gestures, page transitions and sideways strips do not | yes |
+| An app that opens where it was, after the phone ended it | yes, tried in the simulator and the emulator | add-on |
+| Updates without a store, signed, and back again when one fails | yes, tried in the simulator and the emulator | add-on |
 | Released apps in the stores | not yet | yes |
 
 ## Not yet
@@ -207,12 +209,14 @@ If you need any of this today, take React Native.
 
 ## Build it
 
-Both need Blood 0.0.24 from its [releases](https://github.com/anomalyco/blood/releases/tag/v0.0.24), Python 3 and Git.
+Both need Blood 0.0.24 from its [releases](https://github.com/anomalyco/blood/releases/tag/v0.0.24), Clang, Python 3.9 or later and, on Windows, Git.
 
 ```sh
 git clone https://github.com/tuancookiez-hub/bone-native.git
 cd bone-native
 ```
+
+Or take the zip of the [latest release](https://github.com/tuancookiez-hub/bone-native/releases/latest), which has the framework, the examples and the tools. What each version brings is in [CHANGELOG.md](CHANGELOG.md).
 
 ### One command
 
@@ -227,7 +231,7 @@ bone build ios                                             # on a Mac: for the s
 bone build android                                         # an .apk
 ```
 
-It calls the scripts below. So far we have tried `doctor`, `new` and `test`, on Windows.
+It calls the scripts below. `doctor`, `new`, `test` and both builds run on GitHub's machines after every change, and the first three also on Windows. `bone dev` we have not tried yet, only the script behind it.
 
 ### iPhone
 
@@ -368,7 +372,7 @@ The private key stays in `~/.bone/keys`, outside your project. Whoever has it ca
   [review guidelines](https://developer.apple.com/app-store/review/guidelines/) (2.5.2) say more strictly that an app may not load code that changes its features. Google Play
   [forbids](https://support.google.com/googleplay/android-developer/answer/9888379) apps to update themselves and to load executable code, except for code in an interpreter that reaches Android only indirectly.
   Read both before you rely on it. No app with this has been through a review.
-- **Tried so far:** the rules above in tests with broken files, wrong keys, cut downloads, a full disk and an end at every step, and Android's part with a real server and real signatures on a PC. On a simulator and an emulator `examples/update` changed from update 0 to 1 while its first page was shown, and kept it without a server. On the simulator it also went on with 1 by itself when update 2 broke. It has not run on a real phone yet.
+- **Tried so far:** the rules above in tests with broken files, wrong keys, cut downloads, a full disk and an end at every step, and Android's part with a real server and real signatures on a PC. On a simulator and an emulator `examples/update` changed from update 0 to 1 while its first page was shown, and kept it without a server. On both it also went on with 1 by itself when update 2 broke. It has not run on a real phone yet.
 
 ### See changes at once
 
@@ -391,6 +395,7 @@ For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for
 |---|---|
 | [`hello`](examples/hello/app.blood) | The counter above, with its test |
 | [`rain`](examples/rain/app.blood) | Rain to fall asleep to. There is no recording: [`rain.blood`](examples/rain/rain.blood) calculates every drop while it plays |
+| [`looks`](examples/looks/app.blood) | The four usual kinds of text, a number that rolls, a title that arrives, and small sounds |
 | [`ink`](examples/ink/app.blood) | An SVG drawing, mixed text styles and a font of its own |
 | [`alarm`](examples/alarm/app.blood) | An alarm, a dark screen that stays on, and sound until it rings |
 | [`parts`](examples/parts/app.blood) | Gestures and tabs, dates, photos, camera, film, web page, map, location, secrets, links and purchases |
@@ -442,7 +447,9 @@ After adding a call to `kit.blood` or `java.blood`, run `python tools/names.py`:
 For each step the update gets what the phone has to say, and answers with the finished tree. The installed app checks every number of that, and does all the rest as always: comparing, layout, views, sound.
 
 - An update that stops, takes too long or answers nonsense is given up at once, and the compiled app begins in its place, in the same process.
-- One change on a screen with 30 rows took about 0.5 ms as an update and 0.03 ms compiled, with 100 rows 1.2 to 1.4 and 0.1 ms, with 300 rows 3.5 to 4.3 and 0.2 to 0.3 ms. Measured on a PC, not on a phone.
+- One change on a screen with 30 rows took about 0.5 ms as an update and 0.03 ms compiled, with 100 rows 1.2 to 1.4 and 0.1 ms, with 300 rows 3.5 to 4.3 and 0.2 to 0.3 ms. That is our part alone, on a PC.
+- All processor work of the app for one change, median of three rounds, by [`bench/pace/update.sh`](bench/pace/update.sh): in the Android emulator 18.7 ms compiled and 20.4 as an update with 30 rows, 23.1 and 37.7
+  with 300. In the iPhone simulator 0.85 and 1.02 ms, and 1.20 and 2.68. It does not add up: an update takes the place of the one before, and the next version from the store is compiled again.
 - A module has 260 to 540 KB, or 96 to 190 KB with gzip.
 - `python3 tools/ota/try.py examples/hello` gives the same taps, texts, timers and frames to an app and to its update, and stops at the first difference.
 
@@ -455,10 +462,10 @@ For each step the update gets what the phone has to say, and answers with the fi
   On a phone with a PIN it rings before the first unlock after a restart, but the app itself can only show after it.
 - **Notifications on Android may come some minutes late** while the phone sleeps, and "Force stop" ends them too. They show the system's bell, not the app's icon.
 - **A list with rows of different heights guesses those it has not seen,** so its scroll bar can be a little off until then.
-- **Android builds are arm64 only.** `BONE_ABIS="arm64-v8a x86_64"` is there for emulators, but Blood 0.0.23 cannot build for Android on x86_64 yet
+- **Android builds are arm64 only.** `BONE_ABIS="arm64-v8a x86_64"` is there for emulators, but Blood cannot build for Android on x86_64 yet
   ([its issue](https://github.com/anomalyco/blood/issues/335)). When Android ends the whole app, it starts fresh unless you saved your data.
 - On the iPhone all rounded corners of a view share one radius. On Android letter spacing is for a whole text. Own fonts keep the weight of their file.
-- It is version 0.1.0, and Blood itself is an early pre-alpha. Expect both to change.
+- **What an app may write can still change** between versions. It is version 0.1.0, and Blood itself is an early pre-alpha. Expect both to change.
 
 ## Credits
 

@@ -8,6 +8,7 @@ import base64, os, pathlib, plistlib, re, shutil, subprocess, sys
 root = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(root / "tools/ota"))
 from mark import mark
+from doctor import VERSION
 from style import write as write_style
 source = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else root / "examples/rain"
 if not (source / "package.blood").is_file():
@@ -119,13 +120,13 @@ if engine:
     subprocess.run([sys.executable, root / "tools/ota/fetch.py"], check=True)
 more = '        Dep { name: "ota", source: .Path { path: "../ota" }, allow_ffi: true }\n' if engine else ""
 write("bone/package.blood", 
-    'Package {\n    name: "bone"\n    version: "0.1.0"\n' + ffi("bone") + "}\n")
+    'Package {\n    name: "bone"\n    version: "' + VERSION + '"\n' + ffi("bone") + "}\n")
 first = '"ota", ' if engine else ""
 write("workspace.blood", f'Workspace {{ members: ["bone", {first}"entry", "droid", "{app}"] }}\n')
 # One front door for each phone.
 for door in ("entry", "droid"):
     write(f"{door}/package.blood",
-        'Package {\n    name: "' + door + '"\n    version: "0.1.0"\n    deps: [\n'
+        'Package {\n    name: "' + door + '"\n    version: "' + VERSION + '"\n    deps: [\n'
         '        Dep { name: "bone", source: .Path { path: "../bone" }, allow_ffi: true }\n'
         '        Dep { name: "app", source: .Path { path: "../' + app + '" }, allow_ffi: true, caps: [.Fs] }\n' + more + '    ]\n' + ffi(door) + "}\n")
 print(len(names("bone")), "names for bone")
