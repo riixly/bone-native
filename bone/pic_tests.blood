@@ -13,15 +13,17 @@ priv fn pic_load(mut p: Pics, slot: u64, address: str, picture: u64, bytes: u64,
 
 test "a picture is decoded for its room and the dots of the screen" {
     let box = pic_box(120.0, 80.0, 3.0, 1.0, S_COVER)
-    assert box == PicBox { w: 384, h: 240 }
+    assert box == PicBox { w: 360, h: 240 }
     // 48 MB as a whole, 0.5 MB like this.
-    assert pic_size(4000, 3000, box) == (384, 288, false)
+    assert pic_size(4000, 3000, box) == (360, 270, false)
     assert pic_sample(4000, 3000, box) == (8, false)
     // Contained, the other side decides.
     assert pic_size(4000, 3000, pic_box(120.0, 80.0, 3.0, 1.0, S_CONTAIN)) == (320, 240, false)
+    // Exactly the room, or drawing it would scale and blur it once more.
+    assert pic_box(371.4286, 200.0, 2.625, 1.0, S_COVER) == PicBox { w: 975, h: 525 }
     // Zoomed in it needs more, zoomed out not less.
-    assert pic_box(100.0, 100.0, 2.0, 2.0, S_COVER).w == 416
-    assert pic_box(100.0, 100.0, 2.0, 0.5, S_COVER).w == 208
+    assert pic_box(100.0, 100.0, 2.0, 2.0, S_COVER).w == 400
+    assert pic_box(100.0, 100.0, 2.0, 0.5, S_COVER).w == 200
 }
 
 test "no picture grows beyond its original or fills the memory" {

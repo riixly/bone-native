@@ -28,13 +28,9 @@ priv const PIC_LOST: u64 = 330
 @derive(Copy, Eq, Show)
 pub struct PicBox { pub w: u32 = 0, pub h: u32 = 0, pub fit: u32 = PIC_COVER }
 
-/// Rounded up a little, by an eighth at most: nearly the same size is the same work.
-priv fn pic_step(v: f64) -> u32 {
-    let dots = std.num.min(v.ceil(), 16384.0).to_u32()
-    let step: u32 = 1
-    while step * 16 < dots { step *= 2 }
-    (dots + step - 1) / step * step
-}
+/// Exactly the dots on the screen. Any other number would be scaled once more while it is drawn, which blurs. That a slightly larger room needs no
+/// new picture is up to `PIC_SOFT`.
+priv fn pic_dots(v: f64) -> u32 { std.num.clamp((v - 0.01).ceil(), 1.0, 16384.0).to_u32() }
 
 /// `mode` is a name such as `S_COVER`, `zoom` how much larger the view itself is drawn.
 pub fn pic_box(w: f32, h: f32, scale: f32, zoom: f32, mode: u32) -> PicBox {
@@ -43,7 +39,7 @@ pub fn pic_box(w: f32, h: f32, scale: f32, zoom: f32, mode: u32) -> PicBox {
     if mode == S_CENTER { return PicBox { w: 1, h: 1, fit: PIC_WHOLE } }
     let k = scale.to_f64() * std.num.max(zoom, 1.0).to_f64()
     // One that is stretched needs as many dots as one that covers: enough in both directions.
-    PicBox { w: pic_step(w.to_f64() * k), h: pic_step(h.to_f64() * k), fit: if mode == S_CONTAIN { PIC_CONTAIN } else { PIC_COVER } }
+    PicBox { w: pic_dots(w.to_f64() * k), h: pic_dots(h.to_f64() * k), fit: if mode == S_CONTAIN { PIC_CONTAIN } else { PIC_COVER } }
 }
 
 /// How many times larger than its own dots a picture is shown.
