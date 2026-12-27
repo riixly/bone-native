@@ -1,0 +1,562 @@
+/// Updates of an app without a store: which one is good, where it lies, which one runs, and what happens when one fails. All of it runs
+/// without a phone. How files are written and signatures are checked is in `ota_ship_phone.blood` and `ota_ship_droid.blood`, and how an
+/// update runs is in `ota_run.blood`.
+///
+/// `tools/ota.py` writes a module and a small signed text about it, the note, into a folder that a web server shows. The app asks for the
+/// note, and takes the module only if everything in the note fits. Both are checked again before each start.
+namespace bone
+
+/// So many starts an update gets before it is given up, without living for a while: a new one, and one that has begun well before. The person
+/// may close an app at once, so the known one gets more.
+pub const OTA_CHANCES: u32 = 2
+pub const OTA_CHANCES_KNOWN: u32 = 5
+
+/// The most bytes that a module and a note may have.
+pub const OTA_MOST: u64 = 16_000_000
+pub const OTA_NOTE_MOST: u64 = 4096
+
+/// The names in the folder of the updates. A download is `OTA_PART` until all of it is there and right.
+pub const OTA_STATE: str = "state.txt"
+pub const OTA_PART: str = "new.part"
+
+/// Where the files are, in the words of the phone: Android's table of functions and the app's memory. The iPhone needs none.
+@derive(Copy, Eq)
+pub struct OtaSpot { pub env: u64 = 0, pub at: u64 = 0 }
+
+/// What this needs of a phone. Names are those of files in one folder.
+pub service OtaDisk {
+    /// "" when there is none, or when it is no text.
+    fn text(o: OtaSpot, name: str) -> str;
+    /// Writes it whole or not at all.
+    fn put(o: OtaSpot, name: str, text: str) -> bool;
+    /// How long a file is, and its SHA-256 in small hexadecimal digits. "" when there is none.
+    fn sum(o: OtaSpot, name: str) -> (u64, str);
+    /// Also over a file that is there.
+    fn rename(o: OtaSpot, from: str, to: str) -> bool;
+    fn drop(o: OtaSpot, name: str);
+    /// Whether `sign` (ECDSA, as DER) was made over SHA-256 of `text` with the other half of `key`, a point of P-256 in 65 bytes.
+    fn signed(o: OtaSpot, key: [u8], text: str, sign: [u8]) -> bool;
+}
+
+/// What the compiled app knows, and an update can not change.
+pub struct OtaMine { pub app: str, pub fits: str, pub key: str, pub base: u32 = 0, pub spot: OtaSpot = OtaSpot {} }
+
+/// The file to run at this start, and the number of the update.
+pub struct OtaPick { pub path: str, pub number: u32 }
+
+// ---------------------------------------------------------------- the note
+
+/// What the signed text says. Without a `file` it brings the version from the store back.
+@derive(Eq)
+pub struct OtaNote { pub number: u32 = 0, pub app: str = "", pub fits: str = "", pub file: str = "", pub size: u64 = 0, pub sum: str = "", pub note: str = "" }
+
+priv struct OtaRead { note: OtaNote, signed: str, sign: str }
+
+/// Every line has its place, so there is only one way to write a note:
+///
+///     bone update 1
+///     number 3
+///     app com.me.myapp
+///     fits 4f1c0a
+///     file update-3.wasm
+///     size 412345
+///     sha256 9f86d0..
+///     note Larger buttons
+///     sign MEUCIQ..
+///
+/// The signature is over all bytes before its own line.
+priv fn ota_read(text: str) -> Option<OtaRead> {
+    if text.len() == 0 || text.len() > OTA_NOTE_MOST { return .None }
+    let at: u64 = 0
+    let form = ota_line(text, mut at, "bone update ") ?? ""
+    if form != "1" { return .None }
+    let .Some(number) = ota_line(text, mut at, "number ") else { return .None }
+    let .Some(app) = ota_line(text, mut at, "app ") else { return .None }
+    let .Some(fits) = ota_line(text, mut at, "fits ") else { return .None }
+    let .Some(file) = ota_line(text, mut at, "file ") else { return .None }
+    let .Some(size) = ota_line(text, mut at, "size ") else { return .None }
+    let .Some(sum) = ota_line(text, mut at, "sha256 ") else { return .None }
+    let .Some(note) = ota_line(text, mut at, "note ") else { return .None }
+    let end = at
+    let .Some(sign) = ota_line(text, mut at, "sign ") else { return .None }
+    if at != text.len() { return .None }
+    let n = ota_whole(number) ?? 0
+    let bytes = ota_whole(size) ?? 0
+    if n == 0 || n > 4_000_000_000 { return .None }
+    if file == "none" {
+        if bytes != 0 || sum != "none" { return .None }
+        file = ""
+        sum = ""
+    } else if !ota_name(file) || bytes == 0 || sum.len() != 64 || !std.enc.is_lower_hex(sum) {
+        return .None
+    }
+    .Some(OtaRead { note: OtaNote { number: n.to_u32(), app, fits, file, size: bytes, sum, note }, signed: text[0..end].clone(), sign })
+}
+
+/// The rest of the line that begins at `at` with `head`, and steps behind it.
+priv fn ota_line(text: str, mut at: u64, head: str) -> Option<str> {
+    let end = at
+    while end < text.len() && text.byte(end) != '\n' { end += 1 }
+    if end == text.len() || end - at < head.len() || text[at..at + head.len()] != head { return .None }
+    let rest = text[at + head.len()..end].clone()
+    at = end + 1
+    .Some(rest)
+}
+
+/// A whole number without a sign, a space or a zero before it.
+priv fn ota_whole(s: str) -> Option<u64> {
+    if s.len() == 0 || s.len() > 12 || s.len() > 1 && s.byte(0) == '0' { return .None }
+    let n: u64 = 0
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c < '0' || c > '9' { return .None }
+        n = n * 10 + (c - '0').to_u64()
+    }
+    .Some(n)
+}
+
+/// The name of a file beside the note, and nothing that leads elsewhere.
+priv fn ota_name(s: str) -> bool {
+    if s.len() == 0 || s.len() > 100 || s.byte(0) == '.' { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.') { return false }
+    }
+    true
+}
+
+/// The public key as OpenSSL writes it, in Base64: 26 bytes that say "a point of P-256", then the point.
+priv const OTA_KEY_HEAD: str = "3059301306072a8648ce3d020106082a8648ce3d030107034200"
+
+pub fn ota_point(key: str) -> Option<Vec<u8>> {
+    let all = std.enc.base64_decode_vec(key, .Standard) catch { std.Malformed { .. } => { return .None } }
+    if all.len() != 91 || std.enc.hex_str(all[0..26]) != OTA_KEY_HEAD || all[26] != 4 { return .None }
+    .Some(all[26..91].to_vec())
+}
+
+/// The note in a text, if it comes from the maker of this app and is for it. Otherwise a word that says what is wrong.
+pub fn ota_open(here: OtaMine, text: str) -> Result<OtaNote, str> needs { OtaDisk } {
+    let .Some(r) = ota_read(text) else { return .Err("note") }
+    let .Some(key) = ota_point(here.key) else { return .Err("key") }
+    let sign = std.enc.base64_decode_vec(r.sign, .Standard) catch { std.Malformed { .. } => { return .Err("signature") } }
+    if !OtaDisk.signed(here.spot, key, r.signed, sign) { return .Err("signature") }
+    if r.note.app != here.app { return .Err("app") }
+    .Ok(r.note.clone())
+}
+
+// ---------------------------------------------------------------- addresses
+
+/// Whether updates may come from there. Without https only from this PC, and only in an app that was built to try that.
+pub fn ota_address_ok(url: str, local: bool) -> bool {
+    let host = net_host(url)
+    if host == "" || url.contains("?") || url.contains("#") { return false }
+    let (secure, _) = net_scheme(url, "https://", "http://")
+    if secure { return true }
+    let end = host.len()
+    for i in 0..host.len() { if host.byte(i) == ':' { end = std.num.min(end, i) } }
+    let name = host[0..end]
+    local && (name == "localhost" || name == "127.0.0.1" || name == "10.0.2.2")
+}
+
+/// The address of a file in the folder.
+pub fn ota_at(url: str, file: str) -> str { if url.ends_with("/") { "$url$file" } else { "$url/$file" } }
+
+// ---------------------------------------------------------------- the store
+
+/// One of the two places: 0 is none.
+@derive(Copy, Eq, Show)
+pub struct OtaPlace { pub at: u32 = 0, pub number: u32 = 0 }
+
+/// What the state text says.
+@derive(Eq, Show)
+pub struct OtaStore {
+    /// The native part that all of this is for.
+    pub fits: str = ""
+    /// The update that the next start takes, and whether it has begun well before.
+    pub active: OtaPlace = OtaPlace {}
+    pub known: bool = false
+    /// The last good one before it.
+    pub good: OtaPlace = OtaPlace {}
+    /// Starts of the active one that were begun since it last began well, and how often it broke.
+    pub starts: u32 = 0
+    pub breaks: u32 = 0
+    /// The highest number that was ever taken, and the highest that was given up. Both only grow.
+    pub top: u32 = 0
+    pub bad: u32 = 0
+}
+
+priv const OTA_STATE_FORM: str = "bone updates 1"
+
+priv fn OtaStore.write(s: OtaStore) -> str {
+    let known: u32 = if s.known { 1 } else { 0 }
+    keep_pack(OTA_STATE_FORM, "${s.fits}\n${s.active.at} ${s.active.number} $known ${s.good.at} ${s.good.number} ${s.starts} ${s.breaks} ${s.top} ${s.bad}\n")
+}
+
+priv fn ota_state(text: str) -> Option<OtaStore> {
+    let .Some(all) = keep_open(OTA_STATE_FORM, text) else { return .None }
+    let end: u64 = 0
+    while end < all.len() && all.byte(end) != '\n' { end += 1 }
+    let n: Vec<u32> = []
+    for v in list_numbers(all[end..all.len()]) { n.push(if v >= 0.0 && v <= 4_000_000_000.0 { v.to_u32() } else { 0 }) }
+    if n.len() != 9 || n[0] > 2 || n[3] > 2 || n[0] != 0 && n[0] == n[3] { return .None }
+    .Some(OtaStore {
+        fits: all[0..end].clone(), active: OtaPlace { at: n[0], number: n[1] }, known: n[2] == 1, good: OtaPlace { at: n[3], number: n[4] }
+        starts: n[5], breaks: n[6], top: n[7], bad: n[8]
+    })
+}
+
+priv fn OtaStore.save(s: OtaStore, o: OtaSpot) -> bool needs { OtaDisk } { OtaDisk.put(o, OTA_STATE, s.write()) }
+
+pub fn ota_module(at: u32) -> str { if at == 1 { "a.wasm" } else { "b.wasm" } }
+
+priv fn ota_note(at: u32) -> str { if at == 1 { "a.txt" } else { "b.txt" } }
+
+priv fn ota_empty(o: OtaSpot) needs { OtaDisk } {
+    OtaDisk.drop(o, OTA_PART)
+    for at in [1u32, 2] {
+        OtaDisk.drop(o, ota_module(at))
+        OtaDisk.drop(o, ota_note(at))
+    }
+}
+
+/// The state as it is on the disk. What belongs to another native part is gone: the store has brought a new version, whose own code wins.
+pub fn ota_load(here: OtaMine) -> OtaStore needs { OtaDisk } {
+    let text = OtaDisk.text(here.spot, OTA_STATE)
+    if ota_state(text) is .Some(s) {
+        if s.fits == here.fits { return s.clone() }
+        ota_empty(here.spot)
+        return OtaStore { fits: here.fits.clone(), top: here.base }
+    }
+    let s = OtaStore { fits: here.fits.clone(), top: here.base }
+    if text == "" { return s }
+    // It is damaged, so nobody knows which one was good. The numbers that were taken are still in the notes.
+    for at in [1u32, 2] {
+        if ota_open(here, OtaDisk.text(here.spot, ota_note(at))) is .Ok(note) && note.fits == here.fits { s.top = std.num.max(s.top, note.number) }
+    }
+    s
+}
+
+/// Whether all of the update in this place is as its maker signed it.
+priv fn ota_whole_place(here: OtaMine, p: OtaPlace) -> bool needs { OtaDisk } {
+    if p.at == 0 { return false }
+    let .Ok(note) = ota_open(here, OtaDisk.text(here.spot, ota_note(p.at))) else { return false }
+    if note.number != p.number || note.fits != here.fits || note.file == "" { return false }
+    let (size, sum) = OtaDisk.sum(here.spot, ota_module(p.at))
+    size == note.size && sum == note.sum
+}
+
+priv fn OtaStore.has_chances(s: OtaStore) -> bool {
+    let most = if s.known { OTA_CHANCES_KNOWN } else { OTA_CHANCES }
+    s.starts < most && s.breaks < most
+}
+
+/// The last good one takes the place of the active one, or nothing does.
+priv fn OtaStore.fall(mut s: OtaStore) {
+    s.active = s.good
+    s.known = s.good.at != 0
+    s.good = OtaPlace {}
+    s.starts = 0
+    s.breaks = 0
+}
+
+/// Which update runs now, and counts that it was begun. Place 0 is the version from the store.
+pub fn ota_begin(here: OtaMine) -> OtaPlace needs { OtaDisk } {
+    let s = ota_load(here)
+    let changed = false
+    // The version from the store has everything up to this number in it.
+    s.top = std.num.max(s.top, here.base)
+    while s.active.at != 0 {
+        let whole = s.active.number > here.base && ota_whole_place(here, s.active)
+        if whole && s.has_chances() { break }
+        // Files that broke here say nothing against the number: it may come again.
+        if whole { s.bad = std.num.max(s.bad, s.active.number) }
+        s.fall()
+        changed = true
+    }
+    if s.active.at == 0 {
+        if changed { let _ = s.save(here.spot) }
+        return s.active
+    }
+    s.starts += 1
+    if s.save(here.spot) || s.known { return s.active }
+    // Nobody could count the starts of a new one, so it could fail for ever. Better the last good one.
+    if s.good.number > here.base && ota_whole_place(here, s.good) { s.good } else { OtaPlace {} }
+}
+
+/// The update has lived for a while.
+pub fn ota_well(here: OtaMine, number: u32) needs { OtaDisk } {
+    let s = ota_load(here)
+    // By now another one may be waiting for the next start.
+    if s.active.at == 0 || s.active.number != number || s.known && s.starts == 0 { return }
+    s.known = true
+    s.starts = 0
+    let _ = s.save(here.spot)
+}
+
+/// It broke. That is counted for good: one that always breaks after a while would otherwise never be given up.
+pub fn ota_broke(here: OtaMine, number: u32) needs { OtaDisk } {
+    let s = ota_load(here)
+    if s.active.at == 0 || s.active.number != number { return }
+    s.breaks += 1
+    let _ = s.save(here.spot)
+}
+
+/// What to do about a note that came. `why` is "" or a word.
+@derive(Eq)
+pub enum OtaWish {
+    Nothing { why: str }
+    /// It lies here already and waits for the next start.
+    Ready { note: OtaNote }
+    Load { note: OtaNote }
+    /// Back to the version from the store, nothing is to be loaded.
+    Back { note: OtaNote }
+    Wrong { why: str }
+}
+
+/// `running` is the number of the update that runs now.
+pub fn ota_judge(here: OtaMine, text: str, running: u32) -> OtaWish needs { OtaDisk } {
+    let note = match ota_open(here, text) {
+        .Ok(n) => n.clone()
+        .Err(why) => { return .Wrong { why: why.clone() } }
+    }
+    if note.fits != here.fits { return .Nothing { why: "other" } }
+    if note.size > OTA_MOST { return .Wrong { why: "large" } }
+    let s = ota_load(here)
+    if note.number <= s.bad { return .Nothing { why: "bad" } }
+    // The same number again is no news, and any lower one is old, also when it was signed properly.
+    if note.number == running { return .Nothing { why: "" } }
+    if note.number <= here.base || note.number < s.top || note.number < running { return .Nothing { why: "old" } }
+    if s.active.at != 0 && s.active.number == note.number && s.has_chances() { return .Ready { note } }
+    if note.file != "" { return .Load { note } }
+    if s.top == note.number && s.active.at == 0 {
+        // The next start is the store's version. Only one that still runs has an end to wait for.
+        return if running == 0 { .Nothing { why: "" } } else { .Ready { note } }
+    }
+    .Back { note }
+}
+
+/// Puts an update that was loaded, or the way back to the store's version, in place for the next start. `text` is its note, which `ota_judge`
+/// has seen, and `OTA_PART` the module, which `ota_part_ok` has. "" when it worked. Whenever this stops, by a crash or a full disk, the state
+/// names only places that are whole.
+pub fn ota_take(here: OtaMine, note: OtaNote, text: str) -> str needs { OtaDisk } {
+    let s = ota_load(here)
+    if note.file == "" {
+        let back = OtaStore { fits: here.fits.clone(), top: note.number, bad: s.bad }
+        if !back.save(here.spot) { return "disk" }
+        ota_empty(here.spot)
+        return ""
+    }
+    // What stays: the one that has begun well. The other place is for the new one, and first of all nothing may name it any more.
+    if s.active.at != 0 && !s.known { s.fall() }
+    s.good = OtaPlace {}
+    if !s.save(here.spot) { return "disk" }
+    let at: u32 = if s.active.at == 1 { 2 } else { 1 }
+    if !OtaDisk.rename(here.spot, OTA_PART, ota_module(at)) || !OtaDisk.put(here.spot, ota_note(at), text) { return "disk" }
+    let next = OtaStore { fits: here.fits.clone(), active: OtaPlace { at, number: note.number }, good: s.active, top: note.number, bad: s.bad }
+    if next.save(here.spot) { "" } else { "disk" }
+}
+
+/// Whether the download is what the note says: "" or a word. This may run on any thread, it reads only the download.
+pub fn ota_part_ok(o: OtaSpot, size: u64, sum: str) -> str needs { OtaDisk } {
+    let (n, s) = OtaDisk.sum(o, OTA_PART)
+    if n != size { "size" } else if s != sum { "sum" } else { "" }
+}
+
+// ---------------------------------------------------------------- asking
+
+/// One question of the app, from the note to the answer. The phones do what it says and tell what came of it.
+pub struct OtaAsk {
+    token: u32 = 0
+    now: bool = false
+    /// The number of this question, for its time limit, and of the present request.
+    pub turn: u32 = 0
+    pub load: u32 = 0
+    busy: bool = false
+    note: OtaNote = OtaNote {}
+    text: str = ""
+}
+
+@derive(Eq)
+pub enum OtaDo {
+    Rest
+    /// The answer to the call with this token.
+    Say { token: u32, text: str }
+    /// Get this address. `size` 0 is for the note, otherwise it is a module.
+    Get { url: str, size: u64, sum: str }
+    /// Start anew into what `ota_begin` says then.
+    Restart
+}
+
+priv fn OtaAsk.say(mut a: OtaAsk, what: str, number: u32, why: str, note: str) -> OtaDo {
+    let token = a.token
+    a.token = 0
+    if token == 0 { return .Rest }
+    .Say { token, text: "$what\n$number\n$why\n$note" }
+}
+
+/// The app asks. `anew`: this run began with a restart into an update, so there is nothing new to wait for.
+pub fn OtaAsk.look(mut a: OtaAsk, here: OtaMine, token: u32, now: bool, url: str, local: bool, anew: bool) -> OtaDo needs { OtaDisk } {
+    a.token = token
+    a.now = now
+    a.turn += 1
+    if anew { return a.say("nothing", 0, "", "") }
+    // An earlier question whose limit was over is still on its way. Its answer is for this one too.
+    if a.busy { return .Rest }
+    if !ota_address_ok(url, local) { return a.say("failed", 0, "address", "") }
+    OtaDisk.drop(here.spot, OTA_PART)
+    a.busy = true
+    a.load += 1
+    .Get { url: ota_at(url, "update.txt"), size: 0, sum: "" }
+}
+
+/// The limit of the question `turn` is over. What is on its way goes on, for the next start.
+pub fn OtaAsk.late(mut a: OtaAsk, turn: u32) -> OtaDo { if turn == a.turn { a.say("late", 0, "", "") } else { .Rest } }
+
+priv fn OtaAsk.fail(mut a: OtaAsk, here: OtaMine, why: str) -> OtaDo needs { OtaDisk } {
+    a.busy = false
+    OtaDisk.drop(here.spot, OTA_PART)
+    a.say("failed", 0, why, "")
+}
+
+/// Request `load` has ended. `why` is "" when it worked. Then `text` is the note, or the module is in `OTA_PART` and was checked there.
+pub fn OtaAsk.came(mut a: OtaAsk, here: OtaMine, url: str, load: u32, why: str, text: str, running: u32) -> OtaDo needs { OtaDisk } {
+    if !a.busy || load != a.load { return .Rest }
+    if why != "" { return a.fail(here, why) }
+    if a.text != "" {
+        let whole = std.mem.take(mut a.text)
+        return a.take(here, whole, running)
+    }
+    match ota_judge(here, text, running) {
+        .Wrong { why } => a.fail(here, why)
+        .Nothing { why } => {
+            a.busy = false
+            a.say("nothing", 0, why, "")
+        }
+        .Ready { note } => {
+            a.note = note.clone()
+            a.done()
+        }
+        .Back { note } => {
+            a.note = note.clone()
+            a.take(here, text, running)
+        }
+        .Load { note } => {
+            a.note = note.clone()
+            a.text = text.clone()
+            a.load += 1
+            .Get { url: ota_at(url, note.file), size: note.size, sum: note.sum.clone() }
+        }
+    }
+}
+
+priv fn OtaAsk.take(mut a: OtaAsk, here: OtaMine, text: str, running: u32) -> OtaDo needs { OtaDisk } {
+    let why = ota_take(here, a.note, text)
+    if why != "" { return a.fail(here, why) }
+    // The store's version runs already, and now the old numbers are known to be old.
+    if a.note.file == "" && running == 0 {
+        a.busy = false
+        return a.say("nothing", 0, "", "")
+    }
+    a.done()
+}
+
+/// It lies here. Whoever was told "late" has gone on, and must not be thrown out of what they do.
+priv fn OtaAsk.done(mut a: OtaAsk) -> OtaDo {
+    a.busy = false
+    if a.now && a.token != 0 {
+        a.token = 0
+        return .Restart
+    }
+    a.say("ready", a.note.number, "", a.note.note)
+}
+
+/// What a host keeps of this part. `hold` is the request that is on its way, `most` how many bytes it may bring, `ticks` its age.
+pub struct OtaShip { pub ask: OtaAsk = OtaAsk {}, pub hold: u64 = 0, pub most: u64 = 0, pub ticks: u32 = 0 }
+
+/// Seconds without a sign from the server, after which a request is given up.
+pub const OTA_SILENCE: f64 = 20.0
+
+/// What a request came to when it brought nothing: "!" and a word. "" when it brought something.
+pub fn ota_status(status: u64, why: str) -> str { if status == 0 { "!$why" } else if status != 200 { "!$status" } else { "" } }
+
+/// From the thread of a request: why it failed, and otherwise its text.
+pub fn ota_split(said: str) -> (str, str) {
+    if said.starts_with("=") { return ("", said[1..said.len()].clone()) }
+    (if said.len() > 1 { said[1..said.len()].clone() } else { "broken" }, "")
+}
+
+/// Whether the next start runs something else than this one.
+pub fn ota_waits(here: OtaMine, running: u32) -> bool needs { OtaDisk } {
+    let s = ota_load(here)
+    s.active.number != running && s.has_chances()
+}
+
+// ---------------------------------------------------------------- for apps
+
+pub struct Updates {
+    /// Use an update as soon as it is here: the app starts anew into it. Otherwise it waits for the next start, or for `Cmds.use_update`.
+    pub now: bool = false
+    /// So many seconds the app waits for an answer at most. What is on its way then goes on, for the next start.
+    pub wait: f32 = 3.0
+}
+
+@derive(Copy, Eq, Show)
+pub enum UpdateWhat {
+    /// There is nothing newer. `why` may say more: "other" is one for another version from the store, "old" and "bad" were here before.
+    Nothing
+    /// One is here and waits for the next start.
+    Ready
+    /// The time was over.
+    Late
+    /// `why` says what went wrong, such as "offline", "404", "signature" or "disk".
+    Failed
+}
+
+pub struct Update { pub what: UpdateWhat = .Nothing, pub number: u32 = 0, pub note: str = "", pub why: str = "" }
+
+/// Asks for an update, once for as long as it is drawn. The address and the public key are in the app's Info.plist, as `BoneUpdateURL` and
+/// `BoneUpdateKey`: see "Updates without a store" in the README.
+///
+///     v.updates("update", bone.Updates { now: true, wait: 3.0 }) { move u => .Asked(u.what) }
+///
+/// The message always comes, but for a restart into an update. `bone.Env.update` is the number of the one that runs.
+pub fn View.updates<Msg>(mut v: View<Msg>, key: str, u: Updates, send: |move Update| -> Msg) {
+    v.call(key, "ota", "look", "[${u.now},${u.wait}]") { move r => send(ota_said(r.body)) }
+}
+
+/// Starts the app anew into an update that is `Ready`. Without one nothing happens.
+pub fn Cmds.use_update<Msg>(mut c: Cmds<Msg>) { c.call("ota", "use", "[]") }
+
+pub fn ota_said(text: str) -> Update {
+    let at: u64 = 0
+    let body = "$text\n"
+    let what = ota_line(body, mut at, "") ?? ""
+    let number = ota_whole(ota_line(body, mut at, "") ?? "") ?? 0
+    let why = ota_line(body, mut at, "") ?? ""
+    let note = ota_line(body, mut at, "") ?? ""
+    let w: UpdateWhat = match what {
+        "nothing" => .Nothing
+        "ready" => .Ready
+        "late" => .Late
+        _ => .Failed
+    }
+    Update { what: w, number: number.to_u32(), note, why }
+}
+
+/// In a test: answers `View.updates`.
+pub fn Test.reply_update<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, u: Update) {
+    let what = match u.what {
+        .Nothing => "nothing"
+        .Ready => "ready"
+        .Late => "late"
+        .Failed => "failed"
+    }
+    t.reply("ota", 200, "$what\n${u.number}\n${u.why}\n${u.note}")
+}
+
+/// The seconds of a call that `View.updates` wrote, and whether to start anew at once.
+pub fn ota_call(args: str) -> (bool, f64) {
+    let n = list_numbers(args)
+    if n.len() != 2 { return (false, 3.0) }
+    (n[0] == 1.0, std.num.clamp(n[1], 0.1, 60.0))
+}

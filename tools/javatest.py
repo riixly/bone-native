@@ -113,7 +113,7 @@ def run(*args, wait=60, trust=False):
     if trust:
         env["JAVA_TOOL_OPTIONS"] = f"-Djavax.net.ssl.trustStore={out / 'trust.p12'} -Djavax.net.ssl.trustStorePassword=bone-test"
     try:
-        r = subprocess.run([str(exe), JVM, *args], capture_output=True, timeout=wait, stdin=subprocess.DEVNULL, env=env)
+        r = subprocess.run([str(exe), JVM, *map(str, args)], capture_output=True, timeout=wait, stdin=subprocess.DEVNULL, env=env)
     except subprocess.TimeoutExpired:
         return "it did not end"
     return (r.stdout + r.stderr).decode("utf-8", "replace").strip()
@@ -220,10 +220,89 @@ def lines(secure):
     expect("TLS where there is none", talk(f"wss://127.0.0.1:{port}/", "hello"), "no line: ")
 
 
+def updates():
+    """With real signatures of OpenSSL, on files of this computer."""
+    import contextlib, io, plistlib, tempfile
+    sys.path.insert(0, str(root / "tools"))
+    import bone, ota
+
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+        t = pathlib.Path(t)
+        app, web = t / "app", t / "web"
+        app.mkdir()
+        (app / "package.blood").write_text("")
+        code = [b""]
+
+        def made(app, out, more=None):
+            out.write_bytes(b"\0asm" + code[0])
+            return "f1"
+        ota.make_module = made
+
+        def say(*words, keys="keys"):
+            with contextlib.redirect_stdout(io.StringIO()):
+                ota.main([*map(str, words), str(app), "--keys", str(t / keys)], bone.take_app)
+
+        def info(key=""):
+            (app / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.me.app", "BoneUpdateKey": key}))
+        info()
+        say("keys")
+        say("keys", keys="others")
+        key, other = (ota.public_of(t / k / "private.pem") for k in ("keys", "others"))
+        info(key)
+
+        class Web(ota.Quiet):
+            def __init__(self, *a, **k):
+                super().__init__(*a, directory=str(web), **k)
+
+            def log_message(self, *_):
+                pass
+        url = f"http://127.0.0.1:{serve(handler=Web)}"
+        phone = lambda folder, running=0, at=url, key=key: " | ".join(l for l in run("update", t / folder, at, key, str(running)).splitlines() if l.startswith(("said", "runs")))
+
+        expect("no folder there", phone("p0"), 'said "failed\\u000a0\\u000a404\\u000a" | runs 0 from the store')
+        code[0] = bytes(range(256)) * 2000
+        say("publish", web, "--note", "Größere Knöpfe")
+        expect("an update of 512,004 bytes comes and runs", phone("p1"), 'said "ready\\u000a1\\u000a\\u000aGrößere Knöpfe" | runs 1 from a.wasm')
+        expect("the same bytes are on the disk", "yes" if (t / "p1/a.wasm").read_bytes() == (web / "update-1.wasm").read_bytes() else "no", "yes")
+        expect("the second start", phone("p1", at="-"), "runs 1 from a.wasm")
+        expect("the third one goes back, because none began well", phone("p1", at="-"), "runs 0 from the store")
+        expect("and it does not come again", phone("p1"), 'said "nothing\\u000a0\\u000abad\\u000a" | runs 0 from the store')
+        expect("a phone with another key", phone("p2", key=other), 'said "failed\\u000a0\\u000asignature\\u000a" | runs 0 from the store')
+        good = (web / "update.txt").read_bytes()
+        (web / "update.txt").write_bytes(good.replace(b"number 1", b"number 2"))
+        expect("a number that somebody changed", phone("p2"), 'said "failed\\u000a0\\u000asignature\\u000a" | runs 0 from the store')
+        head, _, sign = good.rpartition(b"sign ")
+        for name, one in (("no signature", b""), ("a signature without a form", base64.b64encode(b"hello")), ("half a signature", base64.b64encode(base64.b64decode(sign)[:40])),
+                          ("one of zeros", base64.b64encode(bytes.fromhex("3006020100020100")))):
+            (web / "update.txt").write_bytes(head + b"sign " + one + b"\n")
+            expect(name, phone("p2"), 'said "failed\\u000a0\\u000asignature\\u000a" | runs 0 from the store')
+        (web / "update.txt").write_bytes(b"x" * 5_000_000)
+        expect("five million bytes in the place of a note", phone("p2"), 'said "failed\\u000a0\\u000alarge\\u000a" | runs 0 from the store')
+        (web / "update.txt").write_bytes(good)
+        module = (web / "update-1.wasm").read_bytes()
+        for name, one, why in (("a module that somebody changed", module[:-1] + b"x", "sum"), ("a shorter one", module[:-1], "size"), ("a longer one", module + b"x" * 100_000, "large")):
+            (web / "update-1.wasm").write_bytes(one)
+            expect(name, phone("p2"), f'said "failed\\u000a0\\u000a{why}\\u000a" | runs 0 from the store')
+        expect("nothing of it stays", " ".join(p.name for p in (t / "p2").iterdir() if p.suffix != ".txt") or "empty", "empty")
+        (web / "update-1.wasm").write_bytes(module)
+        code[0] = b"two"
+        say("publish", web)
+        expect("the next one", phone("p3"), "runs 2 from a.wasm")
+        with open(t / "p3/a.wasm", "ab") as f:
+            f.write(b"x")
+        expect("a file that changed on the disk", phone("p3", at="-"), "runs 0 from the store")
+        expect("may be loaded again", phone("p3"), "runs 2 from a.wasm")
+        say("publish", web, "--store")
+        expect("back to the store's version", phone("p3", running=2), 'said "ready\\u000a3\\u000a\\u000a" | runs 0 from the store')
+        say("publish", web, "--again", "1")
+        expect("and an older one again", phone("p3"), "runs 4 from a.wasm")
+
+
 if __name__ == "__main__":
     build()
     secure = certificate()
     fetches(secure)
     lines(secure)
+    updates()
     print(f"{bad} bad")
     sys.exit(bad > 0)

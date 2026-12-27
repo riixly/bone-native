@@ -5,6 +5,17 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import bone, doctor
 
 
+@contextlib.contextmanager
+def inside(folder):
+    """contextlib.chdir, which Apple's Python does not have."""
+    before = os.getcwd()
+    os.chdir(folder)
+    try:
+        yield
+    finally:
+        os.chdir(before)
+
+
 class Bone(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -20,7 +31,7 @@ class Bone(unittest.TestCase):
     def test_which_app(self):
         mine, other = self.app("mine"), self.app("other")
         (mine / "deep").mkdir()
-        with contextlib.chdir(mine / "deep"):
+        with inside(mine / "deep"):
             words = ["-k", "a tap"]
             self.assertEqual(bone.take_app(words), mine)
             self.assertEqual(words, ["-k", "a tap"])
@@ -29,7 +40,7 @@ class Bone(unittest.TestCase):
             self.assertEqual(words, ["-k"])
             with self.assertRaises(SystemExit):
                 bone.take_app(["../nothing"])
-        with contextlib.chdir(self.at), self.assertRaises(SystemExit):
+        with inside(self.at), self.assertRaises(SystemExit):
             bone.take_app([])
 
     def test_framework_stays_as_it_was(self):

@@ -23,7 +23,10 @@ if [ "$kind" = iphone ]; then
   # Its state has to come back: the number on the third picture goes on from the second one.
   if [ "$name" = reach ]; then
     # Another app comes to the front first, as when a person leaves: that is when the text is kept.
-    xcrun simctl launch booted com.apple.Preferences; sleep 4
+    xcrun simctl launch booted com.apple.Preferences
+    # A busy machine takes a while to get there, so wait for the text itself.
+    kept="$(xcrun simctl get_app_container booted "$id" data)/Library/Preferences/$id.plist"
+    for i in $(seq 30); do plutil -p "$kept" 2>/dev/null | grep -q bone.kept && break; sleep 1; done
     xcrun simctl terminate booted "$id"; sleep 2; xcrun simctl launch booted "$id"
     sleep 2; xcrun simctl io booted screenshot "$out/$name-iphone-3.png"
   fi

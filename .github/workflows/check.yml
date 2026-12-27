@@ -21,6 +21,7 @@ jobs:
         run: |
           python3 tools/pages_test.py
           python3 tools/bone_test.py
+          python3 tools/ota_test.py
           ln -s "$PWD/bin/bone" "$RUNNER_TEMP/bone"
           "$RUNNER_TEMP/bone" doctor
           "$RUNNER_TEMP/bone" new "$RUNNER_TEMP/my-app" --no-run
@@ -58,6 +59,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: bash tools/get-blood.sh
+      - name: The tools with the Python that Apple ships
+        run: |
+          /usr/bin/python3 --version
+          for t in pages bone ota; do /usr/bin/python3 tools/${t}_test.py; done
       - run: |
           bin/bone build ios examples/hello
           for app in alarm tour parts looks reach talk pictures; do bash tools/iphone.sh sim examples/$app; done

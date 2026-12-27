@@ -15,6 +15,7 @@ pub fn net_send(ask: NetAsk, block: u64) -> u64 needs { Kit } {
     let q = Kit.request(Kit.class(c"NSMutableURLRequest"), url)
     Kit.net_silence(q, ask.silence(NET_SILENCE))
     Kit.set_method(q, words(ask.method))
+    if ask.fresh { Kit.net_fresh(q, 1) }
     if ask.has_body { Kit.set_body(q, Obj { raw: Kit.data_of(words(ask.body), NET_UTF8) }) }
     for h in ask.headers { Kit.set_header(q, words(h.1), words(h.0)) }
     let task = Kit.hold(Kit.net_task(Kit.net_session(Kit.class(c"NSURLSession")), q, block))

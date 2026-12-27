@@ -26,6 +26,8 @@ frameworks=(-framework UIKit -framework Foundation -framework QuartzCore -framew
 # Only an app that shows notifications says BoneNotify in its Info.plist.
 if [ "$(plutil -extract BoneNotify raw "$app/Info.plist" 2>/dev/null)" = true ]; then frameworks+=(-framework UserNotifications); fi
 frameworks+=($(python3 tools/features.py iphone "$app/Info.plist"))
+# iOS checks the signatures of updates. tools/names.py has seen whether the app asks for any.
+if grep -q 'HAS_OTA: bool = true' bone/parts.blood; then frameworks+=(-framework Security); fi
 if [ -n "$library" ]; then
   xcrun --sdk $sdk clang -target $triple -isysroot "$(xcrun --sdk $sdk --show-sdk-path)" -dynamiclib build/$kind/libapp.a -o "$library" \
     -Wl,-u,_bone_live_take -install_name "@rpath/$(basename "$library")" "${frameworks[@]}"
@@ -37,6 +39,8 @@ fi
 parts=build/$kind/parts; rm -rf $parts; mkdir -p $parts; extra=()
 # First, because the alarm adds to it.
 cp "$app/Info.plist" "$out/Info.plist"
+# Updates from this computer, for trying them: iOS wants to know of an address without https.
+if [ -n "${BONE_UPDATE_LOCAL:-}" ]; then plutil -replace NSAppTransportSecurity -json '{"NSAllowsLocalNetworking":true}' "$out/Info.plist"; fi
 export KIND=$kind SDK=$sdk TRIPLE=$triple OUT="$PWD/$out" PARTS="$PWD/$parts" APP="$app"
 if [ "$(plutil -extract BoneAlarm raw "$app/Info.plist" 2>/dev/null)" = true ] && ! grep -qs AlarmManager "$app"/ios/*.swift; then bash tools/ios/alarm.sh; fi
 if [ -f "$app/ios/build.sh" ]; then bash "$app/ios/build.sh"; fi

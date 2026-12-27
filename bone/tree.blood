@@ -304,7 +304,8 @@ priv fn Tree.tells_inside(t: Tree, i: u64) -> bool {
     t.attr(i.to_u32(), K_ACCESSIBLE) != NONE || t.attr(i.to_u32(), K_ACCESSIBILITY_ROLE) != NONE
 }
 
-pub fn reconcile(old: Tree, mut new: Tree, mut slots: Slots, mut s: Scratch, mut w: Wire, p: Platform) -> bool {
+/// Finds for each new view the old one that it goes on with, in `s.matched`, and gives it that one's number or a free one.
+pub fn match_views(old: Tree, mut new: Tree, mut slots: Slots, mut s: Scratch) {
     let n = new.nodes.len()
     s.matched.clear()
     s.moved.clear()
@@ -316,7 +317,7 @@ pub fn reconcile(old: Tree, mut new: Tree, mut slots: Slots, mut s: Scratch, mut
         s.dirty.push(false)
     }
     for _ in 0..old.nodes.len() { s.taken.push(false) }
-    if n == 0 { return false }
+    if n == 0 { return }
     if !old.nodes.is_empty() && old.nodes[0].id == new.nodes[0].id {
         s.matched[0] = 0
         s.taken[0] = true
@@ -329,6 +330,12 @@ pub fn reconcile(old: Tree, mut new: Tree, mut slots: Slots, mut s: Scratch, mut
             new.nodes[i].slot = slots.take()
         }
     }
+}
+
+pub fn reconcile(old: Tree, mut new: Tree, mut slots: Slots, mut s: Scratch, mut w: Wire, p: Platform) -> bool {
+    let n = new.nodes.len()
+    match_views(old, mut new, mut slots, mut s)
+    if n == 0 { return false }
     let i = n
     let changed = false
     while i > 0 {

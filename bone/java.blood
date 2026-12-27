@@ -6,6 +6,8 @@ pub extern service Vm {
     @indirect fn word1(f: u64, env: u64, a: u64) -> u64;
     @indirect fn word2(f: u64, env: u64, a: u64, b: u64) -> u64;
     @indirect fn word3(f: u64, env: u64, a: u64, b: u64, c: u64) -> u64;
+    /// The interpreter for updates: see ota_engine.blood.
+    fn ota_door(what: u64, box: u64, @ptr input: [u8], n: u64) -> u64 = "bone_ota_door";
     @indirect fn find(f: u64, env: u64, name: std.ffi.CStr) -> u64;
     @indirect fn member(f: u64, env: u64, class: u64, name: std.ffi.CStr, sig: std.ffi.CStr) -> u64;
     @indirect fn call_word(f: u64, env: u64, o: u64, m: u64, @ptr args: [u64]) -> u64;
@@ -30,6 +32,8 @@ pub extern service Vm {
     @indirect fn join(f: u64, vm: u64, mut env: u64, how: u64) -> i32;
     fn room(count: u64, size: u64) -> u64 = "calloc";
     fn give_back(p: u64) = "free";
+    /// Our own function in `ota_ship_droid.blood`.
+    @c_symbol("bone_ota_errand") fn ota_errand() -> std.ffi.CFn<fn(u64, u64, u64) -> u64>;
 }
 
 /// A method of an Android class. `at` is its place in the memory of found methods: each has its own number.

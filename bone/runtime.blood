@@ -175,6 +175,8 @@ pub fn Runtime.step<S: std.Storable, Msg: std.Clone + std.Storable>(
         } else if HAS_KEEP && kind == EV_KEPT {
             let text = src.str(input)
             r.ask_view(Probe { kind: P_KEPT, text: move text }, draw, on)
+        } else if OTA_INSIDE && kind == EV_LEARN {
+            r.ota_learnt(mut src, input)
         } else {
             break
         }
@@ -833,7 +835,12 @@ priv fn Runtime.render<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Ru
     r.listen_new(r.spare.needs)
     r.name_fonts()
     r.before_commit()
-    let _ = reconcile(r.view.tree, mut r.spare.tree, mut r.slots, mut r.scratch, mut r.out, r.env.platform)
+    // In an update the app itself compares, see ota_wire.blood.
+    if OTA_INSIDE {
+        r.ota_match()
+    } else {
+        let _ = reconcile(r.view.tree, mut r.spare.tree, mut r.slots, mut r.scratch, mut r.out, r.env.platform)
+    }
     r.sync_tasks()
     std.mem.swap(mut r.view, mut r.spare)
     r.view.drop_springs()

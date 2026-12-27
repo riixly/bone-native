@@ -1,0 +1,305 @@
+/// Updates on Android: what `ota_ship.blood` decides is done here. The files are in the app's own folder, and Java checks the signatures.
+/// Loading, writing and summing happen on a thread of the pool, everything else on the main thread.
+namespace bone
+
+/// A request has ended, the limit of a question or of a request is over, and the work of a request.
+pub const AT_OTA_CAME: u32 = 2340
+priv const AT_OTA_LATE: u32 = 2341
+priv const AT_OTA_WHOLE: u32 = 2342
+/// For a thread, so it ends in 90 to 99: see `for_thread`.
+pub const AT_OTA_WORK: u32 = 2390
+
+/// The app's memory: the number of the update that runs, and beside it whether this run began with a restart.
+priv const D_OTA: u64 = 27
+priv const OTA_AGAIN: u64 = 1 << 32
+
+priv const OTA_HOME: Java = Java { at: 2340, on: c"android/content/Context", name: c"getNoBackupFilesDir", sig: c"()Ljava/io/File;" }
+priv const OTA_FILE: Java = Java { at: 2341, on: c"java/io/File", name: c"<init>", sig: c"(Ljava/lang/String;)V" }
+priv const OTA_MKDIRS: Java = Java { at: 2342, on: c"java/io/File", name: c"mkdirs", sig: c"()Z" }
+priv const OTA_MOVE: Java = Java { at: 2343, on: c"java/nio/file/Files", name: c"move", sig: c"(Ljava/nio/file/Path;Ljava/nio/file/Path;[Ljava/nio/file/CopyOption;)Ljava/nio/file/Path;" }
+priv const OTA_DROP: Java = Java { at: 2344, on: c"java/io/File", name: c"delete", sig: c"()Z" }
+priv const OTA_LONG: Java = Java { at: 2345, on: c"java/io/File", name: c"length", sig: c"()J" }
+priv const OTA_TO_PATH: Java = Java { at: 2346, on: c"java/io/File", name: c"toPath", sig: c"()Ljava/nio/file/Path;" }
+priv const OTA_READ: Java = Java { at: 2347, on: c"java/nio/file/Files", name: c"readAllBytes", sig: c"(Ljava/nio/file/Path;)[B" }
+priv const OTA_WRITE: Java = Java { at: 2348, on: c"java/nio/file/Files", name: c"write", sig: c"(Ljava/nio/file/Path;[B[Ljava/nio/file/OpenOption;)Ljava/nio/file/Path;" }
+priv const OTA_DIGEST: Java = Java { at: 2349, on: c"java/security/MessageDigest", name: c"getInstance", sig: c"(Ljava/lang/String;)Ljava/security/MessageDigest;" }
+priv const OTA_DIGEST_DO: Java = Java { at: 2350, on: c"java/security/MessageDigest", name: c"digest", sig: c"([B)[B" }
+priv const OTA_KEYS: Java = Java { at: 2351, on: c"java/security/KeyFactory", name: c"getInstance", sig: c"(Ljava/lang/String;)Ljava/security/KeyFactory;" }
+priv const OTA_KEY_SPEC: Java = Java { at: 2352, on: c"java/security/spec/X509EncodedKeySpec", name: c"<init>", sig: c"([B)V" }
+priv const OTA_KEY_MAKE: Java = Java { at: 2353, on: c"java/security/KeyFactory", name: c"generatePublic", sig: c"(Ljava/security/spec/KeySpec;)Ljava/security/PublicKey;" }
+priv const OTA_SIGN: Java = Java { at: 2354, on: c"java/security/Signature", name: c"getInstance", sig: c"(Ljava/lang/String;)Ljava/security/Signature;" }
+priv const OTA_SIGN_KEY: Java = Java { at: 2355, on: c"java/security/Signature", name: c"initVerify", sig: c"(Ljava/security/PublicKey;)V" }
+priv const OTA_SIGN_TEXT: Java = Java { at: 2356, on: c"java/security/Signature", name: c"update", sig: c"([B)V" }
+priv const OTA_SIGN_OK: Java = Java { at: 2357, on: c"java/security/Signature", name: c"verify", sig: c"([B)Z" }
+
+/// The folder, held, because a thread of the pool wants it too.
+priv const D_OTA_HOME: u64 = 28
+
+/// The folder, as Android names it.
+priv fn Droid.ota_home(d: Droid) -> str needs { Vm, std.Unsafe } {
+    if d.get(D_OTA_HOME) == 0 { d.ota_in("${d.str(d.obj(d.get(D_ACTIVITY), OTA_HOME, [0]))}/bone_updates") }
+    d.str(d.get(D_OTA_HOME))
+}
+
+/// Tells it the folder, before anything else asks. Only `bench/java` does.
+pub fn Droid.ota_in(d: Droid, home: str) needs { Vm, std.Unsafe } { d.set(D_OTA_HOME, d.hold(d.words(home))) }
+
+priv fn Droid.ota_file(d: Droid, home: str, name: str) -> u64 needs { Vm, std.Unsafe } { d.make(OTA_FILE, [d.words("$home/$name")]) }
+
+/// All bytes of a file, 0 when there is none or it is no file of ours.
+priv fn Droid.ota_read(d: Droid, home: str, name: str) -> u64 needs { Vm, std.Unsafe } {
+    let file = d.ota_file(home, name)
+    let long = d.long(file, OTA_LONG, [0])
+    if long <= 0 || long > OTA_MOST.to_i64() { return 0 }
+    d.still(OTA_READ, [d.obj(file, OTA_TO_PATH, [0])])
+}
+
+priv fn Droid.ota_write(d: Droid, home: str, name: str, bytes: u64) -> bool needs { Vm, std.Unsafe } {
+    let _ = d.yes(d.make(OTA_FILE, [d.words(home)]), OTA_MKDIRS, [0])
+    let none: Vec<u64> = []
+    d.still(OTA_WRITE, [d.obj(d.ota_file(home, name), OTA_TO_PATH, [0]), bytes, d.list(c"java/nio/file/OpenOption", none)]) != 0
+}
+
+/// In one step, also over a file that is there: whoever looks finds the old one or the new one.
+priv fn Droid.ota_move(d: Droid, from: str, to: str) -> bool needs { Vm, std.Unsafe } {
+    let how = d.list(c"java/nio/file/CopyOption", [d.constant(c"java/nio/file/StandardCopyOption", c"ATOMIC_MOVE", c"Ljava/nio/file/StandardCopyOption;")])
+    let (a, b) = (d.ota_file(d.ota_home(), from), d.ota_file(d.ota_home(), to))
+    d.still(OTA_MOVE, [d.obj(a, OTA_TO_PATH, [0]), d.obj(b, OTA_TO_PATH, [0]), how]) != 0
+}
+
+/// The key is wanted here in the form of OpenSSL again, with the bytes that say which curve it is.
+pub layer OtaShipDroid: OtaDisk needs { Vm, std.Unsafe } {
+    fn text(o: OtaSpot, name: str) -> str {
+        let d = Droid { env: o.env, at: o.at }
+        d.frame()
+        let bytes = d.read_bytes(d.ota_read(d.ota_home(), name), OTA_NOTE_MOST + 1)
+        d.end_frame()
+        std.bytes.to_str(bytes) catch { std.Malformed { .. } => "" }
+    }
+    fn put(o: OtaSpot, name: str, text: str) -> bool {
+        let d = Droid { env: o.env, at: o.at }
+        d.frame()
+        // First under another name, so that no half of it stays.
+        let ok = d.ota_write(d.ota_home(), "$name.part", d.bytes(text)) && d.ota_move("$name.part", name)
+        d.end_frame()
+        ok
+    }
+    fn sum(o: OtaSpot, name: str) -> (u64, str) {
+        let d = Droid { env: o.env, at: o.at }
+        d.frame()
+        let bytes = d.ota_read(d.ota_home(), name)
+        let n = d.count_bytes(bytes)
+        let sum = d.read_bytes(d.obj(d.still(OTA_DIGEST, [d.words("SHA-256")]), OTA_DIGEST_DO, [bytes]), 32)
+        d.end_frame()
+        if n == 0 || sum.len() != 32 { (0u64, "") } else { (n, std.enc.hex_str(sum)) }
+    }
+    fn rename(o: OtaSpot, from: str, to: str) -> bool {
+        let d = Droid { env: o.env, at: o.at }
+        d.frame()
+        let ok = d.ota_move(from, to)
+        d.end_frame()
+        ok
+    }
+    fn drop(o: OtaSpot, name: str) {
+        let d = Droid { env: o.env, at: o.at }
+        d.frame()
+        let _ = d.yes(d.ota_file(d.ota_home(), name), OTA_DROP, [0])
+        d.end_frame()
+    }
+    fn signed(o: OtaSpot, key: [u8], text: str, sign: [u8]) -> bool {
+        let d = Droid { env: o.env, at: o.at }
+        d.frame()
+        let whole = std.enc.hex_decode_vec(OTA_KEY_HEAD) catch { std.Malformed { .. } => [] }
+        for b in key { whole.push(b) }
+        let point = d.obj(d.still(OTA_KEYS, [d.words("EC")]), OTA_KEY_MAKE, [d.make(OTA_KEY_SPEC, [d.bytes(whole)])])
+        let judge = d.still(OTA_SIGN, [d.words("SHA256withECDSA")])
+        let ok = false
+        if point != 0 && judge != 0 {
+            d.run(judge, OTA_SIGN_KEY, [point])
+            d.run(judge, OTA_SIGN_TEXT, [d.bytes(text)])
+            // A signature of a wrong form is an error in Java, and then the answer is no.
+            ok = d.yes(judge, OTA_SIGN_OK, [d.bytes(sign)])
+        }
+        d.end_frame()
+        ok
+    }
+}
+
+/// The logic of `ota_ship.blood` wants an `OtaDisk`, and one that calls Java can only be provided where a program begins. So each piece of work
+/// goes through a small door: a function of ours that is called like one of Android's. This is what it carries in, and out again.
+priv struct OtaErrand {
+    kind: OtaKind
+    here: OtaMine
+    ask: OtaAsk = OtaAsk {}
+    token: u32 = 0
+    now: bool = false
+    anew: bool = false
+    /// A request, why it failed, and its text. For a download its size and its sum.
+    load: u32 = 0
+    why: str = ""
+    text: str = ""
+    size: u64 = 0
+    /// The update that runs, or that the news are about.
+    number: u32 = 0
+    place: OtaPlace = OtaPlace {}
+    todo: OtaDo = .Rest
+    yes: bool = false
+}
+
+@derive(Copy, Eq)
+priv enum OtaKind { Begin, Well, Broke, Waits, Look, Came, Part }
+
+@c_fn("bone_ota_errand")
+pub fn ota_errand(env: u64, at: u64, box: u64) -> u64 {
+    provide { std.Unsafe } { provide { Vm } { provide { OtaShipDroid } {
+        let e = std.hot.box_take<OtaErrand>(box)
+        match e.kind {
+            .Begin => { e.place = ota_begin(e.here) }
+            .Well => ota_well(e.here, e.number)
+            .Broke => ota_broke(e.here, e.number)
+            .Waits => { e.yes = ota_waits(e.here, e.number) }
+            .Look => { e.todo = e.ask.look(e.here, e.token, e.now, OTA_URL, OTA_LOCAL, e.anew) }
+            .Came => { e.todo = e.ask.came(e.here, OTA_URL, e.load, e.why, e.text, e.number) }
+            .Part => { e.why = ota_part_ok(e.here.spot, e.size, e.text) }
+        }
+        std.hot.box_put<OtaErrand>(box, move e)
+    } } }
+    0
+}
+
+priv fn Droid.ota_send(d: Droid, move e: OtaErrand) -> OtaErrand needs { Vm } {
+    let box = std.hot.box_new<OtaErrand>(move e)
+    // By its address: called by name only, it is missing in a program for the PC, such as bench/java.
+    let _ = Vm.word2(Vm.ota_errand().raw(), d.env, d.at, box)
+    std.hot.box_into_inner<OtaErrand>(box)
+}
+
+priv fn Droid.ota_mine(d: Droid) -> OtaMine { OtaMine { app: OTA_APP, fits: ota_fingerprint(), key: OTA_KEY, base: OTA_BASE, spot: OtaSpot { env: d.env, at: d.at } } }
+
+priv fn Droid.ota_running(d: Droid) -> u32 needs { std.Unsafe } { (d.get(D_OTA) & 0xFFFF_FFFF).to_u32() }
+
+/// What this start runs, already checked, or nothing for the version from the store. Each call counts as a start.
+pub fn Droid.ota_active(d: Droid) -> Option<OtaPick> needs { Vm, std.Unsafe } {
+    if !HAS_OTA { return .None }
+    let p = d.ota_send(OtaErrand { kind: .Begin, here: d.ota_mine() }).place
+    d.set(D_OTA, d.get(D_OTA) & OTA_AGAIN | p.number.to_u64())
+    if p.at == 0 { return .None }
+    .Some(OtaPick { path: "${d.ota_home()}/${ota_module(p.at)}", number: p.number })
+}
+
+pub fn Droid.ota_started_well(d: Droid, number: u32) needs { Vm, std.Unsafe } { if HAS_OTA { let _ = d.ota_send(OtaErrand { kind: .Well, here: d.ota_mine(), number }) } }
+
+pub fn Droid.ota_failed(d: Droid, number: u32) needs { Vm, std.Unsafe } { if HAS_OTA { let _ = d.ota_send(OtaErrand { kind: .Broke, here: d.ota_mine(), number }) } }
+
+// ---------------------------------------------------------------- asking
+
+/// What the thread of a request is told, and what it tells back. The texts are Java's, held.
+@repr(C) @derive(Copy)
+priv struct OtaWork { load: u64, size: u64, sum: u64, url: u64, stop: u64, text: u64 = 0 }
+
+/// `ota` calls of the app.
+pub fn DroidHost.ota_ship_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
+    let d = h.d
+    if method == "use" {
+        let ready = d.ota_send(OtaErrand { kind: .Waits, here: d.ota_mine(), number: d.ota_running() }).yes
+        if ready { let _ = h.ota_do(.Restart) }
+        return if ready { .Yes } else { .No }
+    }
+    if method != "look" || token == 0 { return .No }
+    let (now, wait) = ota_call(args)
+    let anew = d.get(D_OTA) & OTA_AGAIN != 0
+    d.set(D_OTA, d.get(D_OTA) & 0xFFFF_FFFF)
+    let what = h.ota_step(OtaErrand { kind: .Look, here: d.ota_mine(), token, now, anew })
+    d.later(AT_OTA_LATE, h.ota.ask.turn.to_u64(), (wait * 1000.0).to_i64())
+    if h.ota_do(move what) is .Some(say) { reply_later(mut h.replies, say.0, true, say.1) }
+    .Later
+}
+
+/// One step of the question that is on its way.
+priv fn DroidHost.ota_step<S, Msg>(mut h: DroidHost<S, Msg>, move e: OtaErrand) -> OtaDo needs { Vm } {
+    e.ask = std.mem.replace(mut h.ota.ask, OtaAsk {})
+    let done = h.d.ota_send(move e)
+    h.ota.ask = std.mem.replace(mut done.ask, OtaAsk {})
+    std.mem.replace(mut done.todo, .Rest)
+}
+
+/// The answer for the app, if there is one now.
+priv fn DroidHost.ota_do<S, Msg>(mut h: DroidHost<S, Msg>, move what: OtaDo) -> Option<(u32, str)> needs { Vm, std.Unsafe } {
+    let d = h.d
+    match move what {
+        .Rest => .None
+        .Say { token, text } => .Some((token, text))
+        .Restart => {
+            d.set(D_OTA, d.get(D_OTA) | OTA_AGAIN)
+            h.ota_restart()
+            .None
+        }
+        .Get { url, size, sum } => {
+            let load = h.ota.ask.load.to_u64()
+            h.ota.hold = d.net_stopper()
+            let at = Vm.room(6, 8)
+            std.ffi.MutPtr.from_raw<OtaWork>(at).write(OtaWork {
+                load, size, sum: d.hold(d.words(sum)), url: d.hold(d.words(url)), stop: h.ota.hold
+            })
+            d.later(AT_OTA_WHOLE, load, (NET_WHOLE * 1000.0).to_i64())
+            d.net_do(AT_OTA_WORK, at)
+            .None
+        }
+    }
+}
+
+/// On a thread of the pool. The text of the answer begins with "=" when it is a note or an empty one for a module, else with "!" and the reason.
+pub fn Droid.ota_ship_work(d: Droid, kind: u32, at: u64) needs { Vm, std.Unsafe } {
+    if kind != AT_OTA_WORK { return }
+    d.frame()
+    let j = std.ffi.MutPtr.from_raw<OtaWork>(at).read()
+    j.text = d.hold(d.words(d.ota_fetch(d.str(j.url), j.size, d.str(j.sum), j.stop)))
+    std.ffi.MutPtr.from_raw<OtaWork>(at).write(j)
+    d.later(AT_OTA_CAME, at, 0)
+    d.end_frame()
+}
+
+/// A note with `size` 0, or a module, which it writes and checks. For the answer see `ota_ship_work`.
+pub fn Droid.ota_fetch(d: Droid, url: str, size: u64, sum: str, stop: u64) -> str needs { Vm, std.Unsafe } {
+    let most = if size == 0 { OTA_NOTE_MOST } else { size }
+    let a = d.net_fetch(NetAsk { url: url.clone(), timeout: OTA_SILENCE, most, headers: [("Cache-Control", "no-cache")] }, stop)
+    let said = ota_status(a.status, a.why)
+    if said != "" { return said }
+    if size == 0 {
+        let text = std.bytes.to_str(d.read_bytes(a.bytes, most)) catch { std.Malformed { .. } => "" }
+        return "=$text"
+    }
+    if d.count_bytes(a.bytes) != size { return "!size" }
+    if !d.ota_write(d.ota_home(), OTA_PART, a.bytes) { return "!disk" }
+    let why = d.ota_send(OtaErrand { kind: .Part, here: d.ota_mine(), size, text: sum.clone() }).why
+    if why == "" { "=" } else { "!$why" }
+}
+
+/// What `more_event` hears for this part. True when the app must hear of it.
+pub fn DroidHost.ota_ship_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, about: u64) -> bool needs { Vm, std.Unsafe } {
+    let d = h.d
+    let todo: OtaDo = .Rest
+    if what == AT_OTA_LATE {
+        todo = h.ota.ask.late(about.to_u32())
+    } else if what == AT_OTA_WHOLE {
+        // The request ends with an error, and that comes as its answer.
+        if about == h.ota.ask.load.to_u64() && h.ota.hold != 0 { d.net_stop(h.ota.hold) }
+        return false
+    } else if what == AT_OTA_CAME {
+        let j = std.ffi.MutPtr.from_raw<OtaWork>(about).read()
+        Vm.give_back(about)
+        let said = d.str(j.text)
+        if j.stop == h.ota.hold { h.ota.hold = 0 }
+        for held in [j.sum, j.url, j.stop, j.text] { d.let_go(held) }
+        let (why, note) = ota_split(said)
+        todo = h.ota_step(OtaErrand { kind: .Came, here: d.ota_mine(), load: j.load.to_u32(), why, text: note, number: d.ota_running() })
+    } else {
+        return false
+    }
+    // Whoever asked for news this way gets them with the present ones, a restart comes later.
+    if h.ota_do(move todo) is .Some(say) {
+        say_reply(mut w, say.0, true, 200, say.1)
+        return true
+    }
+    false
+}

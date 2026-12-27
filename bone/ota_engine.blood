@@ -1,0 +1,41 @@
+/// The interpreter for updates, as the rest of the framework sees it: one door with a few wishes. Behind it is C, in ota/wasm3.c, and only
+/// that file knows which interpreter it is. It comes into an app only with HAS_OTA.
+namespace bone
+
+pub const DOOR_OPEN: u64 = 1
+pub const DOOR_ASK: u64 = 2
+pub const DOOR_CLOSE: u64 = 3
+pub const DOOR_WHY: u64 = 4
+/// How much work one step may be, for tests.
+pub const DOOR_WORK: u64 = 5
+/// About how many instructions the last step took, for tests.
+pub const DOOR_USED: u64 = 6
+
+pub extern service OtaEngine { fn door(what: u64, box: u64, @ptr input: [u8], n: u64) -> u64 = "bone_ota_door"; }
+
+// What the hosts do in ota_run_phone.blood and ota_run_droid.blood, on a computer: for tests and measuring.
+
+pub fn OtaRun.ask<S>(o: OtaRun<S>, what: u32, input: [u8]) -> Vec<u32> needs { OtaEngine, std.Unsafe } {
+    let b = ota_wish(what, input)
+    ota_answer(OtaEngine.door(DOOR_ASK, o.box, b.view_of(), b.len()))
+}
+
+pub fn Runtime.ota_open<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, mut o: OtaRun<S>, path: str, number: u32) -> bool needs { OtaEngine, std.Unsafe } {
+    let name = ota_run_path(path)
+    let box = OtaEngine.door(DOOR_OPEN, 0, name.view_of(), name.len())
+    if box == 0 { return false }
+    let hello = r.ota_hello(mut o, box, number)
+    ota_greets(ota_answer(OtaEngine.door(DOOR_ASK, box, hello.view_of(), hello.len())))
+}
+
+pub fn Runtime.ota_step<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, mut o: OtaRun<S>, input: [u8], p: Platform) -> bool needs { OtaEngine, std.Unsafe } {
+    let answer = o.ask(OTA_STEP, input)
+    r.ota_take(mut o, answer, p)
+}
+
+pub fn OtaRun.keep_text<S>(o: OtaRun<S>) -> str needs { OtaEngine, std.Unsafe } { ota_kept(o.ask(OTA_KEEP, [])) }
+
+pub fn OtaRun.close<S>(mut o: OtaRun<S>) needs { OtaEngine } {
+    let box = o.gone()
+    if box != 0 { let _ = OtaEngine.door(DOOR_CLOSE, box, [], 0) }
+}

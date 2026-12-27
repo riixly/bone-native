@@ -1,0 +1,119 @@
+/// Updates on the iPhone: which code runs at the start, and what happens when an update is no good. `ota_run_droid.blood` is the same for Android.
+namespace bone
+
+/// Before the first drawing: takes the update that is ready, if there is one. One that cannot even be opened is given up.
+pub fn Host.ota_run_pick<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    for _ in 0..OTA_TRIES {
+        let .Some(pick) = ota_active() else { return }
+        if h.ota_run_open(pick.path, pick.number) { return }
+        h.ota_run_failed(pick.number)
+    }
+}
+
+priv fn Host.ota_run_open<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: Host<S, Msg>, path: str, number: u32) -> bool needs { Kit, std.Unsafe } {
+    let name = ota_run_path(path)
+    let box = Kit.ota_door(DOOR_OPEN, 0, name.view_of(), name.len())
+    if box == 0 { return false }
+    let hello = h.app.ota_hello(mut h.far, box, number)
+    ota_greets(ota_answer(Kit.ota_door(DOOR_ASK, box, hello.view_of(), hello.len())))
+}
+
+priv fn Host.ota_run_wish<S, Msg>(h: Host<S, Msg>, what: u32, input: [u8]) -> Vec<u32> needs { Kit, std.Unsafe } {
+    let wish = ota_wish(what, input)
+    ota_answer(Kit.ota_door(DOOR_ASK, h.far.box, wish.view_of(), wish.len()))
+}
+
+priv fn Host.ota_run_close<S, Msg>(mut h: Host<S, Msg>) needs { Kit } {
+    let box = h.far.gone()
+    if box != 0 { let _ = Kit.ota_door(DOOR_CLOSE, box, [], 0) }
+}
+
+priv fn Host.ota_run_failed<S, Msg>(mut h: Host<S, Msg>, number: u32) needs { Kit, std.Unsafe } {
+    h.ota_run_close()
+    ota_failed(number)
+}
+
+/// The app hears its news, whoever it is, in the place of `Runtime.step`.
+pub fn Host.ota_run_step<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut h: Host<S, Msg>, w: Wire, now: i64, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) needs { Kit, std.Unsafe } {
+    let input = w.stamped(now, zone_word())
+    if !h.far.renew {
+        h.far.note_first(w)
+        if h.far.box == 0 {
+            h.app.step(input.view_of(), draw, on)
+            return
+        }
+        if h.ota_run_ask(input.view_of()) { return }
+    }
+    h.far.renew = false
+    // From the first news again, with what `ota_active` says now, and in the end with the compiled app.
+    for _ in 0..OTA_TRIES + 1 {
+        h.app.ota_clear(mut h.far)
+        h.ota_run_pick()
+        h.env.update = h.far.number
+        let first = h.far.begins(h.env).stamped(now, zone_word())
+        if h.far.box == 0 {
+            h.app.step(first.view_of(), draw, on)
+            return
+        }
+        if h.ota_run_ask(first.view_of()) { return }
+    }
+    h.app.ota_clear(mut h.far)
+    h.env.update = 0
+    h.app.step(h.far.begins(h.env).stamped(now, zone_word()).view_of(), draw, on)
+}
+
+/// One step of the update. False when it was given up.
+priv fn Host.ota_run_ask<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: Host<S, Msg>, input: [u8]) -> bool needs { Kit, std.Unsafe } {
+    let answer = h.ota_run_wish(OTA_STEP, input)
+    if !h.app.ota_take(mut h.far, answer, .Ios) {
+        h.ota_run_failed(h.far.number)
+        return false
+    }
+    if h.far.drawn && !h.far.timed {
+        // After the first drawing its five seconds begin.
+        h.far.timed = true
+        h.far.waits += 1
+        h.later(OTA_WELL, OTA_LIFE)
+    }
+    true
+}
+
+/// The host's own timers for updates. True when the app has to hear of it.
+pub fn Host.ota_run_timer<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut h: Host<S, Msg>, mut w: Wire, token: u32, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) -> bool needs { Kit, std.Unsafe } {
+    if token == OTA_WELL {
+        if h.far.waits > 0 { h.far.waits -= 1 }
+        // The timer of an update that is gone says nothing about the one after it.
+        if h.far.waits == 0 { h.ota_run_lived() }
+        return false
+    }
+    if !h.far.again { return false }
+    h.far.again = false
+    // What the app would keep over the end of its process goes along.
+    let text = if HAS_KEEP { h.ota_run_text(draw, on) } else { "" }
+    h.ota_run_close()
+    h.far.renews(text)
+    w.word(EV_REDRAW)
+    true
+}
+
+/// The update has lived for a while, or the person leaves the app that it has drawn.
+pub fn Host.ota_run_lived<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    if h.far.box == 0 || !h.far.drawn || h.far.well { return }
+    h.far.well = true
+    ota_started_well(h.far.number)
+}
+
+/// The text for `View.keep_state`, from whoever runs.
+pub fn Host.ota_run_text<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut h: Host<S, Msg>, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) -> str needs { Kit, std.Unsafe } { if h.far.box == 0 { h.app.keep_text(draw, on) } else { ota_kept(h.ota_run_wish(OTA_KEEP, [])) } }
+
+/// Starts the app anew into what `ota_active` says then, in the same process. It happens in a moment, after the event that asks for it.
+pub fn Host.ota_restart<S, Msg>(mut h: Host<S, Msg>) needs { Kit } {
+    h.far.again = true
+    h.later(OTA_SWAP, 0.0)
+}

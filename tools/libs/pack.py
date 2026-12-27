@@ -14,14 +14,15 @@ SILENT = ("profileinstaller-", "startup-runtime-")
 
 
 def ask(url):
-    """The shops refuse many questions in a row (429) and sometimes have a bad moment. Then it is worth waiting."""
+    """The shops refuse many questions in a row (429) and sometimes have a bad moment, even with a 404 for a file that is there. Then it is worth
+    waiting."""
     for turn in range(8):
         try:
             with urllib.request.urlopen(url, timeout=120) as answer:
                 return answer.read()
         except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
             code = getattr(error, "code", 0)
-            if turn == 7 or code and code != 429 and code < 500:
+            if turn == 7 or code == 404 and turn == 3 or code and code not in (404, 429) and code < 500:
                 sys.exit(f"{url} did not come: {error}. Try again later; what has come is kept.")
             after = str(getattr(error, "headers", None) and error.headers.get("Retry-After") or "")
             time.sleep(min(int(after) if after.isdigit() else 2 ** (turn + 1), 90))
