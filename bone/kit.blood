@@ -385,6 +385,18 @@ pub extern service Kit {
     @c_symbol("bone_transfer_sent") fn transfer_on_sent() -> std.ffi.CFn<fn(u64, u64, u64, u64, i64, i64, i64) -> ()>;
     @c_symbol("bone_transfer_came") fn transfer_on_came() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
     @c_symbol("bone_transfer_end") fn transfer_on_end() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
+    // Crash reports, see `crash.blood`. `crash_guarded` is in entry/entry.blood.
+    fn crash_open() = "bone_crash_open";
+    fn crash_stop(why: u64) = "bone_crash_stop";
+    fn crash_guarded(page: u64, what: u64, a: u64, b: u64) -> u64 = "bone_guarded";
+    fn crash_why() -> u64 = "blood_last_trap_msg";
+    fn crash_copy(text: u64) -> u64 = "strdup";
+    // What the person allows, see `allow_phone.blood`.
+    fn allow_look(what: u64, ask: u64, near: u64, block: u64) -> u64 = "bone_allow_look";
+    @c_symbol("bone_allow_camera") fn allow_on_camera() -> std.ffi.CFn<fn(u64, u64) -> ()>;
+    @c_symbol("bone_allow_place") fn allow_on_place() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_allow_asked") fn allow_on_asked() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_allow_notes") fn allow_on_notes() -> std.ffi.CFn<fn(u64, u64) -> ()>;
     // Lines that stay open, see `sock_phone.blood`.
     @objc("defaultSessionConfiguration") fn sock_manner(class: Obj) -> Obj;
     @objc("mainQueue") fn sock_queue(class: Obj) -> Obj;

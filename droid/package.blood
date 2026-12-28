@@ -21,6 +21,7 @@ Package {
             "bone_droid_result"
             "bone_droid_resume"
             "bone_droid_sound"
+            "bone_guarded_droid"
             "bone_heard"
             "dlopen"
         ]

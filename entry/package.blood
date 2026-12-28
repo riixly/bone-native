@@ -20,6 +20,7 @@ Package {
             "bone_expire"
             "bone_flip"
             "bone_frame"
+            "bone_guarded"
             "bone_hear"
             "bone_hold"
             "bone_keys"

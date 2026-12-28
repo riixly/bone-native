@@ -86,6 +86,7 @@ pub struct Host<S, Msg> {
     files: Off = Off {}
     db: Off = Off {}
     transfer: TransferPhone = TransferPhone {}
+    may: AllowPhone = AllowPhone {}
     ota: OtaShip = OtaShip {}
 }
 

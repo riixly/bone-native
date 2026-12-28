@@ -33,6 +33,13 @@ pub extern service Vm {
     @indirect fn join(f: u64, vm: u64, mut env: u64, how: u64) -> i32;
     fn room(count: u64, size: u64) -> u64 = "calloc";
     fn give_back(p: u64) = "free";
+    // Crash reports, see `crash_droid.blood`. `crash_guarded` is in droid/droid.blood.
+    fn crash_open(env: u64, at: u64) = "bone_crash_open_droid";
+    fn crash_java(env: u64, at: u64, old: u64, args: u64) = "bone_crash_java";
+    fn crash_stop(why: u64) = "bone_crash_stop";
+    fn crash_guarded(env: u64, at: u64, kind: u64, what: u64, args: u64) -> u64 = "bone_guarded_droid";
+    fn crash_why() -> u64 = "blood_last_trap_msg";
+    fn crash_copy(text: u64) -> u64 = "strdup";
     /// Our own function in `ota_ship_droid.blood`.
     @c_symbol("bone_ota_errand") fn ota_errand() -> std.ffi.CFn<fn(u64, u64, u64) -> u64>;
 }
@@ -205,6 +212,13 @@ pub fn Droid.still_attempt(d: Droid, m: Java, gives: u64, args: [u64], mut fault
     fault = Vm.word1(d.f(15), d.env, 0)
     Vm.none0(d.f(17), d.env)
     0
+}
+
+/// The object in a field, by its name. 0 when there is none.
+pub fn Droid.held(d: Droid, o: u64, class: std.ffi.CStr, name: std.ffi.CStr, sig: std.ffi.CStr) -> u64 needs { Vm, std.Unsafe } {
+    if o == 0 { return 0 }
+    let id = Vm.member(d.f(94), d.env, d.class(class), name, sig)
+    if !d.calm() || id == 0 { 0 } else { Vm.word2(d.f(95), d.env, o, id) }
 }
 
 /// Ends the use of an object before the frame that it was found in ends, in a long loop.

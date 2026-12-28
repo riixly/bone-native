@@ -1,0 +1,94 @@
+/// Crash reports on the iPhone. See `crash.blood`.
+namespace bone
+
+pub extern service CrashPhone {
+    @objc("currentDevice") fn device(class: Obj) -> Obj;
+    @objc("systemName") fn system(o: Obj) -> Obj;
+    @objc("systemVersion") fn version(o: Obj) -> Obj;
+    @objc("name") fn name(error: Obj) -> u64;
+    @objc("callStackSymbols") fn places(error: Obj) -> u64;
+    fn machine(at: u64) -> i32 = "uname";
+    fn thrown(f: u64) = "NSSetUncaughtExceptionHandler";
+    fn thrown_old() -> u64 = "NSGetUncaughtExceptionHandler";
+    @indirect fn tell_old(f: u64, error: u64);
+    fn stack(how: u64, old: u64) -> i32 = "sigaltstack";
+    @c_symbol("bone_crash_phone") fn on_signal() -> std.ffi.CFn<fn(i32, u64, u64) -> ()>;
+    @c_symbol("bone_crash_thrown") fn on_thrown() -> std.ffi.CFn<fn(u64) -> ()>;
+}
+
+/// A signal, on any thread and at any moment.
+@c_fn("bone_crash_phone", signal_safe: true)
+pub fn crash_phone(signal: i32, info: u64, context: u64) needs { CrashKit } {
+    let code: [u64; 2] = [0, 0]
+    if info != 0 { let _ = CrashKit.take(mut code, info, 16) }
+    // In `ucontext_t` the address of what the processor held is at 48. There the way back is at 256 and the place at 272.
+    let held: [u64; 1] = [0]
+    let at: [u64; 3] = [0, 0, 0]
+    if context != 0 { let _ = CrashKit.take(mut held, context + 48, 8) }
+    if held[0] != 0 { let _ = CrashKit.take(mut at, held[0] + 256, 24) }
+    // 0x10001 is SI_USER: another one sent it.
+    crash_hear(signal, 16, at[2], at[0], signal == 6 || code[1] & 0xFFFF_FFFF == 0x10001)
+}
+
+/// An exception that nobody caught. Its reason stays out, for that may hold what the person typed.
+@c_fn("bone_crash_thrown")
+pub fn crash_thrown(error: u64) {
+    provide { std.Unsafe } { provide { Kit, CrashKit, CrashPhone } {
+        let pool = Kit.pool()
+        let text = "exception"
+        if error != 0 {
+            let name = CrashPhone.name(Obj { raw: error })
+            if name != 0 { text = (Kit.utf8(Obj { raw: name }) ?? "exception").clone() }
+            let list = CrashPhone.places(Obj { raw: error })
+            if list != 0 { for i in 0..std.num.min(Kit.count(Obj { raw: list }), 16) { text = "$text\n${Kit.utf8(Kit.item(Obj { raw: list }, i)) ?? ""}" } }
+        }
+        crash_put(3, text)
+        let old: [u64; 1] = [0]
+        let _ = CrashKit.read_at(CRASH_FILE, mut old, 8, CRASH_THROWN_OLD)
+        Kit.end_pool(pool)
+        if old[0] != 0 { CrashPhone.tell_old(old[0], error) }
+    } }
+}
+
+/// When the app starts, on the main thread.
+@c_fn("bone_crash_open")
+pub fn crash_open() {
+    provide { std.Unsafe } { provide { Kit, CrashKit, CrashPhone } {
+        let pool = Kit.pool()
+        let folder = "${Kit.utf8(Kit.pic_home()) ?? ""}/Library/Application Support"
+        let _ = Kit.pic_folder(Kit.pic_files(Kit.class(c"NSFileManager")), words(folder), true, 0, 0)
+        let device = CrashPhone.device(Kit.class(c"UIDevice"))
+        // `struct utsname` on Apple's systems: five texts of 256 bytes, and the last one is the machine.
+        let names = Kit.memory(1280, 1)
+        let machine = ""
+        if CrashPhone.machine(names) == 0 {
+            let n = std.num.min(CrashKit.long(names + 1024), 255)
+            let bytes = Vec.filled<u8>(n, 0u8)
+            if n > 0 { let _ = CrashKit.take_bytes(mut bytes, names + 1024, n) }
+            machine = std.bytes.Bytes.from_vec(move bytes).into_str_lossy()
+        }
+        Kit.give_back(names)
+        let about: Vec<str> = ["${crash_key("CFBundleShortVersionString")} (${crash_key("CFBundleVersion")})", "${Kit.utf8(CrashPhone.system(device)) ?? ""} ${Kit.utf8(CrashPhone.version(device)) ?? ""}", machine]
+        let me = CrashPhone.on_signal().raw()
+        let news = crash_begin("$folder/bone_crash", about, me)
+        // A stack of its own for the main thread, or there is no room to say that the stack was full. It stays for good.
+        let room = Kit.memory(1, 65536)
+        let stack = Kit.memory(3, 8)
+        std.ffi.MutPtr.from_raw<u64>(stack).write(room)
+        std.ffi.MutPtr.from_raw<u64>(stack + 8).write(65536)
+        let _ = CrashPhone.stack(stack, 0)
+        Kit.give_back(stack)
+        // `struct sigaction`: the function, which signals wait meanwhile, and the flags SA_ONSTACK and SA_SIGINFO in the upper half.
+        crash_listen([me, 0x41 << 32, 0, 0], 16, 10)
+        let old: [u64; 1] = [CrashPhone.thrown_old()]
+        let _ = CrashKit.write_at(CRASH_FILE, old, 8, CRASH_THROWN_OLD)
+        CrashPhone.thrown(CrashPhone.on_thrown().raw())
+        if news.len() > 0 { tell_page(news) }
+        Kit.end_pool(pool)
+    } }
+}
+
+priv fn crash_key(name: str) -> str needs { Kit } {
+    let found = Kit.about_app(Kit.bundle(Kit.class(c"NSBundle")), words(name))
+    if found == 0 { "" } else { (Kit.utf8(Obj { raw: found }) ?? "").clone() }
+}

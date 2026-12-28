@@ -35,6 +35,7 @@ def names(folder):
     found = re.findall(r'@objc\("([^"]+)"\)', text)
     found += re.findall(r'^\s*fn .*= "([^"]+)";', text, re.M)
     found += re.findall(r'@c_symbol\("([^"]+)"\)', text)
+    found += re.findall(r'@c_fn\("([^"]+)"', text)
     found += re.findall(r'@export\("([^"]+)"\)', text)
     if "@indirect" in text:
         found.append("@indirect")
@@ -76,7 +77,7 @@ def ota_words(info):
 def parts():
     """Which of the larger parts the app uses: those of which it calls something, or that its Info.plist asks for. The others stay out."""
     keys = {"pick": ["BoneCamera"], "frame": ["BoneVideo", "BoneWeb", "BoneMaps"], "person": ["BoneLocation", "BoneFace", "BoneDomain", "CFBundleURLTypes"],
-            "shop": ["BoneShop", "BonePush"], "sock": [], "files": [], "db": [], "netsend": []}
+            "shop": ["BoneShop", "BonePush"], "sock": [], "files": [], "db": [], "netsend": [], "crash": [], "allow": []}
     info = plistlib.loads((source / "Info.plist").read_bytes()) if (source / "Info.plist").is_file() else {}
     # The app's own code, and that of packages beside it which it names.
     folders, code = [source], ""
