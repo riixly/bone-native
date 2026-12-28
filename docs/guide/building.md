@@ -58,7 +58,7 @@ Apps are built for size. If yours calculates a lot, put `BONE_OPT=3` before the 
 v.on_crash({ move c => .Crashed(c) })
 ```
 
-With this line in `draw`, before `v.on_news`, the app hears at its next start what ended it the last time. `c.words()` is the whole report as a text, and `c.kind` is `.Stop` (your own Blood code), `.Signal` or `.Exception`.
+With this line in `draw`, before `v.on_news`, the app hears at its next start what ended it the last time. `c.report()` is the whole report as a text, and `c.kind` is `.Stop` (your own Blood code), `.Signal` or `.Exception`.
 
 - Nothing is sent by itself. Show it, or ask the person whether your server may have it.
 - What the person typed is not in it, and the reason of an exception is left out for that.

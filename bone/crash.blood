@@ -41,7 +41,7 @@ pub struct Crash {
 }
 
 /// All of it as one text, to show or to send.
-pub fn Crash.words(c: Crash) -> str { "${c.name}\n${c.text}\n${c.app}, ${c.system}, ${c.phone}, ${c.time}" }
+pub fn Crash.report(c: Crash) -> str { "${c.name}\n${c.text}\n${c.app}, ${c.system}, ${c.phone}, ${c.time}" }
 
 /// Hears of the last crash, from `draw`.
 pub fn View.on_crash<Msg>(mut v: View<Msg>, send: |move Crash| -> Msg) {

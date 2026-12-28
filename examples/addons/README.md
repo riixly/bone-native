@@ -21,7 +21,7 @@ v.on_addon("battery.changed") { move r => .Battery(r) }               // news
 v.ask_addon("power", "battery.get", "[]") { move r => .Battery(r) }   // asks once, when it first appears
 ```
 
-`r` is a `bone.AddonReply`: `r.ok`, `r.text`, and `r.why` when it is not. `r.numbers()` and `r.words()` read a list. A name that nobody knows is answered too, with
+`r` is a `bone.AddonReply`: `r.ok`, `r.text`, and `r.why` when it is not. `r.numbers()` and `r.texts()` read a list. A name that nobody knows is answered too, with
 `ok` false. In a test nobody is asked, so you play the answer: `t.addon_answers("battery.get", "[0.8,true]")`, `t.addon_fails(name, why)`, and news with
 `t.addon_says(name, text)`.
 

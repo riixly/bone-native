@@ -26,7 +26,7 @@ pub struct AddonReply {
 }
 
 /// The texts of an answer that is a list, such as `["a","b"]`.
-pub fn AddonReply.words(r: AddonReply) -> Vec<str> { list_words(r.text) }
+pub fn AddonReply.texts(r: AddonReply) -> Vec<str> { list_words(r.text) }
 
 /// The numbers of an answer that is a list, such as `[1,0.5,true]`. A truth counts as one.
 pub fn AddonReply.numbers(r: AddonReply) -> Vec<f64> { list_numbers(r.text) }

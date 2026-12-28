@@ -100,7 +100,7 @@ v.on_addon("brightness.set") { move r => .Addon(move r) }
 v.ask_addon("light", "brightness.get", "[]") { move r => .Addon(move r) }
 ```
 
-`r.ok` says whether it worked, `r.why` why not, and `r.numbers()` or `r.words()` read a list. In your app an add-on can do whatever the app can, so read it before you add it.
+`r.ok` says whether it worked, `r.why` why not, and `r.numbers()` or `r.texts()` read a list. In your app an add-on can do whatever the app can, so read it before you add it.
 
 ## Signing in
 
