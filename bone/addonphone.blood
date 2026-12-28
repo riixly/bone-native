@@ -49,6 +49,12 @@ pub fn addon_tell_phone(name: str, what: u32, object: u64 = 0, text: str = "") -
     page != 0
 }
 
+/// The same after so many seconds. For the main thread.
+pub fn addon_after(name: str, what: u32, seconds: f64, text: str = "") needs { Kit } {
+    let page = page_now()
+    if page != 0 { Kit.net_later(Obj { raw: page }, Kit.sel(c"boneAddon:"), words("\u{1}heard $name $what 0 ${addon_plain(text)}"), seconds) }
+}
+
 /// Calls `Addon.phone_work` of the add-on `name` with this number on another thread, for what takes long. It has no state there; `addon_answer`,
 /// `addon_say` and `addon_tell_phone` work. More than a number goes into a `std.hot.box_new_shared`.
 pub fn addon_thread(name: str, what: u64) needs { Kit } {
@@ -117,6 +123,15 @@ pub fn addon_present(page: Obj) -> bool needs { Kit } {
     }
     Kit.present(Obj { raw: top }, page, true, 0)
     true
+}
+
+/// After an add-on has used the `AVAudioSession`, such as for the microphone: the app's own sound goes on when there is any, and otherwise that of other
+/// apps may. Never call `setActive:NO` yourself, because that would stop what the app plays.
+pub fn addon_speaker_back() needs { Kit } { tell_page("\u{1}speaker back") }
+
+pub fn Host.addon_speaker<S, Msg>(h: Host<S, Msg>) needs { Kit } {
+    if HAS_RECORD && h.record.runs { return }
+    if h.sound.playing || HAS_PLAYER && h.player.wants { let _ = h.take_speaker() } else if !mute() { let _ = Kit.leave_speaker(session(), false, 1, 0) }
 }
 
 /// The app goes out of sight or is back, for `Addon.phone_sight`. At once: the main thread calls itself.

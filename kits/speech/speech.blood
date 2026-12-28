@@ -1,0 +1,304 @@
+/// Reading aloud, and understanding what the person says. What an app writes; the phones are in speech_phone.blood and speech_droid.blood. See README.md.
+///
+///     speech.say(mut cmds, "Good evening", speech.How { speed: 0.9 })      // in `on`
+///     speech.on_said(mut v) { move s => .Said(s) }                         // in `draw`: the word it is at, and the end
+///     speech.listen(mut cmds)                                              // asks the person for permission the first time
+///     speech.on_heard(mut v) { move h => .Heard(h) }
+///
+/// Nothing leaves the phone, unless the app says so with `Listen.may_send`.
+namespace speech
+
+/// How a text is read.
+pub struct How {
+    /// Your name for this text, which comes back with its news.
+    pub name: str = ""
+    /// Such as "en" or "de-AT". "" is the language of the phone.
+    pub language: str = ""
+    /// The `id` of one of `voices`. It has a language of its own.
+    pub voice: str = ""
+    /// 1 is as fast as people speak, 0.5 half and 2 about twice as fast.
+    pub speed: f64 = 1.0
+    /// 1 is the voice as it is, from 0.5 to 2.
+    pub pitch: f64 = 1.0
+    /// From 0 to 1, of what the phone is set to.
+    pub loud: f64 = 1.0
+    /// Waits until all others are read. Otherwise it takes their place at once.
+    pub after: bool = false
+}
+
+pub enum Said {
+    Began { name: str }
+    /// It is at this word: `text[from..to]` of the text that you gave.
+    Word { name: str, from: u64, to: u64 }
+    Ended { name: str }
+    /// By `hush`, or by another text that took its place.
+    Stopped { name: str }
+    Failed { name: str, why: str }
+}
+
+pub struct Voice {
+    pub id: str
+    pub name: str
+    /// Such as "en-GB".
+    pub language: str
+    /// One of the better ones, which the person has loaded in the settings.
+    pub fine: bool = false
+}
+
+pub struct Voices { pub list: Vec<Voice> = [], pub why: str = "" }
+
+/// How to listen.
+pub struct Listen {
+    /// "" is the language of the phone.
+    pub language: str = ""
+    /// Where the phone cannot understand this language by itself, it may ask Apple or Google, who then hear what is said. Say so in your privacy policy.
+    pub may_send: bool = false
+}
+
+@derive(Copy, Eq)
+pub enum Trouble {
+    /// The person does not allow it, or the app's Info.plist lacks a reason.
+    NotAllowed
+    /// This phone cannot understand this language by itself.
+    Missing
+    /// Nobody said anything that it could understand.
+    Nothing
+    Broken
+}
+
+pub enum Heard {
+    /// Now it hears. The time to show that the microphone is on.
+    Begins
+    /// What was said so far. It may still change.
+    Part { text: str }
+    /// All of it. It ends by itself when the person is quiet.
+    Whole { text: str }
+    Failed { what: Trouble, why: str }
+}
+
+pub fn say<Msg>(mut c: bone.Cmds<Msg>, text: str, how: How = How {}) {
+    let o = bone.addon_out()
+    o.str(text)
+    for s in [how.name.clone(), how.language.clone(), how.voice.clone()] { o.str(s) }
+    o.num(std.num.clamp(how.speed, 0.25, 4.0))
+    o.num(std.num.clamp(how.pitch, 0.5, 2.0))
+    o.num(std.num.clamp(how.loud, 0.0, 1.0))
+    o.yes(how.after)
+    c.ask_addon("speech.say", o.done())
+}
+
+/// Is quiet at once, and forgets what still waits.
+pub fn hush<Msg>(mut c: bone.Cmds<Msg>) { c.ask_addon("speech.hush") }
+
+/// Rests at the word it is at, until `go_on`.
+pub fn rest<Msg>(mut c: bone.Cmds<Msg>) { c.ask_addon("speech.rest") }
+
+pub fn go_on<Msg>(mut c: bone.Cmds<Msg>) { c.ask_addon("speech.go_on") }
+
+pub fn on_said<Msg>(mut v: bone.View<Msg>, send: |move Said| -> Msg) { v.on_addon("speech.said") { move r => send(read_said(r.text)) } }
+
+/// The voices that need no internet, of one language ("en", "en-GB") or of all.
+pub fn voices<Msg>(mut c: bone.Cmds<Msg>, language: str = "") { c.ask_addon("speech.voices", "[${bone.quoted(language)}]") }
+
+pub fn on_voices<Msg>(mut v: bone.View<Msg>, send: |move Voices| -> Msg) {
+    v.on_addon("speech.voices") { move r =>
+        let i = bone.addon_in(r.text)
+        let out = Voices { why: r.why.clone() }
+        for _ in 0..i.count() { out.list.push(Voice { id: i.str(), name: i.str(), language: i.str(), fine: i.yes() }) }
+        send(move out)
+    }
+}
+
+/// Listens until the person is quiet. What is being read aloud stops, or it would hear itself.
+pub fn listen<Msg>(mut c: bone.Cmds<Msg>, how: Listen = Listen {}) { c.ask_addon("speech.listen", "[${bone.quoted(how.language)},${how.may_send}]") }
+
+/// That was all: `.Whole` follows with what was said.
+pub fn enough<Msg>(mut c: bone.Cmds<Msg>) { c.ask_addon("speech.enough") }
+
+/// Forgets it. Nothing more is heard.
+pub fn never_mind<Msg>(mut c: bone.Cmds<Msg>) { c.ask_addon("speech.never_mind") }
+
+pub fn on_heard<Msg>(mut v: bone.View<Msg>, send: |move Heard| -> Msg) { v.on_addon("speech.heard") { move r => send(read_heard(r.text)) } }
+
+/// Whether the person lets the app listen, without a question.
+pub fn look<Msg>(mut c: bone.Cmds<Msg>) { c.ask_addon("speech.may") }
+
+pub fn ask<Msg>(mut c: bone.Cmds<Msg>) { c.ask_addon("speech.ask") }
+
+pub fn on_may<Msg>(mut v: bone.View<Msg>, send: |move bone.AddonMay| -> Msg) {
+    for name in ["speech.may", "speech.ask"] {
+        v.on_addon(name) { move r =>
+            let i = bone.addon_in(r.text)
+            send(if r.ok { bone.addon_may(i.str()) } else { .Missing })
+        }
+    }
+}
+
+/// For tests: `t.addon_says("speech.said", speech.said_text(.Ended { name: "" }))`.
+pub fn said_text(s: Said) -> str {
+    let o = bone.addon_out()
+    match s {
+        .Began { name } => {
+            o.whole(0)
+            o.str(name)
+        }
+        .Word { name, from, to } => {
+            o.whole(1)
+            o.str(name)
+            o.whole(from.to_i64())
+            o.whole(to.to_i64())
+        }
+        .Ended { name } => {
+            o.whole(2)
+            o.str(name)
+        }
+        .Stopped { name } => {
+            o.whole(3)
+            o.str(name)
+        }
+        .Failed { name, why } => {
+            o.whole(4)
+            o.str(name)
+            o.str(why)
+        }
+    }
+    o.done()
+}
+
+/// For tests: `t.addon_says("speech.heard", speech.heard_text(.Whole { text: "yes" }))`.
+pub fn heard_text(h: Heard) -> str {
+    let o = bone.addon_out()
+    match h {
+        .Begins => o.whole(0)
+        .Part { text } => {
+            o.whole(1)
+            o.str(text)
+        }
+        .Whole { text } => {
+            o.whole(2)
+            o.str(text)
+        }
+        .Failed { what, why } => {
+            o.whole(3)
+            o.whole(if what == .NotAllowed { 0 } else if what == .Missing { 1 } else if what == .Nothing { 2 } else { 3 })
+            o.str(why)
+        }
+    }
+    o.done()
+}
+
+priv fn read_said(text: str) -> Said {
+    let i = bone.addon_in(text)
+    let kind = i.whole()
+    let name = i.str()
+    if kind == 0 { return .Began { name } }
+    if kind == 1 { return .Word { name, from: std.num.max(i.whole(), 0).to_u64(), to: std.num.max(i.whole(), 0).to_u64() } }
+    if kind == 2 { return .Ended { name } }
+    if kind == 3 { .Stopped { name } } else { .Failed { name, why: i.str() } }
+}
+
+priv fn read_heard(text: str) -> Heard {
+    let i = bone.addon_in(text)
+    let kind = i.whole()
+    if kind == 0 { return .Begins }
+    if kind == 1 { return .Part { text: i.str() } }
+    if kind == 2 { return .Whole { text: i.str() } }
+    let what = i.whole()
+    .Failed { what: if what == 0 { .NotAllowed } else if what == 1 { .Missing } else if what == 2 { .Nothing } else { .Broken }, why: i.str() }
+}
+
+/// A text that is read or waits for it.
+pub struct Line {
+    pub number: u32
+    pub text: str
+    pub how: How
+    /// Apple's object for it.
+    pub object: u64 = 0
+    pub began: bool = false
+    /// The word it is at.
+    pub at: u64 = 0
+}
+
+/// A question that waits for what the person says.
+pub struct Waits { pub id: u32, pub what: str, pub args: str }
+
+/// What the add-on remembers.
+pub struct Addon {
+    lines: Vec<Line> = []
+    last: u32 = 0
+    /// Apple's `AVSpeechSynthesizer`, or Android's `TextToSpeech`.
+    reader: u64 = 0
+    /// Android: 0 there is none, 1 it starts, 2 it can speak, 3 it cannot.
+    ready: u32 = 0
+    resting: bool = false
+    /// Grows with each stop, so that late news of what was stopped are known as such.
+    turn: u32 = 0
+    /// Android: who asked the others to be softer.
+    focus: u64 = 0
+    asks_voices: Vec<Waits> = []
+
+    waits: Vec<Waits> = []
+    asked: bool = false
+    /// Grows with each time it listens. `hears` is whether it does now.
+    run: u32 = 0
+    hears: bool = false
+    ending: bool = false
+    /// Grows with each part, to know when the person is quiet.
+    parts: u32 = 0
+    text: str = ""
+    /// Apple's engine, request, task and recognizer, and how the sound was before. Android's `SpeechRecognizer` is the first of them.
+    engine: u64 = 0
+    request: u64 = 0
+    task: u64 = 0
+    helper: u64 = 0
+    was: str = ""
+    was_with: u64 = 0
+}
+
+priv fn take_line(args: str, number: u32) -> Line {
+    let i = bone.addon_in(args)
+    let text = i.str()
+    Line { number, text, how: How { name: i.str(), language: i.str(), voice: i.str(), speed: i.num(), pitch: i.num(), loud: i.num(), after: i.yes() } }
+}
+
+/// Where in a text a place is that the phone counts in UTF-16, as both do.
+priv fn byte_at(text: str, units: i64) -> u64 {
+    let left = units
+    let i: u64 = 0
+    while i < text.len() && left > 0 {
+        let c = text.byte(i)
+        let long: u64 = if c < 0x80 { 1 } else if c < 0xE0 { 2 } else if c < 0xF0 { 3 } else { 4 }
+        // Signs of four bytes are two units.
+        left -= if long == 4 { 2 } else { 1 }
+        i += long
+    }
+    std.num.min(i, text.len())
+}
+
+/// Whether a voice for `have` speaks the language `want`: "en" fits "en-GB", and "" fits all.
+priv fn speaks(have: str, want: str) -> bool {
+    if want.len() == 0 { return true }
+    let h = have.replace("_", "-").lower()
+    let w = want.replace("_", "-").lower()
+    h == w || h.starts_with("$w-")
+}
+
+priv fn put_voice(mut o: bone.AddonOut, v: Voice) {
+    o.str(v.id)
+    o.str(v.name)
+    o.str(v.language)
+    o.yes(v.fine)
+}
+
+priv fn voices_text(list: Vec<Voice>) -> str {
+    let o = bone.addon_out()
+    o.whole(list.len().to_i64())
+    for v in list { put_voice(mut o, v) }
+    o.done()
+}
+
+priv fn may_text(m: bone.AddonMay) -> str { "[${bone.quoted(m.word())}]" }
+
+priv fn refused(m: bone.AddonMay) -> str {
+    if m == .Missing { "The app's Info.plist lacks NSSpeechRecognitionUsageDescription or NSMicrophoneUsageDescription, or this phone does not understand speech." } else { "The person does not let the app listen." }
+}

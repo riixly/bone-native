@@ -56,8 +56,8 @@ pub fn draw(s: State, mut v: bone.View<Msg>) {
     v.col("page", bone.Style { flex: 1.0, gap: 16.0, padding: 32.0, justify: .Center }) { mut v =>
         v.button("plan", "Plan tea", .Plan, bone.Style { padding: 14.0 })
         v.button("look", "This week", .Look, bone.Style { padding: 14.0 })
-        v.text("line", s.line)
-        for i in 0..s.week.len() { v.text("event$i", "${s.week[i].start.text()}  ${s.week[i].title}") }
+        v.text("line", s.line, bone.Style {})
+        for i in 0..s.week.len() { v.text("event$i", "${s.week[i].start.text()}  ${s.week[i].title}", bone.Style {}) }
     }
 }
 
