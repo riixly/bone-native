@@ -28,6 +28,11 @@ pub fn Host.more_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, meth
     if HAS_PERSON && did == .Unknown { did = h.person_call(token, module, method, args) }
     if HAS_SHOP && did == .Unknown { did = h.shop_call(token, module, method, args) }
     if HAS_PIC && module == "pic" { did = h.pic_call(token, args) }
+    if HAS_LOG && module == "console" {
+        // The text is a format for Apple, in which a % begins something.
+        for text in list_words(args) { Kit.log(words(std.text.join(std.text.split(text, "%"), "%%"))) }
+        did = .Yes
+    }
     if HAS_BLIP && module == "blip" { did = h.blip_call(args) }
     if HAS_OTA && module == "ota" { did = h.ota_ship_call(token, method, args) }
     if HAS_SOCK && module == "sock" { did = h.sock_call(method, args) }

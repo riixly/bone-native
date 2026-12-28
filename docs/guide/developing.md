@@ -10,6 +10,20 @@ Keys, each followed by Enter: `r` begins anew, `b` builds and installs again, `t
 
 None of what follows has run on a phone yet.
 
+## A part that was left out
+
+A finished app has only the parts of Bone Native that your code uses, and the build finds them by reading your code. It does not see everything, for example not what an add-on draws. Then nothing would happen on the screen, and nobody would say why. An app that runs with `bone dev` says so in its log, once for each part:
+
+```
+Bone Native: the app uses v.ripple, but that part was left out of the build, so it does nothing. Write it in the app's own code, or add RIPPLE to the list BoneParts in Info.plist.
+```
+
+```xml
+<key>BoneParts</key><array><string>RIPPLE</string></array>
+```
+
+The log is `adb logcat -s bone` on Android and `xcrun simctl spawn booted log stream --process NAME` for a simulator. `cmds.log` writes there too.
+
 ## A real iPhone
 
 ```sh

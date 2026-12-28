@@ -87,7 +87,7 @@ priv struct MapWish { key: u64, far: f64, address: str }
 
 pub const MAP_ASKS: u32 = 500
 pub const AT_MAP_FIRST: u32 = 530
-priv const AT_MAP_TOUCH: u32 = 530
+priv const AT_MAP_TOUCH: u32 = 530  // the same as AT_MAP_FIRST
 priv const AT_MAP_LAID: u32 = 531
 priv const AT_MAP_FIT: u32 = 532
 priv const AT_MAP_GLIDE: u32 = 533

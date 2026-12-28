@@ -1045,14 +1045,6 @@ priv fn DroidHost.dress_image<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u6
     }
 }
 
-/// Left, top, right and bottom, inside the border.
-pub fn Style.insides(s: Style) -> (f32, f32, f32, f32) {
-    let edge = or(s.border_width, 0.0)
-    let x = or(s.padding_x, or(s.padding, 0.0))
-    let y = or(s.padding_y, or(s.padding, 0.0))
-    (or(s.padding_left, x) + edge, or(s.padding_top, y) + edge, or(s.padding_right, x) + edge, or(s.padding_bottom, y) + edge)
-}
-
 /// Android knows eight directions.
 pub fn direction(angle: f32) -> std.ffi.CStr {
     let eighth = ((angle / 45.0).round().to_i32() % 8 + 8) % 8

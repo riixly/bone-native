@@ -74,6 +74,7 @@ pub fn new_root() -> u64 needs { Kit } { Kit.make(Kit.class(c"BoneRoot")).raw }
 /// Shows it.
 pub fn open_window(scene: u64, root: u64) needs { Kit } {
     Kit.tie(Kit.class(c"BoneApp"), Kit.sel(c"bonePage"), root, 0)
+    if HAS_NO_BACKUP { backup_never() }
     let window = Kit.make(Kit.class(c"UIWindow"))
     Kit.set_scene(window, Obj { raw: scene })
     if START_SCREEN {

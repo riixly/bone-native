@@ -90,16 +90,16 @@ pub const D_KEYS: u64 = 4040
 pub const D_NEWS: u64 = 4041
 pub const D_VM: u64 = 4042
 /// One helper of the screen reader for each kind of view: six roles, and for each no switch, off and on.
-pub const D_ROLES: u64 = 4043
+pub const D_ROLES: u64 = 4043  // 21 words
 /// The threads that fetch things from the internet.
 pub const D_POOL: u64 = 4080
 /// From here on the classes that are kept, each at the number of its method.
 pub const D_HOMES: u64 = 4112
-/// The helpers of a screen reader for what can not be pressed now: 21, as many as there are from `D_ROLES` on. Behind the classes, because
-/// 4090 to 4111 are single words of the parts.
 /// 1 while a screen inside another app is open, see `inside_droid.blood`.
 pub const D_INSIDE: u64 = 4095
-pub const D_ROLES_OFF: u64 = 8112
+/// The helpers of a screen reader for what can not be pressed now: 21, as many as there are from `D_ROLES` on. Behind the classes, because
+/// 4090 to 4111 are single words of the parts.
+pub const D_ROLES_OFF: u64 = 8112  // 21 words
 /// How many words there are in all.
 pub const D_WORDS: u64 = 8136
 /// The place of a method that has none: it is looked up at each call, see `java` in addondroid.blood.

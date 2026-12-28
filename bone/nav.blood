@@ -74,6 +74,7 @@ pub fn View.screen<Msg>(mut v: View<Msg>, key: str, s: Screen, body: |mut View<M
     })
     v.tree.nodes[i.to_u64()].flags |= F_SCREEN
     if sheet && s.open_behind { v.touches(.Inside) }
+    if DEVELOPS && s.system { v.lacks |= LEFT_BARS }
     let own = HAS_BARS && s.system && !android
     let bar = if s.header && !sheet { v.env.top + (if android { 56.0 } else if own { v.own_row() } else { 44.0 }) + (if s.large_title { 52.0 } else { 0.0 }) } else { 0.0 }
     let page = NONE

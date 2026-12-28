@@ -1,0 +1,587 @@
+/// What only an eye can judge, and views that tell something: numbered pages, each held for about two seconds with its number and name in large
+/// letters and a line that says what one should see. Those that can tell whether they work also get an `ok` or a `wrong` of their own.
+namespace app
+
+fn a_page(name: str, about: str, ms: f32 = 2100.0) -> Step { Step { name: "page $name", about: about.clone(), ms, page: true } }
+
+fn page_steps() -> Vec<Step> {
+    [
+        Step { name: "pages.begin", ms: 5000.0 }
+        a_page("text", "Three sizes and weights, slanted, underlined, crossed out, four fonts, capitals")
+        a_page("text looks", "Letters from red to blue, with an outline, and with a glow. One line in three colors")
+        a_page("layout", "Three boxes, the middle one twice as wide. Then left, middle, right. Then six boxes in two lines")
+        a_page("boxes", "Round corners, a border, a shadow, red to blue, a border of dashes, one of dots, a shadow inside")
+        a_page("turned", "A box that leans back, one that fades out below, one mixed with the stripes")
+        a_page("pictures", "The four colors: cut to fill, whole, stretched. A blue triangle. One soft, one grey")
+        a_page("picture server", "The four colors, loaded from the local server", 4000.0)
+        a_page("picture lost", "A grey box with a white line, in the place of a picture that does not come", 4000.0)
+        a_page("gif", "A red dot that goes round")
+        a_page("drawings", "A red circle, a blue square, a green line, and twelve icons")
+        a_page("canvas", "A blue curve over a soft area, a dashed line, a red dot, the word Sales, two turned squares")
+        a_page("shader", "Blue waves that run (red on Android before 13). Below it a plain red box")
+        a_page("blur", "Stripes, and across them a bar behind which they are soft")
+        a_page("list moves", "Rows with numbers. New ones come at the top and push the others down softly", 3000.0)
+        a_page("long list", "Row 4000 and those after it, each with its number", 2600.0)
+        a_page("grid", "Three columns of equal boxes, and below it boxes of different heights")
+        a_page("sections", "Rows below Part 1 or later, whose heading stays at the top", 2600.0)
+        a_page("chat", "The last message is at the bottom: 30")
+        a_page("sideways", "Cards beside each other, and below them page 3 of five", 2600.0)
+        a_page("header shrinks", "Scrolled down a little: the header is small, and its large title has faded", 2600.0)
+        a_page("zoom", "The four colors, twice as large", 2600.0)
+        a_page("next page", "First, then Second comes in from the right, with a way back", 3000.0)
+        a_page("large title", "A large title, a search field below it, a plus and Edit at the right")
+        a_page("phone's bars", "The same with the bars of the phone (glass from iOS 26 on), rows behind them", 2600.0)
+        a_page("tabs", "Two tabs at the bottom, the second one chosen, a red 3 on the first")
+        a_page("phone's tabs", "The same with the tab bar of the phone")
+        a_page("sheet", "A sheet over the lower half, the page behind it dark", 2600.0)
+        a_page("sheet stops", "A sheet that rises from 40 to 80 percent", 3000.0)
+        a_page("sheet fits", "A sheet as high as its two lines, and the page behind it not dark", 2600.0)
+        a_page("drawer", "A page that came in from the left", 2600.0)
+        a_page("side by side", "Two pages beside each other")
+        a_page("short message", "A black message at the bottom with Undo, and a hint at the button", 2600.0)
+        a_page("controls", "A field, a switch that is on, a slider at a third, Day Week Month, a ticked box, two round choices, a list to open")
+        a_page("days and times", "The small choice of a day, the wheel for a time, the wheel for a length")
+        a_page("calendar", "A whole month with the 26th chosen")
+        a_page("forms", "A field with a red line below it, a table with numbers at the right, chips, a card with two rows")
+        a_page("colors", "The choice of a color")
+        a_page("progress", "A bar at 40 percent, one that runs, a ring at 70, one that turns, the phone's wheel")
+        a_page("movement", "The first box goes right and swings. The second goes right and turns. Letters come from above", 3000.0)
+        a_page("numbers roll", "A number whose digits roll from 1,204 to 98,765, and a title that arrives", 2600.0)
+        a_page("flies", "A small red square flies to the next page and becomes large", 3200.0)
+        a_page("kept parts", "Upper and lower number both count, the middle one stays at 1", 2600.0)
+        a_page("from the right", "All of it from the right: the arrow, the number at the left, the words at the right edge")
+        a_page("theme", "The colors of the whole app: red buttons, large corners")
+        a_page("dark", "White letters on black, also the clock above")
+        a_page("no status bar", "No clock at the top of the phone")
+        a_page("languages", "Good day in three languages, the last one from the right")
+        a_page("dates and money", "Dates, numbers and money as this phone writes them")
+        a_page("links", "A web address and a phone number in blue in a text. A long line that was made small to fit")
+        a_page("keyboard", "The keyboard, a blue strip and a bar with Mark just above it, and the letters 2 to 4 marked", 4000.0)
+        a_page("boxes come and go", "A yellow box behind two words comes and goes. The words do not move", 2600.0)
+        a_page("fold", "Two parts: above and below, or beside each other")
+        a_page("film", "A test picture that moves, with a line of words below", 6000.0)
+        a_page("web page", "A page of the web that says hello from the page", 6000.0)
+        a_page("map", "A map with an area, a circle, the triangle as a pin, and pins in one", 7000.0)
+        a_page("camera", "What the camera sees (Android's emulator shows a room)", 4000.0)
+        a_page("add-on's view", "The phone's own control for counting", 2600.0)
+    ]
+}
+
+fn page_begin(mut s: State, name: str, mut c: bone.Cmds<Msg>) {
+    c.after(700.0, .Turn(true))
+    if name == "page keyboard" { c.focus("page/field") }
+}
+
+/// After 0.7 seconds the page changes, when it has something to show for it.
+fn page_go(mut s: State, name: str, mut c: bone.Cmds<Msg>) {
+    if name == "page long list" { c.scroll_to_row("page/rows", 4000) }
+    if name == "page sections" { c.scroll_at_once("page/parts", 520.0) }
+    if name == "page sideways" { c.scroll_across("page/cards", 200.0, true) }
+    if name == "page header shrinks" { c.scroll_to("page/news/words", 260.0) }
+    if name == "page zoom" { c.zoom_to("page/zoom", 2.0) }
+    if name == "page list moves" { c.animate() }
+    if name == "page keyboard" {
+        c.mark("page/field", 1, 4)
+        if s.m == 0 { c.after(500.0, .Turn(true)) }
+    }
+    if name == "page web page" && s.n < 8 {
+        s.n += 1
+        c.web_run("page/site", "sum", "20 + 22")
+        c.after(600.0, .Turn(true))
+    }
+    if name == "page map" { c.map_fit("page/town") }
+}
+
+/// "" when all is well, or what is wrong.
+fn page_judge(s: State, name: str) -> str {
+    let tells = name == "page picture server" || name == "page film" || name == "page web page" || name == "page map"
+    if s.sign.starts_with("skipped ") { return s.sign.clone() }
+    if name == "page picture lost" { return if s.sign == "failed" { "" } else { "nobody said that it does not come" } }
+    if name == "page picture server" && s.can.is_empty() { return "skipped the local server did not answer" }
+    if name == "page add-on's view" { return if s.sign.starts_with("failed ") { "skipped the app was built without the add-on \"counter\": ${s.sign}" } else { "" } }
+    if s.sign.starts_with("failed") { return s.sign.clone() }
+    if tells && s.sign != "ok" { return "nothing came from it. ${s.word}" }
+    if name == "page long list" && s.n < 3990 { return "it stands at row ${s.n} and not at 4000" }
+    if name == "page keyboard" {
+        if !s.on || s.word != "typing" { return "`on_keyboard` was not told that the field has the keyboard" }
+        if s.m == 0 { return "`on_marked` was not told that the letters 2 to 4 are marked" }
+    }
+    ""
+}
+
+fn page_number(mut s: State, n: u64) {
+    if s.now() == "page long list" { s.n = std.num.max(s.n, n) }
+    if s.now() == "touch.pages" { s.ends(n == 1, "it stopped at page $n") }
+}
+
+fn page_typed(mut s: State, text: str) {
+    if s.now() == "page keyboard" && (text == "typing" || text == "left") { s.word = text.clone() }
+    if s.now() == "touch.type" {
+        s.word = text.clone()
+        if text == "hello" { s.pass() }
+    }
+}
+
+fn page_film(mut s: State, move n: bone.VideoNews) {
+    match move n {
+        .At { seconds } => if seconds > 0.2 { s.sign = "ok" }
+        .Ready { seconds } => s.word = "It is ready, $seconds seconds"
+        .Failed { why } => s.sign = "failed $why"
+        _ => {}
+    }
+}
+
+fn page_web(mut s: State, move n: bone.WebNews) {
+    match move n {
+        .Says { text } => s.word = "The page says $text"
+        .Answer { json, .. } => if json == "42" && s.word.len() > 0 { s.sign = "ok" }
+        .Failed { why } => s.sign = "failed $why"
+        _ => {}
+    }
+}
+
+/// The number of this page, counted over all of them, so that a report and a film can be laid beside each other.
+fn page_count(s: State) -> u64 {
+    let n: u64 = 0
+    for i in 0..s.at + 1 { if s.steps[i].page { n += 1 } }
+    n
+}
+
+fn page_draw(s: State, mut v: bone.View<Msg>) {
+    let step = s.steps[s.at].clone()
+    let name = step.name[5..step.name.len()].clone()
+    let dark = name == "dark"
+    if name == "theme" { v.theme(bone.Theme { light: bone.Colors { accent: RED }, dark: bone.Colors { accent: RED }, corner: 22.0 }) }
+    if name == "from the right" { v.rtl(true) }
+    if name == "keyboard" { v.on_open(.Nothing) }
+    if whole_page(s, name, mut v) {
+        page_name(s, step, mut v, true)
+        return
+    }
+    v.col("page", bone.Style { flex: 1.0, background: if dark { bone.BLACK } else { PAPER }, padding: 16.0, padding_top: v.env.top + 100.0, gap: 10.0 }) { mut v =>
+        one_page(s, name, mut v)
+        two_page(s, name, mut v)
+        said_page(s, name, mut v)
+        three_page(s, name, mut v)
+    }
+    page_name(s, step, mut v, false)
+}
+
+/// The number and the name. Pages that fill the screen leave no room, so there it stands in the middle.
+fn page_name(s: State, step: Step, mut v: bone.View<Msg>, whole: bool) {
+    let name = step.name[5..step.name.len()].clone()
+    v.col("name", bone.Style { position: .Absolute, left: 12.0, right: 12.0, top: v.env.top + if whole { 170.0 } else { 4.0 }, z: 50.0, padding: 8.0, radius: 10.0, background: bone.rgb(0xFFF3C4) }) { mut v =>
+        v.text("number", "${page_count(s)}  $name", bone.Style { font_size: 26.0, weight: .Bold, color: INK })
+        v.text("about", step.about, bone.Style { font_size: 12.0, color: INK })
+    }
+}
+
+fn box(mut v: bone.View<Msg>, key: str, color: bone.Color, s: bone.Style) { v.space(key, bone.Style { background: color, ..s }) }
+
+fn say(mut v: bone.View<Msg>, key: str, text: str) { v.text(key, text, bone.Style { font_size: 17.0, color: INK }) }
+
+fn stripes(mut v: bone.View<Msg>) { v.row("stripes", bone.Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, bottom: 0.0 }) { mut v => for i in 0..24u32 { v.space("$i", bone.Style { flex: 1.0, background: if i % 2 == 0 { BLUE } else { bone.WHITE } }) } } }
+
+fn one_page(s: State, name: str, mut v: bone.View<Msg>) {
+    if name == "text" {
+        v.text("a", "Large and bold", bone.Style { font_size: 34.0, weight: .Bold, color: INK })
+        v.text("b", "Middle", bone.Style { font_size: 24.0, weight: .Medium, color: INK })
+        v.text("c", "Small and light", bone.Style { font_size: 14.0, weight: .Light, color: INK })
+        v.text("d", "Slanted", bone.Style { font_size: 20.0, italic: true, color: INK })
+        v.text("e", "Underlined", bone.Style { font_size: 20.0, line: .Under, color: INK })
+        v.text("f", "Crossed out", bone.Style { font_size: 20.0, line: .Through, color: INK })
+        v.text("g", "Mono 0123", bone.Style { font_size: 20.0, font: .Mono, color: INK })
+        v.text("h", "Serif", bone.Style { font_size: 20.0, font: .Serif, color: INK })
+        v.text("i", "Rounded", bone.Style { font_size: 20.0, font: .Rounded, color: INK })
+        v.text("j", "Condensed", bone.Style { font_size: 20.0, font: .Condensed, color: INK })
+        v.text("k", "capitals", bone.Style { font_size: 20.0, caps: .Upper, letter_spacing: 2.0, color: INK })
+        v.lines("l", "Two lines at most: these words are far too many for them, so the end is cut off and three dots stand there in the place of everything that would have come after it.", 2, bone.Style { font_size: 15.0, color: INK })
+    }
+    if name == "text looks" {
+        v.text("a", "Red to blue", bone.Style { font_size: 44.0, weight: .Bold, color: RED, color_to: BLUE, color_angle: 90.0 })
+        v.text("b", "Outline", bone.Style { font_size: 44.0, weight: .Bold, color: bone.WHITE, outline: 2.0, outline_color: INK })
+        v.text("c", "Glow", bone.Style { font_size: 44.0, weight: .Bold, color: INK, glow: 12.0, glow_color: RED })
+        v.rich("d", bone.Style { font_size: 22.0, color: INK }) { mut v =>
+            v.span("1", "black ", bone.Style { color: INK })
+            v.span("2", "red ", bone.Style { color: RED, weight: .Bold })
+            v.span("3", "blue", bone.Style { color: BLUE, line: .Under })
+        }
+    }
+    if name == "layout" {
+        v.row("a", bone.Style { gap: 8.0, height: 60.0 }) { mut v =>
+            box(mut v, "1", RED, bone.Style { flex: 1.0 })
+            box(mut v, "2", GREEN, bone.Style { flex: 2.0 })
+            box(mut v, "3", BLUE, bone.Style { flex: 1.0 })
+        }
+        box(mut v, "b", RED, bone.Style { width: 90.0, height: 40.0, align_self: .Start })
+        box(mut v, "c", GREEN, bone.Style { width: 90.0, height: 40.0, align_self: .Center })
+        box(mut v, "d", BLUE, bone.Style { width: 90.0, height: 40.0, align_self: .End })
+        v.row("e", bone.Style { gap: 8.0, wrap: true }) { mut v => for i in 0..6u32 { box(mut v, "$i", GREY, bone.Style { width: 100.0, height: 40.0 }) } }
+        v.row("f", bone.Style { justify: .Between, align: .Center, height: 60.0, background: GREY }) { mut v => for i in 0..4u32 { box(mut v, "$i", BLUE, bone.Style { width: 30.0, height: 20.0 + i.to_f32() * 10.0 }) } }
+    }
+    if name == "boxes" {
+        v.row("a", bone.Style { gap: 16.0, wrap: true }) { mut v =>
+            box(mut v, "1", RED, bone.Style { width: 90.0, height: 90.0, radius: 24.0 })
+            box(mut v, "2", PAPER, bone.Style { width: 90.0, height: 90.0, radius: 12.0, border_width: 4.0, border_color: BLUE })
+            box(mut v, "3", PAPER, bone.Style { width: 90.0, height: 90.0, radius: 12.0, shadow_y: 6.0, shadow_blur: 16.0, shadow_color: bone.rgb(0x000000).fade(0.4) })
+            box(mut v, "4", RED, bone.Style { width: 90.0, height: 90.0, gradient_to: BLUE, gradient_angle: 90.0 })
+            v.col("5", bone.Style { width: 90.0, height: 90.0, radius: 12.0, border_width: 3.0, border_color: INK }) { mut v => v.dashed(.Dashed) }
+            v.col("6", bone.Style { width: 90.0, height: 90.0, border_width: 4.0, border_color: RED }) { mut v => v.dashed(.Dotted) }
+            v.col("7", bone.Style { width: 90.0, height: 90.0, radius: 20.0, background: GREY }) { mut v => v.shadows([bone.BoxShadow { y: 4.0, blur: 10.0, color: bone.rgb(0x000000).fade(0.6), inside: true }, bone.BoxShadow { y: 6.0, blur: 14.0 }]) }
+            v.col("8", bone.Style { width: 90.0, height: 90.0, radius: 45.0 }) { mut v => v.gradient(.Round(0.5, 0.5, 45.0), [(bone.WHITE, 0.0), (RED, 0.6), (BLUE, 1.0)]) }
+        }
+    }
+    if name == "turned" {
+        v.col("a", bone.Style { height: 120.0, background: RED, radius: 12.0 }) { mut v => v.turned(bone.Turn { x: 45.0, at_y: 1.0 }) }
+        v.col("b", bone.Style { height: 120.0, background: BLUE }) { mut v => v.mask(180.0, [(bone.BLACK, 0.0), (bone.CLEAR, 1.0)]) }
+        v.col("c", bone.Style { height: 120.0 }) { mut v =>
+            stripes(mut v)
+            v.col("mix", bone.Style { height: 80.0, margin: 20.0, background: bone.rgb(0xF0C040) }) { mut v => v.mixed(.Multiply) }
+        }
+        box(mut v, "d", GREEN, bone.Style { width: 80.0, height: 80.0, rotate: 45.0, scale: 0.8, margin: 20.0 })
+    }
+    if name == "pictures" {
+        v.row("a", bone.Style { gap: 8.0 }) { mut v =>
+            v.image("1", "asset:photo.png", .Cover, bone.Style { width: 110.0, height: 110.0 })
+            v.image("2", "asset:photo.png", .Contain, bone.Style { width: 110.0, height: 110.0, background: GREY })
+            v.image("3", "asset:photo.png", .Stretch, bone.Style { width: 110.0, height: 110.0 })
+        }
+        v.picture_icon("4", "asset:mark.png", 60.0, BLUE)
+        v.picture("5", "asset:photo.png", bone.Picture { blur: 8.0 }, bone.Style { height: 110.0 })
+        v.picture("6", "asset:photo.png", bone.Picture { filter: bone.Filter { color: 0.0 } }, bone.Style { height: 110.0 })
+    }
+    if name == "picture server" {
+        v.picture("a", "$SERVER/file/photo.png", bone.Picture { fade: 200.0, waiting: "asset:lost.png" }, bone.Style { height: 170.0 })
+        v.on_picture { ok => .Sign(if ok { "ok" } else { "failed: the picture did not come" }) }
+    }
+    if name == "picture lost" {
+        v.picture("a", "$SERVER/status/404", bone.Picture { failed: "asset:lost.png" }, bone.Style { width: 170.0, height: 170.0 })
+        v.on_picture { ok => .Sign(if ok { "ok" } else { "failed" }) }
+    }
+    if name == "gif" { v.picture("a", "asset:moves.gif", bone.Picture { moving: true, fit: .Contain }, bone.Style { width: 200.0, height: 200.0 }) }
+    if name == "drawings" {
+        v.svg("a", bone.Svg { width: 340.0, height: 120.0, vb_width: 340.0, vb_height: 120.0 }, bone.Style {}) { mut v =>
+            v.circle("1", 60.0, 60.0, 50.0, bone.Shape { fill: .Solid(RED) })
+            v.rect("2", 130.0, 10.0, 100.0, 100.0, 16.0, 16.0, bone.Shape { fill: .Solid(BLUE) })
+            v.line("3", 250.0, 110.0, 330.0, 10.0, bone.Shape { stroke: .Solid(GREEN), stroke_width: 8.0, stroke_cap: .Round })
+        }
+        v.row("b", bone.Style { gap: 14.0, wrap: true }) { mut v =>
+            let list: Vec<str> = [bone.ICON_HOME, bone.ICON_STAR, bone.ICON_HEART, bone.ICON_TRASH, bone.ICON_SETTINGS, bone.ICON_BELL, bone.ICON_CAMERA, bone.ICON_LOCK, bone.ICON_MUSIC, bone.ICON_SEARCH, bone.ICON_CART, bone.ICON_WIFI]
+            for i in 0..list.len() { v.icon("$i", list[i], 44.0, INK) }
+        }
+    }
+    if name == "canvas" {
+        v.sketch("chart", "Sales rise", bone.Style { height: 260.0, background: bone.rgb(0xF4F6FA), radius: 12.0, overflow: .Hidden }) { mut c =>
+            let step = c.width / 4.0
+            let high: Vec<f32> = [180.0, 150.0, 164.0, 100.0, 60.0]
+            let line: Vec<(f32, f32)> = []
+            for i in 0..high.len() { line.push((i.to_f32() * step, high[i])) }
+            let area = bone.soft_trace(line)
+            area.line_to(c.width.to_f64(), 260.0)
+            area.line_to(0.0, 260.0)
+            area.close()
+            c.fill(area, .Down(BLUE.fade(0.5), BLUE.fade(0.0)))
+            c.stroke(bone.soft_trace(line), BLUE, bone.SketchLine { width: 4.0 })
+            c.stroke(bone.trace([(0.0, 130.0), (c.width, 130.0)]), INK, bone.SketchLine { width: 1.0, dash: 6.0, gap: 4.0, cap: .Butt })
+            c.circle(step * 3.0, 100.0, 8.0, .Plain(RED))
+            c.text(c.width / 2.0, 24.0, "Sales", bone.Style { font_size: 20.0, weight: .Bold, text_align: .Center, color: INK })
+            c.image("asset:photo.png", 12.0, 12.0, 60.0, 30.0)
+            c.moved(bone.SketchMove { x: c.width - 60.0, y: 200.0, turn: 45.0, opacity: 0.6 }) { mut c =>
+                c.box(-20.0, -20.0, 40.0, 40.0, 4.0, .Plain(GREEN))
+                c.box(-5.0, -5.0, 40.0, 40.0, 4.0, .Plain(RED))
+            }
+        }
+    }
+    if name == "shader" {
+        v.shade("waves", "", bone.Shader {
+            code: "float w = sin(at.x / 24.0 + time * 3.0) * 0.5 + 0.5; float d = smoothstep(0.0, 4.0, abs(at.y - size.y * (0.3 + 0.4 * w))); return float4(0.1, n[0], 0.9, 1.0) * d + float4(1.0) * (1.0 - d);"
+            numbers: [0.4], runs: true, instead: RED
+        }, bone.Style { height: 160.0, radius: 12.0 })
+        v.shade("wrong", "", bone.Shader { code: "return nothing;", instead: RED }, bone.Style { height: 50.0 })
+    }
+    if name == "blur" {
+        v.col("a", bone.Style { height: 340.0 }) { mut v =>
+            stripes(mut v)
+            v.col("bar", bone.Style { position: .Absolute, left: 0.0, right: 0.0, top: 110.0, height: 110.0, align: .Center, justify: .Center }) { mut v =>
+                v.blur_behind(.Normal, bone.WHITE.fade(0.92))
+                v.text("words", "Soft behind this", bone.Style { font_size: 22.0, weight: .Bold, color: INK })
+            }
+        }
+    }
+    if name == "list moves" {
+        let from: u64 = if s.on { 0 } else { 3 }
+        v.list_by("rows", 40 - from, 52.0, bone.Style { flex: 1.0 }, { i => i + from }) { mut v, i => v.text("t", "Row ${i + from}", bone.Style { font_size: 20.0, padding: 12.0, color: if i + from < 3 { RED } else { INK } }) }
+    }
+    if name == "long list" {
+        v.list("rows", 5000, 56.0, bone.Style { flex: 1.0 }) { mut v, i =>
+            v.row("line", bone.Style { flex: 1.0, gap: 12.0, align: .Center }) { mut v =>
+                box(mut v, "dot", if i % 3 == 0 { RED } else { GREEN }, bone.Style { width: 28.0, height: 28.0, radius: 14.0 })
+                v.text("t", "Row $i", bone.Style { font_size: 18.0, weight: if i % 2 == 0 { .Bold } else { .Regular }, color: INK })
+            }
+        }
+        v.on_rows { first, last => .Number(first) }
+    }
+    if name == "grid" {
+        v.grid("a", 60, bone.Grid { columns: 3, aspect: 1.0, gap: 6.0 }, bone.Style { flex: 1.0 }) { mut v, i => v.col("c", bone.Style { flex: 1.0, background: GREY, align: .Center, justify: .Center }) { mut v => say(mut v, "t", "$i") } }
+        v.mosaic("b", 60, bone.Grid { columns: 2, gap: 6.0 }, bone.Style { flex: 1.0 }, { i, wide => 50.0 + (i % 4).to_f32() * 25.0 }) { mut v, i => v.col("c", bone.Style { flex: 1.0, background: if i % 2 == 0 { BLUE } else { GREEN }, padding: 6.0 }) { mut v => say(mut v, "t", "$i") } }
+    }
+    if name == "sections" {
+        v.sections("parts", [8, 8, 8, 8], 56.0, 36.0, bone.Style { flex: 1.0 }, { mut v, part => v.row("h", bone.Style { flex: 1.0, padding_x: 12.0, align: .Center, background: bone.rgb(0xFFDD88) }) { mut v => v.text("t", "Part ${part + 1}", bone.Style { font_size: 18.0, weight: .Bold, color: INK }) } }, { mut v, part, i => v.text("t", "${part + 1}.${i + 1}", bone.Style { font_size: 18.0, padding: 14.0, color: INK }) })
+    }
+    if name == "chat" {
+        v.chat("talk", 30, 60.0, bone.Style { flex: 1.0, gap: 8.0 }, { i => i }) { mut v, i =>
+            v.col("b", bone.Style { align_self: if i % 2 == 0 { .Start } else { .End }, background: if i % 2 == 0 { GREY } else { bone.rgb(0xCFE3FF) }, radius: 14.0, padding: 12.0, max_width: 240.0 }) { mut v => say(mut v, "t", if i % 3 == 0 { "Message ${i + 1}, a longer one that needs more than one line in its box" } else { "Message ${i + 1}" }) }
+        }
+    }
+    if name == "sideways" {
+        v.row_list("cards", 20, 140.0, bone.Style { height: 130.0, gap: 10.0 }) { mut v, i => v.col("c", bone.Style { flex: 1.0, background: if i % 2 == 0 { BLUE } else { RED }, radius: 12.0, padding: 12.0 }) { mut v => v.text("t", "Card $i", bone.Style { color: bone.WHITE, font_size: 18.0 }) } }
+        v.pages("pages", 5, if s.on { 2 } else { 0 }, bone.Style { flex: 1.0 }, { i => .Number(i) }) { mut v, i => v.col("p", bone.Style { flex: 1.0, background: GREY, align: .Center, justify: .Center }) { mut v => v.text("t", "Page ${i + 1}", bone.Style { font_size: 40.0, color: INK }) } }
+    }
+    if name == "header shrinks" {
+        v.col("news", bone.Style { flex: 1.0 }) { mut v =>
+            v.scroll("words", bone.Style { flex: 1.0, padding_top: 160.0 }) { mut v => for i in 0..40u32 { say(mut v, "$i", "Line $i of the page") } }
+            v.shrink_header("header", "page/news/words", 160.0, 56.0, bone.Style { background: bone.rgb(0xCFE3FF), justify: .End, padding: 12.0 }) { mut v =>
+                v.col("big", bone.Style {}) { mut v =>
+                    v.with_scroll("page/news/words", [bone.ScrollMove { part: .Opacity, from: 0.0, to: 80.0, start: 1.0, end: 0.0 }])
+                    v.text("t", "Large title", bone.Style { font_size: 34.0, weight: .Bold, color: INK })
+                }
+            }
+        }
+    }
+    if name == "zoom" { v.zoom("zoom", bone.ZoomOptions { most: 4.0, aspect: 2.0 }, bone.Style { height: 300.0, background: GREY }) { mut v => v.image("photo", "asset:photo.png", .Contain, bone.Style { flex: 1.0 }) } }
+}
+
+fn two_page(s: State, name: str, mut v: bone.View<Msg>) {
+    if name == "short message" {
+        v.col("button", bone.Style { align_self: .Center, margin_top: 80.0 }) { mut v =>
+            v.push_button("b", "A button", .Main, .Nothing, bone.Style {})
+            v.tip("A hint for it", 200.0, .Below, .Nothing)
+        }
+        v.toast("note", bone.Toast { text: "Deleted", action: "Undo", icon: bone.ICON_CHECK, ms: 9000.0 }, .Nothing, .Nothing)
+    }
+    if name == "controls" {
+        v.field("field", "", bone.Field { placeholder: "Type here", clear_button: true }, bone.Style { height: 44.0, padding: 10.0, radius: 10.0, background: GREY, color: INK }) { move t => .Nothing }
+        v.switch("switch", true, GREEN) { on => .Nothing }
+        v.slider("slider", 0.33, BLUE, bone.Style { height: 40.0 }) { x => .Nothing }
+        v.segments("span", ["Day", "Week", "Month"], 1, bone.SegmentLook {}, bone.Style {}, { n => .Nothing })
+        v.checkbox("agree", "I agree", true, bone.Style {}) { on => .Nothing }
+        v.choices("size", "Size", ["Small", "Large"], .Some(1), bone.Style {}) { n => .Nothing }
+        v.dropdown("land", bone.Dropdown { label: "Country" }, ["Austria", "Malaysia"], .Some(1), bone.Style {}) { n => .Nothing }
+        v.push_button("off", "Switched on", .Soft, .Nothing, bone.Style {})
+    }
+    if name == "days and times" {
+        v.date_picker("day", bone.Day { year: 2026, month: 12, day: 26, minute: 825 }, bone.DateOptions { time: true }, bone.Style {}, { d => .Nothing })
+        v.time_wheel("time", 825, bone.Style { height: 180.0 }) { n => .Nothing }
+        v.length_wheel("long", 90, bone.Style { height: 180.0 }) { n => .Nothing }
+    }
+    if name == "calendar" { v.date_picker("month", bone.Day { year: 2026, month: 12, day: 26 }, bone.DateOptions { look: .Calendar, tint: RED }, bone.Style {}, { d => .Nothing }) }
+    if name == "forms" {
+        v.form_field("mail", "nobody", bone.FormField { label: "E-mail", error: bone.check("nobody", [.Email("This is no address")]), help: "Nobody sees it", show: true }, bone.Style {}) { move t => .Nothing }
+        let rows: Vec<Vec<str>> = [["Green", "3.20"], ["Black", "12.80"]]
+        v.table("prices", [bone.TableColumn { title: "Tea", part: 2.0 }, bone.TableColumn { title: "Price", number: true }], rows, bone.TableLook { stripes: true }, bone.Style {})
+        v.row("chips", bone.Style { gap: 8.0 }) { mut v =>
+            v.chip("a", bone.Chip { label: "Tea", on: true }, .Nothing)
+            v.chip("b", bone.Chip { label: "Coffee" }, .Nothing)
+        }
+        v.card("card", bone.Style {}) { mut v =>
+            v.list_row("one", bone.ListRow { title: "Sound", value: "Rain", icon: bone.ICON_MUSIC, arrow: true }, .Some(.Nothing), bone.Style {})
+            v.divider("line", 0.0)
+            v.list_row("two", bone.ListRow { title: "Delete", icon: bone.ICON_TRASH, danger: true }, .Some(.Nothing), bone.Style {})
+        }
+        v.fold("more", "More", true, .Nothing, bone.Style {}) { mut v => say(mut v, "t", "It was folded away") }
+    }
+    if name == "progress" {
+        v.progress("a", bone.Progress { value: 0.4, label: "Download" }, bone.Style {})
+        v.progress("b", bone.Progress { color: RED }, bone.Style {})
+        v.progress_ring("c", 80.0, bone.Progress { value: 0.7, width: 8.0 })
+        v.progress_ring("d", 80.0, bone.Progress { color: GREEN, width: 8.0 })
+        v.spinner("e", BLUE)
+    }
+    if name == "movement" {
+        let x = v.spring("x", if s.on { 220.0 } else { 0.0 }, bone.BOUNCY)
+        box(mut v, "a", RED, bone.Style { width: 70.0, height: 70.0, radius: 12.0, move_x: x })
+        v.col("b", bone.Style { width: 70.0, height: 70.0, radius: 12.0, background: BLUE, move_x: if s.on { 220.0 } else { 0.0 }, rotate: if s.on { 180.0 } else { 0.0 } }) { mut v => v.glide(bone.BOUNCY) }
+        if s.on { for i in 0..3u32 { v.col("letter$i", bone.Style { height: 44.0, padding: 10.0, background: GREY }) { mut v =>
+            v.comes(bone.Comes { y: -30.0, ms: 600.0 })
+            v.goes(bone.Comes { x: -80.0 })
+            say(mut v, "t", "Letter $i")
+        } } }
+    }
+    if name == "numbers roll" {
+        v.rolling("n", if s.on { 98765 } else { 1204 }, bone.Style { font_size: 48.0, weight: .Bold, color: INK }, ",")
+        v.arriving("t", "It arrives", bone.Style { font_size: 34.0, weight: .Bold, color: BLUE })
+    }
+    if name == "kept parts" {
+        v.every("beat", 300.0, .Beat)
+        v.text("a", "Drawn each time: ${s.n}", bone.Style { font_size: 24.0, color: INK })
+        let n = s.n
+        v.keep_drawn("same", 1u32) { mut v => v.text("t", "Kept: ${std.num.min(n, 0) + 1}", bone.Style { font_size: 24.0, color: RED }) }
+        v.keep_drawn("own", n) { mut v => v.text("t", "Drawn when it changed: $n", bone.Style { font_size: 24.0, color: INK }) }
+    }
+    if name == "from the right" {
+        v.list_row("row", bone.ListRow { title: "\u{5e9}\u{5dc}\u{5d5}\u{5dd}", value: "12", icon: bone.ICON_MUSIC, arrow: true }, .Some(.Nothing), bone.Style {})
+        v.row("a", bone.Style { gap: 8.0 }) { mut v =>
+            box(mut v, "1", RED, bone.Style { width: 90.0, height: 50.0 })
+            box(mut v, "2", BLUE, bone.Style { width: 40.0, height: 50.0 })
+        }
+        v.text("t", "\u{645}\u{631}\u{62d}\u{628}\u{627}", bone.Style { font_size: 30.0, color: INK })
+    }
+    if name == "theme" {
+        let c = v.colors()
+        v.text("t", "A title", bone.Style { color: c.ink, ..v.letters(.Title) })
+        v.push_button("a", "Main", .Main, .Nothing, bone.Style {})
+        v.push_button("b", "Soft", .Soft, .Nothing, bone.Style {})
+        v.push_button("c", "Danger", .Danger, .Nothing, bone.Style {})
+        v.switch("s", true, bone.CLEAR) { on => .Nothing }
+        v.card("card", bone.Style {}) { mut v => v.text("t", "A card with large corners", v.letters(.Body)) }
+    }
+    if name == "dark" { v.text("t", "White on black", bone.Style { font_size: 30.0, color: bone.WHITE }) }
+}
+
+fn said_page(s: State, name: str, mut v: bone.View<Msg>) {
+    if name == "languages" {
+        for tag in ["en", "de", "ar"] {
+            let w = v.words()
+            v.text("$tag", w.say("hello_$tag"), bone.Style { font_size: 30.0, color: INK })
+        }
+        say(mut v, "now", "The app speaks ${v.words().language()}: ${v.words().say("hello")}, ${v.words().count("things", 3)}")
+    }
+    if name == "dates and money" {
+        let at: i64 = 1_798_486_200_000
+        let list: Vec<str> = [v.date_text(at), v.when_text(at, .Full), v.time_text(at), v.ago_text(v.time() - 7_200_000), v.day_text(bone.Day { year: 1990, month: 5, day: 17 }, .DayMonth), v.number_text(1234567.5, 1u32), v.percent_text(0.25), v.money_text(bone.Money { units: 1299, currency: "EUR" })]
+        for i in 0..list.len() { v.text("$i", list[i], bone.Style { font_size: 22.0, color: INK }) }
+    }
+}
+
+fn three_page(s: State, name: str, mut v: bone.View<Msg>) {
+    if name == "links" {
+        v.linked("a", "See www.example.com or call 0171 2345678 by 12 March 2027.", bone.Links { web: true, phone: true, date: true, color: BLUE }, bone.Style { font_size: 20.0, color: INK }) { move found => .Nothing }
+        v.fitting("b", "1,204,000,000 steps in this one line", 0.3, bone.Style { font_size: 44.0, color: INK })
+        v.text("c", "This text can be marked and copied.", bone.Style { font_size: 20.0, selectable: true, color: INK })
+    }
+    if name == "keyboard" {
+        v.field("field", "abcdefgh", bone.Field {}, bone.Style { height: 50.0, padding: 10.0, radius: 10.0, background: GREY, color: INK, font_size: 22.0 }) { move t => .Nothing }
+        v.on_marked { from, to => .Marked(from, to) }
+        v.on_keyboard(.Typed("typing"), .Typed("left"))
+        v.key_bar("tools", bone.Style { height: 44.0, background: GREY }) { mut v => v.button("mark", "Mark", .Nothing, bone.Style { padding: 10.0, color: INK }) }
+        v.col("rises", bone.Style { position: .Absolute, left: 0.0, right: 0.0, bottom: 0.0, height: 90.0, background: BLUE.fade(0.5) }) { mut v => v.with_keyboard([bone.ScrollMove { part: .MoveY, from: 0.0, to: 1000.0, start: 0.0, end: -1000.0 }]) }
+    }
+    if name == "boxes come and go" {
+        v.every("beat", 300.0, .Beat)
+        v.col("outer", bone.Style { padding: 16.0, background: if s.n % 2 == 1 { bone.rgb(0xFFDD88) } else { bone.CLEAR } }) { mut v =>
+            v.row("inner", bone.Style { gap: 8.0, padding_left: 10.0 }) { mut v =>
+                say(mut v, "a", "These words")
+                say(mut v, "b", "stay")
+            }
+        }
+    }
+    if name == "fold" { v.at_fold("two", { mut v => v.text("a", "Above the fold, or left of it", bone.Style { flex: 1.0, padding: 20.0, background: RED, color: bone.WHITE }) }, { mut v => v.text("b", "Below the fold, or right of it", bone.Style { padding: 20.0, height: 160.0, background: GREY, color: INK }) }) }
+    if name == "film" {
+        v.video("film", "asset:film.mp4", bone.VideoLook { bare: true, loops: true, quiet: true }, bone.Style { height: 220.0 }) { move n => .Film(n) }
+        v.video_words(bone.VideoWords { link: "asset:film.vtt" })
+        v.video_small { on => .Nothing }
+    }
+    if name == "web page" { v.web("site", "", bone.WebLook { html: "<html><head><meta name=viewport content='width=device-width'></head><body style='font-size:24px'><p id=p>...</p><script>document.getElementById('p').innerText='hello from the page';setTimeout(function(){bone.say('hello')},600)</script></body></html>" }, bone.Style { height: 240.0 }) { move n => .Web(n) } }
+    if name == "map" {
+        let pins: Vec<bone.MapPin> = [bone.MapPin { id: "shop", lat: 48.8584, lon: 2.2945, title: "Own picture", picture: "asset:mark.png", size: 44.0 }]
+        for i in 0..30u32 { pins.push(bone.MapPin { id: "p$i", lat: 48.87 + (i % 7).to_f64() * 0.002, lon: 2.32 + (i / 7).to_f64() * 0.003, title: "Pin $i" }) }
+        v.map("town", bone.MapLook {
+            lat: 48.862, lon: 2.31, zoom: 11.5, pins, join_pins: true
+            areas: [bone.MapArea { points: [bone.MapSpot { lat: 48.84, lon: 2.28 }, bone.MapSpot { lat: 48.85, lon: 2.33 }, bone.MapSpot { lat: 48.83, lon: 2.34 }] }]
+            circles: [bone.MapCircle { lat: 48.8584, lon: 2.2945, meters: 900.0, fill: RED.fade(0.2), color: RED }]
+        }, bone.Style { height: 420.0 }) { move n => .Map(n) }
+        v.on_map_part { p => .Part(p) }
+    }
+    if name == "camera" { v.camera("camera", bone.CameraOptions {}, bone.Style { height: 420.0, radius: 16.0 }) }
+    if name == "add-on's view" { v.own_view("many", "counter.stepper", "[${if s.on { 7u32 } else { 3u32 }},0,10]", bone.Style { align_self: .Start }) { move n => .Own(n) } }
+    if name == "colors" {
+        let look = bone.ColorLook { ready: [RED, GREEN, BLUE] }
+        v.color_picker("paint", s.paint, look, bone.Style {}) { to => .Nothing }
+    }
+}
+
+fn rows(mut v: bone.View<Msg>, count: u64) { v.list("rows", count, 56.0, bone.Style { flex: 1.0, padding_x: 16.0 }) { mut v, i => v.text("t", "Row $i", bone.Style { font_size: 18.0, padding: 14.0, color: INK }) } }
+
+/// Pages with headers, tabs and sheets, which want the whole screen. Says whether this is one.
+fn whole_page(s: State, name: str, mut v: bone.View<Msg>) -> bool {
+    if name == "next page" {
+        v.stack("nav") { mut v =>
+            v.screen("first", bone.Screen { title: "First", background: PAPER }) { mut v => rows(mut v, 30) }
+            if s.on { v.screen("second", bone.Screen { title: "Second", background: PAPER }) { mut v =>
+                v.on_back(.Nothing)
+                say(mut v, "t", "The second page")
+            } }
+        }
+        return true
+    }
+    if name == "large title" || name == "phone's bars" {
+        let own = name == "phone's bars"
+        v.stack("nav") { mut v =>
+            v.screen("first", bone.Screen { title: if own { "Of the phone" } else { "Large title" }, large_title: true, system: own, background: PAPER }) { mut v =>
+                v.header_search("find", "", bone.Search {}) { move t => .Nothing }
+                v.bar_button("add", .Right, bone.BarButton { icon: bone.ICON_PLUS, symbol: "plus", lines: true, label: "Add" }, .Nothing)
+                v.bar_button("edit", .Right, bone.BarButton { text: "Edit" }, .Nothing)
+                rows(mut v, 60)
+                if own { v.row("float", bone.Style { position: .Absolute, right: 20.0, bottom: v.env.bottom + 16.0, height: 56.0, padding_x: 22.0, radius: 28.0, align: .Center }) { mut v =>
+                    v.glass(bone.GlassLook {})
+                    say(mut v, "t", "Glass")
+                } }
+            }
+        }
+        return true
+    }
+    if name == "tabs" || name == "phone's tabs" {
+        let list: Vec<bone.Tab> = [bone.Tab { label: "Home", symbol: "house", icon: bone.ICON_HOME, lines: true, badge: "3" }, bone.Tab { label: "Search", symbol: "magnifyingglass", icon: bone.ICON_SEARCH, lines: true }]
+        v.tabs("tabs", if s.on { 1 } else { 0 }, list, bone.TabLook { system: name == "phone's tabs", tint: RED }, { n => .Nothing }) { mut v, n =>
+            v.col("in", bone.Style { flex: 1.0, background: PAPER, padding_top: 330.0, padding: 20.0 }) { mut v => v.text("t", if n == 0 { "The first tab" } else { "The second tab" }, bone.Style { font_size: 28.0, color: INK }) }
+        }
+        return true
+    }
+    if name == "sheet" || name == "sheet stops" || name == "sheet fits" {
+        v.stack("nav") { mut v =>
+            v.screen("first", bone.Screen { title: "Below", background: PAPER }) { mut v => rows(mut v, 30) }
+            let look = if name == "sheet" { bone.Screen { title: "Sheet", presentation: .Sheet, half: true, background: PAPER } } else if name == "sheet stops" {
+                bone.Screen { presentation: .Sheet, stops: [0.4, 0.8], stop: if s.on { 1 } else { 0 }, background: PAPER }
+            } else { bone.Screen { presentation: .Sheet, fit: true, open_behind: true, background: bone.rgb(0xCFE3FF) } }
+            v.screen("sheet", look) { mut v =>
+                v.on_back(.Nothing)
+                v.col("in", bone.Style { padding: 20.0, gap: 8.0 }) { mut v =>
+                    say(mut v, "a", "First line")
+                    say(mut v, "b", "Second line")
+                }
+            }
+        }
+        return true
+    }
+    if name == "drawer" {
+        v.col("page", bone.Style { flex: 1.0, background: PAPER }) { mut v => rows(mut v, 30) }
+        v.drawer("menu", s.on, bone.Drawer { background: bone.rgb(0xCFE3FF) }, .Nothing) { mut v => v.col("in", bone.Style { padding: 20.0, padding_top: 330.0 }) { mut v => say(mut v, "t", "The drawer") } }
+        return true
+    }
+    if name == "side by side" {
+        v.side_by_side("two", bone.Split { least: 200.0, first: 150.0 }, true, { mut v => v.screen("a", bone.Screen { title: "A", background: PAPER }) { mut v => rows(mut v, 30) } }, { mut v => v.screen("b", bone.Screen { title: "B", background: GREY }) { mut v =>
+            v.on_back(.Nothing)
+            say(mut v, "t", "Beside it")
+        } })
+        return true
+    }
+    if name == "flies" {
+        v.stack("nav") { mut v =>
+            v.screen("first", bone.Screen { title: "Small", background: PAPER }) { mut v => v.col("a", bone.Style { width: 60.0, height: 60.0, margin: 20.0, margin_top: 300.0, radius: 10.0, background: RED }) { mut v => v.fly("square") } }
+            if s.on { v.screen("second", bone.Screen { title: "Large", background: PAPER }) { mut v =>
+                v.on_back(.Nothing)
+                v.col("a", bone.Style { height: 240.0, background: RED, margin_top: 220.0 }) { mut v => v.fly("square") }
+            } }
+        }
+        return true
+    }
+    if name == "no status bar" {
+        v.stack("nav") { mut v => v.screen("first", bone.Screen { title: "No clock above", background: PAPER }) { mut v =>
+            v.hide_status_bar()
+            v.lock_direction(.Portrait)
+            rows(mut v, 30)
+        } }
+        return true
+    }
+    false
+}

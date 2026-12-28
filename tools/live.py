@@ -432,7 +432,8 @@ class Build:
         self.id, self.name = self.info["CFBundleIdentifier"], self.info["CFBundleExecutable"]
         self.told = self.forms = self.locked = self.done = None
         # For a real iPhone the app gets the interpreter for modules, see tools/names.py.
-        self.env = {**os.environ, "BONE_LIVE_MODULE": "1"} if port == 0 else dict(os.environ)
+        # BONE_DEVELOPS: the app says in its log which parts it misses, see bone/left_out.blood.
+        self.env = {**os.environ, "BONE_DEVELOPS": "1", **({"BONE_LIVE_MODULE": "1"} if port == 0 else {})}
 
     def blood(self, *words, **more):
         return subprocess.run([*(doctor.blood() or ["blood"]), *words], cwd=TREE, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", **more)

@@ -1,0 +1,3 @@
+[
+  { "id": "tea", "name": "Tea", "about": "How long the tea still needs", "sizes": ["small", "medium", "circle", "bar", "line"] }
+]

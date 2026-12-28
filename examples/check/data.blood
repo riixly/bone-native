@@ -1,0 +1,343 @@
+/// What the phone keeps and counts: files, the database, hashes, secrets, work beside the page, languages, dates and money.
+namespace app
+
+fn data_steps() -> Vec<Step> {
+    [
+        Step { name: "app.env" }, Step { name: "app.timers" }, Step { name: "app.storage" }
+        Step { name: "files.write" }, Step { name: "files.add" }, Step { name: "files.read" }, Step { name: "files.bytes" }, Step { name: "files.look" }, Step { name: "files.copy" }
+        Step { name: "files.rename" }, Step { name: "files.list" }, Step { name: "files.temp" }, Step { name: "files.delete" }, Step { name: "files.missing" }, Step { name: "files.not_text" }, Step { name: "files.outside" }
+        Step { name: "files.pick_text" }
+        Step { name: "db.open" }, Step { name: "db.run" }, Step { name: "db.kinds" }, Step { name: "db.all" }, Step { name: "db.all_or_none" }, Step { name: "db.rule" }, Step { name: "db.wrong" }
+        Step { name: "db.large", ms: 15000.0 }, Step { name: "db.again" }, Step { name: "db.delete" }, Step { name: "db.not_open" }
+        Step { name: "hash.known" }, Step { name: "hash.random" }, Step { name: "hash.seal" }
+        Step { name: "secret.keep" }, Step { name: "secret.forget" }
+        Step { name: "work.result", ms: 20000.0 }, Step { name: "work.beside", ms: 20000.0 }, Step { name: "work.fault" }, Step { name: "work.stop" }
+        Step { name: "words.languages" }, Step { name: "words.chosen" }
+        Step { name: "said.dates" }, Step { name: "said.numbers" }, Step { name: "said.names" }
+    ]
+}
+
+/// The app's own work beside the page: `bone.Work` runs it on another thread.
+pub fn work(job: bone.Work) -> str {
+    if job.name == "fault" {
+        // On purpose: a place behind the end of a list.
+        let few: Vec<u32> = [1]
+        return "${few[job.input.len()]}"
+    }
+    if job.name == "long" {
+        let n: u64 = 0
+        while !job.stopped() && n < 4_000_000_000 { n += 1 }
+        return "$n"
+    }
+    let most = std.num.parse_u64(job.input) ?? 0
+    let count: u64 = 0
+    for n in 2..most {
+        let by: u64 = 2
+        while by * by <= n && n % by != 0 { by += 1 }
+        if by * by > n { count += 1 }
+    }
+    "$count"
+}
+
+/// After a refresh while the app is closed: see `last.closed`.
+pub fn away(mut a: bone.Away) { a.save("away", "${a.name} ${a.text}") }
+
+fn data_begin(mut s: State, name: str, mut c: bone.Cmds<Msg>) {
+    if name == "app.storage" {
+        c.save("word", "a \"quoted\" word,\nand \u{fc}ber")
+        c.after(200.0, .Turn(true))
+    } else if name == "files.write" {
+        c.file_write("a/one.txt", "first")
+    } else if name == "files.add" {
+        c.file_add("a/one.txt", ", second \u{1f600}")
+    } else if name == "files.read" {
+        c.file_read("a/one.txt")
+    } else if name == "files.bytes" {
+        c.file_write_bytes("a/b.bin", [0, 1, 254, 255])
+        c.file_add_bytes("a/b.bin", [7])
+        c.file_read_bytes("a/b.bin")
+    } else if name == "files.look" {
+        c.file_look("a/b.bin")
+    } else if name == "files.copy" {
+        c.file_copy("a/one.txt", "a/two.txt")
+        c.file_read("a/two.txt")
+    } else if name == "files.rename" {
+        c.file_rename("a/two.txt", "c/three.txt")
+        c.file_read("c/three.txt")
+    } else if name == "files.list" {
+        c.file_list("a")
+    } else if name == "files.temp" {
+        c.file_write(bone.temp_file("t.txt"), "for now")
+        c.file_read(bone.temp_file("t.txt"))
+    } else if name == "files.delete" {
+        c.file_delete("c/three.txt")
+        c.file_read("c/three.txt")
+    } else if name == "files.missing" {
+        c.file_read("nobody.txt")
+    } else if name == "files.not_text" {
+        c.file_read("a/b.bin")
+    } else if name == "files.outside" {
+        c.file_write("../outside.txt", "no")
+    } else if name == "files.pick_text" {
+        c.keep_text("kept.txt", "kept words")
+    } else if name == "db.open" {
+        c.db_open("check", ["create table note (id integer primary key, name text unique, size real, data blob)", "alter table note add column more text"])
+    } else if name == "db.run" {
+        c.db_run("check", "run", "insert into note (name, size, data) values (?, ?, ?)", [.Text("\u{c4}pfel"), .Real(1.5), .Bytes([0, 255, 3])])
+    } else if name == "db.kinds" {
+        c.db_query("check", "kinds", "select id, name, size, data, more from note where id = ?", [.Whole(1)])
+    } else if name == "db.all" {
+        let list: Vec<bone.DbDo> = []
+        for i in 2i64..52i64 { list.push(bone.DbDo { sql: "insert into note (id, name) values (?, ?)", values: [.Whole(i), .Text("row $i")] }) }
+        c.db_all("check", "all", list)
+    } else if name == "db.all_or_none" {
+        c.db_all("check", "none", [bone.DbDo { sql: "insert into note (id, name) values (900, 'x')" }, bone.DbDo { sql: "insert into note (id, name) values (901, 'x')" }])
+        c.db_query("check", "none", "select count(*) as n from note where id >= 900", [])
+    } else if name == "db.rule" {
+        c.db_run("check", "rule", "insert into note (name) values (?)", [.Text("row 2")])
+    } else if name == "db.wrong" {
+        c.db_run("check", "wrong", "insert into nobody values (1)", [])
+    } else if name == "db.large" {
+        c.db_query("check", "large", "with recursive t(n) as (select 1 union all select n + 1 from t where n < 5000) select n, 'text number ' || n as word from t", [])
+    } else if name == "db.again" {
+        c.db_close("check")
+        c.db_open("check", ["create table note (id integer primary key, name text unique, size real, data blob)", "alter table note add column more text", "create table third (x)"])
+        c.db_query("check", "again", "select count(*) as n from note", [])
+    } else if name == "db.delete" {
+        c.db_delete("check")
+    } else if name == "db.not_open" {
+        c.db_run("nobody", "closed", "select 1", [])
+    } else if name == "hash.known" {
+        s.same("hash.sha256", bone.sha256_hex("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        s.same("hash.hmac", bone.hmac_sha256_hex("key", "The quick brown fox jumps over the lazy dog"), "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8")
+        s.test("hash.same_bytes", bone.same_bytes([1, 2], [1, 2]) && !bone.same_bytes([1, 2], [1, 3]), "it compares wrongly")
+        s.finish()
+    } else if name == "hash.random" || name == "hash.seal" {
+        c.random("one", 32)
+        c.random("two", 32)
+    } else if name == "secret.keep" {
+        c.keep_secret("token", "a secret \u{20ac}")
+        c.after(300.0, .Turn(true))
+    } else if name == "secret.forget" {
+        c.forget_secret("token")
+        c.after(300.0, .Turn(true))
+    } else if name == "work.result" {
+        c.work("primes", "20000")
+    } else if name == "work.beside" {
+        c.work("primes", "1500000")
+    } else if name == "work.fault" {
+        c.work("fault", "far behind the end")
+    } else if name == "work.stop" {
+        c.work("long", "")
+        c.after(300.0, .Turn(true))
+    } else if name == "words.languages" {
+        let w = c.words()
+        s.test("words.count", w.count("things", 1).len() > 0 && w.count("things", 1) != w.count("things", 5), "one and five things are \"${w.count("things", 1)}\" and \"${w.count("things", 5)}\"")
+        s.test("words.list", bone.languages().len() == 3, "there are ${bone.languages().len()} languages and not 3")
+        s.finish()
+    } else if name == "words.chosen" {
+        s.word = c.words().language()
+        c.choose_language("de")
+    } else if name == "said.numbers" {
+        s.word = "${c.read_number("12") ?? 0.0}"
+    }
+}
+
+/// What a step wants from `draw`.
+fn data_asks(s: State, mut v: bone.View<Msg>) {
+    let name = s.now()
+    if name == "app.env" {
+        let e = v.env
+        v.after("env", 200.0, .Seen(["${e.width > 200.0 && e.height > 400.0}", "${e.scale >= 1.0}", "${e.top > 0.0}", "${v.time() > 1_700_000_000_000}", "${e.os}", "${e.font_scale}"]))
+    }
+    if name == "app.timers" { v.every("beat", 100.0, .Beat) }
+    if name == "app.storage" && s.on { v.call("word", "storage", "get", "[\"word\"]") { move r => .Seen([r.body.clone()]) } }
+    if (name == "secret.keep" || name == "secret.forget") && s.on { v.secret("token", "token") { move x => .Secret(move x) } }
+    if name == "work.beside" { v.every("beat", 50.0, .Beat) }
+    if name == "words.chosen" { v.after("words", 700.0, .Seen([v.words().language(), v.words().say("hello"), v.words().say_with("name", [("who", "Ada")])])) }
+    if name == "last.away" { v.call("away", "storage", "get", "[\"away\"]") { move r => .Seen([r.body.clone()]) } }
+    if name == "said.dates" {
+        // 28 December 2026, 19:30 in UTC.
+        let at: i64 = 1_798_486_200_000
+        let list: Vec<str> = [v.date_text(at), v.date_text(at, .Full), v.time_text(at), v.when_text(at), v.day_text(bone.Day { year: 1990, month: 5, day: 17 }, .Long), v.ago_text(v.time() - 7_200_000)]
+        v.after("said", 400.0, .Seen(list))
+    }
+    if name == "said.numbers" {
+        let list: Vec<str> = [v.number_text(1234567.5, 1u32), v.percent_text(0.25), v.money_text(bone.Money { units: 1299, currency: "EUR" }), v.money_text(bone.Money { units: 500, currency: "JPY" }), v.money_typed(bone.Money { units: 1299 })]
+        v.after("said", 400.0, .Seen(list))
+    }
+    if name == "said.names" {
+        let names: Vec<str> = ["Zoe", "\u{c4}nne", "Adam", "Jos\u{e9}"]
+        let order = v.sort_names(names)
+        let found = v.find_names(names, "jose")
+        v.after("said", 400.0, .Seen([numbers(order), numbers(found)]))
+    }
+}
+
+fn numbers(list: Vec<u64>) -> str {
+    let out = ""
+    for n in list { out.push("$n ") }
+    out
+}
+
+fn data_seen(mut s: State, move list: Vec<str>) {
+    let name = s.now()
+    if name == "app.env" {
+        s.test("app.size", list[0] == "true", "the page is smaller than 200 by 400 points")
+        s.test("app.scale", list[1] == "true", "the screen has less than one dot for a point")
+        s.test("app.top", list[2] == "true", "nothing is left free at the top, though the phone has a status bar")
+        s.test("app.clock", list[3] == "true", "the clock stands")
+        s.test("app.os", (std.num.parse_u32(list[4]) ?? 0) > 8, "the version of the phone is ${list[4]}")
+        s.finish()
+    } else if name == "app.storage" {
+        s.same("app.storage", list[0], "a \"quoted\" word,\nand \u{fc}ber")
+        s.finish()
+    } else if name == "last.away" {
+        s.ends(list[0] == "news hello \u{fc}ber", "the app's function `away` left \"${list[0]}\"")
+    } else if name == "words.chosen" {
+        s.same("words.choose", list[0], "de")
+        s.same("words.say", list[1], "Guten Tag")
+        s.same("words.fill", list[2], "Ich hei\u{df}e Ada")
+        s.finish()
+    } else if name == "said.dates" {
+        let what = ["said.date", "said.date_full", "said.time", "said.when", "said.day", "said.ago"]
+        for i in 0..6u64 { s.test(what[i], list[i].len() > 2 && !list[i].contains("1970"), "it says \"${list[i]}\"") }
+        s.test("said.year", list[0].contains("26") && list[4].contains("1990"), "\"${list[0]}\" has no year, or \"${list[4]}\" is not 1990")
+        s.finish()
+    } else if name == "said.numbers" {
+        let what = ["said.number", "said.percent", "said.money", "said.yen", "said.typed"]
+        let has = ["567", "25", "12", "500", "12"]
+        for i in 0..5u64 { s.test(what[i], list[i].contains(has[i]), "it says \"${list[i]}\"") }
+        s.test("said.group", list[0].len() > 9, "1234567.5 has no signs between the thousands: \"${list[0]}\"")
+        s.finish()
+    } else if name == "said.names" {
+        s.same("said.sort", list[0], "2 1 3 0 ")
+        s.same("said.find", list[1], "3 ")
+        s.finish()
+    }
+}
+
+fn data_file(mut s: State, move f: bone.FileNews, mut c: bone.Cmds<Msg>) {
+    let name = s.now()
+    if f is .Failed { did, name: file, why } {
+        // The report itself. Said once is enough, and not through the file.
+        if file == REPORT {
+            if did != .Delete && s.crash != "report" {
+                s.crash = "report"
+                c.log("check wrong files.report: ${did.word()} $file: ${why.word()}")
+            }
+            return
+        }
+    }
+    if name == "transfer.into" && f is .Info { file } { s.ends(file.bytes == 3000000, "the file has ${file.bytes} bytes and not 3000000") }
+    if !name.starts_with("files.") { return }
+    match move f {
+        .Done { did, name: file } => {
+            if name == "files.write" && did == .Write || name == "files.add" && did == .Add && file == "a/one.txt" { s.pass() }
+            if name == "files.outside" && file != REPORT { s.fail("it wrote $file, outside of the app's folder") }
+        }
+        .Text { name: file, text } => {
+            if name == "files.read" || name == "files.copy" || name == "files.rename" {
+                s.same(name, text, "first, second \u{1f600}")
+                s.finish()
+            } else if name == "files.temp" {
+                s.ends(text == "for now", "it reads \"$text\"")
+            } else { s.fail("$file has the text \"$text\"") }
+        }
+        .Bytes { name: file, bytes } => if name == "files.bytes" { s.ends(bone.same_bytes(bytes, [0, 1, 254, 255, 7]), "the ${bytes.len()} bytes are others") }
+        .Info { file } => if name == "files.look" { s.ends(file.bytes == 5 && !file.is_folder, "it has ${file.bytes} bytes and not 5") }
+        .List { folder, files } => {
+            if name != "files.list" { return }
+            let all = ""
+            for one in files { all.push("${one.name} ") }
+            s.ends(all == "b.bin one.txt ", "it lists \"$all\"")
+        }
+        .Failed { did, name: file, why } => {
+            if name == "files.delete" || name == "files.missing" {
+                s.ends(why == .Missing && did == .Read, "${did.word()} $file: ${why.word()}")
+            } else if name == "files.not_text" { s.ends(why == .NotText, why.word()) } else if name == "files.outside" { s.ends(why == .Name, why.word()) } else { s.fail("${did.word()} $file: ${why.word()}") }
+        }
+    }
+}
+
+fn data_db(mut s: State, move d: bone.DbNews, mut c: bone.Cmds<Msg>) {
+    let name = s.now()
+    if !name.starts_with("db.") { return }
+    match move d {
+        .Opened { version, .. } => {
+            if name == "db.open" { s.ends(version == 2, "its version is $version and not 2") }
+            if name == "db.again" && version != 3 { s.fail("its version is $version and not 3") }
+        }
+        .Did { tag, changed, last, .. } => {
+            if name == "db.run" { s.ends(changed == 1 && last == 1, "$changed rows changed, and the last has the number $last") }
+            if name == "db.all" { s.ends(changed == 50, "$changed rows changed and not 50") }
+            if tag == "none" || tag == "rule" || tag == "wrong" || tag == "closed" { s.fail("it did what it should refuse") }
+        }
+        .Rows { tag, rows, .. } => {
+            if name == "db.kinds" {
+                if rows.len() != 1 {
+                    s.fail("there are ${rows.len()} rows and not 1")
+                    return
+                }
+                s.test("db.whole", rows.whole(0, "id") == 1, "it is ${rows.whole(0, "id")}")
+                s.same("db.text", rows.text(0, "name"), "\u{c4}pfel")
+                s.test("db.real", rows.real(0, "size") == 1.5, "it is ${rows.real(0, "size")}")
+                s.test("db.bytes", bone.same_bytes(rows.bytes(0, "data"), [0, 255, 3]), "there are ${rows.bytes(0, "data").len()} other bytes")
+                s.test("db.nothing", rows.at(0, "more") is .Nothing, "a cell that nobody filled is something")
+                s.finish()
+            } else if name == "db.all_or_none" {
+                s.ends(rows.whole(0, "n") == 0, "${rows.whole(0, "n")} of the two are there")
+            } else if name == "db.large" {
+                s.ends(rows.len() == 5000 && rows.text(4999, "word") == "text number 5000", "${rows.len()} rows came, and the last says \"${rows.text(4999, "word")}\"")
+            } else if name == "db.again" { s.ends(rows.whole(0, "n") == 51, "there are ${rows.whole(0, "n")} rows and not 51") }
+        }
+        .Closed { .. } => if name == "db.delete" { s.pass() }
+        .Failed { tag, why, text, .. } => {
+            if name == "db.all_or_none" && tag == "none" { return }
+            if name == "db.rule" { s.ends(why == .Rule, "${why.word()}: $text") } else if name == "db.wrong" { s.ends(why == .Wrong, "${why.word()}: $text") } else if name == "db.not_open" {
+                s.ends(why == .NotOpen, "${why.word()}: $text")
+            } else { s.fail("${why.word()}: $text") }
+        }
+    }
+}
+
+fn data_random(mut s: State, move r: bone.Random, mut c: bone.Cmds<Msg>) {
+    let name = s.now()
+    if name != "hash.random" && name != "hash.seal" { return }
+    if r.bytes.len() != 32 {
+        s.fail("${r.bytes.len()} bytes came and not 32")
+        return
+    }
+    if r.name == "one" {
+        s.bytes = r.bytes.clone()
+        if name == "hash.seal" { c.seal("note", r.bytes, "a note", "me") }
+    } else if name == "hash.random" { s.ends(!bone.same_bytes(s.bytes, r.bytes), "it gave the same bytes twice") }
+}
+
+fn data_sealed(mut s: State, move x: bone.Sealed) {
+    if s.now() != "hash.seal" { return }
+    s.test("hash.sealed", x.sealed.len() == 34, "it is ${x.sealed.len()} bytes long and not 34")
+    let back = bone.open_sealed(s.bytes, x.sealed, "me")
+    s.test("hash.opened", if back is .Some(b) { bone.same_bytes(b, "a note") } else { false }, "it does not open")
+    s.test("hash.about", bone.open_sealed(s.bytes, x.sealed, "you") is .None, "it opens for somebody else")
+    s.finish()
+}
+
+fn data_secret(mut s: State, move x: bone.Secret, mut c: bone.Cmds<Msg>) {
+    let got = match move x {
+        .Found { text } => "found $text"
+        .Empty => "empty"
+        .Shut { .. } => "shut"
+        .Failed => "failed"
+    }
+    if s.now() == "secret.keep" { s.ends(got == "found a secret \u{20ac}", "it is $got") }
+    if s.now() == "secret.forget" { s.ends(got == "empty", "it is $got") }
+}
+
+fn data_worked(mut s: State, move w: bone.Worked, mut c: bone.Cmds<Msg>) {
+    let name = s.now()
+    if name == "work.result" { s.ends(w.ok && w.text == "2262", "it counted ${w.text} primes and not 2262. ${w.why}") }
+    if name == "work.beside" { s.ends(w.ok && s.n >= 2, "the page stood still meanwhile: ${s.n} beats. ${w.why}") }
+    if name == "work.fault" { s.ends(!w.ok && w.why.len() > 0, "a fault in the work was not told") }
+    if name == "work.stop" { s.fail("it was stopped and still answers ${w.text}") }
+}

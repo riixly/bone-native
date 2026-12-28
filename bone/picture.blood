@@ -29,6 +29,7 @@ pub fn View.picture<Msg>(mut v: View<Msg>, key: str, url: str, p: Picture, s: St
     if p.failed.len() > 0 { v.set_str(i, K_FAILED, pic_asset_name(p.failed)) }
     if HAS_FILTER && !p.filter.is_plain() { v.set_str(i, K_FILTER, "[${p.filter.color},${p.filter.contrast},${p.filter.light}]") }
     if HAS_GIF && p.moving { v.set_bool(i, K_MOVING, true) }
+    if DEVELOPS && p.moving { v.lacks |= LEFT_GIF }
 }
 
 /// A picture as an icon in a color of the app, `size` points wide and high.

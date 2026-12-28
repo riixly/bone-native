@@ -1,5 +1,7 @@
 # Saving
 
+Both phones copy what an app keeps into the person's own backup, at Google or in iCloud, unless the app says no. An app about health or money may want to, with `BoneNoBackup`: see [below](#no-backup).
+
 ## A text under a name
 
 ```blood
@@ -133,3 +135,17 @@ v.on_sealed({ move x => .Sealed(x) })
 - It is AES-256-GCM: 12 bytes nonce, the locked bytes, 16 bytes for noticing changes. The nonce is fresh each time and comes from the phone.
 - Everything is in memory meanwhile, so use it for some megabytes at most.
 - An app with encryption may have to answer a question about it in the stores.
+
+## No backup
+
+```xml
+<key>BoneNoBackup</key><true/>
+```
+
+in `Info.plist` keeps what the app saves out of Android's backup and out of iCloud's. After a new installation or on a new phone the app then begins empty, so say so to the person, or keep the data on a server of yours.
+
+- Android may still copy the data straight from the old phone to a new one, when the person sets that up.
+- On the iPhone the app marks its folders for files, databases and settings. For files and databases that is Apple's documented way. Apple promises nothing for the settings, where `cmds.save` writes, so put what must never leave the phone into a file.
+- Secrets of `cmds.keep_secret` need none of this: another phone cannot read them.
+
+Nobody has tried this with a real backup yet.

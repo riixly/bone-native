@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>Check</string>
+<key>CFBundleIdentifier</key><string>app.tuandev.bonecheck</string>
+<key>CFBundleName</key><string>Check</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.1</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLSchemes</key><array><string>bonecheck</string></array></dict></array>
+<key>BoneCamera</key><true/>
+<key>BoneLocation</key><true/>
+<key>BoneFace</key><true/>
+<key>BoneVideo</key><true/>
+<key>BoneSmallVideo</key><true/>
+<key>BoneWeb</key><true/>
+<key>BoneMaps</key><true/>
+<key>BoneNotify</key><true/>
+<key>BoneSave</key><true/>
+<key>BonePhotos</key><true/>
+<key>BoneAddress</key><true/>
+<key>BoneScreenshots</key><true/>
+<key>BoneTrack</key><true/>
+<key>BoneBackground</key><true/>
+<key>BoneOnline</key><true/>
+<key>BoneAudio</key><true/>
+<key>BoneMic</key><true/>
+<key>BoneRefresh</key><true/>
+<key>HealthReadSteps</key><true/>
+<key>HealthWriteSteps</key><true/>
+<key>NSSupportsLiveActivities</key><true/>
+<key>NSCameraUsageDescription</key><string>The check shows what the camera sees.</string>
+<key>NSMicrophoneUsageDescription</key><string>The check records two seconds.</string>
+<key>NSLocationWhenInUseUsageDescription</key><string>The check asks where the phone is.</string>
+<key>NSLocationAlwaysAndWhenInUseUsageDescription</key><string>The check notices an area while it is closed.</string>
+<key>NSFaceIDUsageDescription</key><string>The check asks how the phone is unlocked.</string>
+<key>NSPhotoLibraryAddUsageDescription</key><string>The check saves one picture.</string>
+<key>NSPhotoLibraryUsageDescription</key><string>The check lists the pictures.</string>
+<key>NSUserTrackingUsageDescription</key><string>The check asks how this question stands.</string>
+<key>NSContactsUsageDescription</key><string>The check adds a person and finds it again.</string>
+<key>NSCalendarsFullAccessUsageDescription</key><string>The check adds an event and takes it away.</string>
+<key>NSRemindersFullAccessUsageDescription</key><string>The check adds a reminder and takes it away.</string>
+<key>NSMotionUsageDescription</key><string>The check asks for the steps.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>The check asks how this question stands.</string>
+<key>NSBluetoothAlwaysUsageDescription</key><string>The check asks whether Bluetooth is on.</string>
+<key>NFCReaderUsageDescription</key><string>The check asks whether the phone reads tags.</string>
+<key>NSHealthShareUsageDescription</key><string>The check asks whether there is health data.</string>
+<key>NSHealthUpdateUsageDescription</key><string>The check asks whether there is health data.</string>
+<key>BoneIconMenu</key><array><dict><key>id</key><string>new</string><key>title</key><string>New note</string><key>symbol</key><string>square.and.pencil</string></dict></array>
+<key>BoneReceive</key><array><string>text</string><string>link</string></array>
+<key>LSRequiresIPhoneOS</key><true/>
+<key>BoneNoBackup</key><true/>
+<key>MinimumOSVersion</key><string>17.4</string>
+<key>UIDeviceFamily</key><array><integer>1</integer></array>
+<key>UILaunchScreen</key><dict/>
+<key>UIApplicationSupportsIndirectInputEvents</key><true/>
+<key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+<key>UIApplicationSceneManifest</key><dict>
+<key>UIApplicationSupportsMultipleScenes</key><false/>
+<key>UISceneConfigurations</key><dict><key>UIWindowSceneSessionRoleApplication</key><array><dict>
+<key>UISceneConfigurationName</key><string>Default</string>
+<key>UISceneDelegateClassName</key><string>BoneScene</string>
+</dict></array></dict></dict>
+</dict></plist>

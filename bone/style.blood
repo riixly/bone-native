@@ -161,3 +161,11 @@ pub struct Style {
     /// So many points around a view that can be pressed belong to it too, on every side. Nothing looks or stands different.
     pub press_area: f32 = UNSET
 }
+
+/// Left, top, right and bottom, inside the border.
+pub fn Style.insides(s: Style) -> (f32, f32, f32, f32) {
+    let edge = or(s.border_width, 0.0)
+    let x = or(s.padding_x, or(s.padding, 0.0))
+    let y = or(s.padding_y, or(s.padding, 0.0))
+    (or(s.padding_left, x) + edge, or(s.padding_top, y) + edge, or(s.padding_right, x) + edge, or(s.padding_bottom, y) + edge)
+}

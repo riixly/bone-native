@@ -59,6 +59,7 @@ pub fn View.tabs<Msg>(mut v: View<Msg>, key: str, chosen: u64, list: Vec<Tab>, l
     let row = if !android { 49.0 } else if look.labels { 64.0 } else { 56.0 }
     let whole = v.env
     let high = if look.bar { row + whole.bottom } else { 0.0 }
+    if DEVELOPS && look.system { v.lacks |= LEFT_BARS }
     let own = HAS_BARS && look.system && !android && look.bar
     let overflow: Overflow = .Hidden
     let _ = v.wrap("~pages", V_VIEW, Style { flex: 1.0, overflow })

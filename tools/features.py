@@ -10,7 +10,7 @@
                                                               `development` is for apps that do not come from TestFlight or the App Store
 
 An app asks with a key that is true: BoneCamera, BoneLocation, BoneFace, BoneMaps, BoneVideo, BoneWeb, BoneShop, BonePush, BoneApple, BoneBackground, BoneOnline, BoneAudio, BoneMic, BoneRefresh,
-BoneMail, BoneReview, BoneSave, BonePhotos, BoneAddress, BoneScreenshots, BoneTrack, BoneSmallVideo. BoneIconMenu and BoneReceive are lists, see bone/icon_menu.blood and bone/drop.blood. Links that open the
+BoneMail, BoneReview, BoneSave, BonePhotos, BoneAddress, BoneScreenshots, BoneTrack, BoneSmallVideo, BoneNoBackup. BoneIconMenu and BoneReceive are lists, see bone/icon_menu.blood and bone/drop.blood. Links that open the
 app are its CFBundleURLTypes, as on every iPhone app, and BoneDomain for one of its web site."""
 import base64, os, pathlib, plistlib, re, sys
 
@@ -179,6 +179,9 @@ text = text.replace("      <!-- links -->\n", links)
 if info.get("BoneSmallVideo"):
     # The page may become a small window above other apps.
     text = text.replace('<activity android:name="bone.Main" ', '<activity android:name="bone.Main" android:supportsPictureInPicture="true" ', 1)
+if info.get("BoneNoBackup"):
+    # What the app keeps goes into no backup at Google. The iPhone's side is in bone/backup_phone.blood.
+    text = text.replace("<application ", '<application android:allowBackup="false" ', 1)
 kept = pins(info)
 if kept:
     if len(sys.argv) < 5 or "networkSecurityConfig" in text:

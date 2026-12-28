@@ -1,0 +1,184 @@
+/// The internet, against `server.py` beside this file, which the script starts: requests, transfers, lines that stay open, cookies.
+namespace app
+
+fn net_steps() -> Vec<Step> {
+    [
+        // The first one also asks what the script can do.
+        Step { name: "net.server", ms: 8000.0 }, Step { name: "net.fetch" }, Step { name: "net.post" }, Step { name: "net.missing_page" }, Step { name: "net.redirect" }, Step { name: "net.timeout", ms: 9000.0 }
+        Step { name: "net.refused", ms: 15000.0 }, Step { name: "net.cut", ms: 15000.0 }, Step { name: "net.bad_address" }, Step { name: "net.state" }
+        Step { name: "transfer.text" }, Step { name: "transfer.into", ms: 15000.0 }, Step { name: "transfer.file" }, Step { name: "transfer.form" }, Step { name: "transfer.no_file" }, Step { name: "transfer.no" }
+        Step { name: "transfer.stop" }, Step { name: "transfer.background", ms: 40000.0 }
+        Step { name: "cookie.server" }, Step { name: "cookie.own" }, Step { name: "cookie.clear" }
+        Step { name: "sock.text" }, Step { name: "sock.bytes" }, Step { name: "sock.closed" }, Step { name: "sock.broken" }, Step { name: "sock.again", ms: 20000.0 }
+        Step { name: "refresh.open", ms: 30000.0 }
+    ]
+}
+
+fn net_begin(mut s: State, name: str, mut c: bone.Cmds<Msg>) {
+    let net = name.starts_with("net.") || name.starts_with("transfer.") || name.starts_with("cookie.") || name.starts_with("sock.") || name.starts_with("refresh.")
+    if !net { return }
+    if s.can.is_empty() && name != "net.server" && name != "net.state" && name != "net.refused" && name != "net.bad_address" && name != "transfer.no_file" {
+        s.skip("the local server did not answer")
+        return
+    }
+    if name == "net.state" {
+        c.net_look()
+    } else if name == "transfer.text" {
+        c.transfer("text", bone.Transfer { url: "$SERVER/echo", body: .Text { text: "gr\u{fc}n" }, headers: [("x-check", "seven")] })
+    } else if name == "transfer.into" {
+        c.transfer("big", bone.Transfer { url: "$SERVER/big?n=3000000", into: "net/big.bin" })
+    } else if name == "transfer.file" {
+        c.file_write("net/up.txt", "from a file")
+        c.transfer("up", bone.Transfer { url: "$SERVER/echo", body: .File { name: "net/up.txt" } })
+    } else if name == "transfer.form" {
+        c.transfer("form", bone.Transfer { url: "$SERVER/form", body: .Parts { list: [bone.TransferPart { name: "title", value: "A \"title\"" }, bone.TransferPart { name: "file", file: "net/up.txt", called: "up.txt" }] } })
+    } else if name == "transfer.no_file" {
+        c.transfer("none", bone.Transfer { url: "$SERVER/echo", body: .File { name: "net/nobody.txt" } })
+    } else if name == "transfer.no" {
+        c.transfer("no", bone.Transfer { url: "$SERVER/status/404", into: "net/no.txt" })
+    } else if name == "transfer.stop" {
+        c.transfer("slow", bone.Transfer { url: "$SERVER/slow?ms=1500" })
+        c.transfer_stop("slow")
+        // When nothing was heard of it for longer than the server needs, it is stopped.
+        c.after(3000.0, .Heard("quiet"))
+    } else if name == "transfer.background" {
+        c.transfer("back", bone.Transfer { url: "$SERVER/big?n=200000", into: "net/back.bin", background: true, title: "A file for the check" })
+    } else if name == "cookie.server" {
+        c.cookies_clear("$SERVER/")
+        c.transfer("cookie", bone.Transfer { url: "$SERVER/cookie" })
+    } else if name == "cookie.own" {
+        c.cookie_set("$SERVER/", bone.Cookie { name: "mine", value: "two", secure: false })
+        c.transfer("cookies", bone.Transfer { url: "$SERVER/cookies" })
+    } else if name == "cookie.clear" {
+        c.cookies_clear("$SERVER/")
+        c.cookies_look("$SERVER/")
+    } else if name == "sock.text" || name == "sock.bytes" {
+        c.sock_open("line", "ws://localhost:8399/sock")
+    } else if name == "sock.closed" || name == "sock.broken" {
+        c.sock_open("line", "ws://localhost:8399/sock")
+    } else if name == "sock.again" {
+        c.sock_open("again", "ws://localhost:8399/sock", bone.SockOptions { again: true })
+    } else if name == "refresh.open" {
+        c.refresh_every("news", bone.Refresh { url: "$SERVER/hello", into: "net/news.txt", hours: 1.0 })
+        c.after(1500.0, .Heard("planned"))
+    }
+}
+
+fn net_asks(s: State, mut v: bone.View<Msg>) {
+    let name = s.now()
+    if name == "net.server" { v.fetch("ask", bone.Request { url: "$SERVER/can", timeout: 6.0 }) { move r => .Reply(move r) } }
+    if s.can.is_empty() && name != "net.refused" && name != "net.bad_address" { return }
+    if name == "net.fetch" { v.fetch("ask", bone.Request { url: "$SERVER/hello" }) { move r => .Reply(move r) } }
+    if name == "net.post" { v.fetch("ask", bone.Request { url: "$SERVER/echo", method: "POST", body: "gr\u{fc}n", headers: [("x-check", "seven")] }) { move r => .Reply(move r) } }
+    if name == "net.missing_page" { v.fetch("ask", bone.Request { url: "$SERVER/status/404" }) { move r => .Reply(move r) } }
+    if name == "net.redirect" { v.fetch("ask", bone.Request { url: "$SERVER/redirect" }) { move r => .Reply(move r) } }
+    if name == "net.timeout" { v.fetch("ask", bone.Request { url: "$SERVER/slow?ms=6000", timeout: 1.0 }) { move r => .Reply(move r) } }
+    if name == "net.refused" { v.fetch("ask", bone.Request { url: "http://localhost:1/" }) { move r => .Reply(move r) } }
+    if name == "net.cut" { v.fetch("ask", bone.Request { url: "$SERVER/cut" }) { move r => .Reply(move r) } }
+    if name == "net.bad_address" { v.fetch("ask", bone.Request { url: "no address at all" }) { move r => .Reply(move r) } }
+}
+
+fn net_reply(mut s: State, move r: bone.Reply, mut c: bone.Cmds<Msg>) {
+    let name = s.now()
+    let said = "ok ${r.ok}, status ${r.status}, ${r.why.word()}, \"${if r.body.len() > 80 { r.body[0..80].clone() } else { r.body.clone() }}\""
+    if name == "net.server" {
+        if r.status == 200 { for one in std.text.split(r.body.trim(), " ") { s.can.push(one.clone()) } }
+        s.ends(r.status == 200, "$said. Without it all steps about the internet are left out")
+    } else if name == "net.fetch" { s.ends(r.ok && r.status == 200 && r.body == "hello \u{fc}ber", said) } else if name == "net.post" {
+        s.ends(r.ok && r.body == "POST seven gr\u{fc}n", said)
+    } else if name == "net.missing_page" { s.ends(!r.ok && r.status == 404 && r.body == "status 404", said) } else if name == "net.redirect" { s.ends(r.ok && r.body == "hello \u{fc}ber", said) } else if name == "net.timeout" {
+        s.ends(!r.ok && r.why == .Timeout, said)
+    } else if name == "net.refused" || name == "net.cut" || name == "net.bad_address" { s.ends(!r.ok && r.status == 0 && r.why != .Nothing, said) }
+}
+
+fn net_state(mut s: State, n: bone.NetState) { if s.now() == "net.state" { s.ends(n.online(), "it says ${n.way.word()}, though the phone reaches this computer") } }
+
+fn net_moved(mut s: State, move m: bone.TransferNews, mut c: bone.Cmds<Msg>) {
+    let name = s.now()
+    match move m {
+        .Moves { got, whole, .. } => {
+            s.n += 1
+            if name == "transfer.into" && whole > 0 && whole != 3000000 { s.word = "$got of $whole bytes" }
+        }
+        .Done { name: id, reply } => {
+            if id == "report" { return }
+            let said = "status ${reply.status}, \"${reply.text()}\""
+            if name == "transfer.text" && id == "text" {
+                s.ends(reply.ok && reply.text() == "POST seven gr\u{fc}n" && reply.header("x-answer") == "yes", "$said, header \"${reply.header("x-answer")}\"")
+            } else if name == "transfer.into" && id == "big" {
+                s.test("transfer.moves", s.n > 0, "it never said how far it is")
+                s.word = "$said, file ${reply.file}"
+                c.file_look("net/big.bin")
+            } else if name == "transfer.file" && id == "up" {
+                s.ends(reply.text() == "POST  from a file", said)
+            } else if name == "transfer.form" && id == "form" {
+                s.ends(reply.text() == "title=A \"title\"; file=up.txt:from a file", said)
+            } else if name == "transfer.no" && id == "no" {
+                s.ends(!reply.ok && reply.status == 404 && reply.file == "", "$said, file \"${reply.file}\"")
+            } else if name == "transfer.stop" && id == "slow" {
+                s.fail("it was stopped and came all the same")
+            } else if name == "transfer.background" && id == "back" {
+                s.ends(reply.ok && reply.file == "net/back.bin", "$said, file \"${reply.file}\"")
+            } else if name == "cookie.server" && id == "cookie" {
+                c.cookies_look("$SERVER/")
+            } else if name == "cookie.own" && id == "cookies" {
+                s.ends(reply.text().contains("from=server") && reply.text().contains("mine=two"), "the server got \"${reply.text()}\"")
+            }
+        }
+        .Failed { name: id, why } => {
+            if id == "report" || name == "transfer.stop" { return }
+            s.fail("$id: ${why.word()}")
+        }
+        .NoFile { name: id, why } => if name == "transfer.no_file" { s.ends(why == .Missing, why.word()) } else if id != "report" { s.fail("$id: ${why.word()}") }
+    }
+}
+
+fn net_cookies(mut s: State, move k: bone.Cookies, mut c: bone.Cmds<Msg>) {
+    let name = s.now()
+    if name == "cookie.server" { s.ends(k.get("from") is .Some(x) && x == "server", "there are ${k.list.len()} cookies, and none is that of the server") }
+    if name == "cookie.clear" { s.ends(k.list.len() == 0, "${k.list.len()} are left") }
+}
+
+fn net_news(mut s: State, text: str, mut c: bone.Cmds<Msg>) {
+    let name = s.now()
+    let .Some(n) = bone.read_sock(text) else { return }
+    if !name.starts_with("sock.") { return }
+    match n.what {
+        .Opened => {
+            s.m += 1
+            if name == "sock.text" { c.sock_send("line", "hello \u{fc}ber") }
+            if name == "sock.bytes" { c.sock_send_bytes("line", [0, 200, 255]) }
+            if name == "sock.closed" { c.sock_send("line", "please close") }
+            if name == "sock.broken" { c.sock_send("line", "please cut") }
+            if name == "sock.again" {
+                if s.m == 1 { c.sock_send("again", "please cut") } else {
+                    c.sock_close("again")
+                    s.pass()
+                }
+            }
+        }
+        .Text(got) => {
+            s.word = got.clone()
+            if name == "sock.text" {
+                c.sock_close("line")
+                s.ends(got == "hello \u{fc}ber", "it says \"$got\"")
+            }
+        }
+        .Closed(code, why) => {
+            s.word = "closed $code $why"
+            if name == "sock.closed" { s.ends(code == 1000 && why == "bye", "it closed with $code \"$why\"") }
+        }
+        .Failed(why) => {
+            s.word = why.word()
+            if name == "sock.broken" { s.ends(why != .Nothing, "it broke without a reason") } else if name != "sock.again" { s.fail(why.word()) }
+        }
+    }
+}
+
+fn net_bytes(mut s: State, move b: bone.SockBytes, mut c: bone.Cmds<Msg>) {
+    if s.now() != "sock.bytes" { return }
+    c.sock_close("line")
+    s.ends(bone.same_bytes(b.bytes, [0, 200, 255]), "${b.bytes.len()} other bytes came back")
+}
+
+fn net_fresh(mut s: State, move r: bone.Refreshed, mut c: bone.Cmds<Msg>) { if s.now() == "refresh.open" { s.ends(r.name == "news" && r.file == "net/news.txt", "it is ${r.name} in ${r.file}") } }

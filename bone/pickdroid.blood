@@ -44,7 +44,7 @@ priv struct PickLens {
 }
 
 /// Work on another thread has ended. Then what the date pickers hear: the field, the two dialogs, a wheel, the calendar, and the time below it.
-priv const AT_PICKED: u32 = 100
+priv const AT_PICKED: u32 = 100  // the same as AT_PICK_FIRST
 priv const AT_DATE_FIELD: u32 = 101
 priv const AT_DATE_SET: u32 = 102
 priv const AT_TIME_SET: u32 = 103
