@@ -15,7 +15,7 @@ pub fn tongue_now() -> Tongue needs { Kit } {
 pub fn words_call(root: u64, args: str) -> bool needs { Kit } {
     let .Some(tag) = words_chosen(args) else { return false }
     let store = Kit.defaults(Kit.class(c"NSUserDefaults"))
-    if tag == "" { Kit.forget(store, words(WORDS_LIST)) } else { Kit.save(store, Kit.array(Kit.class(c"NSArray"), [words(tag)], 1), words(WORDS_KEY)) }
+    if tag == "" { Kit.forget(store, words(WORDS_LIST)) } else { Kit.save(store, Kit.array(Kit.class(c"NSArray"), [words(tag)], 1), words(WORDS_LIST)) }
     Kit.lay_again(Obj { raw: root })
     true
 }
