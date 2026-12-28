@@ -20,4 +20,25 @@ Any web server with https that shows this folder will do. Its address is `BoneUp
 - An update that breaks twice at the start ends by itself, and the last good one runs again.
 - Both stores have rules about this. Read them before you rely on it.
 
+## Keep the framework of each release
+
+An update fits only an app that was built with the very same Bone Native. Both speak with each other in numbers that may mean something else in the next version, so an app turns away every update that was made with another one: nothing breaks, and nothing arrives.
+
+So when you put a new version of the app into the stores, note which Bone Native it has, and keep that folder:
+
+```sh
+git -C ../bone-native tag shopping-1.2          # or note what `git -C ../bone-native rev-parse HEAD` says
+```
+
+To mend the app that people have, build the update with that one, and not with the newest:
+
+```sh
+git -C ../bone-native worktree add ../bone-native-1.2 shopping-1.2
+../bone-native-1.2/bin/bone update publish ../updates --note "The list opens again"
+```
+
+- After you took a new Bone Native, first bring a new version of the app into the stores. From then on updates made with it reach the people who have that version. All others keep the update they have.
+- `bone update publish` says so when the framework is another one than that of the update before.
+- The same goes for the parts that the app uses, its `Bone...` keys in `Info.plist`, its folders `ios` and `android`, and its add-ons.
+
 The [README](../../README.md#updates-without-a-store) has every detail, and [`examples/update`](../../examples/update/app.blood) is a whole app with it.
