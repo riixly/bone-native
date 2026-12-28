@@ -180,6 +180,7 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
             h.send(move w, draw, on)
             h.ready()
             let late = Wire {}
+            if HAS_INSIDE { h.inside_first(mut late) }
             for text in std.mem.take(mut h.notes.early) { if !h.more_news(mut late, text) { h.outside_news(mut late, text) } }
             if HAS_LATER { h.later_open(mut late) }
             if HAS_ONLINE { h.net_open() }

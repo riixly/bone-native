@@ -52,6 +52,7 @@ pub const HAS_BARS: bool = false
 pub const HAS_ANIMATE: bool = false
 pub const HAS_OWN: bool = false
 pub const HAS_FOLD: bool = false
+pub const HAS_INSIDE: bool = false
 pub const HAS_FLY: bool = false
 pub const HAS_READER: bool = false
 pub const HAS_MENU: bool = false

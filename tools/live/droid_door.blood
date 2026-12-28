@@ -7,7 +7,7 @@ extern service LiveCalls { @c_symbol("bone_live_back") fn back() -> std.ffi.CFn<
 
 @export("ANativeActivity_onCreate")
 pub fn start(activity: u64, saved: u64, size: u64) {
-    provide { std.Unsafe } { provide { bone.Vm, bone.LiveDoor, Calls, LiveCalls } {
+    provide { std.Unsafe } { provide { bone.Vm, bone.Audio, bone.LiveDoor, Calls, LiveCalls } {
         begin_page(activity)
         let at = std.ffi.MutPtr.from_raw<u64>(activity + 56).read()
         if at == 0 { return }

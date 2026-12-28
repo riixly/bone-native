@@ -11,6 +11,8 @@ Package {
             "Java_bone_Later_onStartCommand"
             "Java_bone_Later_onStartJob"
             "Java_bone_Later_onStopJob"
+            "Java_bone_Screen_close"
+            "Java_bone_Screen_say"
             "bone_describe"
             "bone_droid_answered"
             "bone_droid_broken"

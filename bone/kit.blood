@@ -652,6 +652,10 @@ pub extern service Kit {
     @objc("setShowsHorizontalScrollIndicator:") fn show_bar_h(o: Obj, on: bool);
     @objc("setShowsVerticalScrollIndicator:") fn show_bar_v(o: Obj, on: bool);
 
+    // A screen inside another app, see `inside_phone.blood`.
+    @objc("invalidate") fn inside_stop_clock(link: Obj);
+    @objc("removeObserver:") fn inside_unlisten(center: Obj, who: Obj);
+
     // Where the phone folds, see `fold_phone.blood`.
     @objc("divisionRegionKind") fn fold_kind(class: Obj) -> Obj;
     @objc("reservedRegionsOfKind:options:") fn fold_regions(o: Obj, kind: Obj, options: u64) -> u64;

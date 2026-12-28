@@ -1788,5 +1788,28 @@ fn Dex.known(mut d: Dex, k: str) {
 
 pub fn main() needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
     let to = std.os.args()
+    // For tools/inside.py, which writes the same classes in the form of Java for a library.
+    if to[0].ends_with(".txt") {
+        std.sys.Fs.write(to[0], std.bytes.of_str(listed(all(to))))?
+        return
+    }
     std.sys.Fs.write(to[0], write(all(to)))?
+}
+
+/// One line for each class, field and method, with tabs between what they have.
+fn listed(list: Vec<Class>) -> str {
+    let out = ""
+    for c in list {
+        out.push("class\t${c.name}\t${c.above}\t${c.promise}\n")
+        for f in c.still { out.push("field\tstill\t${f.name}\t${f.kind}\n") }
+        for f in c.own { out.push("field\town\t${f.name}\t${f.kind}\n") }
+        for m in c.methods {
+            out.push("method\t${m.name}\t${m.gives}\t")
+            for t in m.takes { out.push("$t ") }
+            out.push(if m.still { "\tstill\t" } else { "\town\t" })
+            for i in 0..m.code.len() { out.push(if m.code.byte(i) == '\n' { "|" } else { m.code[i..i + 1] }) }
+            out.push("\n")
+        }
+    }
+    out
 }

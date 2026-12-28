@@ -7,6 +7,9 @@ Package {
     ]
     ffi: Ffi {
         symbols: [
+            "BoneScreenClose"
+            "BoneScreenOpen"
+            "BoneScreenSay"
             "bone_addon"
             "bone_allowed"
             "bone_answer"
@@ -52,6 +55,7 @@ Package {
             "bone_tab"
             "bone_tapped"
             "bone_timer"
+            "bone_told"
             "bone_touch"
             "bone_type"
             "bone_words"

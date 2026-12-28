@@ -25,7 +25,7 @@ struct Maker { sound: app.Sound }
 struct App { host: bone.DroidHost<app.State, app.Msg> }
 
 /// A page of the app opens. `ANativeActivity_onCreate` in door.blood calls it. `saved` is what Android kept of this page, `size` bytes.
-fn begin_page(activity: u64, saved: u64 = 0, size: u64 = 0) needs { bone.Vm, Calls, std.Unsafe } {
+fn begin_page(activity: u64, saved: u64 = 0, size: u64 = 0) needs { bone.Vm, bone.Audio, Calls, std.Unsafe } {
     let env = std.ffi.MutPtr.from_raw<u64>(activity + 16).read()
     let d = bone.Droid { env, at: bone.Vm.room(bone.D_WORDS, 8) }
     let page = d.hold(std.ffi.MutPtr.from_raw<u64>(activity + 24).read())
@@ -49,11 +49,27 @@ fn begin_page(activity: u64, saved: u64 = 0, size: u64 = 0) needs { bone.Vm, Cal
     wire(d, activity)
     d.open()
     d.wake_page()
+    if bone.HAS_INSIDE {
+        d.set(bone.D_INSIDE, 1)
+        if before != 0 && d.inside_is_new() {
+            begin_anew(d)
+            return
+        }
+    }
     if before == 0 || live_again(d) { return }
     if std.hot.try_box_take<App>(d.get(bone.D_APP)) is .Some(it) {
         it.host.again()
         std.hot.box_put<App>(d.get(bone.D_APP), move it)
     }
+}
+
+/// A screen inside another app opens once more, in a process that has seen one: the old app goes, and a new one begins with a state of its own.
+fn begin_anew(d: bone.Droid) needs { bone.Vm, bone.Audio, Calls, std.Unsafe } {
+    let shared: u64 = 0
+    if std.hot.try_box_take<App>(d.get(bone.D_APP)) is .Some(it) { shared = it.host.inside_end() }
+    let host = bone.DroidHost.new<app.State, app.Msg>(app.State {}, d, shared, Calls.sound().raw(), Calls.broken().raw())
+    if bone.HAS_OTA { while host.far.fresh.len() < bone.OTA_FRESH { host.far.fresh.push(app.State {}) } }
+    std.hot.box_put<App>(d.get(bone.D_APP), App { host: move host })
 }
 
 /// What Android calls when the activity comes back or finds other settings. A listener for the layout hears neither a dark theme nor
@@ -150,6 +166,13 @@ pub fn on_stop(activity: u64) {
         // An old page may stop after a new one has opened. Then the app is not out of sight.
         if !d.same(std.ffi.MutPtr.from_raw<u64>(activity + 24).read(), d.get(bone.D_ACTIVITY)) { return }
         if live_newer(d) { soon(activity, bone.AT_SLEEP) } else { tell(d, bone.AT_SLEEP, 0, 0) }
+        if bone.HAS_INSIDE && d.inside_ends() {
+            d.set(bone.D_INSIDE, 0)
+            if std.hot.try_box_take<App>(d.get(bone.D_APP)) is .Some(it) {
+                it.host.inside_quiet()
+                std.hot.box_put<App>(d.get(bone.D_APP), move it)
+            }
+        }
     } } }
 }
 

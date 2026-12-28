@@ -11,6 +11,7 @@ priv const FOLD_DOOR: Java = Java { at: 2503, on: c"androidx/window/extensions/W
 priv const FOLD_LAYOUT: Java = Java { at: 2504, on: c"androidx/window/extensions/WindowExtensions", name: c"getWindowLayoutComponent", sig: c"()Landroidx/window/extensions/layout/WindowLayoutComponent;" }
 /// Every version has this one; the later ones have a second that takes a type of their own.
 priv const FOLD_LISTEN: Java = Java { at: 2505, on: c"androidx/window/extensions/layout/WindowLayoutComponent", name: c"addWindowLayoutInfoListener", sig: c"(Landroid/app/Activity;Ljava/util/function/Consumer;)V" }
+priv const FOLD_QUIET: Java = Java { at: 2511, on: c"androidx/window/extensions/layout/WindowLayoutComponent", name: c"removeWindowLayoutInfoListener", sig: c"(Ljava/util/function/Consumer;)V" }
 priv const FOLD_LIST: Java = Java { at: 2506, on: c"androidx/window/extensions/layout/WindowLayoutInfo", name: c"getDisplayFeatures", sig: c"()Ljava/util/List;" }
 priv const FOLD_COUNT: Java = Java { at: 2507, on: c"java/util/List", name: c"size", sig: c"()I" }
 priv const FOLD_AT: Java = Java { at: 2508, on: c"java/util/List", name: c"get", sig: c"(I)Ljava/lang/Object;" }
@@ -18,21 +19,49 @@ priv const FOLD_PLACE: Java = Java { at: 2509, on: c"androidx/window/extensions/
 priv const FOLD_STATE: Java = Java { at: 2510, on: c"androidx/window/extensions/layout/FoldingFeature", name: c"getState", sig: c"()I" }
 
 /// In pixels of the window, as Android tells it.
-pub struct FoldDroid { there: bool = false, half: bool = false, left: f32 = 0.0, top: f32 = 0.0, right: f32 = 0.0, bottom: f32 = 0.0 }
+pub struct FoldDroid {
+    there: bool = false
+    half: bool = false
+    left: f32 = 0.0
+    top: f32 = 0.0
+    right: f32 = 0.0
+    bottom: f32 = 0.0
+    /// The page of Android that listens now, what it asked, and its listener.
+    page: u64 = 0
+    layout: u64 = 0
+    ear: u64 = 0
+}
 
 pub fn FoldDroid.points(f: FoldDroid, scale: f32) -> Fold {
     if !f.there || scale <= 0.0 { return Fold {} }
     Fold { there: true, half: f.half, x: f.left / scale, y: f.top / scale, width: (f.right - f.left) / scale, height: (f.bottom - f.top) / scale }
 }
 
-/// Once for each page of Android: asks to hear of the fold, at once and whenever it changes.
-pub fn Droid.fold_open(d: Droid) needs { Vm, std.Unsafe } {
+/// Asks to hear of the fold, at once and whenever it changes. This comes with every look at the phone, and asks once for each page of Android.
+pub fn DroidHost.fold_open<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let d = h.d
+    if h.fold.page == d.get(D_ACTIVITY) { return }
+    h.fold_close()
+    h.fold.page = d.get(D_ACTIVITY)
     if !d.knows(c"androidx/window/extensions/WindowExtensionsProvider") { return }
     let door = d.still(FOLD_DOOR, [0])
     if door == 0 { return }
     let layout = d.obj(door, FOLD_LAYOUT, [0])
     // Some phones have the first without the second.
-    if layout != 0 { d.run(layout, FOLD_LISTEN, [d.get(D_ACTIVITY), d.listener(c"java/util/function/Consumer", AT_FOLD_HEARD, 0)]) }
+    if layout == 0 { return }
+    h.fold.layout = d.hold(layout)
+    h.fold.ear = d.hold(d.listener(c"java/util/function/Consumer", AT_FOLD_HEARD, 0))
+    d.run(h.fold.layout, FOLD_LISTEN, [h.fold.page, h.fold.ear])
+}
+
+/// The page is gone, so nobody keeps it any more.
+pub fn DroidHost.fold_close<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    if h.fold.layout == 0 { return }
+    h.d.run(h.fold.layout, FOLD_QUIET, [h.fold.ear])
+    h.d.let_go(h.fold.ear)
+    h.d.let_go(h.fold.layout)
+    h.fold.ear = 0
+    h.fold.layout = 0
 }
 
 /// Android tells it, on any thread and perhaps in the middle of `fold_open`, so it only writes it down for the main thread.
@@ -57,7 +86,14 @@ priv fn Droid.fold_side(d: Droid, rect: u64, side: std.ffi.CStr) -> i32 needs { 
 /// On the main thread. The page then reads all about the phone again, and the app hears of it with that.
 pub fn DroidHost.fold_event<S, Msg>(mut h: DroidHost<S, Msg>, about: u64) -> bool needs { Vm, std.Unsafe } {
     let n = list_numbers(h.d.addon_text(about))
-    h.fold = if n.len() == 6 { FoldDroid { there: true, half: n[1] == 1.0, left: n[2].to_f32(), top: n[3].to_f32(), right: n[4].to_f32(), bottom: n[5].to_f32() } } else { FoldDroid {} }
+    h.fold.there = n.len() == 6
+    if h.fold.there {
+        h.fold.half = n[1] == 1.0
+        h.fold.left = n[2].to_f32()
+        h.fold.top = n[3].to_f32()
+        h.fold.right = n[4].to_f32()
+        h.fold.bottom = n[5].to_f32()
+    }
     h.d.later(AT_LAYOUT, 0, 0)
     false
 }

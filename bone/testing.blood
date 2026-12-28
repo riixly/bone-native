@@ -658,3 +658,6 @@ pub fn Test.fold<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, 
     env.write(mut w)
     t.feed(w)
 }
+
+/// In a test, the app around this one says something. What this one tells it, `t.called("host", "tell")` gives.
+pub fn Test.host<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, text: str) { t.news("$HOST_SAYS$text") }

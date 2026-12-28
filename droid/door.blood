@@ -3,7 +3,7 @@
 namespace droid
 
 @export("ANativeActivity_onCreate")
-pub fn start(activity: u64, saved: u64, size: u64) { provide { std.Unsafe } { provide { bone.Vm, Calls } { begin_page(activity, saved, size) } } }
+pub fn start(activity: u64, saved: u64, size: u64) { provide { std.Unsafe } { provide { bone.Vm, bone.Audio, Calls } { begin_page(activity, saved, size) } } }
 
 /// True when newer code than this runs the app. Then this must not touch it.
 fn live_newer(d: bone.Droid) -> bool needs { std.Unsafe } { false }

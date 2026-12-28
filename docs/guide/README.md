@@ -36,6 +36,7 @@ How to make iPhone and Android apps with Bone Native. Begin with the first lesso
 - [Your own tests](tests.md): without a phone
 - [Icon and start screen](icon-and-start.md)
 - [Building and publishing](building.md)
+- [A screen inside another app](inside.md): one that is written in Swift or Kotlin
 - [Updates without a store](updates.md)
 
 The samples are pieces of an app. A piece with `v` belongs into `draw`, one with `cmds` into `on`, and names such as `.Add` or `s.name` are the app's own. What has been tried on which phone is in the table of the

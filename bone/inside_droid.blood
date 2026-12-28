@@ -1,0 +1,81 @@
+/// Android's side of a screen inside another app: see `inside.blood`. It is an activity as always, `bone.Main`, which the class `bone.Screen` opens. That class,
+/// which tools/inside.py writes, has the words and the listener of the app around it.
+///
+/// The process may see many of them, one after the other. Each begins anew: `droid.begin_page` asks `inside_is_new`.
+///
+/// The news of this file are 4430.
+namespace bone
+
+/// Words of the other app, on the main thread.
+pub const AT_HOST: u32 = 4430
+
+priv const INSIDE_INTENT: Java = Java { at: 2512, on: c"android/app/Activity", name: c"getIntent", sig: c"()Landroid/content/Intent;" }
+priv const INSIDE_WORDS: Java = Java { at: 2513, on: c"android/content/Intent", name: c"getStringExtra", sig: c"(Ljava/lang/String;)Ljava/lang/String;" }
+priv const INSIDE_SEEN: Java = Java { at: 2514, on: c"android/content/Intent", name: c"getBooleanExtra", sig: c"(Ljava/lang/String;Z)Z" }
+priv const INSIDE_SEE: Java = Java { at: 2515, on: c"android/content/Intent", name: c"putExtra", sig: c"(Ljava/lang/String;Z)Landroid/content/Intent;" }
+priv const INSIDE_ENDS: Java = Java { at: 2516, on: c"android/app/Activity", name: c"isFinishing", sig: c"()Z" }
+priv const INSIDE_FINISH: Java = Java { at: 2517, on: c"android/app/Activity", name: c"finish", sig: c"()V" }
+priv const INSIDE_FORGET: Java = Java { at: 2518, on: c"android/os/Handler", name: c"removeCallbacksAndMessages", sig: c"(Ljava/lang/Object;)V" }
+
+/// Whether the other app opened this page, and Android did not only make it again, such as in another language.
+pub fn Droid.inside_is_new(d: Droid) -> bool needs { Vm, std.Unsafe } { !d.yes(d.obj(d.get(D_ACTIVITY), INSIDE_INTENT, [0]), INSIDE_SEEN, [d.words("bone.seen"), 0]) }
+
+/// The app is there: the first words, once.
+pub fn DroidHost.inside_first<S, Msg>(h: DroidHost<S, Msg>, mut w: Wire) needs { Vm, std.Unsafe } {
+    let d = h.d
+    if !d.inside_is_new() { return }
+    let asks = d.obj(d.get(D_ACTIVITY), INSIDE_INTENT, [0])
+    let _ = d.obj(asks, INSIDE_SEE, [d.words("bone.seen"), 1])
+    let words = d.obj(asks, INSIDE_WORDS, [d.words("bone.words")])
+    if words != 0 { say_news(mut w, "$HOST_SAYS${d.str(words)}") }
+}
+
+/// Before a new app takes the place of the old one: nothing of the old one runs on, and nobody holds its views. Gives the memory of the sound for the new one.
+pub fn DroidHost.inside_end<S, Msg>(mut h: DroidHost<S, Msg>) -> u64 needs { Audio, Vm, std.Unsafe } {
+    let d = h.d
+    h.inside_quiet()
+    d.run(d.get(D_HANDLER), INSIDE_FORGET, [0])
+    if HAS_FOLD { h.fold_close() }
+    for slot in 0..h.parts.len() {
+        if HAS_OWN { h.own_drop(slot) }
+        let old = h.parts[slot]
+        d.let_go(old.obj)
+        d.let_go(old.ball)
+        d.let_go(old.brush)
+        if old.note != 0 { Vm.give_back(old.note) }
+        h.parts[slot] = Part {}
+    }
+    // The back gesture belongs to the page that is gone.
+    if d.get(D_SDK) >= 33 { d.let_go(d.get(D_BACK)) }
+    d.set(D_BACK, 0)
+    h.sound.shared
+}
+
+/// The sound does not outlive the screen.
+pub fn DroidHost.inside_quiet<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Vm, std.Unsafe } {
+    let _ = h.night_stop()
+    h.sound.close_droid()
+}
+
+/// Whether the page leaves for good and is not only covered.
+pub fn Droid.inside_ends(d: Droid) -> bool needs { Vm, std.Unsafe } { d.yes(d.get(D_ACTIVITY), INSIDE_ENDS, [0]) }
+
+pub fn Droid.inside_finish(d: Droid) needs { Vm, std.Unsafe } { d.run(d.get(D_ACTIVITY), INSIDE_FINISH, [0]) }
+
+pub fn DroidHost.inside_call<S, Msg>(h: DroidHost<S, Msg>, args: str) -> Did needs { Vm, std.Unsafe } {
+    let t = list_words(args)
+    if t.len() != 1 { return .No }
+    let d = h.d
+    let class = d.load("bone.Screen")
+    // An app of its own has nobody around it.
+    if class == 0 { return .No }
+    let tell = Vm.member(d.f(113), d.env, class, c"hear", c"(Ljava/lang/String;)V")
+    if d.calm() && tell != 0 { Vm.call_none(d.f(143), d.env, class, tell, [d.words(t[0])]) }
+    let _ = d.calm()
+    .Yes
+}
+
+pub fn DroidHost.inside_event<S, Msg>(h: DroidHost<S, Msg>, mut w: Wire, about: u64) -> bool needs { Vm, std.Unsafe } {
+    say_news(mut w, "$HOST_SAYS${h.d.addon_text(about)}")
+    true
+}

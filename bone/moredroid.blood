@@ -43,6 +43,7 @@ pub fn DroidHost.more_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module:
     if HAS_DEVICE_TRACK && module == "track" { did = h.track_call() }
     if HAS_ALLOW && module == "allow" { did = h.allow_call(method, args) }
     if HAS_ADDON && module == "addon" { did = h.addon_call(token, method, args) }
+    if HAS_INSIDE && module == "host" { did = h.inside_call(args) }
     if HAS_HOLD && module == "hold" { did = h.hold_call(args) }
     if HAS_MENU && module == "menu" { did = h.menu_call(token, args) }
     if HAS_SIGN && module == "sign" { did = h.sign_call(token, method, args) }
@@ -100,7 +101,7 @@ pub fn DroidHost.more_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
         36 => if HAS_SIGN { h.sign_event(mut w, what, about) } else { false }
         37 => h.background_event(mut w, what, about, args)
         38 => if HAS_RECORD && what >= 3820 { h.record_event(mut w, what, about) } else if HAS_PLAYER { h.player_event(mut w, what, about, args) } else { false }
-        44 => if HAS_FOLD && what == AT_FOLD { h.fold_event(about) } else if HAS_OWN { h.own_event(mut w, what, about) } else { false }
+        44 => if HAS_INSIDE && what == AT_HOST { h.inside_event(mut w, about) } else if HAS_FOLD && what == AT_FOLD { h.fold_event(about) } else if HAS_OWN { h.own_event(mut w, what, about) } else { false }
         41 => h.look_event(mut w, what, about, args)
         _ => false
     }
@@ -119,7 +120,8 @@ pub fn DroidHost.more_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, first:
     if HAS_REFRESH && first { h.refresh_look(mut w) }
     if HAS_ONLINE && first { h.net_open(mut w) }
     h.live_look(mut w, first)
-    if HAS_FOLD && first { h.d.fold_open() }
+    if HAS_INSIDE && first { h.inside_first(mut w) }
+    if HAS_FOLD && first { h.fold_open() }
     if HAS_OWN_JAVA && first { let _ = h.d.addon_own("app", "ready", "[]") }
 }
 

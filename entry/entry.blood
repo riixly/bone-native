@@ -47,6 +47,7 @@ extern service Calls {
     @c_symbol("bone_arrives") fn on_arrives() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
     @c_symbol("bone_bar") fn on_bar() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_tab") fn on_tab() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_told") fn on_told() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_sound") fn sound() -> std.ffi.CFn<fn(u64, u64, u64, u32, u32, u64) -> i32>;
 }
 
@@ -77,6 +78,8 @@ pub fn guarded(page: u64, what: u64, a: u64, b: u64) -> u64 {
 
 fn heard(page: u64, what: u32, a: u64, b: u64) -> bool needs { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, std.Unsafe } {
     let box = bone.owner(page)
+    // A screen inside another app that was closed.
+    if bone.HAS_INSIDE && box == 0 { return true }
     let .Some(it) = std.hot.try_box_take<App>(box) else { return false }
     it.host.event(what, a, b, app.draw, app.on)
     if bone.HAS_OTA { while it.host.far.fresh.len() < bone.OTA_FRESH { it.host.far.fresh.push(app.State {}) } }
@@ -89,24 +92,31 @@ fn heard(page: u64, what: u32, a: u64, b: u64) -> bool needs { bone.Kit, bone.Pi
 pub fn on_scene(this: u64, cmd: u64, scene: u64, session: u64, options: u64) {
     provide { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, Calls, std.Unsafe } {
         provide { bone.MovesKit } { bone.moves_open() }
-        let root = bone.new_root()
-        let shared = bone.Kit.memory(1, bone.SHARED_BYTES)
-        bone.share_sound(shared, std.hot.box_new_shared<Maker>(Maker { sound: app.Sound.new() }))
-        let host = bone.Host.new<app.State, app.Msg>(app.State {}, root, shared, Calls.sound().raw(), Calls.answer().raw(), Calls.on_expire().raw(), Calls.on_answered().raw())
-        if bone.HAS_OTA { while host.far.fresh.len() < bone.OTA_FRESH { host.far.fresh.push(app.State {}) } }
-        live_start(mut host)
-        bone.set_owner(root, std.hot.box_new<App>(App { host: move host }))
-        // First, because the app begins while its window opens, and its add-on may have news at once.
-        bone.listen_keys(root)
-        bone.listen_life(root)
-        if bone.HAS_READER { bone.sense_listen(root) }
-        bone.listen_wake(root)
+        let root = new_page(0)
         bone.listen_notes(root)
         bone.open_window(scene, root)
         if bone.HAS_CRASH { bone.Kit.crash_open() }
         // A link that started the app is known only here.
         if bone.HAS_PERSON { bone.person_opened(options) }
     }
+}
+
+/// A page with the app behind it, before anybody sees it. `kept` is the memory of a sound that was there before, or 0.
+fn new_page(kept: u64) -> u64 needs { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, Calls, std.Unsafe } {
+    let root = bone.new_root()
+    let shared = if kept != 0 { kept } else { bone.Kit.memory(1, bone.SHARED_BYTES) }
+    if kept == 0 { bone.share_sound(shared, std.hot.box_new_shared<Maker>(Maker { sound: app.Sound.new() })) }
+    if bone.HAS_INSIDE { bone.inside_keep_sound(shared) }
+    let host = bone.Host.new<app.State, app.Msg>(app.State {}, root, shared, Calls.sound().raw(), Calls.answer().raw(), Calls.on_expire().raw(), Calls.on_answered().raw())
+    if bone.HAS_OTA { while host.far.fresh.len() < bone.OTA_FRESH { host.far.fresh.push(app.State {}) } }
+    live_start(mut host)
+    bone.set_owner(root, std.hot.box_new<App>(App { host: move host }))
+    // First, because the app begins while its window opens, and its add-on may have news at once.
+    bone.listen_keys(root)
+    bone.listen_life(root)
+    if bone.HAS_READER { bone.sense_listen(root) }
+    bone.listen_wake(root)
+    root
 }
 
 @c_fn("bone_layout")
@@ -350,6 +360,7 @@ fn page_methods() -> Vec<bone.Method> needs { Calls } {
         list.push(bone.Method { name: c"boneBar:", call: Calls.on_bar().raw(), types: c"v@:@" })
         list.push(bone.Method { name: c"tabBar:didSelectItem:", call: Calls.on_tab().raw(), types: c"v@:@@" })
     }
+    if bone.HAS_INSIDE { list.push(bone.Method { name: c"boneTold:", call: Calls.on_told().raw(), types: c"v@:@" }) }
     if bone.HAS_SIGN { list.push(bone.Method { name: c"boneSign:", call: Calls.on_sign().raw(), types: c"v@:@" }) }
     list
 }

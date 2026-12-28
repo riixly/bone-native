@@ -8,6 +8,8 @@
     bone build ios [APP]          for the simulator, or with --phone for a real iPhone
     bone build android [APP]      an .apk. --abis arm64-v8a,x86_64 says for which processors
     bone build android --bundle   an .aab for Google Play, signed with your key: BONE_KEY names its file, BONE_KEY_PASS is its password
+    bone library ios [APP]        the app as one screen of an app in Swift: an .xcframework
+    bone library android [APP]    the same for an app in Kotlin or Java: an .aar. Also: --abis
     bone update ...               updates of an app without a store. See: bone update --help
     bone add FOLDER [APP]         an add-on for the app: shows what it brings, and asks. Also: github:owner/repo@tag, and --yes for scripts
     bone remove NAME [APP]        takes it away
@@ -100,6 +102,22 @@ def build(words):
     return kept(lambda: run([doctor.bash() or "bash", *script], env=env))
 
 
+def library(words):
+    phone = words.pop(0) if words else ""
+    if phone not in ("ios", "android"):
+        sys.exit("bone library ios, or bone library android")
+    app, abis = take_app(words), []
+    if phone == "ios":
+        need(doctor.iphone()[1] + doctor.code()[1], "A library for the iPhone")
+    else:
+        if len(words) == 2 and words[0] == "--abis":
+            abis, words = [words[1]], []
+        need(doctor.android()[1] + doctor.code()[1], "A library for Android")
+    if words:
+        sys.exit(f"bone library {phone} does not know {' '.join(words)}. See: bone help")
+    return kept(lambda: run([sys.executable, "tools/inside.py", phone, app, *abis], env=doctor.settings()))
+
+
 def dev(words):
     # `bone dev android` is a phone, unless there is an app of that name.
     phone = bool(words) and words[0] in ("android", "sim", "phone") and not is_app(pathlib.Path(words[0]))
@@ -152,7 +170,7 @@ def main():
     if what == "replay":
         import replay
         return replay.main(words, take_app)
-    work = {"dev": dev, "test": test, "build": build, "update": update}.get(what)
+    work = {"dev": dev, "test": test, "build": build, "library": library, "update": update}.get(what)
     if not work:
         sys.exit(f"bone does not know {what}. See: bone help")
     return work(words)
