@@ -1,0 +1,135 @@
+/// The app's half on the iPhone: fetches what the extension has laid down, each once, and hands it to `v.on_shared`. See ios/extension/sheet.blood.
+///
+/// It looks when the app comes into sight, which also is so at its start, and when the extension calls while the app is open beside another one.
+namespace receive
+
+pub extern service Group {
+    @objc("containerURLForSecurityApplicationGroupIdentifier:") fn home(files: bone.Obj, name: bone.Obj) -> u64;
+    @objc("moveItemAtPath:toPath:error:") fn rename(files: bone.Obj, from: bone.Obj, to: bone.Obj, error: u64) -> bool;
+    @objc("sortedArrayUsingSelector:") fn sorted(list: bone.Obj, how: bone.Sel) -> bone.Obj;
+    fn now(none: u64) -> i64 = "time";
+    fn center() -> u64 = "CFNotificationCenterGetDarwinNotifyCenter";
+    fn listen(center: u64, who: u64, call: u64, name: bone.Obj, about: u64, how: i64) = "CFNotificationCenterAddObserver";
+    @c_symbol("receive_called") fn on_called() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
+}
+
+priv const HEARD_CALL: u32 = 1
+priv const HEARD_DONE: u32 = 2
+
+/// The extension has saved something. iOS calls this on the main thread.
+@c_fn("receive_called")
+pub fn called(center: u64, who: u64, name: u64, about: u64, more: u64) { provide { bone.Kit } { let _ = bone.addon_tell_phone("receive", HEARD_CALL) } }
+
+/// There is nothing to ask for.
+pub fn Addon.phone(mut it: Addon, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Kit, Group, std.Unsafe } { .Unknown }
+
+pub fn Addon.phone_sight(mut it: Addon, seen: bool) needs { bone.Kit, Group, std.Unsafe } {
+    // Without `v.on_shared` nobody would hear of it, so it waits.
+    if !bone.HAS_SHARED || !seen { return }
+    if !it.listens {
+        it.listens = true
+        let center = Group.center()
+        // 4: at once. The observer is only a name for this listener.
+        if center != 0 { Group.listen(center, bone.Kit.class(c"BoneApp").address(), Group.on_called().raw(), bone.words("${app_id()}.receive"), 0, 4) }
+    }
+    it.fetch()
+}
+
+pub fn Addon.phone_heard(mut it: Addon, heard: bone.AddonPhoneHeard) needs { bone.Kit, Group, std.Unsafe } {
+    if heard.what == HEARD_DONE {
+        it.busy = false
+        if !it.again { return }
+    }
+    it.fetch()
+}
+
+/// One thread at a time, or two would take the same thing.
+pub fn Addon.fetch(mut it: Addon) needs { bone.Kit } {
+    it.again = it.busy
+    if it.busy { return }
+    it.busy = true
+    bone.addon_job("receive", 1, "")
+}
+
+priv fn app_id() -> str needs { bone.Kit } { bone.addon_text(bone.Kit.later_app(bone.Kit.bundle(bone.Kit.class(c"NSBundle")))) }
+
+priv fn files() -> bone.Obj needs { bone.Kit } { bone.Kit.pic_files(bone.Kit.class(c"NSFileManager")) }
+
+priv fn delete(path: str) needs { bone.Kit } { let _ = bone.Kit.pic_drop(files(), bone.words(path), 0) }
+
+/// The names in a folder, the oldest first.
+priv fn names_in(folder: str) -> Vec<str> needs { bone.Kit, Group } {
+    let out: Vec<str> = []
+    let list = bone.Kit.pic_list(files(), bone.words(folder), 0)
+    if list == 0 { return out }
+    let all = Group.sorted(bone.obj(list), bone.Kit.sel(c"compare:"))
+    for i in 0..bone.Kit.count(all) { out.push(bone.addon_text(bone.Kit.item(all, i).address()).clone()) }
+    out
+}
+
+/// On a thread of its own.
+pub fn Addon.phone_job(what: u32, text: str) needs { bone.Kit, Group, std.Unsafe } {
+    let url = Group.home(files(), bone.words("group.${app_id()}"))
+    let home = if url == 0 { "" } else { bone.addon_text(bone.Kit.drop_path(bone.obj(url))) }
+    // Without the app group in the signature the extension has saved nothing either.
+    if home.len() > 0 {
+        for name in names_in("$home/receive/in") { if !take("$home/receive", name) { break } }
+        let now = Group.now(0)
+        for name in names_in("$home/receive/new") { if is_left_over(name, now) { delete("$home/receive/new/$name") } }
+    }
+    let _ = bone.addon_tell_phone("receive", HEARD_DONE)
+}
+
+/// Hands one of them to the app. False when it has to wait for a better moment, and then so do the others.
+///
+/// First the files are copied, under names that are the same at every try. The rename is what counts: before it nothing was told, and after it nobody finds it
+/// again. So an app that ends in the middle does not hear of anything twice.
+priv fn take(home: str, name: str) -> bool needs { bone.Kit, Group } {
+    let at = "$home/in/$name"
+    let pool = bone.Kit.pool()
+    let good: Option<Parcel> = if time_of(name) is .Some(_) { read(at) } else { .None }
+    let .Some(p) = good else {
+        delete(at)
+        bone.Kit.end_pool(pool)
+        return true
+    }
+    let threes: Vec<str> = []
+    let whole = true
+    for i in 0..p.names.len() {
+        let three = bone.shared_keep("$at/$i", p.names[i], "$name-$i", MOST_BYTES)
+        if three.len() == 0 { whole = false } else { threes.push(three) }
+    }
+    let gone = "$home/new/gone-$name"
+    delete(gone)
+    let _ = bone.Kit.pic_folder(files(), bone.words("$home/new"), true, 0, 0)
+    let told = whole && bone.page_now() != 0 && Group.rename(files(), bone.words(at), bone.words(gone), 0)
+    if told {
+        bone.shared_say(p.text, p.link, threes)
+        delete(gone)
+    } else {
+        for i in 0..p.names.len() { bone.shared_forget(p.names[i], "$name-$i") }
+    }
+    bone.Kit.end_pool(pool)
+    told
+}
+
+/// What is in it, when all of it is there and every file is a plain one.
+priv fn read(at: str) -> Option<Parcel> needs { bone.Kit } {
+    let list = "$at/parcel.json"
+    let .Some(bytes) = bone.shared_plain(list) else { return .None }
+    if bytes > MOST_LIST { return .None }
+    let data = bone.Kit.files_read(bone.Kit.class(c"NSData"), bone.words(list), 0, 0)
+    if data == 0 { return .None }
+    // 4 is UTF-8.
+    let text = bone.Kit.text_of(bone.Kit.alloc(bone.Kit.class(c"NSString")), bone.obj(data), 4)
+    if text == 0 { return .None }
+    let p = read_parcel(bone.addon_text(text))
+    bone.Kit.release(bone.obj(text))
+    let .Some(found) = p else { return .None }
+    let sum: u64 = 0
+    for i in 0..found.names.len() {
+        let .Some(n) = bone.shared_plain("$at/$i") else { return .None }
+        sum += n
+    }
+    if sum > MOST_BYTES { .None } else { .Some(found) }
+}

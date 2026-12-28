@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<!-- tools/addon_more.py adds the rest, and the rule for when iOS offers it: that comes from BoneReceive in the app's Info.plist. -->
+<key>NSExtension</key><dict>
+  <key>NSExtensionPointIdentifier</key><string>com.apple.share-services</string>
+  <key>NSExtensionPrincipalClass</key><string>ReceiveSheet</string>
+</dict>
+<!-- What the sheet says. {app} is the name of the app. An app can have its own words under the same key in its Info.plist. -->
+<key>ReceiveWords</key><dict>
+  <key>ask</key><string>Save this for {app}?</string>
+  <key>part</key><string>{app} cannot take all of this. Save the rest?</string>
+  <key>save</key><string>Save</string>
+  <key>cancel</key><string>Cancel</string>
+  <key>close</key><string>Close</string>
+  <key>busy</key><string>Saving…</string>
+  <key>saved</key><string>Saved. Open {app} to see it.</string>
+  <key>cannot</key><string>{app} cannot take this.</string>
+  <key>large</key><string>This is too large for {app}. Nothing was saved.</string>
+  <key>waiting</key><string>Too much is waiting already. Open {app} first, then share this again.</string>
+  <key>failed</key><string>This could not be saved. Nothing was kept.</string>
+</dict>
+</dict></plist>

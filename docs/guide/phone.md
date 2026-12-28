@@ -158,7 +158,12 @@ v.on_shared { move it => .Got(move it) }
 
 `it.text` and `it.link` are words, and `it.files` are copies in the app's own folder, as from `cmds.pick_file`.
 
-**On the iPhone only pictures and files arrive.** For texts and links iOS wants a share extension, a second program beside the app, and Bone Native does not make one.
+**On the iPhone only pictures and files arrive by themselves,** from apps that offer "open in". For texts and links, and for all other apps, iOS wants a share extension, a second program beside
+the app. The kit [receive](../../kits/receive/README.md) brings one:
+
+    bone add ../bone-native/kits/receive
+
+Your code stays as it is. The person sees a small sheet that saves what is shared, and your app hears of it in `v.on_shared` when it is opened next. Apple does not let that sheet open the app.
 
 ## Dragging from app to app
 
@@ -293,7 +298,7 @@ v.ask_addon("light", "brightness.get", "[]") { move r => .Addon(move r) }
 
 `r.ok` says whether it worked, `r.why` why not, and `r.numbers()` or `r.texts()` read a list. In your app an add-on can do whatever the app can, so read it before you add it.
 
-Some add-ons we make ourselves. They are called [kits](../../kits/README.md): contacts, calendar, motion, speech, widgets, Bluetooth, places while the app is closed, tags, Siri, health data, and a proof that the app is genuine. A kit has functions and types of its own:
+Some add-ons we make ourselves. They are called [kits](../../kits/README.md): contacts, calendar, motion, speech, widgets, what other apps share on the iPhone, Bluetooth, places while the app is closed, tags, Siri, health data, and a proof that the app is genuine. A kit has functions and types of its own:
 
 ```blood
 contacts.pick(mut cmds, .Phone)                                    // in `on`

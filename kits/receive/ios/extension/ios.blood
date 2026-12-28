@@ -1,0 +1,174 @@
+/// What the share extension asks of iOS. It is a program of its own and does not know the framework, so that it stays small and begins at once.
+namespace receive_extension
+
+/// An object of Objective-C, never none. Whatever may be none is a plain number, and 0 is none.
+@derive(Copy)
+@repr(transparent) pub struct Obj { priv raw: u64 }
+
+@derive(Copy)
+@repr(transparent) pub struct Sel { priv raw: u64 }
+
+extern service Ios {
+    // The language underneath.
+    fn class(name: std.ffi.CStr) -> Obj = "objc_getClass";
+    fn sel(name: std.ffi.CStr) -> Sel = "sel_registerName";
+    fn new_class(parent: Obj, name: std.ffi.CStr, extra: u64) -> Obj = "objc_allocateClassPair";
+    fn end_class(class: Obj) = "objc_registerClassPair";
+    fn add_method(class: Obj, sel: Sel, call: u64, types: std.ffi.CStr) -> u8 = "class_addMethod";
+    fn tie(o: Obj, key: Sel, value: u64, how: u64) = "objc_setAssociatedObject";
+    fn tied(o: Obj, key: Sel) -> u64 = "objc_getAssociatedObject";
+    fn above(who: u64, sel: Sel) = "objc_msgSendSuper";
+    fn hold(o: Obj) -> Obj = "objc_retain";
+    fn release(o: Obj) = "objc_release";
+    fn pool() -> u64 = "objc_autoreleasePoolPush";
+    fn end_pool(p: u64) = "objc_autoreleasePoolPop";
+    fn memory(count: u64, size: u64) -> u64 = "calloc";
+    fn give_back(p: u64) = "free";
+    fn symbol(lib: i64, name: std.ffi.CStr) -> u64 = "dlsym";
+    fn copy_block(block: u64) -> u64 = "_Block_copy";
+    fn drop_block(block: u64) = "_Block_release";
+    /// Seconds since 1970.
+    fn now(none: u64) -> i64 = "time";
+    fn dice() -> u32 = "arc4random";
+    /// Tells other programs of the phone a name, and nothing else. The app listens to it.
+    fn tell_phone(name: std.ffi.CStr) -> u32 = "notify_post";
+    @c_symbol("receive_extension_load") fn on_load() -> std.ffi.CFn<fn(u64, u64) -> ()>;
+    @c_symbol("receive_extension_save") fn on_save() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("receive_extension_close") fn on_close() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("receive_extension_came") fn on_came() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("receive_extension_file") fn on_file() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("receive_extension_words") fn on_words() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("receive_extension_link") fn on_link() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+
+    // Objects, texts and lists.
+    @objc("new") fn make(class: Obj) -> Obj;
+    @objc("alloc") fn alloc(class: Obj) -> Obj;
+    @objc("stringWithUTF8String:") fn string(class: Obj, s: std.ffi.CStr) -> Obj;
+    @objc("UTF8String") fn utf8(o: Obj) -> Option<str>;
+    @objc("lengthOfBytesUsingEncoding:") fn long(o: Obj, how: u64) -> u64;
+    @objc("count") fn count(o: Obj) -> u64;
+    @objc("objectAtIndex:") fn item(o: Obj, i: u64) -> Obj;
+    @objc("addObject:") fn push(o: Obj, what: Obj);
+    @objc("objectForKey:") fn value(o: Obj, key: Obj) -> u64;
+    @objc("mainBundle") fn bundle(class: Obj) -> Obj;
+    @objc("bundleIdentifier") fn id(bundle: Obj) -> u64;
+    @objc("objectForInfoDictionaryKey:") fn about(bundle: Obj, key: Obj) -> u64;
+    @objc("performSelectorOnMainThread:withObject:waitUntilDone:") fn on_main(o: Obj, sel: Sel, with: Obj, wait: bool);
+    @objc("performSelector:withObject:afterDelay:") fn later(o: Obj, sel: Sel, with: u64, seconds: f64);
+
+    // Files.
+    @objc("defaultManager") fn files(class: Obj) -> Obj;
+    @objc("containerURLForSecurityApplicationGroupIdentifier:") fn group(files: Obj, name: Obj) -> u64;
+    @objc("createDirectoryAtPath:withIntermediateDirectories:attributes:error:") fn make_folder(files: Obj, path: Obj, between: bool, facts: u64, error: u64) -> bool;
+    @objc("contentsOfDirectoryAtPath:error:") fn list(files: Obj, path: Obj, error: u64) -> u64;
+    @objc("attributesOfItemAtPath:error:") fn facts(files: Obj, path: Obj, error: u64) -> u64;
+    @objc("fileType") fn kind_of(facts: Obj) -> u64;
+    @objc("fileSize") fn bytes_of(facts: Obj) -> u64;
+    @objc("copyItemAtPath:toPath:error:") fn copy(files: Obj, from: Obj, to: Obj, error: u64) -> bool;
+    @objc("moveItemAtPath:toPath:error:") fn rename(files: Obj, from: Obj, to: Obj, error: u64) -> bool;
+    @objc("removeItemAtPath:error:") fn delete(files: Obj, path: Obj, error: u64) -> bool;
+    @objc("dataWithJSONObject:options:error:") fn json(class: Obj, what: Obj, how: u64, error: u64) -> u64;
+    @objc("writeToFile:atomically:") fn write(data: Obj, path: Obj, whole: bool) -> bool;
+    @objc("path") fn path(url: Obj) -> u64;
+    @objc("absoluteString") fn address(url: Obj) -> u64;
+    @objc("isFileURL") fn is_file(url: Obj) -> bool;
+    @objc("startAccessingSecurityScopedResource") fn reach(url: Obj) -> bool;
+    @objc("stopAccessingSecurityScopedResource") fn reach_no_more(url: Obj);
+
+    // What is shared.
+    @objc("extensionContext") fn context(page: Obj) -> u64;
+    @objc("inputItems") fn inputs(context: Obj) -> u64;
+    @objc("attachments") fn attachments(input: Obj) -> u64;
+    @objc("attributedContentText") fn said(input: Obj) -> u64;
+    @objc("string") fn plain(rich: Obj) -> u64;
+    @objc("registeredTypeIdentifiers") fn kinds(giver: Obj) -> Obj;
+    @objc("hasItemConformingToTypeIdentifier:") fn conforms(giver: Obj, kind: Obj) -> bool;
+    @objc("canLoadObjectOfClass:") fn can_give(giver: Obj, class: Obj) -> bool;
+    @objc("loadObjectOfClass:completionHandler:") fn load(giver: Obj, class: Obj, block: u64) -> u64;
+    @objc("loadFileRepresentationForTypeIdentifier:completionHandler:") fn load_file(giver: Obj, kind: Obj, block: u64) -> u64;
+    @objc("completeRequestReturningItems:completionHandler:") fn done(context: Obj, items: Obj, block: u64);
+    @objc("cancelRequestWithError:") fn cancel(context: Obj, error: Obj);
+    @objc("errorWithDomain:code:userInfo:") fn error(class: Obj, domain: Obj, code: i64, more: u64) -> Obj;
+
+    // The sheet.
+    @objc("view") fn view(page: Obj) -> Obj;
+    @objc("systemBackgroundColor") fn paper(class: Obj) -> Obj;
+    @objc("setBackgroundColor:") fn set_back(o: Obj, color: Obj);
+    @objc("preferredFontForTextStyle:") fn font(class: Obj, style: Obj) -> Obj;
+    @objc("setFont:") fn set_font(o: Obj, font: Obj);
+    @objc("setAdjustsFontForContentSizeCategory:") fn set_grows(o: Obj, on: bool);
+    @objc("setText:") fn set_text(o: Obj, s: Obj);
+    @objc("setTextAlignment:") fn set_align(o: Obj, how: i64);
+    @objc("setNumberOfLines:") fn set_lines(o: Obj, n: i64);
+    @objc("setHidden:") fn set_hidden(o: Obj, on: bool);
+    @objc("initWithActivityIndicatorStyle:") fn wheel(o: Obj, style: i64) -> Obj;
+    @objc("startAnimating") fn turn(o: Obj);
+    @objc("stopAnimating") fn stop(o: Obj);
+    @objc("filledButtonConfiguration") fn filled(class: Obj) -> Obj;
+    @objc("grayButtonConfiguration") fn gray(class: Obj) -> Obj;
+    @objc("setTitle:") fn set_title(o: Obj, s: Obj);
+    @objc("buttonWithConfiguration:primaryAction:") fn button(class: Obj, look: Obj, action: u64) -> Obj;
+    @objc("addTarget:action:forControlEvents:") fn on_press(o: Obj, target: Obj, sel: Sel, what: u64);
+    @objc("setAxis:") fn set_axis(o: Obj, way: i64);
+    @objc("setSpacing:") fn set_spacing(o: Obj, points: f64);
+    @objc("addArrangedSubview:") fn stack(o: Obj, view: Obj);
+    @objc("addSubview:") fn add(o: Obj, view: Obj);
+    @objc("setTranslatesAutoresizingMaskIntoConstraints:") fn set_free(o: Obj, on: bool);
+    @objc("safeAreaLayoutGuide") fn safe(view: Obj) -> Obj;
+    @objc("readableContentGuide") fn column(view: Obj) -> Obj;
+    @objc("topAnchor") fn top(o: Obj) -> Obj;
+    @objc("leadingAnchor") fn leading(o: Obj) -> Obj;
+    @objc("trailingAnchor") fn trailing(o: Obj) -> Obj;
+    @objc("constraintEqualToAnchor:constant:") fn tie_to(anchor: Obj, other: Obj, far: f64) -> Obj;
+    @objc("setActive:") fn set_active(o: Obj, on: bool);
+    fn announce(what: u32, o: Obj) = "UIAccessibilityPostNotification";
+}
+
+/// A text for Objective-C, until the end of the turn.
+priv fn words(s: str) -> Obj needs { Ios } {
+    provide { std.mem.Arena } {
+        let c = std.ffi.CStr.from_str(s) catch { std.Malformed { .. } => c"" }
+        Ios.string(Ios.class(c"NSString"), c)
+    }
+}
+
+priv fn text_of(o: u64) -> str needs { Ios } { if o == 0 { "" } else { (Ios.utf8(Obj { raw: o }) ?? "").clone() } }
+
+priv fn files() -> Obj needs { Ios } { Ios.files(Ios.class(c"NSFileManager")) }
+
+priv fn delete(path: str) needs { Ios } { let _ = Ios.delete(files(), words(path), 0) }
+
+/// How many bytes a plain file has. None for a folder, a link to somewhere else, and nothing.
+priv fn plain_file(path: str) -> Option<u64> needs { Ios } {
+    let facts = Ios.facts(files(), words(path), 0)
+    if facts == 0 { return .None }
+    if text_of(Ios.kind_of(Obj { raw: facts })) != "NSFileTypeRegular" { return .None }
+    .Some(Ios.bytes_of(Obj { raw: facts }))
+}
+
+/// The folder that the app and this program share, or "" when the signature lacks the app group. The id of this program is that of the app and one word more.
+priv fn home() -> (str, str) needs { Ios } {
+    let id = text_of(Ios.id(Ios.bundle(Ios.class(c"NSBundle"))))
+    let end = id.len()
+    while end > 0 && id.byte(end - 1) != '.' { end -= 1 }
+    if end < 2 { return ("", "") }
+    let app = id[0..end - 1].clone()
+    let url = Ios.group(files(), words("group.$app"))
+    let path = if url == 0 { "" } else { text_of(Ios.path(Obj { raw: url })) }
+    (if path.len() == 0 { "" } else { "$path/receive" }, app)
+}
+
+/// A block of Objective-C with two words of ours in it, as a compiler would write one. `Ios.drop_block` after iOS has it.
+priv fn block_of(call: u64, page: u64, note: u64) -> u64 needs { Ios, std.Unsafe } {
+    let at = Ios.memory(8, 8)
+    // Its kind, flags, the function, where its size stands, our two words, and the size.
+    let word = [Ios.symbol(-2, c"_NSConcreteStackBlock"), 0, call, at + 48, page, note, 0, 64]
+    for i in 0u64..8 { std.ffi.MutPtr.from_raw<u64>(at + i * 8).write(word[i]) }
+    let made = Ios.copy_block(at)
+    // The copy still looks at the size in the first one, which goes now.
+    if made != 0 { std.ffi.MutPtr.from_raw<u64>(made + 24).write(made + 48) }
+    Ios.give_back(at)
+    made
+}
+
+priv fn block_word(block: u64, at: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(block + at).read() }

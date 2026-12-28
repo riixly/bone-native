@@ -98,6 +98,8 @@ Each is used by a kit and explained at the top of `tools/addon_more.py`:
   what the add-on remembers: `bone/addonmore_droid.blood`. `Addon.droid_intent` hears what calls the open page. [kits/away](../../kits/away) has both phones' side of it.
 - `Addon.phone_start` runs whenever iOS begins the app, perhaps without a page: `bone/addonmore_phone.blood`.
 - `ios/extension/*.swift` becomes a program beside the app, and `ios/shared/*.swift` goes into both. [kits/widgets](../../kits/widgets) has them.
+- The same in Blood: `ios/extension/*.blood` in the namespace `NAME_extension`, with a small `.c` that makes its class in time, and `ios/extension/Info.plist`, which says what kind of extension
+  it is. [kits/receive](../../kits/receive) has them.
 - `each`: parts that are there once for each entry of a list in the app, as in [kits/siri](../../kits/siri).
 
 Not there yet: Swift packages, and files beside the code. An update without a store (`v.updates`) can ask the add-ons that the app
