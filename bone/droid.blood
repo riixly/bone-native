@@ -5,6 +5,8 @@ namespace bone
 /// The Android view of one slot. `note` is its address for the ruler: the view, and the app's memory.
 @derive(Copy)
 priv struct Part {
+    /// All that was ever written on its node can be put back: see `reuse.blood`.
+    plain: bool = true
     /// The change that it was made in, how it goes, and whether something moves it: see `looks_comes.blood`.
     born: u32 = 0
     goes: Comes = Comes { ms: 0.0 }
@@ -129,6 +131,7 @@ pub struct DroidHost<S, Msg> {
     ota: OtaShip = OtaShip {}
     /// Heavy work of the app beside the main thread.
     work: WorkList = WorkList {}
+    pool: ViewPool = ViewPool {}
     addon: AddonDesk = AddonDesk {}
     sign: SignDesk = SignDesk {}
     money: MoneyDroid = MoneyDroid {}
@@ -558,6 +561,7 @@ pub fn DroidHost.make<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, view: u32) ne
         h.parts[slot] = Part { obj: made, note: about, view, changed: true }
         return
     }
+    if REUSE && h.pool_take(slot, view) { return }
     let o = d.hold(if view_is_box(view) { d.new_box() } else { d.make(match view {
         V_TEXT => NEW_TEXT
         V_SCROLL => NEW_SCROLL
@@ -631,7 +635,10 @@ priv fn DroidHost.drop<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64) needs { Vm, 
     let stays = HAS_ANIMATE && p.obj != 0 && h.stays(p.obj)
     h.parts[slot] = Part {}
     if p.obj == 0 { return }
-    if !stays { h.d.run(h.d.obj(p.obj, PARENT, [0]), REMOVE, [p.obj]) }
+    if !stays {
+        h.d.run(h.d.obj(p.obj, PARENT, [0]), REMOVE, [p.obj])
+        if REUSE && h.pool_put(p) { return }
+    }
     h.d.let_go(p.obj)
     h.d.let_go(p.ball)
     h.d.let_go(p.brush)
@@ -781,6 +788,7 @@ priv fn DroidHost.dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) nee
         return
     }
     h.layout.forget(slot)
+    if REUSE && h.parts[slot].plain { h.parts[slot].plain = h.app.view.tree.is_plain(i) }
     h.parts[slot].stale = true
     h.dress_box(o, slot, s)
     if HAS_ANIMATE { h.glide_ends(o, slot) }

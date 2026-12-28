@@ -446,6 +446,8 @@ pub fn DroidHost.again<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe 
     h.fresh = true
     h.env = Env {}
     h.pull = Tug {}
+    // They belong to the page that is gone.
+    if REUSE { h.pool_empty() }
     for slot in 0..h.parts.len() {
         let old = h.parts[slot]
         d.let_go(old.obj)

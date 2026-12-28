@@ -5,6 +5,8 @@ namespace bone
 /// The iOS view of one slot.
 @derive(Copy)
 priv struct Piece {
+    /// All that was ever written on its node can be put back: see `reuse.blood`.
+    plain: bool = true
     /// The change that it was made in, and how it goes: see `looks_comes.blood`.
     born: u32 = 0
     goes: Comes = Comes { ms: 0.0 }
@@ -116,6 +118,7 @@ pub struct Host<S, Msg> {
     ota: OtaShip = OtaShip {}
     /// Heavy work of the app beside the main thread.
     work: WorkList = WorkList {}
+    pool: ViewPool = ViewPool {}
     addon: AddonDesk = AddonDesk {}
     sign: SignDesk = SignDesk {}
 }
@@ -446,6 +449,7 @@ priv fn Host.make<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) needs { Kit
     let many = false
     let links = HAS_FINDS && view == V_TEXT && h.nodes[slot] != NONE && h.app.view.tree.attr(h.nodes[slot], K_LINKED) != NONE
     let marks = links || HAS_SELECT && view == V_TEXT && h.nodes[slot] != NONE && h.app.view.tree.nodes[h.nodes[slot].to_u64()].style.selectable
+    if REUSE && !marks && h.pool_take(slot, view) { return }
     let class = if marks {
         // A label knows no marking, so this is a text view that nobody can type in.
         Kit.class(c"UITextView")
@@ -538,9 +542,11 @@ priv fn Host.drop<S, Msg>(mut h: Host<S, Msg>, slot: u64) needs { Kit, PickKit, 
         Kit.release(o)
         return
     }
+    let was = h.pieces[slot]
     h.pieces[slot] = Piece {}
     if o.raw == 0 { return }
     Kit.leave(o)
+    if REUSE && h.pool_put(o, slot, was) { return }
     Kit.release(o)
 }
 
@@ -669,6 +675,7 @@ priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit, 
         return
     }
     h.layout.forget(slot)
+    if REUSE && h.pieces[slot].plain { h.pieces[slot].plain = h.app.view.tree.is_plain(i) }
     let layer = Kit.layer(o)
     h.pieces[slot].stale = true
     h.dress_box(o, slot, s)

@@ -237,6 +237,7 @@ Package {
             "bone_pick_taken"
             "bone_pick_turned"
             "bone_pick_untaken"
+            "bone_pool_tight"
             "bone_push_address"
             "bone_push_allowed"
             "bone_push_arrives"
