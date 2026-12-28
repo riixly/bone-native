@@ -7,13 +7,16 @@
     python tools/features.py rights INFO.plist production     prints the entitlements with which the iPhone app must be signed, or nothing;
                                                               `development` is for apps that do not come from TestFlight or the App Store
 
-An app asks with a key that is true: BoneCamera, BoneLocation, BoneFace, BoneMaps, BoneVideo, BoneWeb, BoneShop, BonePush. Links that open the
+An app asks with a key that is true: BoneCamera, BoneLocation, BoneFace, BoneMaps, BoneVideo, BoneWeb, BoneShop, BonePush, BoneApple. Links that open the
 app are its CFBundleURLTypes, as on every iPhone app, and BoneDomain for one of its web site."""
 import pathlib, plistlib, re, sys
 
+import addons
+
 SECTIONS = {"BoneCamera": "camera", "BoneLocation": "location", "BoneFace": "face", "BoneShop": "shop", "BonePush": "push"}
 FRAMES = {"BoneCamera": ["PhotosUI", "UniformTypeIdentifiers", "AVFoundation"], "BoneLocation": ["CoreLocation"], "BoneFace": ["LocalAuthentication"], "BoneMaps": ["MapKit", "CoreLocation"],
-          "BoneVideo": ["AVKit", "AVFoundation", "CoreMedia"], "BoneWeb": ["WebKit"], "BoneShop": ["StoreKit"], "BonePush": ["UserNotifications"]}
+          "BoneVideo": ["AVKit", "AVFoundation", "CoreMedia"], "BoneWeb": ["WebKit"], "BoneShop": ["StoreKit"], "BonePush": ["UserNotifications"],
+          "BoneApple": ["AuthenticationServices"]}
 
 CLASSES = {"BoneAlarm": "alarm", "BoneNotify": "notes", "BoneFace": "face", "BoneCamera": "camera", "BoneWeb": "web", "BonePush": "push"}
 LIBS = {"BoneShop": "shop", "BonePush": "push"}
@@ -29,8 +32,17 @@ if phone == "rights":
     rights = {}
     if info.get("BonePush"):
         rights["aps-environment"] = "production" if sys.argv[3] == "production" else "development"
+    if info.get("BoneApple"):
+        rights["com.apple.developer.applesignin"] = ["Default"]
     if info.get("BoneDomain"):
         rights["com.apple.developer.associated-domains"] = [f"applinks:{info['BoneDomain']}"]
+    # What the add-ons ask for, see tools/addons.py. Two may want the same list, such as the groups of apps.
+    for addon in addons.brought():
+        for key, value in (addon["iphone"] or {}).get("rights", {}).items():
+            old = rights.get(key)
+            if old is not None and old != value and not (isinstance(old, list) and isinstance(value, list)):
+                sys.exit(f"{addon['name']} wants the entitlement {key} as {value}, but this app has it as {old}.")
+            rights[key] = old + [v for v in value if v not in old] if isinstance(old, list) else value
     if sys.argv[3] == "simulator":
         # Nobody signs for the simulator. Without a name of its own an app has no keychain there, and could keep no secret.
         rights["application-identifier"] = info["CFBundleIdentifier"]

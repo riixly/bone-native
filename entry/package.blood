@@ -7,6 +7,7 @@ Package {
     ]
     ffi: Ffi {
         symbols: [
+            "bone_addon"
             "bone_allowed"
             "bone_answer"
             "bone_answered"
@@ -40,6 +41,7 @@ Package {
             "bone_resume"
             "bone_scene"
             "bone_scroll"
+            "bone_sign"
             "bone_sleep"
             "bone_slide"
             "bone_sound"

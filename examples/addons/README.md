@@ -1,0 +1,68 @@
+# Add-ons
+
+An add-on brings a feature of the phone that Bone Native does not have. This app has two, in its folder `addons`: [brightness](addons/brightness) in Blood
+alone, which is the way we recommend, and [battery](addons/battery) with a part in Swift and one in Java.
+
+## In an app
+
+    bone add ../some/folder                   shows what it brings and asks. --yes for scripts
+    bone add github:owner/repo@v1.0.0         the same, from GitHub. Also: github:owner/repo/folder@v1.0.0, or a whole commit after the @
+    bone addons                               what the app has
+    bone remove brightness
+
+`addons/lock.json` keeps from where each came, the exact commit and the SHA-256 of its content. Put it and the folder `addons` into your repo. A build stops when
+an add-on is not what it was. Nothing of an add-on runs while it is added, but in your app it can do whatever the app can: read it first.
+
+```
+cmds.ask_addon("brightness.set", "[0.8]")                             // in `on`
+
+v.on_addon("brightness.set") { move r => .Dimmed(r) }                 // in `draw`: the answer
+v.on_addon("battery.changed") { move r => .Battery(r) }               // news
+v.ask_addon("power", "battery.get", "[]") { move r => .Battery(r) }   // asks once, when it first appears
+```
+
+`r` is a `bone.AddonReply`: `r.ok`, `r.text`, and `r.why` when it is not. `r.numbers()` and `r.words()` read a list. A name that nobody knows is answered too, with
+`ok` false. In a test nobody is asked, so you play the answer: `t.addon_answers("battery.get", "[0.8,true]")`, `t.addon_fails(name, why)`, and news with
+`t.addon_says(name, text)`.
+
+## Making one
+
+`bone new-addon NAME` makes one that works, in Blood. `bone new-addon NAME --native` makes one with Swift and Java. It is a folder:
+
+| | |
+| --- | --- |
+| `addon.json` | what it is and what it needs, see below |
+| `*.blood` | its code, all in `namespace NAME`, with a `pub struct Addon` and `Addon.phone`, `Addon.droid` |
+| `ios/` | Swift, Objective-C or C, if there is any |
+| `android/` | Java or Kotlin, and perhaps an `AndroidManifest.xml` with pages and services, and `keep.pro` |
+| `libraries.lock` | the checksums of its libraries from Maven, written by `bone addon-libs FOLDER` |
+
+```json
+{
+  "name": "scanner", "version": "1.0.0", "about": "Reads codes.", "license": "MIT",
+  "iphone": {
+    "min": "17.4",
+    "keys": { "NSCameraUsageDescription": "The camera looks for a code." },
+    "frameworks": ["VisionKit"],
+    "rights": {},
+    "class": "ScannerAddon"
+  },
+  "android": {
+    "min": 28,
+    "permissions": { "android.permission.CAMERA": "The camera looks for a code." },
+    "libraries": ["com.google.zxing:core:3.5.3"],
+    "class": "com.example.ScannerAddon"
+  }
+}
+```
+
+- Leave out `iphone` or `android` when it does nothing there. Whoever asks it there hears that.
+- `keys` are what the app must have in its Info.plist. The build stops without them and says why. Each key and permission needs its reason.
+- `class` is only for Swift, Objective-C, Java or Kotlin. That class answers instead of the Blood. What it looks like is in `battery`.
+- `rights` are entitlements. The App ID at Apple must have them too.
+- Android in Blood may also have `Addon.droid_heard` for listeners, other pages and permissions, and `Addon.droid_work` for another thread: `bone/addondroid.blood`.
+- Names that other languages call (`@c_fn`) begin with the add-on's name and `_`.
+- An add-on does not reach the other parts of Bone Native, such as `v.fetch`; it speaks to the phone.
+
+Not there yet: Swift packages, and resources of Android (`res/`) or files beside the code. An update without a store (`v.updates`) can ask the add-ons that the app
+was built with, but cannot bring or change one.

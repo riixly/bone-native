@@ -196,7 +196,7 @@ pub fn View.skips<Msg>(v: View<Msg>) -> bool {
     if v.probe.kind == P_NONE { return false }
     if v.reply is .Some(_) { return true }
     // News belongs to no view, so it looks everywhere.
-    if v.probe.kind == P_NEWS || HAS_KEEP && v.probe.kind >= P_KEEP { return false }
+    if v.probe.kind == P_NEWS || HAS_ADDON && v.probe.kind == P_ADDON || HAS_KEEP && v.probe.kind >= P_KEEP { return false }
     let id = v.parent_id()
     for t in v.probe.trail {
         if t == id { return false }

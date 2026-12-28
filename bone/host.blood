@@ -99,6 +99,8 @@ pub struct Host<S, Msg> {
     transfer: TransferPhone = TransferPhone {}
     may: AllowPhone = AllowPhone {}
     ota: OtaShip = OtaShip {}
+    addon: AddonDesk = AddonDesk {}
+    sign: SignDesk = SignDesk {}
 }
 
 pub const AT_LAYOUT: u32 = 1

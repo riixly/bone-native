@@ -1,0 +1,560 @@
+/// Signing in: with Google or any other server through a web page, and with Apple. What an app writes, and all the steps that both phones share.
+///
+///     cmds.sign_in("google", bone.google("YOUR-IPHONE-ID.apps.googleusercontent.com", "YOUR-ANDROID-ID.apps.googleusercontent.com"))
+///     cmds.sign_apple("apple")
+///     v.on_news { move news => .News(news) }                                 // `bone.read_sign(news)` reads what came of it
+///     v.sign_token("token", "google") { move t => .Token(t) }                // for asking a server, always a fresh one
+///     cmds.sign_out("google")
+///
+/// It follows OAuth 2.0 for native apps (RFC 8252): the page opens in the phone's own browser, where neither the app nor Bone Native sees the password,
+/// with PKCE (S256), a random `state` that must come back, and a `nonce` when it is about who somebody is. The tokens lie in the phone's safe store, as
+/// with `Cmds.keep_secret`, and the app gets only those it asks for.
+///
+/// Never put a client secret into an app: whoever has the app can read it, so it is none. A server that insists on one is for a server of yours. There is
+/// no field for it here on purpose.
+///
+/// An ID token proves something only to a server that checks its signature, `aud`, `iss`, `exp` and `nonce` itself: send it to yours, and believe
+/// nothing that the app merely says.
+namespace bone
+
+/// How one server is asked. `google` makes one for Google.
+pub struct SignSetup {
+    /// The name of your app there, and another one for Android when it has its own. It is not a secret.
+    pub client: str
+    pub android_client: str = ""
+    /// The page for the person, and where the app gets its tokens. Both begin with https://
+    pub authorize: str
+    pub token: str
+    /// The app's own link that ends the page, such as "com.example.app:/signed". Not https. On Android its scheme must be among the CFBundleURLTypes in
+    /// Info.plist, for there the browser calls the app; an iPhone does not need that.
+    pub redirect: str
+    /// With spaces between them. With "openid" the answer says who it is.
+    pub scopes: str = "openid"
+    /// Where a token is given up at `Cmds.sign_out`, if the server has such an address.
+    pub end: str = ""
+    /// More for the address of the page, such as ("prompt", "select_account").
+    pub more: Vec<(str, str)> = []
+    /// Without what the browser remembers, so the person always types everything. Android's browsers may not know this and ignore it.
+    pub fresh: bool = false
+    /// One from your server, if it wants to see its own in the ID token. Otherwise the phone makes a random one.
+    pub nonce: str = ""
+}
+
+/// Google. The two ids are made in the Google Cloud console, one for the iPhone (kind "iOS") and one for Android (kind "Android"). The redirect is
+/// the id turned around, "com.googleusercontent.apps.YOUR-ID:/oauth2redirect", as Google wants it. For Android that scheme must be in CFBundleURLTypes, and
+/// "Custom URI scheme" must be switched on in the advanced settings of the id: Google has it off for new ones, and recommends its own library there.
+pub fn google(client: str, android_client: str = "", scopes: str = "openid email profile") -> SignSetup {
+    SignSetup {
+        client: client.clone(), android_client: android_client.clone(), scopes: scopes.clone(), redirect: ""
+        authorize: "https://accounts.google.com/o/oauth2/v2/auth", token: "https://oauth2.googleapis.com/token", end: "https://oauth2.googleapis.com/revoke"
+    }
+}
+
+/// Apple's web page, for Android: Apple has nothing else there, and it needs a server of yours. Apple sends its answer to that server and never to an
+/// app. Your server checks the `state` for its form, trades the code for tokens with a key that only it has, and sends the browser on to
+/// `back?state=THE-SAME&code=A-WORD-OF-YOURS`. `read_sign` then gives that word as `Signed.code`, and the app shows it to your server to be signed in.
+pub struct AppleWeb {
+    /// The Services ID from Apple's developer page, such as "com.example.app.service".
+    pub service: str = ""
+    /// The https address of your server that Apple may send its answer to.
+    pub server: str = ""
+    /// The app's own link, whose scheme is in CFBundleURLTypes.
+    pub back: str = ""
+}
+
+/// Opens the page of a server. `name` is yours: the tokens are kept under it. What comes of it tells `read_sign`.
+pub fn Cmds.sign_in<Msg>(mut c: Cmds<Msg>, name: str, setup: SignSetup) {
+    let out: Vec<str> = [
+        name.clone(), setup.client.clone(), setup.android_client.clone(), setup.authorize.clone(), setup.token.clone(), setup.redirect.clone(), setup.scopes.clone(), setup.end.clone()
+        if setup.fresh { "1" } else { "" }, setup.nonce.clone()
+    ]
+    for m in setup.more {
+        out.push(m.0.clone())
+        out.push(m.1.clone())
+    }
+    c.call("sign", "in", sign_list(out))
+}
+
+/// Signs in with Apple. On the iPhone it is Apple's own sheet, and the app needs `BoneApple` in its Info.plist and "Sign in with Apple" switched on for
+/// its App ID. Without `web` Android says that it cannot. Apple tells the person's name and address only the first time, so keep them. An app in the App Store
+/// that offers Google or the like must offer Apple's, or one that is as sparing.
+pub fn Cmds.sign_apple<Msg>(mut c: Cmds<Msg>, name: str, web: AppleWeb = AppleWeb {}) {
+    c.call("sign", "apple", sign_list([name.clone(), web.service.clone(), web.server.clone(), web.back.clone()]))
+}
+
+/// Throws the tokens away, and tells the server so if it has an address for that. The browser may still know the person. For Apple there is nothing to
+/// throw away: forget what your app knows.
+pub fn Cmds.sign_out<Msg>(mut c: Cmds<Msg>, name: str) { c.call("sign", "out", sign_list([name.clone()])) }
+
+/// Who has signed in.
+pub struct Signed {
+    pub name: str = ""
+    /// For your server, with the `nonce` that must be in it. "" when the scopes had no "openid", and on Android with Apple.
+    pub id_token: str = ""
+    pub nonce: str = ""
+    /// Only with Apple: the code that your server trades for tokens. It is good for five minutes.
+    pub code: str = ""
+    /// Only with Apple on the iPhone: the person's number for your apps, and at the first time their address and name.
+    pub user: str = ""
+    pub email: str = ""
+    pub person: str = ""
+}
+
+pub enum SignNews {
+    Done(Signed)
+    /// The person closed the page. On Android it is also said when they only came back to the app, and `Done` may still follow.
+    Cancelled { name: str }
+    /// Why, in words for you and not for the person.
+    Failed { name: str, why: str }
+    /// Signed out: by `Cmds.sign_out`, or because the server takes the old token no more.
+    Out { name: str }
+}
+
+/// Reads what `View.on_news` heard. Nothing when it is about something else. In a test: `t.news(bone.SignNews.Cancelled { name: "google" }.text())`.
+pub fn read_sign(news: str) -> Option<SignNews> {
+    if !news.starts_with("sign ") { return .None }
+    let t = list_words(news)
+    if t.len() == 0 { return .None }
+    let name = t[0].clone()
+    if news.starts_with("sign done ") && t.len() == 7 {
+        return .Some(.Done(Signed { name, id_token: t[1].clone(), nonce: t[2].clone(), code: t[3].clone(), user: t[4].clone(), email: t[5].clone(), person: t[6].clone() }))
+    }
+    if news.starts_with("sign cancelled ") { return .Some(.Cancelled { name }) }
+    if news.starts_with("sign failed ") && t.len() == 2 { return .Some(.Failed { name, why: t[1].clone() }) }
+    if news.starts_with("sign out ") { return .Some(.Out { name }) }
+    .None
+}
+
+/// The news as they travel.
+pub fn SignNews.text(n: SignNews) -> str {
+    match n {
+        .Done(s) => "sign done ${sign_list([s.name.clone(), s.id_token.clone(), s.nonce.clone(), s.code.clone(), s.user.clone(), s.email.clone(), s.person.clone()])}"
+        .Cancelled { name } => "sign cancelled ${sign_list([name.clone()])}"
+        .Failed { name, why } => "sign failed ${sign_list([name.clone(), why.clone()])}"
+        .Out { name } => "sign out ${sign_list([name.clone()])}"
+    }
+}
+
+/// What `View.sign_token` finds.
+pub enum SignToken {
+    /// For a header: ("Authorization", "Bearer ${text}").
+    Ready { text: str }
+    /// Nobody is signed in under this name, or not any more.
+    Out
+    /// It is too old, and no new one came: there is no internet, or the server has trouble. Try again later.
+    Failed { why: str }
+}
+
+/// The access token of who is signed in, renewed first when it has less than a minute left. Like `View.call` it asks once when it is first drawn, and again
+/// when it was away. Do not keep the token: ask again before the next request. Not for Apple, whose tokens only your server has.
+pub fn View.sign_token<Msg>(mut v: View<Msg>, key: str, name: str, send: |move SignToken| -> Msg) {
+    v.call(key, "sign", "token", sign_list([name.clone()])) { move r => send(if r.ok { .Ready { text: r.body.clone() } } else if r.body == "out" { .Out } else { .Failed { why: r.body.clone() } }) }
+}
+
+// From here on what both phones do in the same way. It asks the phone for nothing itself: `SignDesk.todo` says what is to be done, and the two hosts do it.
+
+/// One piece of work for the phone.
+pub enum SignDo {
+    /// Opens the page. `scheme` is that of the link which ends it. `way` is what Android keeps in case it ends the app meanwhile.
+    Open { url: str, scheme: str, back: str, fresh: bool, way: str }
+    /// Asks a server. The answer goes to `SignDesk.came` with this number.
+    Ask { id: u32, ask: NetAsk }
+    /// The phone's safe store. What was read goes to `SignDesk.loaded`.
+    Keep { name: str, text: str }
+    Forget { name: str }
+    Load { name: str }
+    Say { text: str }
+    Answer { token: u32, ok: bool, text: str }
+}
+
+/// A page that is open.
+priv struct SignWay { name: str = "", client: str = "", token: str = "", back: str = "", end: str = "", state: str = "", verifier: str = "", nonce: str = "", who: bool = false, apple: bool = false }
+
+/// The tokens of one name. `until` is in milliseconds since 1970, 0 when the server did not say.
+priv struct SignKept { name: str = "", access: str = "", refresh: str = "", until: i64 = 0, token: str = "", client: str = "", end: str = "" }
+
+/// A question to a server that is on its way: for new tokens at the end of a page, or for fresh ones.
+priv struct SignRun { id: u32, renew: bool, name: str, way: SignWay = SignWay {} }
+
+priv struct SignWait { token: u32, name: str }
+
+pub struct SignDesk {
+    pub todo: Vec<SignDo> = []
+    way: SignWay = SignWay {}
+    /// Whether the page is still open. A link that comes later than that counts too.
+    pub open: bool = false
+    known: Vec<SignKept> = []
+    runs: Vec<SignRun> = []
+    waits: Vec<SignWait> = []
+    leaving: Vec<str> = []
+    loading: Vec<str> = []
+    last: u32 = 0
+}
+
+/// How many random bytes `SignDesk.call` needs: the state, the verifier and the nonce.
+pub const SIGN_RANDOM: u64 = 96
+
+/// The name in the safe store.
+priv const SIGN_STORE: str = "bone.sign."
+
+/// Fresh ones are asked for when a token has less than this left.
+priv const SIGN_MARGIN: i64 = 60_000
+
+priv fn sign_list(list: Vec<str>) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..list.len() {
+        out.push_str(if i == 0 { "[" } else { "," })
+        quote(mut out, list[i])
+    }
+    out.push_str("]")
+    out.into_str_lossy()
+}
+
+priv fn SignDesk.say(mut s: SignDesk, move news: SignNews) { s.todo.push(.Say { text: news.text() }) }
+
+pub fn SignDesk.fail(mut s: SignDesk, name: str, why: str) { s.say(.Failed { name: name.clone(), why: why.clone() }) }
+
+/// What the app asked for. `random` are bytes from the phone, empty when it had none. False when nobody knows this.
+pub fn SignDesk.call(mut s: SignDesk, token: u32, method: str, args: str, android: bool, random: Vec<u8>, now: i64) -> bool {
+    let t = list_words(args)
+    if t.len() == 0 { return false }
+    if method == "token" && token != 0 {
+        s.waits.push(SignWait { token, name: t[0].clone() })
+        s.serve(t[0], now)
+        return true
+    }
+    if method == "out" {
+        s.leaving.push(t[0].clone())
+        s.serve(t[0], now)
+        return true
+    }
+    if method != "in" && method != "apple" { return false }
+    let name = t[0].clone()
+    if s.open {
+        s.fail(name, "Another page for signing in is still open.")
+        return true
+    }
+    if random.len() != SIGN_RANDOM {
+        s.fail(name, "The phone gave no random numbers, and without them it would not be safe.")
+        return true
+    }
+    if method == "in" && t.len() >= 10 && t.len() % 2 == 0 { s.begin(t, android, random) } else if method == "apple" && t.len() == 4 { s.begin_apple(t, random) } else { return false }
+    true
+}
+
+priv fn SignDesk.begin(mut s: SignDesk, t: Vec<str>, android: bool, random: Vec<u8>) {
+    let client = if android && t[2].len() > 0 { t[2].clone() } else { t[1].clone() }
+    let back = t[5].clone()
+    let tail = ".apps.googleusercontent.com"
+    if back.len() == 0 && client.ends_with(tail) { back = "com.googleusercontent.apps.${client[0..client.len() - tail.len()]}:/oauth2redirect" }
+    if client.len() == 0 { return s.fail(t[0], "The client id is empty.") }
+    if !t[3].starts_with("https://") || !t[4].starts_with("https://") || t[7].len() > 0 && !t[7].starts_with("https://") { return s.fail(t[0], "The addresses of the server must begin with https://") }
+    let scheme = sign_scheme(back)
+    if scheme == "" { return s.fail(t[0], "The redirect must be a link of the app's own, such as com.example.app:/signed") }
+    let who = false
+    for one in std.text.split(t[6], " ") { if one == "openid" { who = true } }
+    let way = SignWay {
+        name: t[0].clone(), client, token: t[4].clone(), back, end: t[7].clone(), who
+        state: sign_64(random, 0), verifier: sign_64(random, 32), nonce: if !who { "" } else if t[9].len() > 0 { t[9].clone() } else { sign_64(random, 64) }
+    }
+    let ask: Vec<(str, str)> = [
+        ("response_type", "code"), ("client_id", way.client.clone()), ("redirect_uri", way.back.clone()), ("scope", t[6].clone())
+        ("state", way.state.clone()), ("code_challenge", sign_challenge(way.verifier)), ("code_challenge_method", "S256")
+    ]
+    if who { ask.push(("nonce", way.nonce.clone())) }
+    let i: u64 = 10
+    while i + 1 < t.len() {
+        // What keeps this safe cannot be changed from outside.
+        let taken = false
+        for a in ask { if a.0 == t[i] { taken = true } }
+        if !taken { ask.push((t[i].clone(), t[i + 1].clone())) }
+        i += 2
+    }
+    s.show(t[3], ask, way, scheme, t[8] == "1")
+}
+
+/// Apple's page, for Android. Its answer goes to the app's server, so there is no code for PKCE to protect here: the server trades it with its own key.
+priv fn SignDesk.begin_apple(mut s: SignDesk, t: Vec<str>, random: Vec<u8>) {
+    if t[1].len() == 0 { return s.fail(t[0], "On Android signing in with Apple is a web page that needs a server of yours: see bone.AppleWeb.") }
+    if !t[2].starts_with("https://") { return s.fail(t[0], "AppleWeb.server must begin with https://") }
+    let scheme = sign_scheme(t[3])
+    if scheme == "" { return s.fail(t[0], "AppleWeb.back must be a link of the app's own, such as com.example.app:/signed") }
+    let way = SignWay { name: t[0].clone(), client: t[1].clone(), back: t[3].clone(), state: sign_64(random, 0), nonce: sign_64(random, 64), apple: true }
+    let ask: Vec<(str, str)> = [
+        ("response_type", "code"), ("response_mode", "form_post"), ("client_id", way.client.clone()), ("redirect_uri", t[2].clone()), ("scope", "name email")
+        ("state", way.state.clone()), ("nonce", way.nonce.clone())
+    ]
+    s.show("https://appleid.apple.com/auth/authorize", ask, way, scheme, false)
+}
+
+priv fn SignDesk.show(mut s: SignDesk, page: str, ask: Vec<(str, str)>, way: SignWay, scheme: str, fresh: bool) {
+    let url = "$page${if page.contains("?") { "&" } else { "?" }}${sign_form(ask)}"
+    let text = way.text()
+    s.todo.push(.Open { url, scheme: scheme.clone(), back: way.back.clone(), fresh, way: text })
+    s.way = way.clone()
+    s.open = true
+}
+
+/// The page did not open, or was closed. "" is when the person did it.
+pub fn SignDesk.closed(mut s: SignDesk, why: str) {
+    if !s.open { return }
+    s.open = false
+    let name = s.way.name.clone()
+    if why.len() == 0 { s.say(.Cancelled { name }) } else { s.fail(name, why) }
+}
+
+/// Whether the link of a page may still come.
+pub fn SignDesk.waits_for_page(s: SignDesk) -> bool { s.way.state.len() > 0 }
+
+/// Android ended the app while the page was open. This is the `way` that it kept.
+pub fn SignDesk.recall(mut s: SignDesk, way: str) {
+    let t = list_words(way)
+    if s.way.state.len() > 0 || t.len() != 10 { return }
+    s.way = SignWay { name: t[0].clone(), client: t[1].clone(), token: t[2].clone(), back: t[3].clone(), end: t[4].clone(), state: t[5].clone(), verifier: t[6].clone(), nonce: t[7].clone(), who: t[8] == "1", apple: t[9] == "1" }
+}
+
+priv fn SignWay.text(w: SignWay) -> str {
+    sign_list([w.name.clone(), w.client.clone(), w.token.clone(), w.back.clone(), w.end.clone(), w.state.clone(), w.verifier.clone(), w.nonce.clone(), if w.who { "1" } else { "" }, if w.apple { "1" } else { "" }])
+}
+
+/// A link has opened the app or ended the page. False when it has nothing to do with signing in, so the app should hear of it.
+pub fn SignDesk.back(mut s: SignDesk, url: str) -> bool {
+    if s.way.state.len() == 0 { return false }
+    let .Some(link) = read_link("link $url") else { return false }
+    let .Some(mine) = read_link("link ${s.way.back}") else { return false }
+    if link.scheme != mine.scheme || link.path != mine.path { return false }
+    // Anybody can open a link of the app. Without the state of this very page it is not the answer, and the page may still bring that.
+    if !std.crypto.ct_eq(link.question("state") ?? "", s.way.state) { return true }
+    let way = s.way.clone()
+    // It counts once.
+    s.way = SignWay {}
+    s.open = false
+    let error = link.question("error") ?? ""
+    let code = link.question("code") ?? ""
+    if error == "access_denied" || error == "user_cancelled_authorize" {
+        s.say(.Cancelled { name: way.name.clone() })
+    } else if error.len() > 0 {
+        s.fail(way.name, "$error ${link.question("error_description") ?? ""}")
+    } else if code.len() == 0 {
+        s.fail(way.name, "The answer of the page had no code.")
+    } else if way.apple {
+        s.say(.Done(Signed { name: way.name.clone(), code, nonce: way.nonce.clone() }))
+    } else {
+        let body = sign_form([("grant_type", "authorization_code"), ("code", code), ("redirect_uri", way.back.clone()), ("client_id", way.client.clone()), ("code_verifier", way.verifier.clone())])
+        let to = way.token.clone()
+        let name = way.name.clone()
+        s.ask(to, body, false, name, way)
+    }
+    true
+}
+
+priv fn SignDesk.ask(mut s: SignDesk, to: str, body: str, renew: bool, name: str, move way: SignWay) {
+    s.last += 1
+    s.runs.push(SignRun { id: s.last, renew, name: name.clone(), way: move way })
+    s.todo.push(.Ask { id: s.last, ask: sign_ask(to, body) })
+}
+
+priv fn sign_ask(to: str, body: str) -> NetAsk {
+    NetAsk { url: to.clone(), method: "POST", has_body: true, body: body.clone(), timeout: 30.0, headers: [("Content-Type", "application/x-www-form-urlencoded"), ("Accept", "application/json")], most: 1_000_000, fresh: true }
+}
+
+/// A server has answered. `status` 0: it did not, and `body` says why.
+pub fn SignDesk.came(mut s: SignDesk, id: u32, status: u64, body: str, now: i64) {
+    let at = s.runs.len()
+    for i in 0..s.runs.len() { if s.runs[i].id == id { at = i } }
+    // One that gave up a token: whatever the server says to that, it is gone here.
+    if at == s.runs.len() { return }
+    let run = s.runs.remove(at) catch { _ => SignRun { id: 0, renew: false, name: "" } }
+    let access = if status == 200 { sign_field(body, "access_token") } else { "" }
+    let error = if status == 0 { "The server for signing in did not answer: $body" } else { "The server for signing in said $status ${sign_field(body, "error")} ${sign_field(body, "error_description")}" }
+    let long = list_numbers(sign_field(body, "expires_in"))
+    let until = if long.len() == 1 && long[0] > 0.0 { now + (std.num.min(long[0], 1.0e9) * 1000.0).to_i64() } else { 0 }
+    if !run.renew {
+        if access.len() == 0 { return s.fail(run.name, error) }
+        let id_token = sign_field(body, "id_token")
+        // It came straight from the server over https, so its signature may go unchecked here. That it belongs to this page may not.
+        if run.way.who && !sign_fits(id_token, run.way.client, run.way.nonce) { return s.fail(run.name, "The ID token is not the answer to this page.") }
+        s.keep(SignKept { name: run.name.clone(), access, refresh: sign_field(body, "refresh_token"), until, token: run.way.token.clone(), client: run.way.client.clone(), end: run.way.end.clone() })
+        s.say(.Done(Signed { name: run.name.clone(), id_token, nonce: run.way.nonce.clone() }))
+        return s.serve(run.name, now)
+    }
+    // Signed out, or signed in anew, while it was on its way.
+    let .Some(k) = s.find(run.name) else { return s.answer(run.name, false, "out") }
+    if s.known[k].access != run.way.state { return s.serve(run.name, now) }
+    if access.len() > 0 {
+        let old = s.known[k].clone()
+        let refresh = sign_field(body, "refresh_token")
+        s.keep(SignKept { access: access.clone(), until, refresh: if refresh.len() > 0 { refresh } else { old.refresh.clone() }, ..old })
+        return s.answer(run.name, true, access)
+    }
+    if status >= 400 && status < 500 && sign_field(body, "error") == "invalid_grant" {
+        s.drop(run.name)
+        s.say(.Out { name: run.name.clone() })
+        return s.answer(run.name, false, "out")
+    }
+    s.answer(run.name, false, error)
+}
+
+/// The safe store has answered. "" when it has nothing under this name.
+pub fn SignDesk.loaded(mut s: SignDesk, stored: str, text: str, now: i64) {
+    let name = stored[SIGN_STORE.len()..stored.len()].clone()
+    s.loading.retain { x => x != name }
+    let t = list_words(text)
+    if s.find(name) is .None && t.len() == 6 {
+        let until = list_numbers(t[2])
+        s.known.push(SignKept { name: name.clone(), access: t[0].clone(), refresh: t[1].clone(), until: if until.len() == 1 { until[0].to_i64() } else { 0 }, token: t[3].clone(), client: t[4].clone(), end: t[5].clone() })
+    }
+    if s.find(name) is .None {
+        // An empty one says that there is nothing, so that the store is not asked again and again.
+        s.known.push(SignKept { name: name.clone() })
+    }
+    s.serve(name, now)
+}
+
+/// Whether a name of the safe store is one of these.
+pub fn sign_stored(name: str) -> bool { name.starts_with(SIGN_STORE) }
+
+priv fn SignDesk.find(s: SignDesk, name: str) -> Option<u64> {
+    for i in 0..s.known.len() { if s.known[i].name == name { return .Some(i) } }
+    .None
+}
+
+priv fn SignDesk.keep(mut s: SignDesk, move k: SignKept) {
+    let name = k.name.clone()
+    s.todo.push(.Keep { name: "$SIGN_STORE$name", text: sign_list([k.access.clone(), k.refresh.clone(), "${k.until}", k.token.clone(), k.client.clone(), k.end.clone()]) })
+    s.known.retain { x => x.name != name }
+    s.known.push(move k)
+}
+
+priv fn SignDesk.drop(mut s: SignDesk, name: str) {
+    s.known.retain { x => x.name != name }
+    s.known.push(SignKept { name: name.clone() })
+    s.todo.push(.Forget { name: "$SIGN_STORE$name" })
+}
+
+/// Answers all that wait for the token of this name.
+priv fn SignDesk.answer(mut s: SignDesk, name: str, ok: bool, text: str) {
+    let waits = std.mem.take(mut s.waits)
+    for one in waits { if one.name == name { s.todo.push(.Answer { token: one.token, ok, text: text.clone() }) } else { s.waits.push(SignWait { token: one.token, name: one.name.clone() }) } }
+}
+
+/// Does what waits for this name, or first gets what that needs.
+priv fn SignDesk.serve(mut s: SignDesk, name: str, now: i64) {
+    let asked = s.leaving.any({ x => x == name }) || s.waits.any({ x => x.name == name })
+    if !asked { return }
+    let .Some(i) = s.find(name) else {
+        if !s.loading.any({ x => x == name }) {
+            s.loading.push(name.clone())
+            s.todo.push(.Load { name: "$SIGN_STORE$name" })
+        }
+        return
+    }
+    let k = s.known[i].clone()
+    if s.leaving.any({ x => x == name }) {
+        s.leaving.retain { x => x != name }
+        let last = if k.refresh.len() > 0 { k.refresh.clone() } else { k.access.clone() }
+        if k.end.len() > 0 && last.len() > 0 {
+            s.last += 1
+            s.todo.push(.Ask { id: s.last, ask: sign_ask(k.end, sign_form([("token", last), ("client_id", k.client.clone())])) })
+        }
+        s.drop(name)
+        s.say(.Out { name: name.clone() })
+        return s.answer(name, false, "out")
+    }
+    if k.access.len() == 0 { return s.answer(name, false, "out") }
+    if k.until == 0 || k.until - now > SIGN_MARGIN { return s.answer(name, true, k.access) }
+    // One question for all that wait: many servers take each old token only once.
+    if s.runs.any({ x => x.renew && x.name == name }) { return }
+    if k.refresh.len() == 0 {
+        s.drop(name)
+        s.say(.Out { name: name.clone() })
+        return s.answer(name, false, "out")
+    }
+    // The token that it replaces, to see later whether that is still the one.
+    s.ask(k.token, sign_form([("grant_type", "refresh_token"), ("refresh_token", k.refresh.clone()), ("client_id", k.client.clone())]), true, name, SignWay { state: k.access.clone() })
+}
+
+/// Pairs for an address or a form, with everything but plain letters and digits written as %20.
+priv fn sign_form(pairs: Vec<(str, str)>) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..pairs.len() {
+        if i > 0 { out.push_str("&") }
+        sign_plain(mut out, pairs[i].0)
+        out.push_str("=")
+        sign_plain(mut out, pairs[i].1)
+    }
+    out.into_str_lossy()
+}
+
+priv fn sign_plain(mut out: std.bytes.Bytes, s: str) {
+    let hex = "0123456789ABCDEF"
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '.' || c == '_' || c == '~' {
+            out.push_byte(c)
+        } else {
+            out.push_byte('%')
+            out.push_byte(hex.byte((c >> 4).to_u64()))
+            out.push_byte(hex.byte((c & 15).to_u64()))
+        }
+    }
+}
+
+/// The scheme of a link of the app's own, in small letters. "" for the web's and for what is no link.
+priv fn sign_scheme(back: str) -> str {
+    let .Some(link) = read_link("link $back") else { return "" }
+    if link.scheme == "http" || link.scheme == "https" { return "" }
+    for i in 0..link.scheme.len() {
+        let c = link.scheme.byte(i)
+        if !(c >= 'a' && c <= 'z' || i > 0 && (c >= '0' && c <= '9' || c == '.' || c == '-' || c == '+')) { return "" }
+    }
+    link.scheme.clone()
+}
+
+/// 32 bytes as 43 letters that may stand in an address.
+priv fn sign_64(random: Vec<u8>, from: u64) -> str {
+    let part: [u8; 32] = [0; 32]
+    for i in 0u64..32u64 { part[i] = random[from + i] }
+    sign_letters(part)
+}
+
+priv fn sign_letters(part: [u8; 32]) -> str {
+    let out: [u8; 48] = [0; 48]
+    let n = std.enc.base64_encode_into(part, .UrlNoPad, mut out)
+    let text = std.bytes.Bytes.new()
+    for i in 0..n { text.push_byte(out[i]) }
+    text.into_str_lossy()
+}
+
+/// The half of PKCE that everybody may see: SHA-256 of the other one.
+priv fn sign_challenge(verifier: str) -> str {
+    let h = std.crypto.Sha256.new()
+    h.update(verifier)
+    sign_letters(h.finish())
+}
+
+/// A field of an object in JSON, a number as it is written. "" when there is none.
+priv fn sign_field(text: str, key: str) -> str {
+    let c = std.json.Cursor.new(text)
+    try {
+        let .Some(f) = c.get_field(key)? else { return "" }
+        if f.kind()? == .Null { return "" }
+        if f.kind()? == .Str { return f.as_str()? }
+        let raw = std.bytes.Bytes.new()
+        for b in f.raw()? { raw.push_byte(b) }
+        return raw.into_str_lossy()
+    } catch { _ => return "" }
+}
+
+/// Whether an ID token is for this app and this page.
+priv fn sign_fits(id_token: str, client: str, nonce: str) -> bool {
+    let t = std.text.split(id_token, ".")
+    if t.len() != 3 { return false }
+    let bytes = std.enc.base64_decode_vec(t[1], .UrlNoPad) catch { _ => [] }
+    let inside = std.bytes.Bytes.new()
+    for b in bytes { inside.push_byte(b) }
+    let text = inside.into_str_lossy()
+    // One name, or a list of them.
+    let to = sign_field(text, "aud")
+    (to == client || to.starts_with("[") && list_words(to).any({ x => x == client })) && std.crypto.ct_eq(sign_field(text, "nonce"), nonce)
+}

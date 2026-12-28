@@ -665,7 +665,8 @@ def look(folder):
 
 
 def only_code(names):
-    return all(n.endswith(".blood") and n.split("/")[-1] not in ("package.blood", "workspace.blood") for n in names)
+    # An add-on may hold a state of its own, which new code could not read. So it is installed anew.
+    return all(n.endswith(".blood") and not n.startswith("addons/") and n.split("/")[-1] not in ("package.blood", "workspace.blood") for n in names)
 
 
 def changed(places, how):

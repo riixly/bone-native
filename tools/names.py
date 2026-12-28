@@ -5,6 +5,8 @@ The app may be in a folder of its own, anywhere. Blood wants everything it build
 to build/app first."""
 import base64, os, pathlib, plistlib, re, shutil, subprocess, sys
 
+import addons
+
 root = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(root / "tools/ota"))
 from mark import mark
@@ -15,15 +17,30 @@ from icons import Start
 source = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else root / "examples/rain"
 if not (source / "package.blood").is_file():
     sys.exit(f"{source} has no package.blood")
-if source.is_relative_to(root):
+# Its add-ons, each a package of its own in build/addons. They are looked through first: a changed one stops everything.
+try:
+    extras = addons.prepare(source)
+except addons.Wrong as error:
+    sys.exit(str(error))
+kept_apart = addons.folder_of(source)
+if source.is_relative_to(root) and not kept_apart:
     app = source.relative_to(root).as_posix()
 else:
     app = "build/app"
     shutil.rmtree(root / app, ignore_errors=True)
-    shutil.copytree(source, root / app, ignore=shutil.ignore_patterns(".*", "build"))
-    # Wherever the app says bone is, from here it is two folders up.
+    skip = shutil.ignore_patterns(".*", "build")
+    # Blood takes every file below an app for a part of it, and the add-ons are none.
+    shutil.copytree(source, root / app, ignore=lambda at, names: skip(at, names) | ({"addons"} if kept_apart and pathlib.Path(at) == source else set()))
+
+    def from_here(found):
+        other = (source / found[2]).resolve()
+        if found[1] == "bone":
+            other = root / "bone"
+        return found[0].replace(found[2], pathlib.PurePath(os.path.relpath(other, root / app)).as_posix()) if other.is_relative_to(root) else found[0]
+
+    # Wherever the app says bone is, from here it is two folders up. So is what else it names in this folder.
     package = root / app / "package.blood"
-    text = re.sub(r'(name: "bone", source: \.Path \{ path: ")[^"]*', r"\1../../bone", package.read_text("utf-8"))
+    text = re.sub(r'name: "(\w+)", source: \.Path \{ path: "([^"]*)', from_here, package.read_text("utf-8"))
     package.write_bytes(text.encode())
 
 
@@ -79,12 +96,14 @@ def ota_words(info):
 def parts():
     """Which of the larger parts the app uses: those of which it calls something, or that its Info.plist asks for. The others stay out."""
     keys = {"pick": ["BoneCamera"], "frame": ["BoneVideo", "BoneWeb", "BoneMaps"], "person": ["BoneLocation", "BoneFace", "BoneDomain", "CFBundleURLTypes"],
-            "shop": ["BoneShop", "BonePush"], "sock": [], "files": [], "db": [], "netsend": [], "crash": [], "allow": []}
+            "shop": ["BoneShop", "BonePush"], "sock": [], "files": [], "db": [], "netsend": [], "crash": [], "allow": [], "sign": ["BoneApple"]}
     info = plistlib.loads((source / "Info.plist").read_bytes()) if (source / "Info.plist").is_file() else {}
     # The app's own code, and that of packages beside it which it names.
     folders, code = [source], ""
     for folder in folders:
         for file in sorted(folder.rglob("*.blood")):
+            if kept_apart and kept_apart in file.parents:
+                continue
             text = file.read_text("utf-8")
             code += text + "\n"
             if file.name == "package.blood":
@@ -96,6 +115,10 @@ def parts():
         others = re.findall(r"^pub (?:fn|struct|enum) (\w+)\b(?!\.)", offers, re.M)
         used = any(info.get(k) for k in wants) or re.search(r"\.(?:" + "|".join(calls) + r")\b", code) or re.search(r"\bbone\.(?:" + "|".join(others) + r")\b", code)
         out.append(f"pub const HAS_{part.upper()}: bool = {'true' if used else 'false'}")
+    # Signing in keeps its tokens as `keep_secret` does, hears links and asks a server.
+    signs = "pub const HAS_SIGN: bool = true" in out
+    if signs:
+        out = [line.replace("HAS_PERSON: bool = false", "HAS_PERSON: bool = true") for line in out]
     # Updates without a store bring their own calls of the internet.
     ota = bool(re.search(r"\.updates\(", code))
     words = book(source, folders)
@@ -106,12 +129,15 @@ def parts():
                        ("AREA", r"\bpress_area:"), ("TOUCHES", r"\.touches\("), ("CLEAR", r"\bclear_button:"),
                        ("FILL", r"\bpurpose:"), ("SELECT", r"\bselectable:"),
                        ("RTL", r"\.(?:rtl|is_rtl)\b|\b(?:padding|margin)_(?:start|end):")):
-        out.append(f"pub const HAS_{name}: bool = " + ("true" if re.search(sign, code) else "false"))
+        out.append(f"pub const HAS_{name}: bool = " + ("true" if re.search(sign, code) or signs and name == "NET" else "false"))
     # Pictures from an address. Those of the app itself, `asset:`, need none of it when the code says so in the same place.
     sign = r'\bimage\((?!\s*"[^"]*"\s*,\s*"asset:)|\bpicture(?:_on)?:(?!\s*"asset:)'
     out.append("pub const HAS_PIC: bool = " + ("true" if re.search(sign, code) else "false"))
     # A class of its own, and a line in the manifest, only for an app that shares a file.
     out.append("pub const HAS_SHARE: bool = " + ("true" if re.search(r"\.share_file\(", code) else "false"))
+    # Add-ons. An app that asks for one it does not have hears so. Its own class `BoneAddon` in Java or Kotlin is another thing.
+    out.append("pub const HAS_ADDON: bool = " + ("true" if extras or re.search(r"\.(?:ask|on)_addon\(|\"addon\"", code) else "false"))
+    out.append("pub const HAS_OWN_JAVA: bool = " + ("true" if addons.own_java(source) else "false"))
     out.append(f"pub const HAS_OTA: bool = {'true' if ota else 'false'}")
     out += ota_words(info if ota else None)
     out += Start(source, info).blood()
@@ -130,9 +156,10 @@ engine = parts() and not inside
 if engine:
     subprocess.run([sys.executable, root / "tools/ota/fetch.py"], check=True)
 more = '        Dep { name: "ota", source: .Path { path: "../ota" }, allow_ffi: true }\n' if engine else ""
+more += "" if inside else addons.deps(extras, "../")
 write("bone/package.blood", 
     'Package {\n    name: "bone"\n    version: "' + VERSION + '"\n' + ffi("bone") + "}\n")
-first = '"ota", ' if engine else ""
+first = ('"ota", ' if engine else "") + ("" if inside else "".join(f'"build/addons/{a.name}", ' for a in extras if a.code))
 write("workspace.blood", f'Workspace {{ members: ["bone", {first}"entry", "droid", "{app}"] }}\n')
 # One front door for each phone.
 for door in ("entry", "droid"):

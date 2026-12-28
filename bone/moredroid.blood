@@ -28,7 +28,10 @@ pub fn DroidHost.more_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module:
     if HAS_DB && module == "db" { did = h.db_call(method, args) }
     if HAS_NETSEND && module == "transfer" { did = h.transfer_call(method, args) }
     if HAS_ALLOW && module == "allow" { did = h.allow_call(method, args) }
+    if HAS_ADDON && module == "addon" { did = h.addon_call(token, method, args) }
+    if HAS_SIGN && module == "sign" { did = h.sign_call(token, method, args) }
     if did == .Unknown { did = h.live_call(token, module, method, args) }
+    if HAS_OWN_JAVA && did == .Unknown && h.d.addon_own(module, method, args) { did = .Yes }
     did
 }
 
@@ -63,6 +66,8 @@ pub fn DroidHost.more_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
         24 => if HAS_FILES || HAS_DB { h.off_event(mut w, what, about) } else { false }
         26 => if HAS_NETSEND { h.transfer_event(mut w, what, about) } else { false }
         27 => if HAS_CRASH { h.crash_event(mut w, what, about) } else { false }
+        35 => if HAS_ADDON || HAS_OWN_JAVA { h.addon_event(mut w, what, about) } else { false }
+        36 => if HAS_SIGN { h.sign_event(mut w, what, about) } else { false }
         _ => false
     }
 }
@@ -72,7 +77,10 @@ pub fn DroidHost.more_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, first:
     if HAS_FRAME { h.frame_look(mut w, first) }
     if HAS_PERSON { h.person_look(mut w, first) }
     if HAS_SHOP { h.shop_look(mut w, first) }
+    // After the links, which `person_look` has read.
+    if HAS_SIGN { h.sign_look(mut w, first) }
     h.live_look(mut w, first)
+    if HAS_OWN_JAVA && first { let _ = h.d.addon_own("app", "ready", "[]") }
 }
 
 pub fn Droid.more_answer(d: Droid, kind: u32, name: str, args: u64) -> u64 needs { Vm, std.Unsafe } {
@@ -106,6 +114,7 @@ pub fn Droid.more_work(d: Droid, kind: u32, about: u64, args: u64) -> bool needs
         24 => if HAS_FILES || HAS_DB { d.off_work(kind, about) } else {  }
         26 => if HAS_NETSEND { d.transfer_work(kind, about) } else {  }
         27 => if HAS_CRASH { d.crash_work(kind, about, args) } else {  }
+        36 => if HAS_SIGN { d.sign_work(kind, about) } else {  }
         _ => {}
     }
     true

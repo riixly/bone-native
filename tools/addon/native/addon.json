@@ -1,0 +1,8 @@
+{
+  "name": "NAME",
+  "version": "0.1.0",
+  "about": "What this add-on does, in a sentence.",
+  "license": "MIT",
+  "iphone": { "min": "17.4", "keys": {}, "frameworks": [], "class": "NameAddon" },
+  "android": { "min": 28, "permissions": {}, "class": "addon.NAME.NameAddon" }
+}

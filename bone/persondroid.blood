@@ -222,6 +222,7 @@ priv fn DroidHost.person_link<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, int
     let mark = d.words("bone.told")
     if url.len() == 0 || d.yes(intent, LINK_TOLD, [mark]) { return }
     let _ = d.obj(intent, INTENT_EXTRA, [mark, mark])
+    if HAS_SIGN && h.sign_link(mut w, url) { return }
     say_news(mut w, "link $url")
 }
 
@@ -679,7 +680,7 @@ priv fn DroidHost.person_secret<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, t
 }
 
 /// Making a key may take a second, so all this has a thread. One after the other, or a secret would be read before it is kept.
-priv fn DroidHost.person_begin_job<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, what: u64, texts: Vec<str>) needs { Vm, std.Unsafe } {
+pub fn DroidHost.person_begin_job<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, what: u64, texts: Vec<str>) needs { Vm, std.Unsafe } {
     let d = h.d
     let list: Vec<u64> = []
     for s in texts { list.push(d.words(s)) }
@@ -699,6 +700,8 @@ priv fn DroidHost.person_secret_done<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wi
     let token = j.token.to_u32()
     if j.slot == JOB_FIND && j.status == JOB_DONE {
         h.person_wish(mut w, PersonWish { token, name, reason: d.str(d.item(j.words, 1)) })
+    } else if HAS_SIGN && j.slot == JOB_READ && sign_stored(name) && token == 0 {
+        h.sign_loaded(mut w, name, if j.status == JOB_DONE { d.str(j.result) } else { "" })
     } else if token != 0 {
         reply_later(mut w, token, j.status == JOB_DONE, if j.status == JOB_DONE { d.str(j.result) } else if j.status == JOB_EMPTY { "empty" } else { "failed" })
     } else if j.status != JOB_DONE {
@@ -757,7 +760,7 @@ priv fn Droid.person_safe(d: Droid, mut j: Job) needs { Vm, std.Unsafe } {
     j.status = if ok { JOB_DONE } else { JOB_FAILED }
 }
 
-priv fn Droid.safe_file(d: Droid, file: str) -> u64 needs { Vm, std.Unsafe } { d.obj(d.whole(), PREFS, [d.words(file), 0]) }
+pub fn Droid.safe_file(d: Droid, file: str) -> u64 needs { Vm, std.Unsafe } { d.obj(d.whole(), PREFS, [d.words(file), 0]) }
 
 priv fn Droid.safe_put(d: Droid, file: str, name: u64, text: str) -> bool needs { Vm, std.Unsafe } {
     let edit = d.obj(d.safe_file(file), PREF_EDIT, [0])

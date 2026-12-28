@@ -1,0 +1,26 @@
+/// What this add-on does. All its code is in the namespace of its name.
+namespace NAME
+
+/// What it remembers. The app has one of it, for as long as it runs.
+pub struct Addon { asked: u32 = 0 }
+
+/// The iPhone, on the main thread. `ask.what` is what stands after the point: "hello" for "NAME.hello". What takes long gives `.Later` and calls
+/// `bone.addon_answer(ask.id, true, text)` once it is done. News go out with `bone.addon_say("NAME.changed", text)`.
+pub fn Addon.phone(mut it: Addon, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Kit } {
+    it.asked += 1
+    if ask.what == "hello" { return hello(ask) }
+    .Unknown
+}
+
+/// Android, on the main thread. `a.d` calls Java, see `bone.java`. The later answer is `a.answer(ask.id, true, text)`, and news are `a.say("NAME.changed", text)`.
+pub fn Addon.droid(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Vm, std.Unsafe } {
+    it.asked += 1
+    if ask.what == "hello" { return hello(ask) }
+    .Unknown
+}
+
+priv fn hello(ask: bone.AddonAsk) -> bone.AddonSaid {
+    let who = ask.words()
+    if who.len() != 1 { return .No("NAME.hello wants one name.") }
+    .Yes("[${bone.quoted("Hello ${who[0]}")}]")
+}

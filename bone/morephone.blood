@@ -32,12 +32,18 @@ pub fn Host.more_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, meth
     if HAS_DB && module == "db" { did = h.db_call(method, args) }
     if HAS_NETSEND && module == "transfer" { did = h.transfer_call(method, args) }
     if HAS_ALLOW && module == "allow" { did = h.allow_call(method, args) }
+    if HAS_ADDON && module == "addon" { did = h.addon_call(token, method, args) }
+    if HAS_SIGN && module == "sign" { did = h.sign_call(token, method, args) }
     if did == .Unknown { did = h.live_call(token, module, method, args) }
     did
 }
 
 /// True when the news were for one of the parts.
 pub fn Host.more_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) -> bool needs { Kit, PickKit, FrameKit, PersonKit, ShopKit, LiveKit, std.Unsafe } {
+    if HAS_ADDON && text.starts_with("addon ") {
+        addon_tell(mut w, text[6..text.len()])
+        return true
+    }
     if text.len() == 0 || text.byte(0) != 1 { return false }
     let rest = text[1..text.len()]
     if HAS_PIC && rest.starts_with("pic ") { h.pic_news(rest[4..rest.len()]) }
@@ -51,6 +57,8 @@ pub fn Host.more_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) -> bo
     if (HAS_FILES || HAS_DB) && rest.starts_with("off ") { h.off_news(mut w, rest[4..rest.len()]) }
     if HAS_NETSEND && rest.starts_with("transfer ") { h.transfer_news(mut w, rest[9..rest.len()]) }
     if HAS_ALLOW && rest.starts_with("allow ") { h.allow_news(rest[6..rest.len()]) }
+    if HAS_ADDON && rest.starts_with("addon ") { h.addon_news(mut w, rest[6..rest.len()]) }
+    if HAS_SIGN && rest.starts_with("sign ") { h.sign_news(mut w, rest[5..rest.len()]) }
     if rest.starts_with("live ") { h.live_news(mut w, rest[5..rest.len()]) }
     true
 }

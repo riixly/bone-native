@@ -1,0 +1,28 @@
+/// How the iPhone's front door asks the add-ons. Written by tools/addons.py before each build, for the add-ons of the app at hand.
+namespace entry
+
+/// What they remember.
+struct Addons {}
+
+fn addons_ask(mut it: Addons, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Kit, bone.AddonKit, std.Unsafe } {
+    bone.addon_none(ask)
+}
+
+/// `boneAddon:` of the page, on the main thread: a question of the app.
+@c_fn("bone_addon")
+pub fn hear_addon(this: u64, cmd: u64, text: u64) {
+    provide { std.Unsafe } { provide { bone.Kit, bone.AddonKit } {
+        if bone.addon_box() == 0 { bone.set_addon_box(std.hot.box_new<Addons>(Addons {})) }
+        let box = bone.addon_box()
+        let .Some(it) = std.hot.try_box_take<Addons>(box) else {
+            // Another question is still being asked, so this one comes again.
+            bone.again_later(this, c"boneAddon:", text)
+            return
+        }
+        if bone.addon_asked(text) is .Some(ask) {
+            let said = addons_ask(mut it, ask)
+            bone.addon_said(ask, said)
+        }
+        std.hot.box_put<Addons>(box, move it)
+    } }
+}

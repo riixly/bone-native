@@ -1,0 +1,309 @@
+/// Signing in on the iPhone: Apple's window for the page of a server (ASWebAuthenticationSession), and Apple's own sheet. The steps are in sign.blood.
+///
+/// What only this part asks of iOS is done in a turn of its own on the main thread (`boneSign:`), and the answers come back as texts for the page.
+namespace bone
+
+pub extern service SignKit {
+    @objc("callbackWithCustomScheme:") fn ends_with(class: Obj, scheme: Obj) -> Obj;
+    @objc("initWithURL:callback:completionHandler:") fn page(o: Obj, url: Obj, end: Obj, block: u64) -> u64;
+    @objc("setPresentationContextProvider:") fn set_place(o: Obj, who: Obj);
+    @objc("setPrefersEphemeralWebBrowserSession:") fn set_fresh(o: Obj, on: bool);
+    @objc("start") fn begin(o: Obj) -> bool;
+    @objc("absoluteString") fn whole(url: Obj) -> u64;
+    @objc("code") fn code(error: Obj) -> i64;
+    @objc("localizedDescription") fn why(error: Obj) -> u64;
+    @objc("new") fn create(class: Obj) -> Obj;
+    @objc("createRequest") fn request(o: Obj) -> Obj;
+    @objc("setRequestedScopes:") fn set_scopes(o: Obj, list: Obj);
+    @objc("setNonce:") fn set_nonce(o: Obj, nonce: Obj);
+    @objc("initWithAuthorizationRequests:") fn sheet(o: Obj, list: Obj) -> u64;
+    @objc("performRequests") fn ask(o: Obj);
+    @objc("credential") fn credential(o: Obj) -> u64;
+    @objc("user") fn user(o: Obj) -> u64;
+    @objc("email") fn email(o: Obj) -> u64;
+    @objc("fullName") fn full_name(o: Obj) -> u64;
+    @objc("givenName") fn given(o: Obj) -> u64;
+    @objc("familyName") fn family(o: Obj) -> u64;
+    @objc("identityToken") fn id_token(o: Obj) -> u64;
+    @objc("authorizationCode") fn code_for_server(o: Obj) -> u64;
+
+    @c_symbol("bone_sign_place") fn sign_place() -> std.ffi.CFn<fn(u64, u64, u64) -> u64>;
+    @c_symbol("bone_sign_page_done") fn sign_page_done() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_sign_apple_done") fn sign_apple_done() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_sign_apple_not") fn sign_apple_not() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+}
+
+/// The answer of a server, with a block that `net_send` takes.
+priv extern service SignNet {
+    /// The front door gives this one to iOS, see entry/entry.blood. It stands here so that its name is among those of this package.
+    @c_symbol("bone_sign") fn sign_do_here() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_sign_came") fn sign_came() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+}
+
+/// Bytes that nobody can guess, from the system.
+priv extern service SignRandom {
+    fn fill(@ptr mut out: [u8], n: u64) -> i32 = "CCRandomGenerateBytes";
+}
+
+priv fn sign_now() -> i64 needs { Kit } { ((Kit.unix() + 978_307_200.0) * 1000.0).to_i64() }
+
+pub fn Host.sign_call<S, Msg>(mut h: Host<S, Msg>, token: u32, method: str, args: str) -> Did needs { Kit, PersonKit, std.Unsafe } {
+    if method == "in" || method == "apple" {
+        // The random numbers and Apple's sheet need more of iOS than there is here, so this takes a turn of its own.
+        again_later(h.root, c"boneSign:", words("$method $args").raw)
+        return .Yes
+    }
+    if !h.sign.call(token, method, args, false, [], sign_now()) { return .No }
+    let w = Wire {}
+    h.sign_go(mut w)
+    h.replies.join(w)
+    if token == 0 { .Yes } else { .Later }
+}
+
+/// Does what the steps want.
+priv fn Host.sign_go<S, Msg>(mut h: Host<S, Msg>, mut w: Wire) needs { Kit, PersonKit, std.Unsafe } {
+    while !h.sign.todo.is_empty() {
+        let one = h.sign.todo.remove(0) catch { _ => return }
+        match one {
+            .Open { url, scheme, back, fresh, way } => again_later(h.root, c"boneSign:", words("open ${sign_list([url.clone(), scheme.clone(), if fresh { "1" } else { "" }])}").raw)
+            .Ask { id, ask } => again_later(h.root, c"boneSign:", words("ask ${sign_list(["$id", ask.url.clone(), ask.body.clone()])}").raw)
+            .Keep { name, text } => { if !chain_keep(name, text, false) { say_news(mut w, "secret failed $name") } }
+            .Forget { name } => chain_forget(name)
+            .Load { name } => {
+                let (ok, text) = chain_read(name, 0)
+                h.sign.loaded(name, if ok { text } else { "" }, sign_now())
+            }
+            .Say { text } => say_news(mut w, text)
+            .Answer { token, ok, text } => reply_later(mut w, token, ok, text)
+        }
+    }
+}
+
+/// What the functions below have to tell, on the main thread.
+pub fn Host.sign_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) needs { Kit, PersonKit, std.Unsafe } {
+    let (what, rest) = addon_cut(text)
+    let t = list_words(rest)
+    if what == "begin" && t.len() == 3 {
+        let random = std.enc.base64_decode_vec(t[0], .UrlNoPad) catch { _ => [] }
+        let _ = h.sign.call(0, t[1], t[2], false, random, sign_now())
+    }
+    if what == "back" && t.len() == 1 {
+        // Another link than the one that was agreed on.
+        if !h.sign.back(t[0]) { h.sign.closed("The page ended with a link that is not its redirect.") } else if h.sign.open { h.sign.closed("The page answered something else than what was asked.") }
+    }
+    if what == "closed" && t.len() == 1 { h.sign.closed(t[0]) }
+    if what == "came" && t.len() == 3 {
+        let n = list_numbers("[${t[0]},${t[1]}]")
+        if n.len() == 2 { h.sign.came(n[0].to_u32(), n[1].to_u64(), t[2], sign_now()) }
+    }
+    if what == "say" && t.len() == 1 { say_news(mut w, t[0]) }
+    h.sign_go(mut w)
+}
+
+priv fn sign_tell(what: str, list: Vec<str>) needs { Kit } { tell_page("\u{1}sign $what ${sign_list(list)}") }
+
+/// `boneSign:` of the page: a piece of work that needs more of iOS.
+@c_fn("bone_sign")
+pub fn sign_do(this: u64, cmd: u64, text: u64) {
+    provide { std.Unsafe } { provide { Kit, SignKit, SignNet, SignRandom } {
+        if text == 0 { return }
+        let (what, rest) = addon_cut(Kit.utf8(Obj { raw: text }) ?? "")
+        let t = list_words(rest)
+        if t.len() == 0 { return }
+        if what == "in" || what == "apple" {
+            let random: [u8; 96] = [0; 96]
+            let good = SignRandom.fill(mut random, SIGN_RANDOM) == 0
+            if what == "apple" {
+                sign_sheet(t[0], if good { sign_first(random) } else { "" })
+                return
+            }
+            let letters: [u8; 128] = [0; 128]
+            let n = if good { std.enc.base64_encode_into(random, .UrlNoPad, mut letters) } else { 0 }
+            let word = std.bytes.Bytes.new()
+            for i in 0..n { word.push_byte(letters[i]) }
+            sign_tell("begin", [word.into_str_lossy(), "in", rest])
+        }
+        if what == "open" && t.len() == 3 { sign_page(t[0], t[1], t[2] == "1") }
+        if what == "ask" && t.len() == 3 {
+            let id = list_numbers(t[0])
+            if id.len() != 1 { return }
+            let block = answer_block(this, SignNet.sign_came().raw(), id[0].to_u32(), 0)
+            let task = net_send(sign_ask(t[1], t[2]), block)
+            Kit.drop_block(block)
+            if task == 0 { sign_tell("came", [t[0].clone(), "0", "address"]) } else { Kit.release(Obj { raw: task }) }
+        }
+    } }
+}
+
+priv fn sign_first(random: [u8; 96]) -> str {
+    let part: [u8; 32] = [0; 32]
+    for i in 0u64..32u64 { part[i] = random[i] }
+    sign_letters(part)
+}
+
+/// The one object that iOS asks about both, made when it is first needed. It stays, because iOS does not hold it.
+priv fn sign_ear() -> Obj needs { Kit, SignKit } {
+    if Kit.class_if(c"BoneSign") == 0 {
+        let c = Kit.new_class(Kit.class(c"NSObject"), c"BoneSign", 0)
+        let _ = Kit.add_method(c, Kit.sel(c"presentationAnchorForWebAuthenticationSession:"), SignKit.sign_place().raw(), c"@@:@")
+        let _ = Kit.add_method(c, Kit.sel(c"presentationAnchorForAuthorizationController:"), SignKit.sign_place().raw(), c"@@:@")
+        let _ = Kit.add_method(c, Kit.sel(c"authorizationController:didCompleteWithAuthorization:"), SignKit.sign_apple_done().raw(), c"v@:@@")
+        let _ = Kit.add_method(c, Kit.sel(c"authorizationController:didCompleteWithError:"), SignKit.sign_apple_not().raw(), c"v@:@@")
+        adopt(c, c"ASWebAuthenticationPresentationContextProviding")
+        adopt(c, c"ASAuthorizationControllerPresentationContextProviding")
+        adopt(c, c"ASAuthorizationControllerDelegate")
+        Kit.end_class(c)
+    }
+    let c = Kit.class(c"BoneSign")
+    let known = Kit.tied(c, Kit.sel(c"boneEar"))
+    if known != 0 { return Obj { raw: known } }
+    let ear = Kit.make(c)
+    // 1: the class holds it, and so does what is tied below.
+    Kit.tie(c, Kit.sel(c"boneEar"), ear.raw, 1)
+    Kit.release(ear)
+    ear
+}
+
+/// What is on the screen stays until the next one takes its place, for iOS does not hold it either.
+priv fn sign_hold(what: u64) needs { Kit } {
+    Kit.tie(Kit.class(c"BoneSign"), Kit.sel(c"boneShown"), what, 1)
+    Kit.release(Obj { raw: what })
+}
+
+/// The page of a server. iOS catches the link with this scheme itself, so no other app can take it.
+priv fn sign_page(address: str, scheme: str, fresh: bool) needs { Kit, SignKit, std.Unsafe } {
+    let url = Kit.url(Kit.class(c"NSURL"), words(address))
+    if url == 0 || Kit.class_if(c"ASWebAuthenticationSession") == 0 { return sign_tell("closed", ["The address of the page is none, or the app was built without AuthenticationServices."]) }
+    let ear = sign_ear()
+    let end = SignKit.ends_with(Kit.class(c"ASWebAuthenticationSessionCallback"), words(scheme))
+    let block = answer_block(page_now(), SignKit.sign_page_done().raw(), 0, 0)
+    let page = SignKit.page(Kit.alloc(Kit.class(c"ASWebAuthenticationSession")), Obj { raw: url }, end, block)
+    Kit.drop_block(block)
+    if page == 0 { return sign_tell("closed", ["The page could not be opened."]) }
+    let o = Obj { raw: page }
+    SignKit.set_place(o, ear)
+    SignKit.set_fresh(o, fresh)
+    sign_hold(page)
+    // iOS then also calls the block, and whoever comes second finds nothing open any more.
+    if !SignKit.begin(o) { sign_tell("closed", ["The page could not be opened."]) }
+}
+
+/// Above which window: that of the app.
+@c_fn("bone_sign_place")
+pub fn sign_place(this: u64, cmd: u64, who: u64) -> u64 {
+    provide { std.Unsafe } { provide { Kit } {
+        let page = page_now()
+        if page == 0 { 0 } else { Kit.window(Obj { raw: page }) }
+    } }
+}
+
+@c_fn("bone_sign_page_done")
+pub fn sign_page_done(block: u64, url: u64, error: u64) {
+    provide { std.Unsafe } { provide { Kit, SignKit } {
+        let pool = Kit.pool()
+        if url != 0 {
+            sign_tell("back", [sign_text(SignKit.whole(Obj { raw: url }))])
+        } else if error == 0 || SignKit.code(Obj { raw: error }) == 1 {
+            // 1: the person closed it.
+            sign_tell("closed", [""])
+        } else {
+            sign_tell("closed", ["iOS says: ${sign_text(SignKit.why(Obj { raw: error }))}"])
+        }
+        Kit.end_pool(pool)
+    } }
+}
+
+priv fn sign_text(o: u64) -> str needs { Kit } { if o == 0 { "" } else { (Kit.utf8(Obj { raw: o }) ?? "").clone() } }
+
+/// Apple's own sheet.
+priv fn sign_sheet(name: str, nonce: str) needs { Kit, SignKit, std.Unsafe } {
+    let why = if Kit.class_if(c"ASAuthorizationAppleIDProvider") == 0 || !person_says(["BoneApple"]) {
+        "Signing in with Apple needs BoneApple in Info.plist, and the same right for the App ID at Apple."
+    } else if nonce == "" { "The phone gave no random numbers, and without them it would not be safe." } else { "" }
+    if why != "" { return sign_tell("say", [SignNews.Failed { name: name.clone(), why }.text()]) }
+    let ear = sign_ear()
+    let from = SignKit.create(Kit.class(c"ASAuthorizationAppleIDProvider"))
+    let ask = SignKit.request(from)
+    let wants: Vec<Obj> = []
+    for scope in [c"ASAuthorizationScopeFullName", c"ASAuthorizationScopeEmail"] {
+        let known = constant(scope)
+        if known != 0 { wants.push(Obj { raw: known }) }
+    }
+    SignKit.set_scopes(ask, Kit.array(Kit.class(c"NSArray"), wants, wants.len()))
+    SignKit.set_nonce(ask, words(nonce))
+    let sheet = SignKit.sheet(Kit.alloc(Kit.class(c"ASAuthorizationController")), Kit.array(Kit.class(c"NSArray"), [ask], 1))
+    Kit.release(from)
+    if sheet == 0 { return sign_tell("say", [SignNews.Failed { name: name.clone(), why: "Apple's sheet could not be opened." }.text()]) }
+    let o = Obj { raw: sheet }
+    Kit.set_delegate(o, ear)
+    SignKit.set_place(o, ear)
+    // For which name it is, and what its token must say.
+    Kit.tie(o, Kit.sel(c"boneAsked"), words(sign_list([name.clone(), nonce.clone()])).raw, 1)
+    sign_hold(sheet)
+    SignKit.ask(o)
+}
+
+priv fn sign_asked(sheet: u64) -> (str, str) needs { Kit } {
+    let t = list_words(sign_text(Kit.tied(Obj { raw: sheet }, Kit.sel(c"boneAsked"))))
+    if t.len() == 2 { (t[0].clone(), t[1].clone()) } else { ("", "") }
+}
+
+/// Bytes that are a text.
+priv fn sign_bytes(data: u64) -> str needs { Kit } {
+    if data == 0 { return "" }
+    let text = Kit.text_of(Kit.alloc(Kit.class(c"NSString")), Obj { raw: data }, 4)
+    if text == 0 { return "" }
+    let out = sign_text(text)
+    Kit.release(Obj { raw: text })
+    out
+}
+
+@c_fn("bone_sign_apple_done")
+pub fn sign_apple_done(this: u64, cmd: u64, sheet: u64, answer: u64) {
+    provide { std.Unsafe } { provide { Kit, SignKit } {
+        let pool = Kit.pool()
+        let (name, nonce) = sign_asked(sheet)
+        let who = if answer == 0 { 0 } else { SignKit.credential(Obj { raw: answer }) }
+        let kind = Kit.class_if(c"ASAuthorizationAppleIDCredential")
+        if who == 0 || kind == 0 || !Kit.is_a(Obj { raw: who }, Obj { raw: kind }) {
+            sign_tell("say", [SignNews.Failed { name, why: "Apple answered with something else." }.text()])
+        } else {
+            let o = Obj { raw: who }
+            let parts = SignKit.full_name(o)
+            let person = ""
+            if parts != 0 {
+                for part in [sign_text(SignKit.given(Obj { raw: parts })), sign_text(SignKit.family(Obj { raw: parts }))] {
+                    if part.len() > 0 && person.len() > 0 { person.push(" ") }
+                    person.push(part)
+                }
+            }
+            let done = Signed { name, nonce, person, user: sign_text(SignKit.user(o)), email: sign_text(SignKit.email(o)), id_token: sign_bytes(SignKit.id_token(o)), code: sign_bytes(SignKit.code_for_server(o)) }
+            sign_tell("say", [SignNews.Done(done).text()])
+        }
+        Kit.end_pool(pool)
+    } }
+}
+
+@c_fn("bone_sign_apple_not")
+pub fn sign_apple_not(this: u64, cmd: u64, sheet: u64, error: u64) {
+    provide { std.Unsafe } { provide { Kit, SignKit } {
+        let pool = Kit.pool()
+        let (name, _) = sign_asked(sheet)
+        // 1001: the person closed it.
+        let news: SignNews = if error != 0 && SignKit.code(Obj { raw: error }) == 1001 { .Cancelled { name } } else { .Failed { name, why: "iOS says: ${if error == 0 { "nothing" } else { sign_text(SignKit.why(Obj { raw: error })) }}" } }
+        sign_tell("say", [news.text()])
+        Kit.end_pool(pool)
+    } }
+}
+
+/// A server has answered, on a thread of iOS.
+@c_fn("bone_sign_came")
+pub fn sign_came(block: u64, data: u64, answer: u64, error: u64) {
+    provide { std.Unsafe } { provide { Kit } {
+        let pool = Kit.pool()
+        let id = std.ffi.MutPtr.from_raw<u64>(block + 40).read() & 0xFFFF_FFFF
+        let a = net_result(data, answer, error)
+        sign_tell("came", ["$id", "${a.status}", if a.status == 0 { a.why.clone() } else { sign_bytes(a.bytes) }])
+        Kit.end_pool(pool)
+    } }
+}

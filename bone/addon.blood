@@ -1,0 +1,185 @@
+/// Add-ons: features of the phone that others add to an app, each in a folder of its own below the app's `addons`. What an app writes, and what
+/// both phones share. `bone add` puts one in, see tools/addons.py; how one is made is in examples/addons.
+///
+///     cmds.ask_addon("brightness.set", "[0.5]")                                    // in `on`: asks once
+///     v.on_addon("brightness.set") { move r => .Dimmed(r) }                        // in `draw`: hears the answer
+///     v.on_addon("brightness.changed") { move r => .Changed(r) }                   // and news that go on coming
+///     v.ask_addon("get", "brightness.get", "[]") { move r => .Bright(r) }          // or both at once, while `draw` has it
+///
+/// A name is that of the add-on, a point, and what it should do. An add-on that the app does not have, or that does not know the name, answers too:
+/// then `ok` is false and `why` says what is wrong. Everything the app hears comes on the main thread.
+namespace bone
+
+/// An answer or news of an add-on, for `View.on_addon`.
+pub const EV_ADDON: u32 = 60
+pub const P_ADDON: u32 = 60
+
+/// What an add-on says.
+pub struct AddonReply {
+    /// What was asked, or which news it is: "brightness.set".
+    pub name: str
+    pub ok: bool = false
+    /// The answer, in the form that the add-on describes. Often it is a list, such as `[0.5]`.
+    pub text: str = ""
+    /// Why there is no answer, in words for you and not for the person.
+    pub why: str = ""
+}
+
+/// The texts of an answer that is a list, such as `["a","b"]`.
+pub fn AddonReply.words(r: AddonReply) -> Vec<str> { list_words(r.text) }
+
+/// The numbers of an answer that is a list, such as `[1,0.5,true]`. A truth counts as one.
+pub fn AddonReply.numbers(r: AddonReply) -> Vec<f64> { list_numbers(r.text) }
+
+/// Asks an add-on once. `args` is a list as in `Cmds.call`: `"[1,true]"`, or `"[${bone.quoted(text)}]"` for a text. The answer comes to `View.on_addon`
+/// with the same name.
+pub fn Cmds.ask_addon<Msg>(mut c: Cmds<Msg>, name: str, args: str = "[]") { c.call("addon", name, args) }
+
+/// Asks an add-on while `draw` has it, like `View.fetch`: once when it is first drawn, and again when it was away or asks for something else.
+/// Left out before the answer is there, nobody hears that any more.
+pub fn View.ask_addon<Msg>(mut v: View<Msg>, key: str, name: str, args: str, send: |move AddonReply| -> Msg) {
+    v.call(key, "addon", name, args) { move r => send(addon_reply(name, r.ok, r.body)) }
+}
+
+/// Hears what an add-on answers to `Cmds.ask_addon` with this name, and the news that it sends under it.
+pub fn View.on_addon<Msg>(mut v: View<Msg>, name: str, send: |move AddonReply| -> Msg) {
+    if v.probe.kind != P_ADDON || v.reply is .Some(_) { return }
+    let (who, text) = addon_cut(v.probe.text)
+    if who == name { v.reply = .Some(send(addon_reply(name, v.probe.flag, text))) }
+}
+
+priv fn addon_reply(name: str, ok: bool, text: str) -> AddonReply {
+    if ok { AddonReply { name: name.clone(), ok, text: text.clone() } } else { AddonReply { name: name.clone(), why: text.clone() } }
+}
+
+/// What is before the first space, and what is after it.
+pub fn addon_cut(s: str) -> (str, str) {
+    let i: u64 = 0
+    while i < s.len() && s.byte(i) != ' ' { i += 1 }
+    (s[0..i].clone(), if i < s.len() { s[i + 1..s.len()].clone() } else { "" })
+}
+
+/// A question as the add-on gets it. For "brightness.set" `what` is "set".
+pub struct AddonAsk {
+    /// Its number. Whoever answers later gives it back, once.
+    pub id: u32 = 0
+    pub addon: str = ""
+    pub what: str = ""
+    pub args: str = "[]"
+}
+
+pub fn AddonAsk.words(a: AddonAsk) -> Vec<str> { list_words(a.args) }
+
+pub fn AddonAsk.numbers(a: AddonAsk) -> Vec<f64> { list_numbers(a.args) }
+
+/// What an add-on answers at once.
+pub enum AddonSaid {
+    /// It is done, and this is the answer. "" when there is nothing to say.
+    Yes(str)
+    /// It cannot be done, and why.
+    No(str)
+    /// The answer comes later, from any thread: `bone.addon_answer` on the iPhone, `AddonDroid.answer` on Android.
+    Later
+    /// The add-on does not know this name.
+    Unknown
+}
+
+/// For the front doors: what is said when nobody answers to a name.
+pub fn addon_none(a: AddonAsk) -> AddonSaid { .No("This app has no add-on called \"${a.addon}\". `bone add` puts one in, and `bone addons` lists them.") }
+
+pub fn addon_not_here(a: AddonAsk, phone: str) -> AddonSaid { .No("The add-on \"${a.addon}\" does nothing on $phone.") }
+
+/// The answer as it travels to the page: the number, 1 or 0, and the text.
+priv fn addon_words(id: u32, ok: bool, text: str) -> str { "$id ${if ok { "1" } else { "0" }} ${addon_plain(text)}" }
+
+priv fn addon_said_words(a: AddonAsk, said: AddonSaid) -> Option<str> {
+    match said {
+        .Yes(text) => .Some(addon_words(a.id, true, text))
+        .No(why) => .Some(addon_words(a.id, false, why))
+        .Later => .None
+        .Unknown => .Some(addon_words(a.id, false, "The add-on \"${a.addon}\" does not know \"${a.what}\"."))
+    }
+}
+
+/// A zero would end a text on the iPhone.
+priv fn addon_plain(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() { if s.byte(i) != 0 { out.push_byte(s.byte(i)) } }
+    out.into_str_lossy()
+}
+
+/// A question as it travels to the add-on: number, name, args.
+priv fn addon_question(id: u32, name: str, args: str) -> str { "$id $name ${addon_plain(args)}" }
+
+priv fn addon_read(text: str) -> Option<AddonAsk> {
+    let (number, rest) = addon_cut(text)
+    let (name, args) = addon_cut(rest)
+    let n = list_numbers(number)
+    if n.len() != 1 { return .None }
+    let point: u64 = 0
+    while point < name.len() && name.byte(point) != '.' { point += 1 }
+    .Some(AddonAsk { id: n[0].to_u32(), addon: name[0..point].clone(), what: if point < name.len() { name[point + 1..name.len()].clone() } else { "" }, args })
+}
+
+/// Who waits for which answer: a `View.ask_addon` by its token, or a `Cmds.ask_addon`, whose token is 0, by the name.
+priv struct AddonWait { id: u32, token: u32, name: str }
+
+pub struct AddonDesk { last: u32 = 0, waits: Vec<AddonWait> = [] }
+
+/// Notes a question and writes it down for the add-on. Nothing for a name that is none.
+pub fn AddonDesk.ask(mut a: AddonDesk, token: u32, name: str, args: str) -> Option<str> {
+    if name.len() == 0 { return .None }
+    for i in 0..name.len() { if name.byte(i) <= ' ' { return .None } }
+    a.last += 1
+    a.waits.push(AddonWait { id: a.last, token, name: name.clone() })
+    .Some(addon_question(a.last, name, args))
+}
+
+/// The answer to a question, for the app. A second answer to the same question reaches nobody.
+pub fn AddonDesk.answered(mut a: AddonDesk, mut w: Wire, text: str) {
+    let (number, rest) = addon_cut(text)
+    let (yes, said) = addon_cut(rest)
+    let n = list_numbers(number)
+    if n.len() != 1 { return }
+    let id = n[0].to_u32()
+    for i in 0..a.waits.len() {
+        if a.waits[i].id != id { continue }
+        let token = a.waits[i].token
+        let name = a.waits[i].name.clone()
+        a.waits.retain { x => x.id != id }
+        if token != 0 { reply_later(mut w, token, yes == "1", said) } else { say_addon(mut w, name, yes == "1", said) }
+        return
+    }
+}
+
+/// Tells the app what `View.on_addon` hears.
+pub fn say_addon(mut w: Wire, name: str, ok: bool, text: str) {
+    w.word(EV_ADDON)
+    w.word(if ok { 1 } else { 0 })
+    w.str("$name $text")
+}
+
+/// In a test, the add-on answers the first question with this name that still waits.
+pub fn Test.addon_answers<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, name: str, text: str) { t.addon_reply(name, true, text) }
+
+/// In a test, it cannot be done, and `why` says why not.
+pub fn Test.addon_fails<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, name: str, why: str) { t.addon_reply(name, false, why) }
+
+/// In a test, the add-on has news.
+pub fn Test.addon_says<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, name: str, text: str) {
+    let w = Wire {}
+    say_addon(mut w, name, true, text)
+    t.feed(w)
+}
+
+priv fn Test.addon_reply<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, name: str, ok: bool, text: str) {
+    let at = t.screen.calls.len()
+    for i in 0..t.screen.calls.len() { if at == t.screen.calls.len() && t.screen.calls[i].module == "addon" && t.screen.calls[i].method == name { at = i } }
+    // Nobody asked.
+    assert at < t.screen.calls.len()
+    let token = t.screen.calls[at].token
+    let _ = t.screen.calls.remove(at) catch { _ => Call { token: 0, module: "", method: "", args: "" } }
+    let w = Wire {}
+    if token != 0 { reply_later(mut w, token, ok, text) } else { say_addon(mut w, name, ok, text) }
+    t.feed(w)
+}

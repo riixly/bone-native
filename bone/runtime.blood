@@ -177,6 +177,10 @@ pub fn Runtime.step<S: std.Storable, Msg: std.Clone + std.Storable>(
         } else if kind == EV_NEWS {
             let text = src.str(input)
             r.ask_view(Probe { kind: P_NEWS, text: move text }, draw, on)
+        } else if HAS_ADDON && kind == EV_ADDON {
+            let flag = src.word(input) != 0
+            let text = src.str(input)
+            r.ask_view(Probe { kind: P_ADDON, flag, text: move text }, draw, on)
         } else if HAS_KEEP && kind == EV_KEPT {
             let text = src.str(input)
             r.ask_view(Probe { kind: P_KEPT, text: move text }, draw, on)
