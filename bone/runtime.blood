@@ -66,6 +66,7 @@ pub struct Runtime<S, Msg> {
     pending: Vec<Cmd<Msg>> = []
     flips: Vec<(u32, bool)> = []
     pulls: Vec<u32> = []
+    tap: ZoomTap = ZoomTap {}
     heights: Vec<BarHeight> = []
     left: Id = Id {}
     settle: u32 = 0
@@ -343,11 +344,13 @@ priv fn Runtime.native<S: std.Storable, Msg: std.Clone + std.Storable>(
     on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
 ) {
     if e.name == E_TOUCH_START {
+        if HAS_ZOOM { r.zoom_tap(e, true) }
         if r.grip_start(e, draw, on) { r.touch_start(e) }
     } else if e.name == E_TOUCH_MOVE {
         r.grip_move(e, draw, on)
         r.touch_move(e)
     } else if e.name == E_TOUCH_END {
+        if HAS_ZOOM { r.zoom_tap(e, false) }
         r.grip_end(e, draw, on)
         r.touch_end(e, on)
     } else if e.name == E_TOUCH_CANCEL || e.name == E_SCROLL_BEGIN_DRAG {
@@ -466,7 +469,7 @@ priv fn Runtime.scrolled<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: 
     for i in 0..r.view.scrolls.len() {
         if r.view.scrolls[i].id == id {
             if e.n[3] > 0.0 {
-                r.view.scrolls[i].width = e.n[2]
+                if r.view.scrolls[i].learn_width(e.n[2]) { r.dirty = true }
                 r.view.scrolls[i].height = e.n[3]
             }
             if e.n[4] != UNSET { r.view.scrolls[i].long = e.n[4] }
@@ -566,6 +569,7 @@ priv fn Runtime.aim<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runti
         if r.pending[i] is .GlideRow { id, row } {
             r.list_aims(id, row, true)
         }
+        if HAS_ZOOM && r.pending[i] is .Zoom { id, scale } { r.zoom_goes(id, scale) }
     }
 }
 
@@ -772,6 +776,7 @@ pub fn Runtime.ask_view<S: std.Storable, Msg: std.Clone + std.Storable>(
     r.view.asides = std.mem.take(mut r.spare.asides)
     r.view.sorts = std.mem.take(mut r.spare.sorts)
     r.view.tabbed = std.mem.take(mut r.spare.tabbed)
+    r.view.zooms = std.mem.take(mut r.spare.zooms)
     r.view.inputs = std.mem.take(mut r.spare.inputs)
     r.view.fonts = std.mem.take(mut r.spare.fonts)
     if move reply is .Some(msg) { r.dispatch(move msg, on) }
@@ -783,6 +788,7 @@ priv fn Runtime.lend<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runt
     r.spare.asides = std.mem.take(mut r.view.asides)
     r.spare.sorts = std.mem.take(mut r.view.sorts)
     r.spare.tabbed = std.mem.take(mut r.view.tabbed)
+    r.spare.zooms = std.mem.take(mut r.view.zooms)
     r.spare.inputs = std.mem.take(mut r.view.inputs)
     r.spare.fonts = std.mem.take(mut r.view.fonts)
     r.spare.now = r.now
@@ -849,6 +855,7 @@ priv fn Runtime.render<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Ru
     r.view.drop_springs()
     r.view.drop_scrolls()
     r.view.drop_rows()
+    if HAS_ZOOM { r.view.drop_zooms() }
     if r.listening & N_FIELD != 0 { r.sync_inputs() }
     if !r.flips.is_empty() { r.sync_switches() }
     if !r.pulls.is_empty() { r.sync_pulls() }

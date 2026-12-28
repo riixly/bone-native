@@ -25,6 +25,12 @@ None of this has run on a phone, a simulator or an emulator yet. It is only comp
 - **Chats:** `v.chat` opens at its end, follows new rows only while the person is there, and lets older rows come in above without a jump. `v.on_near_top` and `v.on_near_end` say when it is time to load more.
 - **Grids:** `v.grid` with a number of columns or a least width, and `v.mosaic` for things of different heights. Only what is near the screen exists.
 - **Headings that stay:** `v.sections` keeps the heading of the section that is read at the top. The phone moves it by itself, so it never lags behind.
+- **Sideways lists and swiped pages:** `v.row_list` draws only what is seen. `v.pages` shows one page at a time, tells which one, and goes to the one you set.
+- **Fixed:** `paging`, `snap` and `fast` of a strip did nothing on either phone. Now they do.
+- **Where a page is scrolled:** `v.on_scroll` and `v.on_rows` tell the place and the rows that are seen, no more often than you ask. `v.rows_ahead` gives the rows that come next.
+- **Going to a place:** `cmds.glide_to_row`, `glide_to_end`, `scroll_at_once` and `scroll_across`. `scroll_to_row` now knows all lists and grids.
+- **Zoom:** `v.zoom` makes a photo or anything else larger with two fingers or a double tap and moves it, with limits, also inside `v.pages`.
+- **Headers that shrink or fade:** `v.shrink_header`, and `v.with_scroll` for any view that follows a page.
 - **What is allowed:** `cmds.allow_look`, `allow_ask` and `open_settings` for the camera, the place and notifications.
 
 ## 0.1.0 - 27 December 2026

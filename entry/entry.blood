@@ -15,6 +15,7 @@ extern service Calls {
     @c_symbol("bone_timer") fn timer() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_frame") fn frame() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_scroll") fn scroll() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_snap") fn snap() -> std.ffi.CFn<fn(u64, u64, u64, f64, f64, u64) -> ()>;
     @c_symbol("bone_drag") fn drag() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_type") fn on_type() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_enter") fn on_enter() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
@@ -137,6 +138,10 @@ pub fn on_frame(this: u64, cmd: u64, link: u64) { provide { bone.Kit, bone.PickK
 
 @c_fn("bone_scroll")
 pub fn on_scroll(this: u64, cmd: u64, view: u64) { provide { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, std.Unsafe } { tell(this, bone.AT_SCROLL, view, 0) } }
+
+/// The two numbers are the speed of the finger, sideways and down.
+@c_fn("bone_snap")
+pub fn on_snap(this: u64, cmd: u64, view: u64, x: f64, y: f64, place: u64) { provide { bone.Kit, std.Unsafe } { bone.list_snaps(view, x, place) } }
 
 @c_fn("bone_drag")
 pub fn on_drag(this: u64, cmd: u64, view: u64) { provide { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, std.Unsafe } { tell(this, bone.AT_DRAG, view, 0) } }
@@ -303,6 +308,7 @@ fn page_methods() -> Vec<bone.Method> needs { Calls } {
         bone.Method { name: c"boneTimer:", call: Calls.timer().raw(), types: c"v@:@" }
         bone.Method { name: c"boneFrame:", call: Calls.frame().raw(), types: c"v@:@" }
         bone.Method { name: c"scrollViewDidScroll:", call: Calls.scroll().raw(), types: c"v@:@" }
+        bone.Method { name: c"scrollViewWillEndDragging:withVelocity:targetContentOffset:", call: Calls.snap().raw(), types: c"v@:@{CGPoint=dd}^{CGPoint=dd}" }
         bone.Method { name: c"scrollViewWillBeginDragging:", call: Calls.drag().raw(), types: c"v@:@" }
         bone.Method { name: c"boneType:", call: Calls.on_type().raw(), types: c"v@:@" }
         bone.Method { name: c"boneEnter:", call: Calls.on_enter().raw(), types: c"v@:@" }

@@ -76,5 +76,10 @@ pub fn Runtime.list_goes<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: 
             r.command(id, C_SCROLL_TO, if across { "[$by,0,false,true]" } else { "[0,$by,false,true]" })
         }
         r.view.scrolls[i].shift = 0.0
+        // Other rows, though nothing was scrolled.
+        if HAS_HEARS && r.view.scrolls[i].heard != r.view.scrolls[i].count {
+            r.view.scrolls[i].heard = r.view.scrolls[i].count
+            r.list_listens(i)
+        }
     }
 }

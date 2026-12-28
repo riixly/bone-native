@@ -14,6 +14,8 @@ pub const HEAR_PAGE: u32 = 5
 
 /// A page that moved is lying still when nothing more is heard of it for so long, in milliseconds.
 priv const STILL: i64 = 120
+/// The rows that are seen are told at most so often, in milliseconds.
+priv const ROWS_EVERY: f32 = 100.0
 
 /// What the app wants to hear of a list.
 @derive(Copy)
@@ -51,6 +53,50 @@ pub fn View.on_near_end<Msg>(mut v: View<Msg>, move msg: Msg) {
     let msg = v.keep(move msg)
     let _ = v.hears(HEAR_END, msg, 0.0)
 }
+
+/// Where the page is scrolled, while it moves and once more when it lies still. At most once in `every` milliseconds: each message draws the app anew, so
+/// 100 is a good number. For a heading that follows the page, `View.with_scroll` is better.
+///
+///     v.scroll("page", bone.Style { flex: 1.0 }) { mut v => ... }
+///     v.on_scroll(100.0, { p => .Scrolled(p.y) })
+pub fn View.on_scroll<Msg>(mut v: View<Msg>, every: f32, send: |ScrollPlace| -> Msg) {
+    if v.just == NONE { return }
+    let node = v.just
+    let at = v.scroll_of(v.tree.nodes[node.to_u64()].id)
+    if v.tree.attr_true(node, K_HORIZONTAL) { v.scrolls[at].across = true }
+    if v.hears(HEAR_SPOT, NONE, every) { v.reply = .Some(send(v.scrolls[at].place())) }
+}
+
+/// Which rows of a list are seen: the first, and the one after the last. Once at the beginning, and then when they change, at most ten times in a second.
+/// In a grid these are the things and not the lines.
+pub fn View.on_rows<Msg>(mut v: View<Msg>, send: |u64, u64| -> Msg) {
+    if v.just == NONE { return }
+    let at = v.scroll_of(v.tree.nodes[v.just.to_u64()].id)
+    if v.hears(HEAR_ROWS, NONE, ROWS_EVERY) {
+        let (first, last) = v.scrolls[at].seen()
+        v.reply = .Some(send(first, last))
+    }
+}
+
+/// The rows that come after those that are drawn, at most `n`: the first, and the one after the last. For what takes time to load, such as pictures:
+/// give their addresses to `View.pictures_ahead`. It stands right after the list too.
+pub fn View.rows_ahead<Msg>(mut v: View<Msg>, n: u64) -> (u64, u64) {
+    if v.just == NONE { return (0, 0) }
+    let at = v.scroll_of(v.tree.nodes[v.just.to_u64()].id)
+    v.scrolls[at].after(n)
+}
+
+priv fn Scroll.after(s: Scroll, n: u64) -> (u64, u64) {
+    let all = if s.items > 0 { s.items } else { s.count }
+    let from = std.num.min(s.last * s.per, all)
+    if !s.tops.is_empty() {
+        from = 0
+        while from < all && s.tops[from] < s.last.to_f32() * s.row { from += 1 }
+    }
+    (from, std.num.min(from + n, all))
+}
+
+pub fn Scroll.place(s: Scroll) -> ScrollPlace { ScrollPlace { x: s.x, y: s.y, width: s.width, height: s.height, long: s.whole() } }
 
 /// How long all of it is, as far as anybody knows.
 pub fn Scroll.whole(s: Scroll) -> f32 { if s.full > 0.0 { s.full } else if s.across { s.broad } else { s.long } }
@@ -93,8 +139,51 @@ pub fn Runtime.list_tells<S: std.Storable, Msg: std.Clone + std.Storable>(
         if i == r.view.scrolls.len() || r.view.scrolls[i].aim != NO_ROW || r.view.scrolls[i].due { continue }
         if r.view.scrolls[i].row > 0.0 && r.view.scrolls[i].count == 0 { continue }
         if w.kind == HEAR_TOP || w.kind == HEAR_END { r.list_edge(i, w, on) }
+        if w.kind == HEAR_SPOT && r.view.scrolls[i].spot_news(w.every, r.now) || w.kind == HEAR_ROWS && r.view.scrolls[i].rows_news(w.every, r.now) { r.list_says(w, 0.0, draw, on) }
+        if w.kind == HEAR_PAGE && r.view.scrolls[i].page_news() {
+            let page = r.view.scrolls[i].page_is
+            if HAS_ZOOM { r.zooms_rest(w.id) }
+            r.list_says(w, page.to_f32(), draw, on)
+        }
     }
     for i in 0..r.view.scrolls.len() { r.view.scrolls[i].still = false }
+}
+
+priv fn Runtime.list_says<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut r: Runtime<S, Msg>, w: Hear, x: f32, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) {
+    let at = r.view.tree.find(w.id)
+    if at == NONE { return }
+    let trail = r.trail(r.view.tree.nodes[at.to_u64()].parent)
+    r.ask_view(Probe { id: w.id, kind: P_SCROLL, status: w.kind, trail: move trail, x }, draw, on)
+}
+
+/// Whether it is time to tell where the page is. It counts as told then.
+priv fn Scroll.spot_news(mut s: Scroll, every: f32, now: i64) -> bool {
+    if s.moved_at == 0 || s.x == s.told_x && s.y == s.told_y || !s.still && (now - s.told_at).to_f32() < every { return false }
+    s.told_x = s.x
+    s.told_y = s.y
+    s.told_at = now
+    true
+}
+
+priv fn Scroll.rows_news(mut s: Scroll, every: f32, now: i64) -> bool {
+    let (first, last) = s.seen()
+    if first == s.told_first && last == s.told_last || !s.still && s.told_first != NO_ROW && (now - s.rows_at).to_f32() < every { return false }
+    s.told_first = first
+    s.told_last = last
+    s.rows_at = now
+    true
+}
+
+/// Whether the person has swiped to another page: more than half of it is seen. While it glides to where the app wants it, or has just become wider, it
+/// says nothing.
+priv fn Scroll.page_news(mut s: Scroll) -> bool {
+    if s.to != UNSET || s.page_is == NO_ROW || s.row <= 0.0 || (s.width - s.row).abs() > 0.5 { return false }
+    let page = std.num.min((std.num.max(s.x, 0.0) / s.row + 0.5).to_u64(), s.count - 1)
+    if page == s.page_is { return false }
+    s.page_is = page
+    true
 }
 
 priv fn Runtime.list_edge<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, i: u64, w: Hear, on: fn(mut S, move Msg, mut Cmds<Msg>) -> ()) {

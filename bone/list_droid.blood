@@ -49,3 +49,47 @@ pub fn DroidHost.list_again<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe
         h.d.list_go(h.parts[slot].obj, h.parts[slot].view, [s.x.to_f64(), s.y.to_f64(), 0.0], h.env.scale)
     }
 }
+
+/// Time to let a strip stop at a page: see `list_lifted`.
+pub const AT_SNAP: u32 = 64
+
+/// How a strip moved last, in pixels and milliseconds.
+@derive(Copy)
+pub struct StripHand { slot: u32 = NONE, x: i32 = 0, at: i64 = 0, speed: f32 = 0.0 }
+
+pub fn DroidHost.list_notes<S, Msg>(mut h: DroidHost<S, Msg>, slot: u32, o: u64) needs { Vm, std.Unsafe } {
+    if h.parts[slot.to_u64()].view != V_HSCROLL_ANDROID { return }
+    let x = h.d.int(o, SCROLL_X, [0])
+    let at = h.d.still_long(UPTIME, [0]).to_i64()
+    let was = h.strip
+    let ms = at - was.at
+    let speed: f32 = if was.slot != slot || ms > 100 { 0.0 } else if ms <= 0 { was.speed } else { (x - was.x).to_f32() / ms.to_f32() }
+    h.strip = StripHand { slot, x, at, speed }
+}
+
+/// A finger left a strip that stops at pages. Android knows no such strip, so it is sent there. A moment later, because Android itself still wants to let
+/// it roll on now, and the last word counts.
+pub fn DroidHost.list_lifted<S, Msg>(h: DroidHost<S, Msg>, slot: u32, e: u64) needs { Vm, std.Unsafe } {
+    let act = h.d.int(e, ACTION, [0])
+    if h.parts[slot.to_u64()].view != V_HSCROLL_ANDROID || act != 1 && act != 3 { return }
+    h.d.later(AT_SNAP, slot.to_u64(), 0)
+}
+
+pub fn DroidHost.list_snaps<S, Msg>(h: DroidHost<S, Msg>, slot: u32) needs { Vm, std.Unsafe } {
+    if slot.to_u64() >= h.nodes.len() || h.nodes[slot.to_u64()] == NONE || h.parts[slot.to_u64()].view != V_HSCROLL_ANDROID { return }
+    let t = h.app.view.tree
+    let node = h.nodes[slot.to_u64()]
+    let o = h.parts[slot.to_u64()].obj
+    let wide = h.d.int(o, WIDTH, [0])
+    let step = if t.attr_true(node, K_PAGING_ENABLED) { wide.to_f32() } else { t.attr_num(node, K_SNAP_TO_INTERVAL) * h.env.scale }
+    if step < 1.0 { return }
+    let x = h.d.int(o, SCROLL_X, [0])
+    let at = x.to_f32() / step
+    // Points in a millisecond. A finger that rested before it left has none.
+    let fresh = h.strip.slot == slot && h.d.still_long(UPTIME, [0]).to_i64() - h.strip.at < 80
+    let speed = if fresh { h.strip.speed / h.env.scale } else { 0.0 }
+    let stop = if speed > 0.3 { at.floor() + 1.0 } else if speed < -0.3 { at.ceil() - 1.0 } else { at.round() }
+    let end = std.num.max(h.d.int(h.d.obj(o, CHILD_AT, [0]), WIDTH, [0]) - wide, 0)
+    let to = std.num.clamp((stop * step).round().to_i32(), 0, end)
+    if to != x { h.d.run(o, GLIDE_ACROSS, [ji(to), 0]) }
+}

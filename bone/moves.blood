@@ -401,6 +401,10 @@ priv fn Runtime.grip_says<S: std.Storable, Msg: std.Clone + std.Storable>(
     mut r: Runtime<S, Msg>, stage: Stage, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
 ) {
     let w = r.grip.mine
+    if HAS_ZOOM && w.wants & M_ZOOM != 0 {
+        let (x, y): (f32, f32) = if stage is .End { r.grip.speed(r.now) } else { (0.0, 0.0) }
+        r.zoom_drag(stage, x, y)
+    }
     if w.wants & M_DRAG == 0 { return }
     let at = r.view.tree.find(w.id)
     if at == NONE { return }
@@ -586,6 +590,7 @@ priv fn Runtime.pinch_says<S: std.Storable, Msg: std.Clone + std.Storable>(
     mut r: Runtime<S, Msg>, stage: Stage, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
 ) {
     let w = r.grip.mine
+    if HAS_ZOOM && w.wants & M_ZOOM != 0 { r.zoom_pinch(stage) }
     let at = r.view.tree.find(w.id)
     if at == NONE { return }
     let pinch = Pinch {

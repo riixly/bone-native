@@ -1,0 +1,286 @@
+/// A view whose content is made larger and moved with the fingers, such as a photo. bone does it by itself, the same on both phones.
+namespace bone
+
+/// Only for a view of `View.zoom`: what the finger does moves its content.
+pub const M_ZOOM: u32 = 8192
+
+/// The limits. `least` and `most` are the smallest and the largest size, `double` is the one after a double tap.
+///
+/// `aspect` is the width of the picture divided by its height. With it nobody can move into the empty stripes beside a picture that is shown whole.
+@derive(Copy)
+pub struct ZoomOptions {
+    pub least: f32 = 1.0
+    pub most: f32 = 5.0
+    pub double: f32 = 2.5
+    pub aspect: f32 = 0.0
+}
+
+/// How such a content stands: its size, and how far its middle is from the middle of the box.
+@derive(Copy, Eq)
+priv struct ZoomSpot { scale: f32 = 1.0, x: f32 = 0.0, y: f32 = 0.0 }
+
+@derive(Copy)
+pub struct Zoomed {
+    id: Id
+    turn: u32
+    o: ZoomOptions
+    /// The box, once it was touched, and the width of the screen then.
+    w: f32 = 0.0
+    h: f32 = 0.0
+    screen: f32 = 0.0
+    /// Where it is while fingers hold it, or where it goes to.
+    now: ZoomSpot
+    hand: bool = false
+    glides: bool = false
+    /// Where it was when they came, and the middle between them.
+    base: ZoomSpot
+    fx: f32 = 0.0
+    fy: f32 = 0.0
+}
+
+/// The finger that may tap twice.
+@derive(Copy)
+pub struct ZoomTap { x: f32 = 0.0, y: f32 = 0.0, at: i64 = 0, one: bool = false, id: Id = Id {}, last: i64 = 0, last_x: f32 = 0.0, last_y: f32 = 0.0 }
+
+/// A tap is no longer than this and moves no further, and the second one follows the first within so many milliseconds.
+priv const TAP_LONG: i64 = 250
+priv const TAP_FAR: f32 = 12.0
+priv const TAP_NEXT: i64 = 300
+priv const TAP_NEAR: f32 = 40.0
+
+/// A box whose content grows and shrinks between two fingers, moves under one finger while it is large, and grows or goes back with a double tap. The
+/// content fills the box.
+///
+///     v.zoom("photo", bone.ZoomOptions { most: 4.0 }, bone.Style { flex: 1.0 }) { mut v => v.image("it", s.url, .Contain, bone.Style { flex: 1.0 }) }
+///
+/// In `View.pages` a finger turns the page as long as there is nothing more to see on that side.
+pub fn View.zoom<Msg>(mut v: View<Msg>, key: str, o: ZoomOptions, s: Style, body: |mut View<Msg>| -> ()) {
+    let i = v.begin(key, V_VIEW, Style { overflow: .Hidden, ..s })
+    defer v.close()
+    if v.skips() { return }
+    let at = v.ready_zoom(v.tree.nodes[i.to_u64()].id, o)
+    let spot = v.zoom_spot(at)
+    v.want(i, M_PINCH | M_ZOOM | v.zooms[at].free_ways())
+    let _ = v.wrap("~zoom", V_VIEW, Style { position: .Absolute, left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, scale: spot.scale, move_x: spot.x, move_y: spot.y })
+    if !v.skips() { body(mut v) }
+    v.close()
+}
+
+/// Makes the content of a `View.zoom` so large, gliding. 1 is as at the beginning.
+pub fn Cmds.zoom_to<Msg>(mut c: Cmds<Msg>, path: str, scale: f32) { c.list.push(.Zoom { id: Id.of(path), scale }) }
+
+priv fn View.ready_zoom<Msg>(mut v: View<Msg>, id: Id, o: ZoomOptions) -> u64 {
+    for i in 0..v.zooms.len() {
+        if v.zooms[i].id != id { continue }
+        v.zooms[i].turn = v.turn
+        v.zooms[i].o = o
+        if v.zooms[i].screen != 0.0 && v.zooms[i].screen != v.env.width && !v.zooms[i].hand {
+            // The phone was turned: nothing of the old place is right any more.
+            v.zooms[i].screen = 0.0
+            v.zooms[i].glides = false
+            v.zooms[i].now = ZoomSpot { scale: o.least }
+        }
+        return i
+    }
+    let first = ZoomSpot { scale: o.least }
+    v.zooms.push(Zoomed { id, turn: v.turn, o, now: first, base: first })
+    v.zooms.len() - 1
+}
+
+/// Where the content is drawn now.
+priv fn View.zoom_spot<Msg>(mut v: View<Msg>, at: u64) -> ZoomSpot {
+    let z = v.zooms[at]
+    if z.hand || !z.glides { return z.now }
+    let scale = v.spring_at(z.id.child("~zoom s"), z.now.scale, SNAPPY)
+    let x = v.spring_at(z.id.child("~zoom x"), z.now.x, SNAPPY)
+    let y = v.spring_at(z.id.child("~zoom y"), z.now.y, SNAPPY)
+    let spot = ZoomSpot { scale, x, y }
+    if v.probe.kind == P_NONE && spot == z.now { v.zooms[at].glides = false }
+    spot
+}
+
+pub fn View.drop_zooms<Msg>(mut v: View<Msg>) {
+    let turn = v.turn
+    v.zooms.retain { z => z.turn == turn }
+}
+
+/// How far the middle may be from the middle of the box at this size, so that no edge comes in.
+priv fn Zoomed.room(z: Zoomed, scale: f32) -> (f32, f32) {
+    let w = if z.o.aspect > 0.0 { std.num.min(z.w, z.h * z.o.aspect) } else { z.w }
+    let h = if z.o.aspect > 0.0 { w / z.o.aspect } else { z.h }
+    (std.num.max((w * scale - z.w) / 2.0, 0.0), std.num.max((h * scale - z.h) / 2.0, 0.0))
+}
+
+/// The nearest place that is allowed.
+priv fn Zoomed.held(z: Zoomed, s: ZoomSpot) -> ZoomSpot {
+    let (x, y) = z.room(s.scale)
+    ZoomSpot { scale: s.scale, x: std.num.clamp(s.x, 0.0 - x, x), y: std.num.clamp(s.y, 0.0 - y, y) }
+}
+
+/// Another size around a point, counted from the middle of the box: what is there stays there.
+priv fn ZoomSpot.around(s: ZoomSpot, scale: f32, x: f32, y: f32) -> ZoomSpot {
+    let k = scale / std.num.max(s.scale, 0.01)
+    ZoomSpot { scale, x: x - (x - s.x) * k, y: y - (y - s.y) * k }
+}
+
+/// Beyond a limit it follows only a little.
+priv fn slack(v: f32, low: f32, high: f32) -> f32 { if v < low { low + (v - low) * 0.35 } else if v > high { high + (v - high) * 0.35 } else { v } }
+
+/// The directions in which there is more to see. The finger's other ones belong to the pages around it.
+priv fn Zoomed.free_ways(z: Zoomed) -> u32 {
+    if z.now.scale <= z.o.least * 1.01 { return 0 }
+    let (x, y) = z.room(z.now.scale)
+    let ways: u32 = 0
+    if z.now.x > 0.5 - x { ways |= M_LEFT }
+    if z.now.x < x - 0.5 { ways |= M_RIGHT }
+    if z.now.y > 0.5 - y { ways |= M_UP }
+    if z.now.y < y - 0.5 { ways |= M_FALL }
+    if ways == 0 { 0 } else { ways | M_FIRM }
+}
+
+priv fn Runtime.zoom_at<S: std.Storable, Msg: std.Clone + std.Storable>(r: Runtime<S, Msg>, id: Id) -> u64 {
+    let i: u64 = 0
+    while i < r.view.zooms.len() && r.view.zooms[i].id != id { i += 1 }
+    i
+}
+
+/// Fingers take the content, from where it is seen now.
+priv fn Runtime.zoom_taken<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, i: u64, w: GripWish) {
+    let spot = r.zoom_seen(i)
+    r.view.zooms[i].hand = true
+    r.view.zooms[i].glides = false
+    r.view.zooms[i].now = spot
+    r.view.zooms[i].base = spot
+    r.view.zooms[i].w = w.width
+    r.view.zooms[i].h = w.height
+    r.view.zooms[i].screen = r.env.width
+}
+
+priv fn Runtime.zoom_seen<S: std.Storable, Msg: std.Clone + std.Storable>(r: Runtime<S, Msg>, i: u64) -> ZoomSpot {
+    let z = r.view.zooms[i]
+    let out = z.now
+    if z.hand || !z.glides { return out }
+    for s in r.view.springs {
+        if s.id == z.id.child("~zoom s") { out.scale = s.x }
+        if s.id == z.id.child("~zoom x") { out.x = s.x }
+        if s.id == z.id.child("~zoom y") { out.y = s.x }
+    }
+    out
+}
+
+/// Nobody holds it any more, and it glides to `to`. The speeds are in points per second.
+priv fn Runtime.zoom_let_go<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, i: u64, to: ZoomSpot, speed_x: f32, speed_y: f32) {
+    let from = r.zoom_seen(i)
+    let id = r.view.zooms[i].id
+    r.view.zooms[i].hand = false
+    r.view.zooms[i].glides = from != to
+    r.view.zooms[i].now = to
+    if from != to {
+        r.view.throw_spring(id.child("~zoom s"), from.scale, 0.0)
+        r.view.throw_spring(id.child("~zoom x"), from.x, speed_x)
+        r.view.throw_spring(id.child("~zoom y"), from.y, speed_y)
+    }
+    r.dirty = true
+}
+
+/// Two fingers. Called by `Runtime.pinch_says`.
+pub fn Runtime.zoom_pinch<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, stage: Stage) {
+    let w = r.grip.mine
+    let i = r.zoom_at(w.id)
+    if i == r.view.zooms.len() || w.width <= 0.0 { return }
+    let x = r.grip.x - w.left - w.width / 2.0
+    let y = r.grip.y - w.top - w.height / 2.0
+    if stage is .Begin {
+        r.zoom_taken(i, w)
+        r.view.zooms[i].fx = x
+        r.view.zooms[i].fy = y
+        return
+    }
+    let z = r.view.zooms[i]
+    if !z.hand { return }
+    if stage is .Move {
+        // What was between the fingers at the beginning is between them now.
+        let next = z.base.around(slack(z.base.scale * r.grip.scale, z.o.least, z.o.most), z.fx, z.fy)
+        r.view.zooms[i].now = ZoomSpot { scale: next.scale, x: next.x + x - z.fx, y: next.y + y - z.fy }
+        r.dirty = true
+        return
+    }
+    let scale = std.num.clamp(z.now.scale, z.o.least, z.o.most)
+    r.zoom_let_go(i, z.held(z.now.around(scale, x, y)), 0.0, 0.0)
+}
+
+/// One finger moves the large content. Called by `Runtime.grip_says`.
+pub fn Runtime.zoom_drag<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, stage: Stage, speed_x: f32, speed_y: f32) {
+    let w = r.grip.mine
+    let i = r.zoom_at(w.id)
+    if i == r.view.zooms.len() || w.width <= 0.0 { return }
+    if stage is .Begin {
+        r.zoom_taken(i, w)
+        return
+    }
+    let z = r.view.zooms[i]
+    if !z.hand { return }
+    let (far_x, far_y) = z.room(z.base.scale)
+    let x = z.base.x + r.grip.x - r.grip.base_x
+    let y = z.base.y + r.grip.y - r.grip.base_y
+    r.view.zooms[i].now = ZoomSpot { scale: z.base.scale, x: slack(x, 0.0 - far_x, far_x), y: slack(y, 0.0 - far_y, far_y) }
+    r.dirty = true
+    if stage is .Move { return }
+    // A throw goes on for a while.
+    r.zoom_let_go(i, z.held(ZoomSpot { scale: z.base.scale, x: x + speed_x * 0.15, y: y + speed_y * 0.15 }), speed_x, speed_y)
+}
+
+/// A finger came down or left. The second tap in one place makes the content large there, or as it was.
+pub fn Runtime.zoom_tap<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, e: Native, down: bool) {
+    if r.view.zooms.is_empty() { return }
+    let (x, y) = (e.n[2], e.n[3])
+    if down {
+        r.tap.one = e.n[0] <= 1.0
+        r.tap.x = x
+        r.tap.y = y
+        r.tap.at = r.now
+        return
+    }
+    let t = r.tap
+    r.tap.one = false
+    if !t.one || r.now - t.at > TAP_LONG || std.f32.hypot(x - t.x, y - t.y) > TAP_FAR { return }
+    // The box is measured when the finger comes down, and forgotten when it leaves.
+    for w in r.grip.wishes {
+        if w.wants & M_ZOOM == 0 { continue }
+        if t.id != w.id || r.now - t.last > TAP_NEXT || std.f32.hypot(x - t.last_x, y - t.last_y) > TAP_NEAR {
+            r.tap.id = w.id
+            r.tap.last = r.now
+            r.tap.last_x = x
+            r.tap.last_y = y
+            return
+        }
+        r.tap.id = Id {}
+        let i = r.zoom_at(w.id)
+        if i == r.view.zooms.len() || w.width <= 0.0 { return }
+        r.zoom_taken(i, w)
+        let z = r.view.zooms[i]
+        let small = z.now.scale <= z.o.least * 1.05
+        let to = if small { z.held(z.now.around(std.num.clamp(z.o.double, z.o.least, z.o.most), x - w.left - w.width / 2.0, y - w.top - w.height / 2.0)) } else { ZoomSpot { scale: z.o.least } }
+        r.zoom_let_go(i, to, 0.0, 0.0)
+        return
+    }
+}
+
+/// For `Cmds.zoom_to`.
+pub fn Runtime.zoom_goes<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, id: Id, scale: f32) {
+    let i = r.zoom_at(id)
+    if i == r.view.zooms.len() { return }
+    let z = r.view.zooms[i]
+    let to = z.now.around(std.num.clamp(scale, z.o.least, z.o.most), 0.0, 0.0)
+    r.zoom_let_go(i, if to.scale <= z.o.least * 1.01 || z.w <= 0.0 { ZoomSpot { scale: to.scale } } else { z.held(to) }, 0.0, 0.0)
+}
+
+/// Another page of `View.pages` is shown: all in it that was large is as at the beginning again.
+pub fn Runtime.zooms_rest<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, page: Id) {
+    for i in 0..r.view.zooms.len() {
+        let at = r.view.tree.find(r.view.zooms[i].id)
+        if at == NONE || r.view.zooms[i].hand || !r.view.tree.inside(at, page) { continue }
+        let least = r.view.zooms[i].o.least
+        if r.view.zooms[i].now.scale != least { r.zoom_let_go(i, ZoomSpot { scale: least }, 0.0, 0.0) }
+    }
+}

@@ -638,6 +638,7 @@ priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit, 
     }
     if view == V_SCROLL {
         Kit.set_bounce(o, h.app.view.tree.attr_true(node, K_ALWAYS_BOUNCE_VERTICAL))
+        if HAS_PAGES { list_stops(h.app.view.tree, o, node) }
         Kit.show_bar_h(o, !h.app.view.tree.attr_false(node, K_SHOWS_HORIZONTAL_SCROLL_INDICATOR))
         Kit.show_bar_v(o, !h.app.view.tree.attr_false(node, K_SHOWS_VERTICAL_SCROLL_INDICATOR))
     }

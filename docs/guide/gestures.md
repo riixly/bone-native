@@ -55,3 +55,15 @@ v.col("over", bone.Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0,
     v.button("new", "New letter", .Save, bone.Style { padding: 16.0, background: RED, color: bone.WHITE })
 }
 ```
+
+## Zoom
+
+```blood
+v.zoom("photo", bone.ZoomOptions { most: 4.0, aspect: 1.5 }, bone.Style { flex: 1.0 }) { mut v =>
+    v.image("it", s.url, .Contain, bone.Style { flex: 1.0 })
+}
+```
+
+Two fingers make the content larger and smaller, one finger moves it while it is large, and a double tap makes it 2.5 times as large (`double`) or as it was. `least` and `most` are the limits. `aspect` is the width of the picture divided by its height, so that nobody can move into the empty stripes beside it. `cmds.zoom_to("page/photo", 1.0)` sets it back.
+
+Inside [`v.pages`](lists.md#pages-that-are-swiped) a finger turns the page as long as there is nothing more to see on that side.

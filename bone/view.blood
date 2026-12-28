@@ -100,6 +100,17 @@ pub struct Scroll {
     items: u64 = 0
     tops: Vec<f32> = []
     ends: Vec<f32> = []
+    /// The page of a `View.pages` that the app knows of, and how wide it was then.
+    page_is: u64 = NO_ROW
+    page_wide: f32 = 0.0
+    /// Where it was scrolled and which rows were seen when the app last heard of it, and when that was. For how many rows it has news to give.
+    told_x: f32 = 0.0
+    told_y: f32 = 0.0
+    told_at: i64 = 0
+    told_first: u64 = NO_ROW
+    told_last: u64 = NO_ROW
+    rows_at: i64 = 0
+    heard: u64 = NO_ROW
 }
 
 pub struct Task {
@@ -144,6 +155,7 @@ pub struct View<Msg> {
     asides: Vec<Aside> = []
     sorts: Vec<Sorting> = []
     tabbed: Vec<Tabbed> = []
+    zooms: Vec<Zoomed> = []
     swipes: Vec<SwipeWish> = []
     moving: bool = false
     turn: u32 = 0
