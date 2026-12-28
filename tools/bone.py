@@ -3,6 +3,7 @@
 
     bone new NAME                 makes an app in the folder NAME and shows it. Also: --name "My App", --id com.me.myapp, --no-run
     bone dev [APP]                shows every change at once, in what is running. Also: android, sim or phone, and --device SERIAL
+    bone dev --browser [APP]      the app in a phone frame in the browser, for its layout, taps and typing. Also: --no-open
     bone test [APP]               its tests, without a phone. What follows goes to `blood test`, for example -k "a tap"
     bone replay FILE              makes a test of what `bone dev` has recorded. Also: --show, and bone replay --help
     bone build ios [APP]          for the simulator, or with --phone for a real iPhone
@@ -101,6 +102,13 @@ def build(words):
 
 
 def dev(words):
+    if "--browser" in words:
+        import browser
+        words.remove("--browser")
+        app = take_app(words)
+        need(doctor.code()[1], "bone dev --browser")
+        os.environ.update(doctor.settings())
+        return browser.main(app, words)
     # `bone dev android` is a phone, unless there is an app of that name.
     phone = bool(words) and words[0] in ("android", "sim", "phone") and not is_app(pathlib.Path(words[0]))
     app = take_app([] if phone else words)

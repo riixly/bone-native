@@ -1,0 +1,19 @@
+/// The doors of the module that `bone dev --browser` shows, a package of its own beside the app: see tools/browser.py and browser.blood.
+namespace browser
+
+struct Held { it: bone.Browser<app.State, app.Msg> }
+
+@export("bone_browser_open")
+pub fn open() -> u64 { std.hot.box_new<Held>(Held { it: bone.Browser.new<app.State, app.Msg>(app.State {}) }) }
+
+/// One wish. The answer waits: so many words.
+@export("bone_browser_call")
+pub fn call(held: u64, what: u32, input: [u8]) -> u32 {
+    std.hot.with_box_mut<Held, u32>(held) { mut h =>
+        h.it.call(what, input, app.draw, app.on)
+        h.it.answer.len().to_u32()
+    }
+}
+
+@export("bone_browser_take")
+pub fn take(held: u64, mut out: [u32]) { std.hot.with_box<Held, ()>(held) { h => for i in 0..out.len { out[i] = h.it.answer[i] } } }

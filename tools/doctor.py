@@ -45,6 +45,15 @@ def clang():
     return next((c for c in [os.environ.get("BLOOD_CC") or "clang", *usual] if hear(c, "--version") is not None), None)
 
 
+def mac_wasm():
+    """The settings with which a Mac makes WebAssembly: Apple's clang cannot, Homebrew's can. None when that is not there."""
+    for brew in ("/opt/homebrew/opt", "/usr/local/opt"):
+        clang_, linker = pathlib.Path(brew, "llvm/bin/clang"), pathlib.Path(brew, "lld/bin/wasm-ld")
+        if clang_.exists() and linker.exists():
+            return {"BLOOD_CC": str(clang_), "BLOOD_WASM_LD": str(linker)}
+    return None
+
+
 def bash():
     """Git's own on Windows. The one on the PATH there may be that of WSL."""
     if not WINDOWS:
