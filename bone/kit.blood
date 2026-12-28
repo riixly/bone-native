@@ -20,6 +20,13 @@ pub struct Four { a: f64, b: f64, c: f64, d: f64 }
 @repr(C) @derive(Copy)
 pub struct Six { a: f64, b: f64, c: f64, d: f64, tx: f64, ty: f64 }
 
+/// `CATransform3D`, row by row.
+@repr(C) @derive(Copy)
+pub struct Deep {
+    a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, g: f64, h: f64
+    i: f64, j: f64, k: f64, l: f64, m: f64, n: f64, o: f64, p: f64
+}
+
 @repr(C) @derive(Copy)
 pub struct AudioPart { kind: u32, sub: u32, maker: u32, flags: u32, mask: u32 }
 
@@ -290,6 +297,20 @@ pub extern service Kit {
     fn reel_play(url: Obj, how: Obj, block: u64) -> i32 = "CGAnimateImageAtURLWithBlock";
     @c_symbol("bone_reel_frame") fn reel_on_frame() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
     @c_symbol("bone_reel_look") fn reel_on_look() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+
+    // Rare looks of a box, see `looks_paint_phone.blood`.
+    fn path_box(p: u64, turn: u64, move r: Four) = "CGPathAddRect";
+    fn path_round(p: u64, turn: u64, move r: Four, x: f64, y: f64) = "CGPathAddRoundedRect";
+    @objc("setShadowPath:") fn set_shadow_path(o: Obj, path: u64);
+    @objc("setMasksToBounds:") fn set_cut(o: Obj, on: bool);
+    @objc("setMask:") fn set_mask(o: Obj, mask: Obj);
+    @objc("setLineDashPattern:") fn set_dashes(o: Obj, list: Obj);
+    @objc("setCompositingFilter:") fn set_mix(o: Obj, name: Obj);
+    @objc("setLocations:") fn set_places(o: Obj, list: u64);
+    @objc("setType:") fn set_kind(o: Obj, name: Obj);
+    @objc("setTransform:") fn set_deep(o: Obj, move m: Deep);
+    @objc("filterWithName:") fn pic_filter(class: Obj, name: Obj) -> u64;
+    @objc("outputImage") fn pic_filter_out(o: Obj) -> u64;
 
     // Links in a text, see `looks_finds_phone.blood`.
     @objc("absoluteString") fn link_text(o: Obj) -> u64;

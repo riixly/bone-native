@@ -19,6 +19,7 @@ None of this has run on a phone, a simulator or an emulator yet. It is only comp
 - **Screen readers:** hints, values, off, open and closed.
 - **Leaving and coming back:** `v.on_leave` and `v.on_return`.
 - **Fixed:** every Android app had version 0.1 and the number 1. Now both come from `Info.plist`, so that Android takes an update.
+- **Boxes:** `v.gradient` with many colors, also round, several shadows and shadows inside with `v.shadows`, dashed and dotted borders, `v.turned` in depth, slanted and around any point, `v.mask` and `v.mixed`. A picture can be grey, lighter or stronger.
 - **Taps:** `v.on_double_press` lives together with a single tap and a long press, and `v.ripple` shows Android's ripple.
 - **Fields:** `v.on_marked` and `cmds.mark` read and set the cursor, `v.on_keyboard` tells who has the keyboard, and `v.key_bar` stands above it.
 - **Texts:** `v.fitting` shrinks a line until it fits, `caps` in a style writes capital letters, `v.linked` finds addresses, phone numbers and days, and `v.most_letters` limits how far large text goes.

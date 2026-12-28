@@ -53,6 +53,7 @@ pub fn Host.come<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64) needs {
     away(o, s, c)
     let (clear, way) = (Kit.setting_at(layer, words("opacity")), Kit.setting_at(layer, words("transform")))
     place_moves(o, s)
+    if HAS_PAINT { h.turn_view(o, i, h.layout.frames[i]) }
     if c.fade { glide(layer, "opacity", clear, c.ms, false) }
     glide(layer, "transform", way, c.ms, false)
 }

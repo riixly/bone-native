@@ -11,6 +11,9 @@ priv struct Part {
     glides: bool = false
     /// It shows a ripple.
     waves: bool = false
+    /// It has rare looks, and it is turned in depth: see `looks_paint.blood`.
+    painted: bool = false
+    turns: bool = false
     /// What is marked in a field. The width of a line at its full size, below 0 when it is not known, and how far it shrank.
     marked: u64 = 0
     wide: f32 = -1.0
@@ -624,6 +627,11 @@ priv fn DroidHost.dress_all<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Rul
         let o = h.parts[slot].obj
         let f = h.layout.frames[i]
         if HAS_PIC && h.parts[slot].view == V_IMAGE { h.pic_fit(i, slot, f) }
+        if HAS_PAINT && o != 0 && (h.parts[slot].stale || f != h.parts[slot].frame) {
+            if h.paints_again(i, slot) { h.dress_box(o, slot, h.app.view.tree.nodes[i].style) }
+            h.paint_fit(o, i, slot, f)
+            h.turn_view(o, i, slot, f)
+        }
         h.draw_ink(i, slot, f)
         if HAS_ANIMATE && o != 0 { h.come(o, i, slot) }
         if HAS_TYPING && o != 0 && h.parts[slot].view == V_TEXT { h.shrink(o, i, slot, f.w) }
@@ -703,6 +711,7 @@ priv fn DroidHost.dress_box<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u64,
     }
     d.run(o, SET_ELEVATION, [jf(if s.shadow_color.argb != 0 { s.shadow_blur * k / 2.0 } else { 0.0 })])
     if s.shadow_color.argb != 0 { d.run(o, SET_SHADOW, [argb(s.shadow_color)]) }
+    if HAS_PAINT { h.paint_back(o, slot, s) }
     if HAS_BLUR { h.dress_glass(o, slot, s) }
     if HAS_RIPPLE { h.dress_ripple(o, slot, s) }
 }
@@ -720,6 +729,7 @@ priv fn DroidHost.dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) nee
         if does & CHANGE_MOVES != 0 {
             if HAS_ANIMATE { h.glide_ends(o, slot) }
             d.place_moves(o, s, k)
+            if HAS_PAINT { h.turn_view(o, i, slot, h.parts[slot].frame) }
         }
         if does & CHANGE_PAINT != 0 {
             h.dress_box(o, slot, s)
@@ -958,7 +968,7 @@ pub fn Style.insides(s: Style) -> (f32, f32, f32, f32) {
 }
 
 /// Android knows eight directions.
-priv fn direction(angle: f32) -> std.ffi.CStr {
+pub fn direction(angle: f32) -> std.ffi.CStr {
     let eighth = ((angle / 45.0).round().to_i32() % 8 + 8) % 8
     match eighth {
         0 => c"BOTTOM_TOP"

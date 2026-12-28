@@ -51,6 +51,7 @@ pub fn DroidHost.pic_shown<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, picture:
     let tint = t.attr_bits(node, K_TINT_COLOR)
     // Android paints only where the picture is, which is its shape in one color.
     d.run(o, PICTURE_TINT, [if tint != 0 { d.still(ONE_COLOR, [tint.to_u64()]) } else { 0 }])
+    if HAS_FILTER { d.pic_colors(o, t.filter_of(node)) }
     d.run(o, PICTURE_SEEN, [ji(255)])
     d.run(o, SET_BITMAP, [picture])
     let ms = t.attr_num(node, K_FADE)

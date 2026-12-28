@@ -39,6 +39,14 @@ v.picture_icon("star", "asset:star.png", 24.0, bone.rgb(0xE5484D))
 
 Only the shape of the picture counts, so one white or black file does for every color. The same is `tint` in `bone.Picture`.
 
+## Other colors
+
+```blood
+v.picture("old", "asset:photo.png", bone.Picture { filter: bone.Filter { color: 0.0 } }, bone.Style { height: 80.0 })
+```
+
+`color` 0 makes it grey and 2 stronger, `contrast` 1 leaves it as it is, and `light` goes from -1, which is black, to 1, which is white.
+
 ## Loading ahead
 
 ```blood

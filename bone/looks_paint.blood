@@ -1,0 +1,174 @@
+/// Rare looks of a box: gradients with many colors, several shadows, dashed borders, turning in depth, masks and mixing. They hang on the view that is open
+/// and are no fields of `Style`, so a view without them is not a byte larger. `looks_paint_phone.blood` and `looks_paint_droid.blood` draw them.
+namespace bone
+
+/// Colors with their places, from 0 to 1 and in this order.
+/// `v.gradient(.Down(180.0), [(RED, 0.0), (GOLD, 0.3), (BLUE, 1.0)])`
+@derive(Copy, Eq)
+pub enum Flow {
+    /// Straight, at an angle as in `gradient_angle`: 180 is down, 90 to the right. Android knows eight directions.
+    Line(f32)
+    /// From a middle outwards: where that is, as parts of the width and the height, and how far it goes, in points.
+    Round(f32, f32, f32)
+}
+
+@derive(Copy, Eq)
+pub struct BoxShadow {
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub blur: f32 = 0.0
+    /// So much larger than the box on every side. For one inside: so much further in.
+    pub spread: f32 = 0.0
+    pub color: Color = Color { argb: 0x4000_0000 }
+    pub inside: bool = false
+}
+
+@derive(Copy, Eq)
+pub enum Dash { Dashed, Dotted }
+
+/// How a box stands in space, in degrees and as parts of its width and height.
+@derive(Copy, Eq)
+pub struct Turn {
+    /// Around the line across it, and around the upright one.
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    /// How far away the eye is, in points. Near ones make it look deeper.
+    pub depth: f32 = 800.0
+    /// Slanted sideways and upwards.
+    pub slant_x: f32 = 0.0
+    pub slant_y: f32 = 0.0
+    /// The point that stays where it is, also for `rotate` and `scale` of the style: 0.5 is the middle, 0 the left or upper edge, 1 the other one.
+    pub at_x: f32 = 0.5
+    pub at_y: f32 = 0.5
+}
+
+/// How the colors of a view and those behind it make new ones.
+@derive(Copy, Eq)
+pub enum Mix { Multiply, Screen, Overlay, Darken, Lighten }
+
+/// A gradient of many colors in the view that is open. It lies above `background`, and takes the place of `gradient_to`.
+pub fn View.gradient<Msg>(mut v: View<Msg>, way: Flow, colors: [(Color, f32)]) { v.set_str(v.parent(), K_PAINT, paint_words(way, colors)) }
+
+/// The view that is open, and all in it, shows only as far as these colors are solid: from `bone.BLACK` to `bone.CLEAR` it fades out. Android can do it from
+/// version 12 on and shows everything before that. Only straight ways.
+pub fn View.mask<Msg>(mut v: View<Msg>, angle: f32, colors: [(Color, f32)]) { v.set_str(v.parent(), K_MASK, paint_words(.Line(angle), colors)) }
+
+/// Several shadows, the upper ones first, also inside the box. They need corners that are all alike: `radius`. Instead of `shadow_color` in the style.
+pub fn View.shadows<Msg>(mut v: View<Msg>, list: [BoxShadow]) {
+    let out = "["
+    for n in 0..list.len {
+        let s = list[n]
+        if n > 0 { out.push(",") }
+        out.push("${s.x},${s.y},${s.blur},${s.spread},${s.color.argb},${if s.inside { "1" } else { "0" }}")
+    }
+    out.push("]")
+    v.set_str(v.parent(), K_SHADOWS, out)
+}
+
+/// The border of the style is dashed or dotted. Dots are round on an iPhone and square on Android.
+pub fn View.dashed<Msg>(mut v: View<Msg>, how: Dash) { v.set_num(v.parent(), K_DASH, if how is .Dashed { 1.0 } else { 2.0 }) }
+
+/// Turns the view that is open in depth, slants it, or lets it turn around another point.
+pub fn View.turned<Msg>(mut v: View<Msg>, t: Turn) { v.set_str(v.parent(), K_TURN, "[${t.x},${t.y},${t.depth},${t.slant_x},${t.slant_y},${t.at_x},${t.at_y}]") }
+
+/// Mixes the colors of the view that is open with those behind it, in the same box. Android can do it from version 10 on.
+pub fn View.mixed<Msg>(mut v: View<Msg>, how: Mix) {
+    v.set_num(v.parent(), K_MIX, match how {
+        .Multiply => 1.0
+        .Screen => 2.0
+        .Overlay => 3.0
+        .Darken => 4.0
+        .Lighten => 5.0
+    })
+}
+
+priv fn paint_words(way: Flow, colors: [(Color, f32)]) -> str {
+    let out = match way {
+        .Line(angle) => "[0,$angle,0,0"
+        .Round(x, y, far) => "[1,$x,$y,$far"
+    }
+    for n in 0..colors.len { out.push(",${colors[n].0.argb},${colors[n].1}") }
+    out.push("]")
+    out
+}
+
+/// What the hosts read of it.
+pub struct PaintPlan { pub round: bool = false, pub a: f32 = 0.0, pub b: f32 = 0.0, pub far: f32 = 0.0, pub colors: Vec<Color> = [], pub places: Vec<f32> = [] }
+
+pub fn Tree.paint_plan(t: Tree, node: u32, key: u32) -> PaintPlan {
+    let out = PaintPlan {}
+    if t.attr(node, key) == NONE { return out }
+    let n = list_numbers(t.attr_str(node, key))
+    if n.len() < 8 { return out }
+    out.round = n[0] == 1.0
+    out.a = n[1].to_f32()
+    out.b = n[2].to_f32()
+    out.far = std.num.max(n[3].to_f32(), 0.1)
+    let i: u64 = 4
+    while i + 1 < n.len() {
+        out.colors.push(Color { argb: n[i].to_u32() })
+        out.places.push(std.num.max(0.0, std.num.min(1.0, n[i + 1].to_f32())))
+        i += 2
+    }
+    out
+}
+
+pub fn Tree.shades(t: Tree, node: u32) -> Vec<BoxShadow> {
+    let out: Vec<BoxShadow> = []
+    let n = list_numbers(t.attr_str(node, K_SHADOWS))
+    let i: u64 = 0
+    while i + 5 < n.len() {
+        out.push(BoxShadow { x: n[i].to_f32(), y: n[i + 1].to_f32(), blur: n[i + 2].to_f32(), spread: n[i + 3].to_f32(), color: Color { argb: n[i + 4].to_u32() }, inside: n[i + 5] == 1.0 })
+        i += 6
+    }
+    out
+}
+
+pub fn Tree.turn_of(t: Tree, node: u32) -> Option<Turn> {
+    if t.attr(node, K_TURN) == NONE { return .None }
+    let n = list_numbers(t.attr_str(node, K_TURN))
+    if n.len() != 7 { return .None }
+    .Some(Turn { x: n[0].to_f32(), y: n[1].to_f32(), depth: std.num.max(n[2].to_f32(), 1.0), slant_x: n[3].to_f32(), slant_y: n[4].to_f32(), at_x: n[5].to_f32(), at_y: n[6].to_f32() })
+}
+
+/// Whether a node has anything of this but a turn.
+pub fn Tree.is_painted(t: Tree, node: u32) -> bool { t.attr(node, K_PAINT) != NONE || t.attr(node, K_SHADOWS) != NONE || t.attr(node, K_DASH) != NONE || t.attr(node, K_MASK) != NONE || t.attr(node, K_MIX) != NONE }
+
+/// The one radius that all corners have here.
+pub fn Style.one_radius(s: Style, w: f32, h: f32) -> f32 {
+    let most: f32 = 0.0
+    for c in s.corners() { most = std.num.max(most, c) }
+    std.num.min(most, std.num.min(w, h) / 2.0)
+}
+
+/// Simple filters for a picture: see `Picture`.
+@derive(Copy, Eq)
+pub struct Filter {
+    /// 0 is grey, 1 as it is, 2 twice as strong.
+    pub color: f32 = 1.0
+    /// 0 is all grey in grey without light and dark, 1 as it is.
+    pub contrast: f32 = 1.0
+    /// From -1, which is black, to 1, which is white.
+    pub light: f32 = 0.0
+}
+
+pub fn Filter.is_plain(f: Filter) -> bool { f.color == 1.0 && f.contrast == 1.0 && f.light == 0.0 }
+
+pub fn Tree.filter_of(t: Tree, node: u32) -> Filter {
+    if t.attr(node, K_FILTER) == NONE { return Filter {} }
+    let n = list_numbers(t.attr_str(node, K_FILTER))
+    if n.len() == 3 { Filter { color: n[0].to_f32(), contrast: n[1].to_f32(), light: n[2].to_f32() } } else { Filter {} }
+}
+
+/// The same as twenty numbers, which is how Android wants it: how much of red, green, blue and clearness each of them gets, and how much is added.
+pub fn Filter.matrix(f: Filter) -> [f32; 20] {
+    let (r, g, b) = (0.213f32 * (1.0 - f.color), 0.715f32 * (1.0 - f.color), 0.072f32 * (1.0 - f.color))
+    let c = f.contrast
+    let add = (0.5 - 0.5 * c + f.light) * 255.0
+    [
+        (r + f.color) * c, g * c, b * c, 0.0, add
+        r * c, (g + f.color) * c, b * c, 0.0, add
+        r * c, g * c, (b + f.color) * c, 0.0, add
+        0.0, 0.0, 0.0, 1.0, 0.0
+    ]
+}

@@ -130,6 +130,8 @@ def parts():
                        ("FILL", r"\bpurpose:"), ("SELECT", r"\bselectable:"),
                        # Pictures with looks, and GIFs that move.
                        ("PICTURE", r"\.picture(?:_icon)?\("), ("GIF", r"\bmoving:"),
+                       # Rare looks of a box, and other colors for a picture.
+                       ("PAINT", r"\.(?:gradient|mask|shadows|dashed|turned|mixed)\("), ("FILTER", r"\bbone\.Filter\b"),
                        # Two taps, and Android's ripple.
                        ("TWICE", r"\.on_double_press\("), ("RIPPLE", r"\.ripple\("),
                        # Links in a text.

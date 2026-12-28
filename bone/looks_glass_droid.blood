@@ -89,9 +89,14 @@ pub fn glass_draws(env: u64, this: u64, canvas: u64) {
         let d = Droid { env, at: app_of(env) }
         if d.at == 0 { return }
         d.frame()
-        // It lies in a pile of drawables, and that belongs to the view.
-        let pile = d.obj(this, ABOUT, [0])
-        let view = if pile == 0 { 0 } else { d.obj(pile, ABOUT, [0]) }
+        // It lies in a pile of drawables, perhaps in another one, and the last belongs to the view.
+        let kind = d.class(c"android/view/View")
+        let (view, deep) = (d.obj(this, ABOUT, [0]), 0u32)
+        while view != 0 && deep < 6 && Vm.word2(d.f(32), d.env, view, kind) & 255 == 0 {
+            view = d.obj(view, ABOUT, [0])
+            deep += 1
+        }
+        if view != 0 && Vm.word2(d.f(32), d.env, view, kind) & 255 == 0 { view = 0 }
         if view != 0 && d.yes(canvas, CHIP, [0]) { d.glass_draw(view, canvas, d.int(this, LEVEL, [0]).to_f32()) }
         d.end_frame()
     } }

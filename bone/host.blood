@@ -10,6 +10,10 @@ priv struct Piece {
     goes: Comes = Comes { ms: 0.0 }
     /// The view that blurs what lies behind.
     glass: u64 = 0
+    /// The layers of its rare looks, and whether it has any: see `looks_paint.blood`.
+    under: u64 = 0
+    over: u64 = 0
+    painted: bool = false
     obj: u64 = 0
     view: u32 = 0
     gradient: u64 = 0
@@ -551,6 +555,10 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameK
         let f = h.layout.frames[i]
         if HAS_LOOKS && o.raw != 0 { h.paint_looks(o, i, slot, f) }
         if HAS_PIC && h.pieces[slot].view == V_IMAGE { h.pic_fit(i, slot, f) }
+        if HAS_PAINT && o.raw != 0 && (h.pieces[slot].stale || f != h.pieces[slot].frame) {
+            h.paint_fit(o, i, slot, f)
+            h.turn_view(o, i, f)
+        }
         if o.raw != 0 { h.draw_ink(i, slot, f) }
         if HAS_ANIMATE && o.raw != 0 { h.come(o, i, slot) }
         if !resized { continue }
@@ -627,7 +635,10 @@ priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit, 
     let does = h.pieces[slot].does
     h.pieces[slot].does = 0
     if does & CHANGE_REST == 0 {
-        if does & CHANGE_MOVES != 0 { place_moves(o, s) }
+        if does & CHANGE_MOVES != 0 {
+            place_moves(o, s)
+            if HAS_PAINT { h.turn_view(o, i, h.pieces[slot].frame) }
+        }
         if does & CHANGE_PAINT != 0 {
             h.dress_box(o, slot, s)
             h.pieces[slot].stale = true

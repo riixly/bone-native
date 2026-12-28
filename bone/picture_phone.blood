@@ -16,9 +16,10 @@ pub fn Host.pic_stand_in<S, Msg>(h: Host<S, Msg>, o: Obj, slot: u64, key: u32) n
     Kit.pic_none(o, picture)
 }
 
-pub fn Host.pic_shown<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, picture: u64, fresh: bool) needs { Kit, std.Unsafe } {
+pub fn Host.pic_shown<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, plain: u64, fresh: bool) needs { Kit, std.Unsafe } {
     let node = h.nodes[slot]
     if node == NONE { return }
+    let picture = if HAS_FILTER { pic_filtered(Obj { raw: plain }, h.app.view.tree.filter_of(node)).raw } else { plain }
     let tint = h.app.view.tree.attr_bits(node, K_TINT_COLOR)
     let ms = h.app.view.tree.attr_num(node, K_FADE)
     if fresh && ms > 0.0 {
@@ -36,7 +37,7 @@ pub fn Host.pic_shown<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, picture: u
         Kit.set_image(o, Obj { raw: picture })
     }
     h.pic_tells(slot, true)
-    if HAS_GIF && h.app.view.tree.attr_true(node, K_MOVING) && h.app.view.tree.attr_num(node, K_BLUR) == 0.0 { h.reel_begin(o, slot, node) }
+    if HAS_GIF && h.app.view.tree.attr_true(node, K_MOVING) && h.app.view.tree.attr_num(node, K_BLUR) == 0.0 && h.app.view.tree.attr(node, K_FILTER) == NONE { h.reel_begin(o, slot, node) }
 }
 
 /// A picture from a file came back from its thread, 0 when it could not be read.
@@ -222,6 +223,7 @@ priv fn reel_seen(view: u64) -> bool needs { Kit } {
 /// The next picture of a GIF, on the main thread. One byte behind `stop` ends it.
 @c_fn("bone_reel_frame")
 pub fn reel_frames(block: u64, index: u64, image: u64, stop: u64) {
+    if !HAS_GIF { return }
     provide { std.Unsafe } { provide { Kit } {
         let pool = Kit.pool()
         let at = std.ffi.MutPtr.from_raw<u64>(block + 32).read()
@@ -241,6 +243,8 @@ pub fn reel_frames(block: u64, index: u64, image: u64, stop: u64) {
 
 @c_fn("bone_reel_look")
 pub fn reel_looks(this: u64, cmd: u64, note: u64) {
+    // Without GIFs the app has not the library that plays them.
+    if !HAS_GIF { return }
     provide { std.Unsafe } { provide { Kit } {
         let at = Kit.big_number_of(Obj { raw: note })
         let r = reel_at(at)

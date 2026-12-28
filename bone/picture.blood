@@ -15,6 +15,8 @@ pub struct Picture {
     pub failed: str = ""
     /// A GIF moves, over and over. It rests while nobody can see it, and for people who asked their phone for less motion. A blurred one does not move.
     pub moving: bool = false
+    /// Other colors, such as `bone.Filter { color: 0.0 }` for grey. On an iPhone a GIF with one stands still.
+    pub filter: Filter = Filter {}
 }
 
 pub fn View.picture<Msg>(mut v: View<Msg>, key: str, url: str, p: Picture, s: Style) {
@@ -25,6 +27,7 @@ pub fn View.picture<Msg>(mut v: View<Msg>, key: str, url: str, p: Picture, s: St
     if p.fade > 0.0 { v.set_num(i, K_FADE, p.fade) }
     if p.waiting.len() > 0 { v.set_str(i, K_WAITING, pic_asset_name(p.waiting)) }
     if p.failed.len() > 0 { v.set_str(i, K_FAILED, pic_asset_name(p.failed)) }
+    if HAS_FILTER && !p.filter.is_plain() { v.set_str(i, K_FILTER, "[${p.filter.color},${p.filter.contrast},${p.filter.light}]") }
     if HAS_GIF && p.moving { v.set_bool(i, K_MOVING, true) }
 }
 
@@ -75,7 +78,8 @@ priv fn pic_asset_name(url: str) -> str { if url.starts_with("asset:") { url[6..
 pub fn Tree.pic_sum(t: Tree, node: u32) -> u64 {
     let moves = if t.attr_true(node, K_MOVING) { 1u64 } else { 0u64 }
     let one = if t.attr_bits(node, K_TINT_COLOR) != 0 { 2u64 } else { 0u64 }
-    t.attr_bits(node, K_BLUR).to_u64() << 8 | moves | one
+    let more = if HAS_FILTER { std.hash.fnv1a(t.attr_str(node, K_FILTER)) } else { 0 }
+    t.attr_bits(node, K_BLUR).to_u64() << 8 ^ more ^ (moves | one)
 }
 
 /// Where the picture of a node comes from: "asset:" and a name, or an address.
