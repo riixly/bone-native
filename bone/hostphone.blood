@@ -188,10 +188,11 @@ pub fn voice_traits(role: u32, press: bool) -> u64 {
 /// A screen reader hears only the page on top, and is told when that is another one.
 pub fn Host.speak_top<S, Msg>(mut h: Host<S, Msg>) needs { Kit } {
     let (top, count) = h.app.view.tree.top_page()
+    let layer = h.app.view.tree.has_layer()
     for i in 0..h.app.view.tree.nodes.len() {
         if h.app.view.tree.nodes[i].flags & F_SCREEN == 0 { continue }
         let o = h.pieces[h.app.view.tree.nodes[i].slot.to_u64()].obj
-        if o != 0 { Kit.set_modal(Obj { raw: o }, count > 1 && i.to_u32() == top) }
+        if o != 0 { Kit.set_modal(Obj { raw: o }, count > 1 && i.to_u32() == top && !layer) }
     }
     let page = if top == NONE { NONE } else { h.app.view.tree.nodes[top.to_u64()].slot }
     if h.page != page && h.page != NONE { Kit.announce(1000, 0) }

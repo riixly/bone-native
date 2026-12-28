@@ -1,0 +1,154 @@
+/// Sheets that stop at several heights, that are as high as what is in them, and that leave the page behind them usable.
+namespace bone
+
+/// What the finger does with a sheet. The lists in it come first.
+pub const M_SHEET: u32 = 8192
+
+/// How high a sheet stands: `shown` points. While `hand`, the finger decides, else a spring goes to the stop.
+pub struct SheetGrip {
+    id: Id
+    turn: u32
+    /// The stop it is at, and the one that the app named last.
+    stop: u64
+    given: u64
+    /// The heights it can have. A sheet as high as its content has only 0: `shown` then says how far it is pushed down, below 0.
+    list: Vec<f32> = []
+    fit: bool = false
+    hand: bool = false
+    start: f32 = 0.0
+    shown: f32 = 0.0
+}
+
+/// Whether the finger can move this sheet.
+priv fn Screen.slides(s: Screen) -> bool { s.fit || s.open_behind || !s.stops.is_empty() }
+
+/// What the edge of the phone and the keyboard take from the bottom.
+pub fn View.foot<Msg>(v: View<Msg>) -> f32 {
+    // Android counts the keyboard from the bar at the bottom, the iPhone from the edge.
+    if v.env.platform is .Android { v.env.bottom + v.env.keyboard } else { std.num.max(v.env.bottom, v.env.keyboard) }
+}
+
+/// Opens the page of a sheet inside its `screen`, with the shade behind it.
+pub fn View.sheet_begin<Msg>(mut v: View<Msg>, id: Id, s: Screen, away: f32, beside: f32, fill: Color) {
+    let all = v.env.height
+    let whole = all * 0.93
+    let slides = s.slides()
+    let list: Vec<f32> = if s.fit { [0.0] } else if s.stops.is_empty() { [all * (if s.half { 0.5 } else { 0.93 })] } else { [] }
+    if !s.fit { for part in s.stops { list.push(all * std.num.max(0.1f32, std.num.min(0.95f32, part))) } }
+    let least = list[0]
+    for h in list { least = std.num.min(least, h) }
+    let shown = if slides { v.sheet_shown(id.child("~page"), s, list) } else { least }
+    let high = std.num.max(shown, least)
+    // Below its lowest stop it keeps its size and sinks.
+    let down = std.num.max(least - shown, 0.0)
+    if !s.open_behind {
+        // The dark part around the sheet closes it.
+        v.space("~shade", Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, height: if beside > 0.0 || slides { all } else { all - high } })
+    }
+    let page = v.wrap("~page", V_VIEW, Style {
+        position: .Absolute, left: beside, right: beside, bottom: 0.0, height: if s.fit { UNSET } else { high }, max_height: if s.fit { whole } else { UNSET }
+        background: fill, overflow: .Hidden, move_y: away * (if s.fit { whole } else { high }) + down, padding_top: if s.grabber { 24.0 } else { 0.0 }
+        // The room for the edge and the keyboard belongs to the sheet: what is in it need not know.
+        padding_bottom: if s.fit { v.foot() } else { UNSET }, radius: v.corner(.Large)
+        border_width: if s.open_behind { 1.0 / std.num.max(v.env.scale, 1.0) } else { UNSET }, border_color: if s.open_behind { v.colors().line } else { CLEAR }
+    })
+    if slides { v.want(page, M_DOWN | M_SHEET) }
+}
+
+priv fn View.sheet_shown<Msg>(mut v: View<Msg>, id: Id, s: Screen, list: Vec<f32>) -> f32 {
+    let at: u64 = 0
+    while at < v.sheets.len() && v.sheets[at].id != id { at += 1 }
+    let last = list.len() - 1
+    if at == v.sheets.len() {
+        let first = list[std.num.min(s.stop, last)]
+        if v.probe.kind != P_NONE { return first }
+        v.sheets.push(SheetGrip { id, turn: v.turn, stop: s.stop, given: s.stop, shown: first })
+    }
+    if v.probe.kind != P_NONE { return v.sheets[at].shown }
+    v.sheets[at].turn = v.turn
+    v.sheets[at].list = list.clone()
+    v.sheets[at].fit = s.fit
+    if v.sheets[at].given != s.stop {
+        v.sheets[at].given = s.stop
+        v.sheets[at].stop = s.stop
+    }
+    if v.sheets[at].hand { return v.sheets[at].shown }
+    let shown = v.spring_at(id.child("~high"), list[std.num.min(v.sheets[at].stop, last)], SNAPPY)
+    if s.fit { shown = std.num.min(shown, 0.0) }
+    v.sheets[at].shown = shown
+    shown
+}
+
+/// Hears at which of the `stops` the sheet stands now, after the person moved it. Call it in the sheet.
+pub fn View.on_stop<Msg>(mut v: View<Msg>, send: |u64| -> Msg) {
+    let i = v.parent()
+    while i != NONE && v.tree.nodes[i.to_u64()].flags & F_SCREEN == 0 { i = v.tree.nodes[i.to_u64()].parent }
+    if i == NONE { return }
+    if v.probing(v.tree.nodes[i.to_u64()].id, P_NUM) { v.reply = .Some(send(v.probe.x.round().to_u64())) }
+}
+
+/// Whether a page lets the fingers through to the one behind it, which can then be used and read too.
+pub fn Tree.is_layer(t: Tree, i: u64) -> bool { t.nodes[i].flags & F_SCREEN != 0 && t.attr_bits(i.to_u32(), K_POINTER_EVENTS) == S_BOX_NONE }
+
+pub fn Tree.has_layer(t: Tree) -> bool {
+    for i in 0..t.nodes.len() { if t.is_layer(i) { return true } }
+    false
+}
+
+pub fn Runtime.sheet_begins<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, id: Id) {
+    for i in 0..r.view.sheets.len() {
+        if r.view.sheets[i].id != id { continue }
+        // From where it is seen now, also when it was still moving.
+        r.view.sheets[i].start = r.view.sheets[i].shown
+        r.view.sheets[i].hand = true
+    }
+}
+
+pub fn Runtime.sheet_moves<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, dy: f32) {
+    for i in 0..r.view.sheets.len() {
+        if !r.view.sheets[i].hand { continue }
+        let most: f32 = 0.0
+        for h in r.view.sheets[i].list { most = std.num.max(most, h) }
+        let to = r.view.sheets[i].start - dy
+        // Above its highest stop it follows only a little.
+        if to > most { to = if r.view.sheets[i].fit { 0.0 } else { most + (to - most) * 0.15 } }
+        r.view.sheets[i].shown = to
+        r.dirty = true
+    }
+}
+
+/// The finger let go: the sheet goes to the nearest stop, also counting how fast it was, or it closes like a press beside it.
+pub fn Runtime.sheet_ends<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut r: Runtime<S, Msg>, tall: f32, speed: f32, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) {
+    for i in 0..r.view.sheets.len() {
+        if !r.view.sheets[i].hand { continue }
+        r.view.sheets[i].hand = false
+        r.dirty = true
+        let id = r.view.sheets[i].id
+        let shown = r.view.sheets[i].shown
+        let goes = shown - std.num.max(-3000.0, std.num.min(3000.0, speed)) * 0.15
+        r.view.throw_spring(id.child("~high"), shown, 0.0 - std.num.max(-3000.0, std.num.min(3000.0, speed)))
+        let best: u64 = 0
+        let least = r.view.sheets[i].list[0]
+        for k in 0..r.view.sheets[i].list.len() {
+            let h = r.view.sheets[i].list[k]
+            least = std.num.min(least, h)
+            if (h - goes).abs() < (r.view.sheets[i].list[best] - goes).abs() { best = k }
+        }
+        let at = r.view.tree.find(id)
+        let page = if at == NONE { NONE } else { r.view.tree.nodes[at.to_u64()].parent }
+        if page == NONE { return }
+        let back = r.view.tree.nodes[page.to_u64()].signal
+        let part = if r.view.sheets[i].fit { tall } else { least }
+        if back != NONE && goes < least - part * 0.4 {
+            r.dispatch(r.view.msgs[back.to_u64()].clone(), on)
+            return
+        }
+        if best == r.view.sheets[i].stop { return }
+        r.view.sheets[i].stop = best
+        let trail = r.trail(at)
+        r.ask_view(Probe { id: r.view.tree.nodes[page.to_u64()].id, kind: P_NUM, trail: move trail, x: best.to_f32() }, draw, on)
+        return
+    }
+}

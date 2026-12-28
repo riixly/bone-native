@@ -43,3 +43,30 @@ v.stack("nav") { mut v =>
 ```
 
 `STAR` is the path of an SVG drawing on a field of 24 by 24, and `lines: true` draws it as lines. Sheets have no header, so they show none of these.
+
+## Sheets of other heights
+
+```blood
+v.screen("filter", bone.Screen { presentation: .Sheet, fit: true }) { mut v =>
+    v.on_back(.Filter(false))
+    v.col("inside", bone.Style { padding: 20.0, gap: 12.0 }) { mut v =>
+        v.text("title", "Only new letters", v.letters(.Heading))
+        v.push_button("ok", "Show them", .Main, .Filter(false), bone.Style {})
+    }
+}
+```
+
+`fit` makes a sheet as high as what is in it. Do not give the things in it `flex`, because there is no height to share. It keeps clear of the keyboard and of the edge of the phone by itself.
+
+```blood
+v.screen("places", bone.Screen { presentation: .Sheet, stops: [0.25, 0.6, 0.93], stop: s.stop, open_behind: true }) { mut v =>
+    v.on_back(.Places(false))
+    v.on_stop { n => .Stop(n) }
+    v.text("title", "Near you", bone.Style { padding: 20.0, ..v.letters(.Heading) })
+}
+```
+
+- `stops` are heights as parts of the screen. The person drags the sheet from one to the next, and below the lowest it closes. A list in the sheet scrolls first, so leave something above it to drag at.
+- `v.on_stop` tells where it stands now, and another `stop` in your state sends it there. You need neither: without them it begins at the first and remembers the rest itself.
+- `open_behind: true` darkens nothing, and the page behind can still be used, as with a map.
+- `grabber: false` takes the small line at the top away.

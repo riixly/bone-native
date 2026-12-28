@@ -9,6 +9,7 @@ None of this has run on a phone, a simulator or an emulator yet. It is only comp
 - **Menus:** `v.menu` on a button and `v.hold_menu` on a long press show the phone's own menus, with icons, ticks, groups, menus inside, red lines and lines that are off. `cmds.action_sheet` asks from below.
 - **Choices:** `v.checkbox`, `v.choices` for round ones of which one counts, and `v.dropdown`. Screen readers say each as what it is.
 - **Short messages and hints:** `v.toast` at the bottom, with an action, and `v.tip` beside a button. Screen readers say both.
+- **Sheets:** as high as their content with `fit`, or with several `stops` between which the person drags them; without the small line, and with `open_behind` beside a page that stays usable.
 - **Icons by name:** 95 line icons such as `bone.ICON_TRASH`, with `v.icon` and `v.icon_button`. Only those that an app names are in it.
 - **Icons:** one `icon.png` is enough for both phones, and Android cuts it into its own shape. Own layers, icons in one color, and dark and tinted ones for the iPhone are possible.
 - **Start screen:** a background for light and dark, and a logo, with keys in `Info.plist`.

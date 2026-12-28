@@ -103,6 +103,8 @@ pub struct View<Msg> {
     /// Rows that can be moved aside, lists that can be put in order, tabs, and the strokes that the app waits for.
     asides: Vec<Aside> = []
     sorts: Vec<Sorting> = []
+    /// Sheets that a finger can move, see nav_sheet.blood.
+    sheets: Vec<SheetGrip> = []
     tabbed: Vec<Tabbed> = []
     swipes: Vec<SwipeWish> = []
     moving: bool = false

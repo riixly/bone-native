@@ -483,6 +483,7 @@ pub fn View.drop_rows<Msg>(mut v: View<Msg>) {
     let turn = v.turn
     v.asides.retain { a => a.turn == turn }
     v.sorts.retain { s => s.turn == turn }
+    v.sheets.retain { s => s.turn == turn }
 }
 
 /// The list around a node, by its place in `sorts`, and the number of the row.

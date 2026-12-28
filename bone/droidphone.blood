@@ -271,6 +271,6 @@ pub fn DroidHost.speak_top<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe 
     if count == 0 { return }
     for i in 0..h.app.view.tree.nodes.len() {
         if h.app.view.tree.nodes[i].flags & F_SCREEN == 0 { continue }
-        h.d.run(h.parts[h.app.view.tree.nodes[i].slot.to_u64()].obj, SET_HEARD, [ji(if i.to_u32() == top { 0 } else { 4 })])
+        h.d.run(h.parts[h.app.view.tree.nodes[i].slot.to_u64()].obj, SET_HEARD, [ji(if i.to_u32() == top || h.app.view.tree.is_layer(i) { 0 } else { 4 })])
     }
 }

@@ -12,6 +12,16 @@ pub struct Screen {
     pub left: str = ""
     pub presentation: Presentation = .Push
     pub half: bool = false
+    /// Only for a sheet. The heights at which it can stand, as parts of the screen: `[0.4, 0.9]`. The person drags it from one to the other, or down to
+    /// close it. `stop` is the one it begins at, counted from 0; when your state names another one, it goes there.
+    pub stops: Vec<f32> = []
+    pub stop: u64 = 0
+    /// Only for a sheet: as high as what is in it, and no higher than the screen allows. It keeps clear of the keyboard by itself.
+    pub fit: bool = false
+    /// The small line at the top of a sheet.
+    pub grabber: bool = true
+    /// Only for a sheet: nothing gets dark, and the page behind it can still be used and scrolled, as with a map.
+    pub open_behind: bool = false
     pub tint: Color = Color { argb: 0 }
     pub bar: Color = Color { argb: 0 }
     pub title_color: Color = Color { argb: 0 }
@@ -49,20 +59,15 @@ pub fn View.screen<Msg>(mut v: View<Msg>, key: str, s: Screen, body: |mut View<M
     let away = if first { 0.0 } else { v.arrive(id) }
     let side = s.presentation is .Push
     let i = v.begin(key, V_VIEW, Style {
-        background: if sheet { BLACK.fade(0.4 * (1.0 - away)) } else { fill }
+        background: if sheet && s.open_behind { CLEAR } else if sheet { BLACK.fade(0.4 * (1.0 - away)) } else { fill }
         move_x: if side { away * v.env.width } else { 0.0 }
         move_y: if side || sheet { 0.0 } else { away * v.env.height }, ..FILL
     })
     v.tree.nodes[i.to_u64()].flags |= F_SCREEN
+    if sheet && s.open_behind { v.touches(.Inside) }
     let bar = if s.header && !sheet { v.env.top + (if android { 56.0 } else { 44.0 }) + (if s.large_title { 52.0 } else { 0.0 }) } else { 0.0 }
     if sheet {
-        let high = v.env.height * (if s.half { 0.5 } else { 0.93 })
-        // The dark part around the sheet closes it.
-        v.space("~shade", Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, height: if beside > 0.0 { v.env.height } else { v.env.height - high } })
-        let _ = v.wrap("~page", V_VIEW, Style {
-            position: .Absolute, left: beside, right: beside, bottom: 0.0, height: high, background: fill, radius: v.corner(.Large), overflow: .Hidden
-            move_y: away * high, padding_top: 24.0
-        })
+        v.sheet_begin(id, s, away, beside, fill)
     } else {
         let _ = v.wrap("~page", V_VIEW, Style { position: .Absolute, left: 0.0, right: 0.0, top: bar, bottom: 0.0 })
     }
@@ -71,13 +76,14 @@ pub fn View.screen<Msg>(mut v: View<Msg>, key: str, s: Screen, body: |mut View<M
     // What is in a narrow sheet sees the width it has.
     let whole = v.env
     if beside > 0.0 { v.env = Env { width: SHEET_MOST, left: 0.0, right: 0.0, ..whole } }
+    if sheet && s.fit { v.env = Env { bottom: 0.0, keyboard: 0.0, ..v.env } }
     if !v.skips() { body(mut v) }
     v.env = whole
     let parts = std.mem.replace(mut v.parts, move outer)
     let icons = v.bar
     v.bar = outer_bar
     v.top_bar = .Some(icons)
-    if sheet {
+    if sheet && s.grabber {
         let gray = if v.env.dark { WHITE.fade(0.35) } else { BLACK.fade(0.25) }
         v.space("~grabber", Style { position: .Absolute, top: 10.0, left: v.env.width / 2.0 - beside - 16.0, width: 32.0, height: 4.0, radius: 2.0, background: gray })
     }

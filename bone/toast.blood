@@ -30,7 +30,7 @@ pub fn View.toast<Msg>(mut v: View<Msg>, key: str, n: Toast, move action: Msg, m
     v.say_once("$key~said$mark", n.text)
     let away = v.spring_at_first(id.child("~in"), 1.0, 0.0)
     let edge = std.num.max(16.0, (v.env.width - 560.0) / 2.0)
-    let foot = std.num.max(v.env.bottom, v.env.keyboard) + 12.0 + n.above
+    let foot = v.foot() + 12.0 + n.above
     let _ = v.begin(key, V_VIEW, Style {
         position: .Absolute, left: std.num.max(edge, v.env.left + 8.0), right: std.num.max(edge, v.env.right + 8.0), bottom: foot, z: 100.0
         dir: .Row, align: .Center, gap: 12.0, min_height: 52.0, padding_x: 16.0, padding_y: 6.0, radius: v.corner(.Medium)
