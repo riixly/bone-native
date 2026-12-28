@@ -33,7 +33,6 @@ Times are in thousandths of a second. Both run while `draw` has them, and stop w
 
 Some people get dizzy. When `v.env.reduce_motion` is true, leave out what is only for show.
 
-<!-- new: after joining -->
 ## How far something is
 
 ```blood

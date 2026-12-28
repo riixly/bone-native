@@ -52,7 +52,21 @@ if grep -q 'HAS_SHARE: bool = true' bone/parts.blood; then wants="${wants}share 
 blood run tools/classes.blood -- "$out/$name/classes.dex" $wants
 # The id and the name are in the app's Info.plist, for both phones.
 plist() { python3 -c 'import plistlib,sys; p=plistlib.load(open(sys.argv[1],"rb")); print(p.get(sys.argv[2]) or p["CFBundleName"])' "$app/Info.plist" "$1"; }
-sed -e "s/{id}/$(plist CFBundleIdentifier)/g" -e "s/{name}/$(plist CFBundleDisplayName)/" tools/AndroidManifest.xml > "$out/$name/AndroidManifest.xml"
+# Android only takes an update whose number is higher. 1.2.3 becomes 1002003, a whole number stays as it is.
+code=$(python3 - "$app/Info.plist" <<'E'
+import plistlib, re, sys
+said = str(plistlib.load(open(sys.argv[1], "rb")).get("CFBundleVersion", "1"))
+if not re.fullmatch(r"\d+(\.\d{1,3}){0,2}", said):
+    sys.exit(f"CFBundleVersion in Info.plist is {said}. Android wants a whole number, or up to three with dots, such as 1.2.3.")
+parts = [int(x) for x in said.split(".")]
+number = parts[0] if len(parts) == 1 else parts[0] * 1000000 + parts[1] * 1000 + (parts[2] if len(parts) == 3 else 0)
+if not 1 <= number <= 2100000000:
+    sys.exit(f"CFBundleVersion in Info.plist is {said}, which is too small or too large for Android.")
+print(number)
+E
+)
+version=$(python3 -c 'import plistlib,re,sys; print(re.sub(r"[^0-9A-Za-z.+-]", "", str(plistlib.load(open(sys.argv[1],"rb")).get("CFBundleShortVersionString", "0.1"))))' "$app/Info.plist")
+sed -e "s/{code}/$code/" -e "s/{version}/$version/" -e "s/{id}/$(plist CFBundleIdentifier)/g" -e "s/{name}/$(plist CFBundleDisplayName)/" tools/AndroidManifest.xml > "$out/$name/AndroidManifest.xml"
 without() { sed -i.old "/<!-- $1/,/<!-- end of $1/d" "$out/$name/AndroidManifest.xml"; rm "$out/$name/AndroidManifest.xml.old"; }
 [ -n "$notes" ] || without notes
 [[ "$wants" == *" share "* ]] || without share

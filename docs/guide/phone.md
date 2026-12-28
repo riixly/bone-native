@@ -86,7 +86,6 @@ cmds.buy("pro")
 
 `bone.read_shop(text)` gives `.Products` with the prices of the person's country, `.Bought`, `.Owned` and more. After `.Bought`, give the person what they paid for, then call `cmds.delivered(purchase.id)`. Apple wants a button for `cmds.shop_restore()`.
 
-<!-- new: after joining -->
 ## Add-ons
 
 What Bone Native does not have can come from an add-on. `bone add ../brightness` or `bone add github:owner/repo@v1.0.0` puts one into the app: it shows what it brings, and asks first. `bone addons` lists them, `bone remove` takes one out, and
@@ -103,7 +102,6 @@ v.ask_addon("light", "brightness.get", "[]") { move r => .Addon(move r) }
 
 `r.ok` says whether it worked, `r.why` why not, and `r.numbers()` or `r.words()` read a list. In your app an add-on can do whatever the app can, so read it before you add it.
 
-<!-- new: after joining -->
 ## Signing in
 
 ```blood
@@ -132,4 +130,18 @@ v.sign_token("token", "google") { move found => .Token(move found) }
 - On Android the scheme of the way back must be in `CFBundleURLTypes`, and Google wants "Custom URI scheme" switched on for the id.
 - Never put a client secret into an app. Let your server check an ID token before it believes it.
 
-<!-- new: after joining: a section on asking for permissions (J17, `cmds.allow_ask`) belongs here, once it is built. See the board of the part `data`. -->
+## What the person allows
+
+```blood
+v.on_allow({ move a => .May(a) })
+```
+
+```blood
+cmds.allow_look(.Camera)          // only looks, asks nobody
+cmds.allow_ask(.Location)         // asks the person, if that is still possible
+cmds.open_settings()              // the app's page in the phone's settings
+```
+
+`a.what` is `.Camera`, `.Location` or `.Notifications`, and `a.may` is `.Yes`, `.Partly`, `.Ask`, `.No` or `.Missing`. After `.No` the phone does not ask again, so offer the settings.
+
+Choosing photos needs no permission, because the phone's own page does it.

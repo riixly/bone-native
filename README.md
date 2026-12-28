@@ -140,6 +140,11 @@ Seen in the iPhone simulator and in the Android emulator; a real iPhone has run 
 | An app in several languages, with plurals and a choice that is remembered | built, but only compiled so far | add-on |
 | Released apps in the stores | App Store: one, [Dozewave](https://apps.apple.com/us/app/dozewave/id6852057073). Google Play: not yet | yes |
 
+## Built, not tried yet
+
+These are in the code and compile for both phones. Nobody has seen them run yet, not even in a simulator: a database, files of the app's own, sending files with progress, crash reports, several languages, signing in, add-ons, a start screen,
+Android icons in the phone's own shape, progress bars, text that can be marked, filling in passwords, more buttons in the header, and more words for screen readers. [The guide](docs/guide/README.md) shows how each is used.
+
 ## Not yet
 
 - Everything marked "not yet" above.

@@ -48,7 +48,6 @@ cmds.pick_file(["txt", "csv"])
 
 `keep_text` writes into the app's own folder, `export_text` asks the person where to put a file, and `pick_file` lets them choose one. The answers are news, which `bone.read_pick` reads.
 
-<!-- new: after joining -->
 ## Files of the app's own
 
 ```blood

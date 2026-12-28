@@ -51,7 +51,6 @@ v.on_news { move text => .News(move text) }
 
 A line that broke is not opened again by itself, and the phone ends all lines when the app goes to sleep.
 
-<!-- new: after joining -->
 ## Files, with progress
 
 `v.fetch` is for texts. A photo or a large download is a transfer. It begins in `on` and goes on whatever the page shows:

@@ -29,7 +29,6 @@ v.stack("nav") { mut v =>
 - `right` and `left` are words in the header. `v.on_right` and `v.on_left` hear them.
 - `large_title: true` gives a tall header, `header: false` none.
 
-<!-- new: after joining -->
 ## Drawings in the header
 
 Call `v.bar_button` inside a `v.screen`, once for each button. `label` is what a screen reader says, and `off` switches the button off:

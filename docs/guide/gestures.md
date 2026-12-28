@@ -45,7 +45,6 @@ v.col("map", bone.Style { flex: 1.0, scale: s.level }) { mut v =>
 
 Not everybody can drag or pinch. Give a button for the same thing too. Rows that are swiped aside or put in order are ready made: see [Lists](lists.md).
 
-<!-- new: after joining -->
 ## Letting fingers through
 
 A picture over a button takes its touches. With `v.touches(.Through)` in the picture's box, it and all that is in it let them through. `v.touches(.Inside)` does so only for the box itself, and what is in it can still be pressed:

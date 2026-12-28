@@ -20,7 +20,6 @@ v.col("card", bone.Style { padding: 20.0, press_scale: 0.97 }) { mut v =>
 
 `v.label` is what a screen reader says, and `v.role` what kind of thing it is: `.Button`, `.Link`, `.Header`, `.Image`, `.Switch`, `.Checkbox`. A button with a word needs neither; one with only a picture needs a label.
 
-<!-- new: after joining -->
 A small button is easier to hit with `press_area` in its style: so many points around it count too.
 
 ```blood
@@ -50,7 +49,6 @@ The field shows what is in the state, and every key sends a message with the who
 `bone.Field` also has `keyboard` (`.Email`, `.Number`, `.Decimal`, `.Phone`, `.Url`, `.Search`), `secure` for passwords, `multiline`, `max_length`, `autofocus` and `editable`. `cmds.focus("page/name")` puts the cursor into a
 field, and `cmds.blur()` closes the keyboard.
 
-<!-- new: after joining -->
 `purpose` in `bone.Field` tells the phone what the field is for, so that it can offer to fill it in: `.Email`, `.Password`, `.NewPassword`, `.OneTimeCode`, `.Name`, `.Phone`, `.Address`, `.CardNumber` and more. `clear_button: true` shows a small
 cross that empties the field.
 

@@ -122,7 +122,6 @@ pub fn Sound.step(mut s: Sound, knobs: [f32; 64]) -> (f32, f32) { (0.0, 0.0) }
 | sound | `cmds.play()`, `cmds.pause()`, `cmds.knob(0, 0.5)` |
 | notifications | `cmds.notify("id", "title", "text", seconds)`, `cmds.notify_daily("id", "title", "text", hour, minute)`, `cmds.notify_cancel("id")` |
 
-<!-- new: after joining -->
 | Newer parts | |
 |---|---|
 | in `draw` | `v.bar_button(k, .Right, bone.BarButton { icon: PATH, label: ".." }, msg)` inside a `v.screen`, `v.progress(k, bone.Progress { value: 0.4 }, s)`, `v.progress_ring(k, 48.0, bone.Progress {})`, `v.disabled(on)`, `v.hint("..")`, `v.touches(.Through)`, `v.on_leave(msg)`, `v.on_return(msg)` |
