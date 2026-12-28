@@ -40,7 +40,7 @@ v.fold("more", "More about it", s.more, .More, bone.Style {}) { mut v =>
 ## A table
 
 ```blood
-let columns = [bone.TableColumn { title: "Tea", part: 2.0 }, bone.TableColumn { title: "Price", number: true }]
+let columns: Vec<bone.TableColumn> = [bone.TableColumn { title: "Tea", part: 2.0 }, bone.TableColumn { title: "Price", number: true }]
 v.table("prices", columns, s.rows, bone.TableLook { least: 0.0, stripes: true }, bone.Style {})
 ```
 

@@ -61,7 +61,8 @@ pub fn View.screen<Msg>(mut v: View<Msg>, key: str, s: Screen, body: |mut View<M
     let side = s.presentation is .Push
     let i = v.begin(key, V_VIEW, Style {
         background: if sheet && s.open_behind { CLEAR } else if sheet { BLACK.fade(0.4 * (1.0 - away)) } else { fill }
-        move_x: if side { away * v.env.width } else { 0.0 }
+        // In a page from the right they come from the left.
+        move_x: if side { away * (if HAS_RTL && v.is_rtl() { 0.0 - v.env.width } else { v.env.width }) } else { 0.0 }
         move_y: if side || sheet { 0.0 } else { away * v.env.height }, ..FILL
     })
     v.tree.nodes[i.to_u64()].flags |= F_SCREEN
@@ -98,6 +99,11 @@ pub fn View.screen<Msg>(mut v: View<Msg>, key: str, s: Screen, body: |mut View<M
         v.space("~grabber", Style { position: .Absolute, top: 10.0, left: v.env.width / 2.0 - beside - 16.0, width: 32.0, height: 4.0, radius: 2.0, background: gray })
     }
     v.close()
+    if HAS_SPLIT && v.beside && !sheet {
+        v.tree.nodes[i.to_u64()].flags |= F_BESIDE
+        // Nothing lies below it to go back to.
+        if first { v.tree.nodes[i.to_u64()].signal = NONE }
+    }
     let back = v.tree.nodes[i.to_u64()].signal
     if sheet {
         let shade = v.tree.find(id.child("~shade"))

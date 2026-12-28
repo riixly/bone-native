@@ -80,12 +80,12 @@ priv const EDGE_SPEED: f32 = 700.0
 priv struct RowButton { label: str, msg: u32, color: Color, ink: Color, icon: str, lines: bool, width: f32, gone: bool }
 
 /// A row that the finger moves aside, as in a mail app. The first of `right` is at the outer right edge, the first of `left` at the outer
-/// left one; leave out a side with `[]`. Only one row is open at a time, and touching anything else closes it. A screen reader offers a
+/// left one; leave out a side with `[]`. On a page that runs from the right, see `View.rtl`, both change sides. Only one row is open at a time, and touching anything else closes it. A screen reader offers a
 /// single button by its name, and several as "Actions".
 pub fn View.swipe_row<Msg>(mut v: View<Msg>, key: str, s: Style, move right: Vec<RowAction<Msg>>, move left: Vec<RowAction<Msg>>, body: |mut View<Msg>| -> ()) {
     let overflow: Overflow = .Hidden
     let i = v.begin(key, V_VIEW, Style { overflow, ..s })
-    // A row goes where the finger goes, so its buttons keep their sides.
+    // The buttons stand where they are told to: their sides were exchanged above.
     if HAS_RTL { v.rtl_still(i) }
     defer v.close()
     if v.skips() { return }
@@ -94,6 +94,11 @@ pub fn View.swipe_row<Msg>(mut v: View<Msg>, key: str, s: Style, move right: Vec
     let full_left = !left.is_empty() && left[0].full
     let rights = v.row_buttons(move right)
     let lefts = v.row_buttons(move left)
+    // On a page from the right the two sides change places, as in the phones' own lists.
+    if HAS_RTL && v.is_rtl() {
+        std.mem.swap(mut rights, mut lefts)
+        std.mem.swap(mut full_right, mut full_left)
+    }
     let at = v.ready_aside(id)
     v.asides[at].right = buttons_width(rights)
     v.asides[at].left = buttons_width(lefts)

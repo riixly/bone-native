@@ -24,6 +24,7 @@ pub const HAS_SELECT: bool = false
 pub const HAS_MENU: bool = false
 pub const HAS_HOLD: bool = false
 pub const HAS_SEARCH: bool = false
+pub const HAS_SPLIT: bool = false
 pub const HAS_THEME: bool = false
 pub const HAS_RTL: bool = false
 pub const HAS_PIC: bool = false

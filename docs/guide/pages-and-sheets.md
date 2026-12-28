@@ -113,3 +113,33 @@ if bone.link_pages(news, routes) is .Some(pages) {
 
 News that are no link give `.None`. A link that is broken or in no line of the table gives an empty list, so the app shows its first page. Anybody can write a link: look whether there is such a song, and delete nothing because of one. How an app gets links is in
 [The phone's features](phone.md).
+
+## A drawer from the side
+
+```blood
+v.drawer("menu", s.menu, bone.Drawer {}, .Menu(false)) { mut v =>
+    v.list_row("home", bone.ListRow { title: "Home", icon: bone.ICON_HOME }, .Some(.Close), bone.Style {})
+}
+```
+
+Call it after everything that it should cover. A press beside it, a push to the side and the way back all send `.Menu(false)`. Your own button opens it. `far: true` lets it come from the other side.
+
+## Two pages beside each other
+
+```blood
+v.side_by_side("mail", bone.Split { empty: "No letter chosen" }, s.open is .Some(_), { mut v =>
+    v.screen("letters", bone.Screen { title: "Letters" }) { mut v => v.text("list", "Your letters", v.letters(.Body)) }
+}, { mut v =>
+    v.screen("letter", bone.Screen { title: "Letter" }) { mut v =>
+        v.on_back(.Close)
+        v.text("text", "Dear reader", v.letters(.Body))
+    }
+})
+```
+
+From 700 points on both stand beside each other, with `empty` in the place of the second until something is chosen. On a narrower screen the second lies above the first, with the way back. `least` and `first` change the widths. Inside, `v.env.width` is the
+width of that page. `v.is_beside(look)` tells which it is now, with the same `bone.Split`.
+
+## From the right
+
+With `v.rtl(v.env.rtl)` at the start of `draw`, pages come from the left, the swipe back on an iPhone begins at the right edge, a drawer comes from the right, and the buttons of `v.swipe_row` change sides.

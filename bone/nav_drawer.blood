@@ -1,0 +1,60 @@
+/// A menu that comes in from the side.
+namespace bone
+
+pub struct Drawer {
+    /// It is never wider than most of the screen, so that something is left to press for closing it.
+    pub width: f32 = 320.0
+    /// From the other side: the right, or the left on a page that runs from the right.
+    pub far: bool = false
+    pub background: Color = Color { argb: 0 }
+    /// What a screen reader says for the dark part beside it.
+    pub close: str = "Close"
+}
+
+/// A drawer above everything that was drawn before it, so call it last. `open` is in your state. `close` comes when the person presses beside it, pushes it
+/// away or goes back; take it out of your state then. What is in it stays clear of the edges of the phone by itself.
+///
+///     v.drawer("menu", s.menu, bone.Drawer {}, .Menu(false)) { mut v => v.list_row("home", bone.ListRow { title: "Home" }, .Some(.Home), bone.Style {}) }
+pub fn View.drawer<Msg>(mut v: View<Msg>, key: str, open: bool, look: Drawer, move close: Msg, body: |mut View<Msg>| -> ()) {
+    let id = v.id(key)
+    let spring = id.child("~away")
+    let known = false
+    for s in v.springs { if s.id == spring { known = true } }
+    if !open && !known { return }
+    let away = std.num.max(0.0, std.num.min(1.0, v.spring_at_first(spring, 1.0, if open { 0.0 } else { 1.0 })))
+    // It is still there while it goes.
+    if !open && away > 0.995 { return }
+    let c = v.colors()
+    let right = look.far != (HAS_RTL && v.is_rtl())
+    let whole = v.env
+    let edge = if right { whole.right } else { whole.left }
+    let wide = std.num.min(look.width + edge, whole.width * 0.85)
+    let way = if right { 1.0 } else { -1.0 }
+    let i = v.begin(key, V_VIEW, Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, bottom: 0.0, background: BLACK.fade(0.4 * (1.0 - away)), z: 90.0 })
+    let msg = v.keep(move close)
+    if open {
+        // It is a page to the screen reader and to the way back.
+        v.tree.nodes[i.to_u64()].flags |= F_SCREEN
+        v.tree.nodes[i.to_u64()].signal = msg
+    }
+    let shade = v.begin("~shade", V_VIEW, Style { position: .Absolute, left: if right { 0.0 } else { wide }, right: if right { wide } else { 0.0 }, top: 0.0, bottom: 0.0 })
+    if open {
+        v.tree.nodes[shade.to_u64()].press = msg
+        v.pressable(shade.to_u64())
+        v.label(look.close)
+    }
+    v.close()
+    let pushed = 0.0 - v.sheet_shown(id.child("~panel"), true, 0, way, [0.0])
+    let overflow: Overflow = .Hidden
+    let panel = v.wrap("~panel", V_VIEW, Style {
+        position: .Absolute, left: if right { UNSET } else { 0.0 }, right: if right { 0.0 } else { UNSET }, top: 0.0, bottom: 0.0, width: wide, overflow
+        background: if look.background.argb != 0 { look.background } else { c.raised }, move_x: (away * wide + pushed) * way
+        padding_top: whole.top, padding_bottom: v.foot(), padding_left: if right { 0.0 } else { whole.left }, padding_right: if right { whole.right } else { 0.0 }
+    })
+    v.want(panel, M_ACROSS | M_SHEET)
+    v.env = Env { width: wide - edge, height: whole.height - whole.top - v.foot(), top: 0.0, bottom: 0.0, left: 0.0, right: 0.0, keyboard: 0.0, ..whole }
+    if !v.skips() { body(mut v) }
+    v.env = whole
+    v.close()
+    v.close()
+}

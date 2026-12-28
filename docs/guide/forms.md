@@ -47,3 +47,11 @@ v.suggest_field("town", s.town, bone.FormField { label: "Town" }, s.towns, bone.
 ```
 
 Below the field stand up to five of your texts that fit, first those that begin with what was typed. The person may also type something else.
+
+## A color
+
+```blood
+v.color_picker("paint", s.paint, bone.ColorLook { ready: [bone.rgb(0xDC1F3A), bone.rgb(0x2F6FED)] }, bone.Style {}) { to => .Paint(to) }
+```
+
+`s.paint` is a `bone.Shade`. `s.paint.color()` is the color, `bone.Shade.of(color)` the way back, and `color.hex()` its name. With `any: false` only the ready ones are there.

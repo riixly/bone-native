@@ -120,6 +120,8 @@ pub struct View<Msg> {
     /// What the page on top asks of the screen, see nav_hold.blood.
     hold: PageHold = PageHold {}
     top_hold: Option<PageHold> = .None
+    /// The pages that are drawn now stand beside others, see nav_split.blood.
+    beside: bool = false
     fonts: Vec<str> = []
     now: i64 = 0
     offset: i64 = 0
@@ -160,6 +162,7 @@ pub fn View.start<Msg>(mut v: View<Msg>, env: Env) {
     v.top_bar = .None
     v.hold = PageHold {}
     v.top_hold = .None
+    v.beside = false
     v.suited = false
     v.menus.clear()
     v.turn += 1

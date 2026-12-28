@@ -132,7 +132,7 @@ def parts():
                        # The phone's menus and choices from below, see bone/menu.blood.
                        ("MENU", r"\.(?:menu|hold_menu|action_sheet|dropdown)\("),
                        # What a page asks of the whole screen, and a search field in its header.
-                       ("HOLD", r"\.(?:hide_status_bar|lock_direction)\("), ("SEARCH", r"\.header_search\("),
+                       ("HOLD", r"\.(?:hide_status_bar|lock_direction)\("), ("SEARCH", r"\.header_search\("), ("SPLIT", r"\.side_by_side\("),
                        ("THEME", r"\.theme\("),
                        ("RTL", r"\.(?:rtl|is_rtl)\b|\b(?:padding|margin)_(?:start|end):")):
         out.append(f"pub const HAS_{name}: bool = " + ("true" if re.search(sign, code) or signs and name == "NET" else "false"))

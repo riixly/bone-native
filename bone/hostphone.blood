@@ -26,7 +26,8 @@ pub fn Host.phone_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, what: u32, a: u
         let g = Obj { raw: a }
         let root = Obj { raw: h.root }
         if Kit.stage(g) != 3 { return false }
-        if Kit.way(g, root).x < Kit.bounds(root).c * 0.3 && Kit.speed(g, root).x < 500.0 { return false }
+        let way = if h.top_turned() { -1.0 } else { 1.0 }
+        if Kit.way(g, root).x * way < Kit.bounds(root).c * 0.3 && Kit.speed(g, root).x * way < 500.0 { return false }
         w.word(EV_BACK)
     } else if what == AT_ESCAPE {
         w.word(EV_BACK)
@@ -102,6 +103,7 @@ pub fn Host.hear_back<S, Msg>(mut h: Host<S, Msg>, on: bool) needs { Kit } {
         Kit.set_edges(g, 2)
         Kit.add_gesture(root, g)
         h.edge = g.raw
+        if HAS_RTL { h.turn_edge() }
     }
     Kit.set_enabled(Obj { raw: h.edge }, on)
 }
@@ -188,11 +190,12 @@ pub fn voice_traits(role: u32, press: bool) -> u64 {
 /// A screen reader hears only the page on top, and is told when that is another one.
 pub fn Host.speak_top<S, Msg>(mut h: Host<S, Msg>) needs { Kit } {
     let (top, count) = h.app.view.tree.top_page()
-    let layer = h.app.view.tree.has_layer()
+    let alone = count > 0 && h.app.view.tree.reads_alone(top)
+    if HAS_RTL { h.turn_edge() }
     for i in 0..h.app.view.tree.nodes.len() {
         if h.app.view.tree.nodes[i].flags & F_SCREEN == 0 { continue }
         let o = h.pieces[h.app.view.tree.nodes[i].slot.to_u64()].obj
-        if o != 0 { Kit.set_modal(Obj { raw: o }, count > 1 && i.to_u32() == top && !layer) }
+        if o != 0 { Kit.set_modal(Obj { raw: o }, alone && i.to_u32() == top) }
     }
     let page = if top == NONE { NONE } else { h.app.view.tree.nodes[top.to_u64()].slot }
     if h.page != page && h.page != NONE { Kit.announce(1000, 0) }

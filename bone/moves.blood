@@ -394,7 +394,7 @@ priv fn Runtime.grip_goes<S: std.Storable, Msg: std.Clone + std.Storable>(
 ) {
     if r.grip.mine.wants & M_ASIDE != 0 { r.aside_moves(r.grip.x - r.grip.base_x) }
     if r.grip.mine.wants & M_SORT != 0 { r.sort_moves() }
-    if r.grip.mine.wants & M_SHEET != 0 { r.sheet_moves(r.grip.y - r.grip.base_y) }
+    if r.grip.mine.wants & M_SHEET != 0 { r.sheet_moves(r.grip.x - r.grip.base_x, r.grip.y - r.grip.base_y) }
     r.grip_says(.Move, draw, on)
 }
 
@@ -476,8 +476,8 @@ priv fn Runtime.grip_ends<S: std.Storable, Msg: std.Clone + std.Storable>(
         r.sort_ends(true, draw, on)
     }
     if w.wants & M_SHEET != 0 {
-        r.sheet_moves(r.grip.y - r.grip.base_y)
-        r.sheet_ends(w.height, speed_y, draw, on)
+        r.sheet_moves(r.grip.x - r.grip.base_x, r.grip.y - r.grip.base_y)
+        r.sheet_ends(w, speed_x, speed_y, draw, on)
     }
     r.grip_says(.End, draw, on)
     if w.wants & (M_LEFT | M_RIGHT | M_UP | M_FALL) != 0 { r.swiped(w, speed_x, speed_y, draw, on) }
@@ -515,7 +515,7 @@ pub fn Runtime.grip_cancel<S: std.Storable, Msg: std.Clone + std.Storable>(
     if r.grip.stage == GRIP_DRAGS {
         if r.grip.mine.wants & M_ASIDE != 0 { r.aside_ends(0.0, on) }
         if r.grip.mine.wants & M_SORT != 0 { r.sort_ends(false, draw, on) }
-        if r.grip.mine.wants & M_SHEET != 0 { r.sheet_ends(r.grip.mine.height, 0.0, draw, on) }
+        if r.grip.mine.wants & M_SHEET != 0 { r.sheet_ends(r.grip.mine, 0.0, 0.0, draw, on) }
         r.grip_says(.Cancel, draw, on)
     }
     if r.grip.stage == GRIP_PINCHES { r.pinch_says(.Cancel, draw, on) }

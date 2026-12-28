@@ -268,9 +268,10 @@ pub fn describe(env: u64, this: u64, view: u64, info: u64) needs { Vm, std.Unsaf
 /// A screen reader hears only the page on top.
 pub fn DroidHost.speak_top<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
     let (top, count) = h.app.view.tree.top_page()
-    if count == 0 { return }
+    // Pages beside each other are none of them on top, but one may have gone from above them.
+    if count == 0 && !HAS_SPLIT { return }
     for i in 0..h.app.view.tree.nodes.len() {
         if h.app.view.tree.nodes[i].flags & F_SCREEN == 0 { continue }
-        h.d.run(h.parts[h.app.view.tree.nodes[i].slot.to_u64()].obj, SET_HEARD, [ji(if i.to_u32() == top || h.app.view.tree.is_layer(i) { 0 } else { 4 })])
+        h.d.run(h.parts[h.app.view.tree.nodes[i].slot.to_u64()].obj, SET_HEARD, [ji(if h.app.view.tree.is_read(i, top) { 0 } else { 4 })])
     }
 }
