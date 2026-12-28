@@ -18,6 +18,10 @@ None of this has run on a phone, a simulator or an emulator yet. It is only comp
 - **Kits:** contacts, calendar, motion, speech, widgets with Live Activities, Bluetooth low energy, areas while the app is closed, NFC tags, shortcuts for Siri, health data, and a proof for your server that the app is genuine. They are add-ons that we make ourselves, in `kits`. An app without them carries nothing of them.
 - **For developers:** `bone dev --browser` shows your app in a phone frame in the browser. `bone play` shows a code with which Bone Player runs your app without installing it. `bone build` says how long it took and what is large in the app.
 - **Fixed:** updates of apps outside the framework's folder now have the fingerprint of their app, and the numbers of a screen reader's helpers on Android no longer lie where other parts keep theirs.
+- **Kit `receive`:** a share extension for the iPhone, so that texts, links, pictures and files from other apps reach `v.on_shared` there too. Its sheet is written in Blood.
+- **Backups:** `BoneNoBackup` in `Info.plist` keeps an app's data out of them.
+- **For contributors:** `docs/architecture.md`, a check that stops the build when a number is used twice, and `examples/check`, an app that tries the calls and views on a phone by itself.
+- **Fixed:** TalkBack called a round choice a checkbox in some apps.
 - **A mistake in the app's code ends the app** on both phones, with the reason in the phone's log. Before, an app without `v.on_crash` stayed on the screen and heard nothing any more. `bone dev` shows the reason and takes the next code, and a screen inside another app closes after it told the other app.
 - **Fixed:** news that came while the app was at work was lost. So `v.focused` and `v.on_keyboard` missed `cmds.focus` and `autofocus`.
 - **Fixed:** `v.status_bar` and `cmds.log` did nothing on the iPhone.

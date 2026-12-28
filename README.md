@@ -156,7 +156,7 @@ These are in the code and compile for both phones, up to the last step, which ne
 - **Drawing and input:** a canvas, small shaders, keyboard shortcuts, mouse and pencil, dragging from app to app, the menu on the app's icon, films in a small window with subtitles, maps with areas and joined pins.
 - **Less work for the phone:** views used again, parts of a page that are not drawn anew, heavy work beside the screen. Not measured yet.
 
-**Kits** are add-ons that we make ourselves, for what only some apps need: [contacts, calendar, motion, speech, widgets, Bluetooth, NFC, health, places while the app is closed, Siri, and proof that an app is genuine](kits/README.md). Same state: only compiled.
+**Kits** are add-ons that we make ourselves, for what only some apps need: [contacts, calendar, motion, speech, widgets, Bluetooth, NFC, health, places while the app is closed, Siri, proof that an app is genuine, and on the iPhone what other apps share](kits/README.md). Same state: only compiled.
 The kits for widgets and Siri have a small part in Swift, because Apple offers those to Swift alone.
 
 ## Not yet
@@ -328,6 +328,8 @@ Other features ask in the same way, so that no app carries permissions or librar
 | `BoneAudio`, `BoneMic` | sound files with the screen off, recording | `NSMicrophoneUsageDescription` for recording |
 | `BoneSave`, `BonePhotos` | saving to the photo library, reading all of it | see [the guide](docs/guide/phone.md) |
 | `BoneMail`, `BoneReview`, `BoneAddress`, `BoneScreenshots`, `BoneTrack` | mail and messages, a review, addresses, screenshots, Apple's question about tracking | see [the guide](docs/guide/phone.md) |
+| `BoneNoBackup` | the app's data stays out of the phones' backups | see [the guide](docs/guide/saving.md#no-backup) |
+| `BoneParts` | parts that the build does not see in the code | see [the guide](docs/guide/developing.md) |
 | `BonePins` | only the keys of your own server | a spare key. Read [the guide](docs/guide/internet.md) first: a lost key locks everybody out |
 | `BonePush` | notifications from a server | Android: `google-services.json` in the app's folder. iPhone: push switched on for the App ID |
 
@@ -439,6 +441,8 @@ For an icon, add `icon.png` (1024 by 1024) beside `app.blood`. Both phones get t
 | [`tour`](examples/tour/app.blood) | Most of the table above in one app: typing, controls, internet, pages, long lists, notifications, questions, sharing, saving |
 
 ## How it works
+
+In short here, and in full in [docs/architecture.md](docs/architecture.md).
 
 <picture>
   <source media="(prefers-reduced-motion: reduce) and (max-width: 640px)" srcset="docs/assets/how-mobile.png">

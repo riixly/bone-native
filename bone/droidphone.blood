@@ -251,8 +251,10 @@ priv fn role_place(role: u32) -> u64 {
 priv fn Droid.role_helper(d: Droid, kind: u32) -> u64 needs { Vm, std.Unsafe } {
     let place = role_place(kind & 0xFFFF) * 3 + (kind >> 16 & 3).to_u64()
     if place == 15 && kind < ROLE_OFF || d.get(D_ROLE_CLASS) == 0 { return 0 }
-    let at = place + (if kind & ROLE_OFF != 0 { D_ROLES_OFF } else { D_ROLES })
-    if d.get(at) == 0 { d.set(at, d.hold(d.ear(d.get(D_ROLE_CLASS), 0, (kind & 0xF_FFFF).to_u64()))) }
+    let off = kind & ROLE_OFF != 0
+    // One of several is called otherwise than a checkbox, so it has helpers of its own.
+    let at = if kind & ROLE_ROUND != 0 { D_ROLES_ROUND + (kind >> 16 & 3).to_u64() + (if off { 3 } else { 0 }) } else { place + (if off { D_ROLES_OFF } else { D_ROLES }) }
+    if d.get(at) == 0 { d.set(at, d.hold(d.ear(d.get(D_ROLE_CLASS), 0, (kind & (0xF_FFFF | ROLE_ROUND)).to_u64()))) }
     d.get(at)
 }
 

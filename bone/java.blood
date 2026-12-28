@@ -101,6 +101,8 @@ pub const D_INSIDE: u64 = 4095
 /// The helpers of a screen reader for what can not be pressed now: 21, as many as there are from `D_ROLES` on. Behind the classes, because
 /// 4090 to 4111 are single words of the parts.
 pub const D_ROLES_OFF: u64 = 8112  // 21 words
+/// The same for round choices: off, half and on, and once more for what can not be pressed.
+pub const D_ROLES_ROUND: u64 = 4098  // 6 words
 /// How many words there are in all.
 pub const D_WORDS: u64 = 8136
 /// The place of a method that has none: it is looked up at each call, see `java` in addondroid.blood.
