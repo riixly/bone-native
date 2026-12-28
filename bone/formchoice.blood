@@ -17,13 +17,11 @@ pub fn View.checkbox<Msg>(mut v: View<Msg>, key: str, label: str, on: bool, s: S
         width: 24.0, height: 24.0, shrink: 0.0, radius: v.corner(.Small), align: .Center, justify: .Center, border_width: 2.0
         border_color: if on { c.accent } else { c.faint }, background: if on { c.accent } else { CLEAR }, opacity: if off { 0.4 } else { UNSET }
     })
-    if on { v.small_icon("~tick", CHOICE_TICK, 18.0, c.on_accent, true) }
+    if on { v.small_icon("~tick", ICON_CHECK, 18.0, c.on_accent, true) }
     v.close()
     v.choice_words(label, s, off)
     v.close()
 }
-
-priv const CHOICE_TICK: str = "M5 12.5L10 17.5L19.5 7"
 
 /// Round choices below each other, of which one counts. `name` says to a screen reader what they are about. `chosen` counts from 0; `.None` is
 /// none so far.

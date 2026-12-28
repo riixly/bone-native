@@ -18,6 +18,7 @@ How to make iPhone and Android apps with Bone Native. Begin with the first lesso
 - [Gestures](gestures.md): dragging, swiping, pinching
 - [Motion](motion.md): springs and timers
 - [Pictures](pictures.md): photos, drawings, films
+- [Icons](icons.md): drawings by name
 
 **What an app does**
 
