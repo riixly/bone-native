@@ -56,7 +56,7 @@ A name in `bone` is a topic. Alone it has what an app calls and what both phones
 
 | Files | For |
 |---|---|
-| `view`, `cmds`, `style`, `env`, `icons` | what every app calls: views, commands, looks, what is known of the phone, icons by name |
+| `view`, `cmds`, `style`, `env`, `icons`, `phone` | what every app calls: views, commands, looks, what is known of the phone, icons by name |
 | `controls*`, `form*`, `fill*`, `menu`, `toast`, `progress`, `theme` | ready-made parts and their look |
 | `list*`, `grid`, `follow`, `zoom` | lists, grids, headings that stay, zoom |
 | `nav*`, `tabs`, `bar`, `bars*`, `fold*` | pages, sheets, drawers, headers, tabs, the phone's own bars, phones that fold |
@@ -74,7 +74,7 @@ A name in `bone` is a topic. Alone it has what an app calls and what both phones
 | `runtime`, `tree`, `layout`, `wire`, `cut`, `props`, `names`, `news`, `id`, `args`, `clock`, `task` | the middle: messages, comparing, layout, and the numbers between the shared part and the phones |
 | `kept`, `reuse*`, `flat*`, `speed` | what need not be drawn or made again |
 | `heavy*`, `away` | the app's own code beside the page and without one |
-| `host`, `hostphone`, `morephone`, `start`, `kit`, `block`, `phone` | the iPhone: its views, its other parts, how an app begins, the calls |
+| `host`, `hostphone`, `morephone`, `start`, `kit`, `block` | the iPhone: its views, its other parts, how an app begins, the calls |
 | `droid`, `droidphone`, `moredroid`, `droidkit`, `java`, `start_droid` | the same for Android |
 | `addon*`, `own_view*`, `inside*` | add-ons, their views, a page inside another app |
 | `ota_*`, `live*`, `look_in`, `replay`, `left_out` | updates without a store, and what `bone dev` needs |
