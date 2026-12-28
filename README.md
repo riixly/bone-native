@@ -476,7 +476,17 @@ For each step the update gets what the phone has to say, and answers with the fi
 - [Anton](https://github.com/googlefonts/AntonFont) and [OpenMono](https://github.com/anomalyco/openmono) (SIL Open Font License 1.1) are the letters in the pictures.
 - [wasm3](https://github.com/wasm3/wasm3) (MIT) runs updates. It is fetched when an app that takes updates is built, and is in no other app.
 
-Bone Native is MIT licensed. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+## Contributing
+
+Bug reports, ideas and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says how to build it and what to look out for. Found a security hole? Please tell it
+[in private](SECURITY.md).
+
+## Licence
+
+Copyright (c) 2026 [tuancookiez-hub](https://github.com/tuancookiez-hub). Bone Native is open source under the [MIT License](LICENSE): use it, change it and sell it, also in closed programs. Your apps are yours, under any licence you like. What comes from others keeps its own licence: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+**Say where it comes from.** The licence asks you to keep the copyright notice in every copy, also when you take only a larger part of the code. A link to
+[Bone Native](https://github.com/tuancookiez-hub/bone-native) where your users can see it is not required, but very welcome.
 
 ## Support
 
