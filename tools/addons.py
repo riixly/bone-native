@@ -172,6 +172,13 @@ def names(where, list_, form):
     return list_
 
 
+def symbols_of(code):
+    """The functions of the phone that Blood calls, which its package must name."""
+    found = re.findall(r'@objc\("([^"]+)"\)', code) + re.findall(r'^\s*fn .*= "([^"]+)";', code, re.M)
+    found += re.findall(r'@(?:c_symbol|c_fn|export)\("([^"]+)"\)', code)
+    return sorted(set(found) | ({"@indirect"} if "@indirect" in code else set()))
+
+
 class Addon:
     """One add-on, looked through. Everything that a person should know before it is added is in here."""
 
@@ -207,7 +214,7 @@ class Addon:
         for name in sorted(self.files):
             if name.endswith("/package.blood") or name in ("package.blood", "workspace.blood"):
                 raise Wrong(f"{name} does not belong into an add-on: the build writes its own.")
-            if not name.endswith(".blood"):
+            if not name.endswith(".blood") or addon_more.is_beside(name):  # receive: see check_extension
                 continue
             if name.startswith(("ios/", "android/")):
                 raise Wrong(f"{name}: these folders are for other languages. Blood is beside addon.json.")
@@ -225,15 +232,15 @@ class Addon:
         if self.has and not re.search(r"^\s*pub\s+struct\s+Addon\b", self.code, re.M):
             raise Wrong("Its Blood needs a `pub struct Addon`, which holds what it remembers. It may be empty.")
         self.services = re.findall(r"^\s*pub\s+extern\s+service\s+(\w+)", self.code, re.M)
-        found = re.findall(r'@objc\("([^"]+)"\)', self.code) + re.findall(r'^\s*fn .*= "([^"]+)";', self.code, re.M)
-        found += re.findall(r'@(?:c_symbol|c_fn|export)\("([^"]+)"\)', self.code)
-        self.symbols = sorted(set(found) | ({"@indirect"} if "@indirect" in self.code else set()))
+        self.symbols = symbols_of(self.code)
 
     def sources(self, folder, kinds, more=()):
         """The files for the phone's own languages. Whatever else lies there would be left out without a word, so it is refused."""
         out = []
         for name in sorted(self.files):
             if name.startswith(folder + "/"):
+                if addon_more.is_beside(name):  # receive
+                    continue
                 if name.endswith(kinds):
                     out.append(name)
                 elif name[len(folder) + 1:] not in more and not addon_more.is_res(name):  # kits2
@@ -251,7 +258,8 @@ class Addon:
         for key in out["rights"]:
             if not re.fullmatch(r"com\.apple\.[\w.-]+", key):
                 raise Wrong(f"addon.json: iphone.rights has {key!r}. Only Apple's own, com.apple.*, can be asked for.")
-        out["sources"] = self.sources("ios", (".swift", ".m", ".c", ".h"), (privacy.NAME,))
+        out["sources"] = self.sources("ios", (".swift", ".m", ".c", ".h"), (privacy.NAME, "extension/Info.plist"))  # receive
+        addon_more.check_extension(self)  # receive
         out["takes"] = self.privacy()
         return self.native("iphone", out, r"[A-Za-z_]\w*", "phone")
 
@@ -309,9 +317,10 @@ class Addon:
     def native(self, phone, out, form, what):
         if out["class"] is not None and (not isinstance(out["class"], str) or not re.fullmatch(form, out["class"])):
             raise Wrong(f"addon.json: {phone}.class is the name of a class.")
-        if out["sources"] and not out["class"]:
+        sources = addon_more.split_swift(out["sources"])[0]  # receive: an extension alone needs no class in the app
+        if sources and not out["class"]:
             raise Wrong(f"addon.json: {phone}.class must name the class that answers, because there is code for it.")
-        if out["class"] and not out["sources"]:
+        if out["class"] and not sources:
             raise Wrong(f"addon.json: {phone}.class names {out['class']}, but there is no code for it.")
         if not out["class"] and what not in self.has and what + "_view" not in self.has:
             raise Wrong(f"Nobody answers on this phone: it needs `pub fn Addon.{what}` or `Addon.{what}_view` in Blood, or {phone}.class.")
@@ -503,11 +512,12 @@ def prepare(source):
     OUT.mkdir(parents=True, exist_ok=True)
     for addon in addons:
         for name, data in addon.files.items():
-            file = OUT / addon.name / name
+            file = addon_more.place_of(OUT, addon.name, name)  # receive: the Blood of an extension is a package of its own
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_bytes(data)
         if addon.code:
             (OUT / addon.name / "package.blood").write_bytes(package(addon).encode())
+        addon_more.write_package(OUT, addon)  # receive
     # What was looked through just now, for the scripts that follow.
     info = plistlib.loads((pathlib.Path(source) / "Info.plist").read_bytes()) if addons and (pathlib.Path(source) / "Info.plist").is_file() else {}
     whole = [a.summary() for a in addons]
@@ -825,6 +835,7 @@ def check(phone, plist):
             for key, said in table["keys"].items():
                 if not info.get(key) and not said.get("optional"):
                     lack.append(f"{a['name']} needs the key {key} in your Info.plist, for this: {said['why']}\n    What you write there for a NS...UsageDescription is what the person reads.")
+            addon_more.extension_plist(a, info)  # receive: whatever is wrong in it is said before anything takes long
     if phone == "android":
         files += [p.name for p in own_java(pathlib.Path(plist).resolve().parent)]
         if any(f.endswith((".java", ".kt")) for f in files) and not tool("javac", os.environ.get("JAVA_HOME")):
@@ -841,7 +852,7 @@ def compile_iphone():
     root = subprocess.run(["xcrun", "--sdk", sdk, "--show-sdk-path"], check=True, stdout=subprocess.PIPE, universal_newlines=True).stdout.strip()
     for a in brought():
         table = a["iphone"]
-        if not table or not table["sources"]:
+        if not table:
             continue
         # The app starts only where all of its add-ons do.
         target = re.sub(r"ios[\d.]+", "ios" + max(re.search(r"ios([\d.]+)", triple)[1], table["min"], key=number), triple)
@@ -854,7 +865,7 @@ def compile_iphone():
         if swift:
             # kits2: with its actions for Siri and the like, if it has any
             addon_more.compile_swift(f"Addon_{a['name']}", swift, target, root, ["-c", "-o", str(parts / f"addon-{a['name']}.o")], os.environ["OUT"], pathlib.Path(os.environ["APP"]) / "Info.plist")
-        if other:
+        if other or addon_more.has_extension(a):
             addon_more.extension(a, [str((at / n).resolve()) for n in other], target, root)  # kits2
 
 

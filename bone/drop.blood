@@ -21,8 +21,8 @@ pub struct DragOut {
 
 /// Somebody chose this app in the share sheet of another one. It also comes when that started the app.
 ///
-/// `BoneReceive` in Info.plist says what the app takes: a list of `text`, `link`, `image` and `file`. **On the iPhone only `image` and `file` arrive this way.**
-/// For texts and links iOS asks for a share extension, a program of its own beside the app, which Bone Native does not make.
+/// `BoneReceive` in Info.plist says what the app takes: a list of `text`, `link`, `image` and `file`. **On the iPhone only `image` and `file` arrive by
+/// themselves,** from apps that offer "open in". For the rest iOS wants a share extension, a program of its own beside the app: the kit `kits/receive` brings it.
 pub fn View.on_shared<Msg>(mut v: View<Msg>, send: |move Shared| -> Msg) {
     if v.probe.kind == P_CAME && v.reply is .None && v.probe.text.starts_with("shared ") { v.reply = .Some(send(shared_read(v.probe.text[7..v.probe.text.len()]))) }
 }

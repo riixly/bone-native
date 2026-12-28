@@ -258,5 +258,48 @@ priv fn shared_urls(contexts: u64) needs { Kit } {
     if found { tell_page("\u{1}came $out]") }
 }
 
+// What an add-on brings from elsewhere, such as kits/receive from its share extension. On any thread.
+
+/// The size of a plain file. None for a folder, a link to somewhere else, and nothing.
+pub fn shared_plain(path: str) -> Option<u64> needs { Kit } {
+    let facts = Kit.pic_facts(files_manager(), words(path), 0)
+    if facts == 0 { return .None }
+    let kind = Kit.files_kind(Obj { raw: facts })
+    if kind == 0 || !Kit.same(Obj { raw: kind }, words("NSFileTypeRegular")) { return .None }
+    .Some(Kit.pic_bytes(Obj { raw: facts }))
+}
+
+/// `name` is what the file was called and gives only its ending, `mark` is ours: letters, digits and -. One that is there already is an earlier try.
+priv fn shared_place(name: str, mark: str) -> str {
+    let ending = pick_ending(name)
+    "$mark${if ending.len() > 0 { ".$ending" } else { "" }}"
+}
+
+/// Copies a file into the folder of picked files. Its three texts for `shared_say`, or "" when it did not go.
+pub fn shared_keep(from: str, name: str, mark: str, most: u64) -> str needs { Kit } {
+    let folder = files_folder(.Picked)
+    files_make_folder(folder)
+    let file = shared_place(name, mark)
+    let to = "$folder/$file"
+    let _ = Kit.pic_drop(files_manager(), words(to), 0)
+    let copied = shared_plain(from) is .Some(_) && Kit.later_copy(files_manager(), words(from), words(to), 0)
+    let bytes: Option<u64> = if copied { shared_plain(to) } else { .None }
+    let .Some(n) = bytes else { return "" }
+    if n > most {
+        let _ = Kit.pic_drop(files_manager(), words(to), 0)
+        return ""
+    }
+    pick_three("$PICK_FOLDER$file", name, "$n")
+}
+
+pub fn shared_forget(name: str, mark: str) needs { Kit } { let _ = Kit.pic_drop(files_manager(), words("${files_folder(.Picked)}/${shared_place(name, mark)}"), 0) }
+
+/// `View.on_shared` hears it.
+pub fn shared_say(text: str, link: str, threes: Vec<str>) needs { Kit } {
+    let out = "shared [${shared_words(text, link)}"
+    for one in threes { out.push(",$one") }
+    tell_page("\u{1}came $out]")
+}
+
 /// Whether a link is such a file, for the part that hears links: then it is no link of the app.
 pub fn shared_is(url: u64) -> bool needs { Kit } { HAS_SHARED && url != 0 && Kit.shared_is_file(Obj { raw: url }) }

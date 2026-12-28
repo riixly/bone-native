@@ -5,6 +5,9 @@
     android/res/             resources: layouts, pictures, xml. Their names begin with that of the add-on and _
     ios/extension/*.swift    a program of its own beside the app, such as the widgets, as PlugIns/NAME.appex
     ios/shared/*.swift       what the app and that program both know
+    ios/extension/*.blood    the same in Blood, in the namespace NAME_extension. It does not know the framework, and has a small *.c beside it that calls it
+                             from a constructor: see kits/receive
+    ios/extension/Info.plist what kind of extension it is. Without it, it is one of widgets
 
     python tools/addon_more.py res FOLDER          copies the resources of all add-ons into FOLDER, before aapt2 compiles it
     python tools/addon_more.py sign NAME.app       signs the extensions again, each with its own entitlements, for tools/testflight.sh
@@ -190,6 +193,64 @@ def check_closed(addon, table):
     return list_
 
 
+EXTENSION = "ios/extension/"
+
+
+def is_beside(name):
+    """Blood of the extension, which is no part of the app."""
+    return name.startswith(EXTENSION) and name.endswith(".blood")
+
+
+def place_of(out, addon, name):
+    return out / f"{addon}_extension" / name[len(EXTENSION):] if is_beside(name) else out / addon / name
+
+
+def check_extension(addon):
+    """Whether the extension is what it may be, before a person is asked. `addon.beside` is its Blood."""
+    import addons
+    addon.beside, addon.point = "", ""
+    mine = [n for n in addon.files if n.startswith(EXTENSION)]
+    if not mine:
+        return
+    space = addon.name + "_extension"
+    for name in mine:
+        if is_beside(name):
+            text = addons.bare(addons.text_of(addon.files, name))
+            found = re.findall(r"\bnamespace\s+([\w.]+)", text)
+            if "/" in name[len(EXTENSION):] or name.endswith("/package.blood") or not found or any(s.split(".")[0] != space for s in found):
+                raise wrong(f"{name}: the Blood of an extension lies in {EXTENSION[:-1]} itself, in `namespace {space}`, and the build writes its package.")
+            for given in re.findall(r'@(?:c_fn|export)\(\s*"([^"]*)"', text):
+                if not re.fullmatch(addon.name + r"_\w+", given):
+                    raise wrong(f"{name}: the name {given!r} for other languages must begin with \"{addon.name}_\".")
+            addon.beside += text + "\n"
+    kinds = {pathlib.PurePosixPath(n).suffix for n in mine} - {".plist", ".h"}
+    if not kinds or addon.beside and not kinds <= {".blood", ".c"} or not addon.beside and kinds != {".swift"}:
+        raise wrong(f"{EXTENSION[:-1]} has either Swift, or Blood and C.")
+    addon.point = "com.apple.widgetkit-extension"
+    if EXTENSION + "Info.plist" in addon.files:
+        try:
+            said = plistlib.loads(addon.files[EXTENSION + "Info.plist"])
+            addon.point = said["NSExtension"]["NSExtensionPointIdentifier"]
+            assert isinstance(addon.point, str) and re.fullmatch(r"com\.apple\.[\w.-]+", addon.point)
+        except Exception:
+            raise wrong(f"{EXTENSION}Info.plist needs NSExtension with an NSExtensionPointIdentifier of Apple's, com.apple.*.")
+        title = addon.name[:1].upper() + addon.name[1:]
+        for key in said:
+            if key != "NSExtension" and not key.startswith(title):
+                raise wrong(f"{EXTENSION}Info.plist: {key} does not belong there, only NSExtension and keys that begin with {title}. The build writes the rest.")
+
+
+def write_package(out, addon):
+    """The Blood of an extension is a package with a workspace of its own, so that nothing of the app gets into it."""
+    if not getattr(addon, "beside", ""):
+        return
+    import addons
+    names = "".join(f'            "{s}"\n' for s in addons.symbols_of(addon.beside))
+    at = out / f"{addon.name}_extension"
+    (at / "package.blood").write_bytes(f'Package {{\n    name: "{addon.name}_extension"\n    version: "{addon.version}"\n    ffi: Ffi {{\n        symbols: [\n{names}        ]\n    }}\n}}\n'.encode())
+    (at / "workspace.blood").write_bytes(b'Workspace { members: ["."] }\n')
+
+
 def split_swift(files):
     """What is compiled into the app, and what into the extension."""
     ours = [n for n in files if not n.startswith("ios/extension/")]
@@ -247,7 +308,9 @@ def brings(addon):
     """More that a person should know before it is added."""
     out = []
     if addon.iphone and any(n.startswith("ios/extension/") for n in addon.files):
-        out.append(f"    a program of its own beside the app, PlugIns/{addon.name}.appex, with the id of the app and .{addon.name}")
+        out.append(f"    a program of its own beside the app, PlugIns/{addon.name}.appex, with the id of the app and .{addon.name}, for {addon.point}")
+        if addon.beside:
+            out.append(f"    in it {addon.beside.count(chr(10))} lines of Blood")
     for name in (addon.android or {}).get("closed", []):
         out.append(f"    Android: {name} runs code of the app also while it is closed")
     return out
@@ -306,6 +369,52 @@ def group_rights(rights):
     return {k: v for k, v in rights.items() if k in ("com.apple.security.application-groups", "keychain-access-groups")}
 
 
+def has_extension(addon):
+    at = pathlib.Path("build/addons")
+    return (at / f"{addon['name']}_extension").is_dir() or (at / addon["name"] / EXTENSION).is_dir()
+
+
+def title_of(app):
+    return str(app.get("CFBundleDisplayName") or app.get("CFBundleName", "App"))
+
+
+def extension_plist(addon, app):
+    """What the add-on's own ios/extension/Info.plist says, for this app: {app} is its name, tables are filled with what the app says under the same key, and
+    a share extension learns from BoneReceive what the app takes."""
+    file = pathlib.Path("build/addons") / addon["name"] / EXTENSION / "Info.plist"
+    if not has_extension(addon) or not file.is_file():
+        return {"NSExtension": {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"}}
+    said = plistlib.loads(file.read_bytes())
+    for key, table in said.items():
+        if key == "NSExtension" or not isinstance(table, dict):
+            continue
+        own = app.get(key, {})
+        if not isinstance(own, dict) or not all(isinstance(v, str) and k in table for k, v in own.items()):
+            sys.exit(f"{key} in Info.plist is a dictionary with texts for some of: {', '.join(table)}.")
+        said[key] = {k: v.replace("{app}", title_of(app)) if isinstance(v, str) else v for k, v in {**table, **own}.items()}
+    if said["NSExtension"]["NSExtensionPointIdentifier"] == "com.apple.share-services":
+        takes = app.get("BoneReceive")
+        if not isinstance(takes, list) or not takes or not all(t in ("text", "link", "image", "file") for t in takes):
+            sys.exit(f"{addon['name']} needs BoneReceive in Info.plist, a list with some of: text, link, image, file.")
+        said["BoneReceive"] = takes
+        said["NSExtension"].setdefault("NSExtensionAttributes", {})["NSExtensionActivationRule"] = share_rule(takes)
+    return said
+
+
+def share_rule(takes):
+    """When iOS offers the app in the share sheet. The numbers are how many of each. Version 2: also when only one of several forms of a thing is among them."""
+    most, rule = 20, {"NSExtensionActivationDictionaryVersion": 2}
+    if "text" in takes:
+        rule["NSExtensionActivationSupportsText"] = True
+    if "link" in takes:
+        rule["NSExtensionActivationSupportsWebURLWithMaxCount"] = 1
+    if "image" in takes or "file" in takes:
+        rule["NSExtensionActivationSupportsImageWithMaxCount"] = most
+    if "file" in takes:
+        rule["NSExtensionActivationSupportsMovieWithMaxCount"] = rule["NSExtensionActivationSupportsFileWithMaxCount"] = most
+    return rule
+
+
 def extension(addon, sources, target, root):
     """PlugIns/NAME.appex. Apple wants the same version and the same kinds of device as the app's."""
     out, name = pathlib.Path(os.environ["OUT"]), addon["name"]
@@ -313,16 +422,16 @@ def extension(addon, sources, target, root):
     folder = out / "PlugIns" / f"{name}.appex"
     folder.mkdir(parents=True, exist_ok=True)
     program = "Bone" + name[:1].upper() + name[1:]
-    title = app.get("CFBundleDisplayName") or app.get("CFBundleName", "App")
+    title = title_of(app)
     info = {"CFBundleExecutable": program, "CFBundleIdentifier": f"{app['CFBundleIdentifier']}.{name}", "CFBundleName": title, "CFBundleDisplayName": title,
             "CFBundlePackageType": "XPC!", "CFBundleShortVersionString": str(app.get("CFBundleShortVersionString", "1.0")), "CFBundleVersion": str(app.get("CFBundleVersion", "1")),
             "CFBundleDevelopmentRegion": app.get("CFBundleDevelopmentRegion", "en"), "MinimumOSVersion": re.search(r"ios([\d.]+)", target)[1],
-            "UIRequiredDeviceCapabilities": ["arm64"], "UIDeviceFamily": app.get("UIDeviceFamily", [1]),
-            "NSExtension": {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"}}
+            "UIRequiredDeviceCapabilities": ["arm64"], "UIDeviceFamily": app.get("UIDeviceFamily", [1]), **extension_plist(addon, app)}
     (folder / "Info.plist").write_bytes(plistlib.dumps(info))
     rights = with_id(group_rights(addon["iphone"]["rights"]), app["CFBundleIdentifier"])
     paper = pathlib.Path(os.environ["PARTS"]) / f"rights-{name}.plist"
-    link = ["-application-extension", "-o", str(folder / program), "-Xlinker", "-e", "-Xlinker", "_NSExtensionMain", "-Xlinker", "-dead_strip"]
+    # The App Store takes no other beginning than Apple's own.
+    link = ["-o", str(folder / program), "-Xlinker", "-e", "-Xlinker", "_NSExtensionMain", "-Xlinker", "-dead_strip"]
     if os.environ["KIND"] == "sim":
         # Nobody signs for the simulator: it reads them from the program itself.
         rights["application-identifier"] = info["CFBundleIdentifier"]
@@ -334,9 +443,28 @@ def extension(addon, sources, target, root):
         # For tools/testflight.sh, which signs again. Only what is in the app itself reaches it.
         keep = pathlib.Path("build/addons") / name / "extension-rights.plist"
         keep.write_bytes(paper.read_bytes())
-    compile_swift(program, sources, target, root, link, folder)
+    blood = pathlib.Path("build/addons") / f"{name}_extension"
+    if blood.is_dir():
+        compile_blood(name, blood, sources, target, root, link)
+    else:
+        compile_swift(program, sources, target, root, ["-application-extension", *link], folder)
     subprocess.run(["strip", "-x", str(folder / program)], check=True)
     sign_one(folder, paper if rights and os.environ["KIND"] != "sim" else None)
+
+
+def compile_blood(name, folder, sources, target, root, link):
+    """An extension in Blood. Its parts lie in a folder of their own, because whatever is in $PARTS itself gets into the app."""
+    parts = pathlib.Path(os.environ["PARTS"]).resolve() / f"beside-{name}"
+    parts.mkdir(parents=True, exist_ok=True)
+    clang = ["xcrun", "clang", "-target", target, "-isysroot", root, "-fapplication-extension"]
+    subprocess.run(["blood", "build", ".", "--release", "--opt=z", "--lto=full", "--emit", "staticlib", "--target", "ios-sim-arm64" if os.environ["KIND"] == "sim" else "ios-arm64",
+                    "-o", str(parts / "beside.a")], cwd=folder, check=True)
+    objects = []
+    for i, file in enumerate(s for s in sources if s.endswith(".c")):
+        objects.append(str(parts / f"{i}.o"))
+        subprocess.run([*clang, "-Os", "-c", file, "-o", objects[-1]], check=True)
+    # UIKit is only asked by name while it runs, and it must be loaded before the constructor.
+    subprocess.run([*clang, *objects, str(parts / "beside.a"), *link, "-framework", "UIKit", "-framework", "Foundation", "-lobjc"], check=True)
 
 
 def sign_one(folder, paper):

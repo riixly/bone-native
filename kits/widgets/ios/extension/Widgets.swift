@@ -9,7 +9,10 @@ import WidgetKit
 private extension Color {
     /// 0 is none, and then `or` is taken.
     init(_ argb: UInt32, or: Color) {
-        self = argb == 0 ? or : Color(.sRGB, red: Double(argb >> 16 & 255) / 255, green: Double(argb >> 8 & 255) / 255, blue: Double(argb & 255) / 255, opacity: Double(argb >> 24) / 255)
+        // One after the other: in one expression this is much for the compiler, which gives up when it takes too long.
+        func part(_ shift: UInt32) -> Double { Double((argb >> shift) & 255) / 255 }
+        let own = Color(.sRGB, red: part(16), green: part(8), blue: part(0), opacity: part(24))
+        self = argb == 0 ? or : own
     }
 }
 

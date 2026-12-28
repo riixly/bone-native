@@ -10,6 +10,7 @@ nothing of it, neither code nor a permission that a store would ask about.
 | [motion](motion) | acceleration, turning, gravity, compass, steps, air pressure, light | games and sport only, and it costs battery |
 | [speech](speech) | reading aloud with the word it is at; understanding speech on the phone | few apps, and it needs the microphone |
 | [widgets](widgets) | widgets on the home and lock screen, Live Activities with the Dynamic Island, a notification that stays on Android | a program of its own beside the app |
+| [receive](receive) | texts, links, pictures and files that other apps share, on the iPhone; Android has it in the core | a program of its own beside the app |
 | [bluetooth](bluetooth) | low energy: searching, connecting, reading, writing, hearing of changes | for things that few apps speak with |
 | [away](away) | areas that are entered and left, and rough movement, also while the app is closed | the stores look at such an app closely |
 | [nfc](nfc) | reading and writing tags | few apps, and an entitlement |
