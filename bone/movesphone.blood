@@ -88,6 +88,7 @@ pub fn Host.dress_moves<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64) 
     }
     h.dress_touches(o, i, slot)
     if HAS_POINTER || HAS_RIGHT { h.pointer_dress(o, i, slot) }
+    if HAS_DROP { h.drop_dress(o, i, slot) }
     if t.nodes[i].flags & F_TAB_BAR != 0 {
         // Then VoiceOver says "tab, 2 of 4" for what is in it.
         let tabs = Kit.symbol(-2, c"UIAccessibilityTraitTabBar")

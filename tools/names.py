@@ -128,6 +128,8 @@ def parts():
     out.append(f"pub const HAS_MIC: bool = {'true' if info.get('BoneMic') else 'false'}")
     if "pub const HAS_REFRESH: bool = true" in out and not info.get("BoneRefresh"):
         sys.exit("cmds.refresh_every needs <key>BoneRefresh</key><true/> in Info.plist.")
+    if re.search(r"\.on_shared\(", code) and not info.get("BoneReceive"):
+        sys.exit("v.on_shared needs the key BoneReceive in Info.plist, a list with some of: text, link, image, file.")
     if re.search(r"\.video_small\(", code) and not info.get("BoneSmallVideo"):
         sys.exit("v.video_small needs <key>BoneSmallVideo</key><true/> in Info.plist.")
     # Sound files that go on without the app.
@@ -178,6 +180,8 @@ def parts():
                        ("FOLLOW", r"\.(?:sections|sections_by|with_scroll|shrink_header)\("),
                        # A free canvas, and shaders.
                        ("SKETCH", r"\.sketch(?:_with)?\("),
+                       # The menu on the icon, and things from other apps and for them.
+                       ("ICON", r"\.(?:icon_menu|on_icon_menu)\("), ("SHARED", r"\.on_shared\("), ("DROP", r"\.(?:on_drop|on_drop_over|drags)\("),
                        # Subtitles, and the small window of a film.
                        ("CUES", r"\.video_words\("), ("SMALL", r"\.video_small\("),
                        # Real keys, the pencil and the mouse, and a right click for a menu.
@@ -191,7 +195,7 @@ def parts():
     sign = r'\bimage\((?!\s*"[^"]*"\s*,\s*"asset:)|\bpicture(?:_on)?:(?!\s*"asset:)|\.picture(?:_icon)?\((?!\s*"[^"]*"\s*,\s*"asset:)|\.pictures?_ahead\('
     out.append("pub const HAS_PIC: bool = " + ("true" if re.search(sign, code) else "false"))
     # A class of its own, and a line in the manifest, only for an app that shares a file.
-    out.append("pub const HAS_SHARE: bool = " + ("true" if re.search(r"\.share_file\(", code) else "false"))
+    out.append("pub const HAS_SHARE: bool = " + ("true" if re.search(r"\.share_file\(|\bDragOut\s*\{[^}]*\bfile:", code) else "false"))
     # Printing a PDF needs a class of its own too.
     out.append("pub const HAS_PAPER: bool = " + ("true" if re.search(r"\.print_pdf\(", code) else "false"))
     # Add-ons. An app that asks for one it does not have hears so. Its own class `BoneAddon` in Java or Kotlin is another thing.

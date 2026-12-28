@@ -49,6 +49,7 @@ pub fn Host.more_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, meth
     if HAS_DEVICE_TRACK && module == "track" { did = h.track_call(method) }
     if HAS_ALLOW && module == "allow" { did = h.allow_call(method, args) }
     if HAS_ADDON && module == "addon" { did = h.addon_call(token, method, args) }
+    if HAS_ICON && module == "icon" { did = h.icon_call(args) }
     if HAS_KEYS && module == "keys" { did = h.keys_call(args) }
     if HAS_GLIDE && module == "glide" { did = h.glide_call(method, args) }
     if HAS_HOLD && module == "hold" { did = h.hold_call(args) }
@@ -84,6 +85,8 @@ pub fn Host.more_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) -> bo
     if HAS_DEVICE && rest == "device power" { h.device_news(mut w) }
     if HAS_ALLOW && rest.starts_with("allow ") { h.allow_news(rest[6..rest.len()]) }
     if HAS_ADDON && rest.starts_with("addon ") { h.addon_news(mut w, rest[6..rest.len()]) }
+    if (HAS_ICON || HAS_SHARED || HAS_DROP) && rest.starts_with("came ") { say_came(mut w, rest[5..rest.len()]) }
+    if HAS_DROP && rest.starts_with("drop ") { h.drop_news(mut w, rest[5..rest.len()]) }
     if HAS_KEYS && rest.starts_with("keys ") { h.keys_news(mut w, rest[5..rest.len()]) }
     if (HAS_POINTER || HAS_RIGHT) && rest.starts_with("point ") { h.point_news(mut w, rest[6..rest.len()]) }
     if HAS_SIGN && rest.starts_with("sign ") { h.sign_news(mut w, rest[5..rest.len()]) }

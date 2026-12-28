@@ -29,6 +29,9 @@ pub fn begin(argc: i32, argv: u64, scene: Method, touch: Vec<Method>, root: Vec<
     adopt(s, c"UISceneDelegate")
     adopt(s, c"UIWindowSceneDelegate")
     more_classes(app, s)
+    if HAS_ICON { icon_menu_open(s) }
+    // The part that hears links has this method already, and hands files on.
+    if HAS_SHARED && !HAS_PERSON { shared_open(s) }
     Kit.end_class(app)
     Kit.end_class(s)
     let r = Kit.new_class(Kit.class(c"UIView"), c"BoneRoot", 0)

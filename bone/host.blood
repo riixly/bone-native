@@ -28,6 +28,9 @@ priv struct Piece {
     moved: Option<Style> = .None
     /// Which gestures of a mouse it has, see `pointer_phone.blood`.
     points: u32 = 0
+    /// Whether it hears of drops, and whether it can be dragged away.
+    drops: bool = false
+    drags: bool = false
     frame: Frame = Frame {}
     content: Frame = Frame {}
     changed: bool = false
@@ -85,6 +88,8 @@ pub struct Host<S, Msg> {
     hand_tie: TieHand = TieHand {}
     keys: KeyDesk = KeyDesk {}
     pen: PenHand = PenHand {}
+    /// Drops whose parts are still coming.
+    drops: Vec<DropWait> = []
     /// The slot that a finger touched last.
     hand: u32 = NONE
     serial: u64 = 0

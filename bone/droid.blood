@@ -68,6 +68,9 @@ priv struct Part {
     moved: Option<Style> = .None
     /// Which listeners of a mouse it has, see `pointer_droid.blood`.
     points: u32 = 0
+    /// Whether it hears of drops, and whether it can be dragged away.
+    drops: bool = false
+    drags: bool = false
 }
 
 pub struct DroidHost<S, Msg> {
@@ -292,7 +295,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
             return
         }
     } else if !h.started {
-        if HAS_PERSON && what == AT_INTENT { d.person_keep_link(args) }
+        if (HAS_PERSON || HAS_ICON || HAS_SHARED) && what == AT_INTENT { d.person_keep_link(args) }
         return
     } else if what == AT_TOUCH {
         let e = d.item(args, 1)

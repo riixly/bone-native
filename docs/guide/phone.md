@@ -124,6 +124,55 @@ v.on_out({ move o => .Out(move o) })
 
 An app that is opened by links lists its own scheme under `CFBundleURLTypes`. `bone.read_link(text)` then has `path` and `questions`.
 
+## The menu on the app's icon
+
+A long press on the icon opens a menu. Entries that never change stand in `Info.plist` and are there before the app was ever opened:
+
+```xml
+<key>BoneIconMenu</key><array>
+  <dict><key>id</key><string>new</string><key>title</key><string>New note</string><key>symbol</key><string>square.and.pencil</string></dict>
+</array>
+```
+
+`cmds.icon_menu` sets those that change. `v.on_icon_menu` hears which one was chosen, also when that started the app:
+
+```blood
+cmds.icon_menu([bone.IconEntry { id: "last", title: "Last note", detail: "Shopping", symbol: "clock" }])
+
+v.on_icon_menu { id => .Said("icon menu: $id") }
+```
+
+`symbol` is one of the iPhone's own drawings. For Android give `picture: "asset:clock.png"`.
+
+## What other apps share
+
+```xml
+<key>BoneReceive</key><array><string>text</string><string>link</string><string>image</string><string>file</string></array>
+```
+
+With this the app stands in the share sheet of other apps, and `v.on_shared` gets what the person sent:
+
+```blood
+v.on_shared { move it => .Got(move it) }
+```
+
+`it.text` and `it.link` are words, and `it.files` are copies in the app's own folder, as from `cmds.pick_file`.
+
+**On the iPhone only pictures and files arrive.** For texts and links iOS wants a share extension, a second program beside the app, and Bone Native does not make one.
+
+## Dragging from app to app
+
+```blood
+v.col("out", bone.Style { height: 50.0 }) { mut v => v.drags(bone.DragOut { text: "Hello from the box" }) }
+v.col("in", bone.Style { height: 70.0 }) { mut v =>
+    v.on_drop { move it => .Got(move it) }
+    v.on_drop_over { on => .Drop(on) }
+}
+```
+
+A long press begins to drag. `v.drags` takes a text, a link or a `file` of the app. `v.on_drop` gets the same as `v.on_shared`, on both phones with all four kinds. On Android `v.drags` takes the
+place of `v.on_long_press` and `v.hold_menu` on the same view.
+
 ## Web pages and maps
 
 ```blood

@@ -10,7 +10,7 @@
                                                               `development` is for apps that do not come from TestFlight or the App Store
 
 An app asks with a key that is true: BoneCamera, BoneLocation, BoneFace, BoneMaps, BoneVideo, BoneWeb, BoneShop, BonePush, BoneApple, BoneBackground, BoneOnline, BoneAudio, BoneMic, BoneRefresh,
-BoneMail, BoneReview, BoneSave, BonePhotos, BoneAddress, BoneScreenshots, BoneTrack, BoneSmallVideo. Links that open the
+BoneMail, BoneReview, BoneSave, BonePhotos, BoneAddress, BoneScreenshots, BoneTrack, BoneSmallVideo. BoneIconMenu and BoneReceive are lists, see bone/icon_menu.blood and bone/drop.blood. Links that open the
 app are its CFBundleURLTypes, as on every iPhone app, and BoneDomain for one of its web site."""
 import base64, os, pathlib, plistlib, re, sys
 
@@ -54,6 +54,24 @@ def pins(info):
     return out
 
 
+def icon_menu(info):
+    """BoneIconMenu: the entries that the menu on the icon always has."""
+    out = info.get("BoneIconMenu", [])
+    if not isinstance(out, list) or not all(isinstance(e, dict) and e.get("id") and e.get("title") and all(isinstance(x, str) for x in e.values()) for e in out):
+        sys.exit("BoneIconMenu in Info.plist is a list of dictionaries, each with an id and a title, and perhaps detail and symbol.")
+    if len({e["id"] for e in out}) < len(out):
+        sys.exit("BoneIconMenu in Info.plist has two entries with the same id.")
+    return out
+
+
+def receives(info):
+    """BoneReceive: what other apps may share with this one."""
+    out = info.get("BoneReceive", [])
+    if not isinstance(out, list) or set(out) - {"text", "link", "image", "file"}:
+        sys.exit("BoneReceive in Info.plist is a list with some of: text, link, image, file.")
+    return out
+
+
 phone, info = sys.argv[1], plistlib.loads(pathlib.Path(sys.argv[2]).read_bytes())
 if phone == "iphone":
     names = sorted({f for key, list_ in FRAMES.items() if info.get(key) for f in list_})
@@ -73,12 +91,22 @@ if phone == "plist":
         tasks = built.setdefault("BGTaskSchedulerPermittedIdentifiers", [])
         if (name := info["CFBundleIdentifier"] + ".bone.refresh") not in tasks:
             tasks.append(name)
+    entries, takes = icon_menu(info), receives(info)
+    if entries:
+        built["UIApplicationShortcutItems"] = [{"UIApplicationShortcutItemType": e["id"], "UIApplicationShortcutItemTitle": e["title"]}
+                                               | ({"UIApplicationShortcutItemSubtitle": e["detail"]} if e.get("detail") else {})
+                                               | ({"UIApplicationShortcutItemIconSymbolName": e["symbol"]} if e.get("symbol") else {}) for e in entries]
+    kinds = [kind for word, kind in (("image", "public.image"), ("file", "public.data")) if word in takes]
+    if kinds:
+        # Then the app stands in the share sheet for such files, and gets a copy of them.
+        built.setdefault("CFBundleDocumentTypes", []).append({"CFBundleTypeName": "Files", "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate", "LSItemContentTypes": kinds})
+        built.setdefault("LSSupportsOpeningDocumentsInPlace", False)
     kept = pins(info)
     if kept:
         there = built.setdefault("NSAppTransportSecurity", {}).setdefault("NSPinnedDomains", {})
         for server, (keys, authority, below) in kept.items():
             there[server] = {"NSIncludesSubdomains": below, "NSPinnedCAIdentities" if authority else "NSPinnedLeafIdentities": [{"SPKI-SHA256-BASE64": k} for k in keys]}
-    if more or kept or info.get("BoneRefresh"):
+    if more or kept or entries or kinds or info.get("BoneRefresh"):
         to.write_bytes(plistlib.dumps(built))
     sys.exit()
 
@@ -122,9 +150,29 @@ def link(data, sure=""):
             f'<category android:name="android.intent.category.BROWSABLE"/>{data}</intent-filter>\n')
 
 
+from xml.sax.saxutils import escape, quoteattr
 links = "".join(link(f'<data android:scheme="{s}"/>') for kind in info.get("CFBundleURLTypes", []) for s in kind.get("CFBundleURLSchemes", []))
 if info.get("BoneDomain"):
     links += link(f'<data android:scheme="https" android:host="{info["BoneDomain"]}"/>', ' android:autoVerify="true"')
+kinds = sorted({{"text": "text/plain", "link": "text/plain", "image": "image/*", "file": "*/*"}[word] for word in receives(info)})
+if kinds:
+    links += "".join(f'      <intent-filter><action android:name="android.intent.action.{act}"/><category android:name="android.intent.category.DEFAULT"/>'
+                     + "".join(f'<data android:mimeType="{k}"/>' for k in kinds) + "</intent-filter>\n" for act in ("SEND", "SEND_MULTIPLE"))
+entries = icon_menu(info)
+if entries:
+    if len(sys.argv) < 5:
+        sys.exit("BoneIconMenu needs a folder for its files.")
+    # Android wants the words among the resources. A backslash before a quote keeps it one.
+    said = "".join(f'  <string name="bone_icon_{i}">{escape(e["title"]).replace(chr(92), chr(92) * 2).replace(chr(39), chr(92) + chr(39)).replace(chr(34), chr(92) + chr(34))}</string>\n' for i, e in enumerate(entries))
+    menu = "".join(f'  <shortcut android:shortcutId={quoteattr("fixed." + e["id"])} android:enabled="true" android:shortcutShortLabel="@string/bone_icon_{i}">\n'
+                   f'    <intent android:action="bone.menu" android:targetPackage="{info["CFBundleIdentifier"]}" android:targetClass="bone.Main">'
+                   f'<extra android:name="bone.menu" android:value={quoteattr(e["id"])}/></intent>\n  </shortcut>\n' for i, e in enumerate(entries))
+    for name, body in (("values/bone_icon.xml", f"<resources>\n{said}</resources>\n"),
+                       ("xml/bone_icon.xml", f'<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">\n{menu}</shortcuts>\n')):
+        to = pathlib.Path(sys.argv[4]) / name
+        to.parent.mkdir(parents=True, exist_ok=True)
+        to.write_bytes(('<?xml version="1.0" encoding="utf-8"?>\n' + body).encode())
+    links += '      <meta-data android:name="android.app.shortcuts" android:resource="@xml/bone_icon"/>\n'
 text = text.replace("      <!-- links -->\n", links)
 if info.get("BoneSmallVideo"):
     # The page may become a small window above other apps.

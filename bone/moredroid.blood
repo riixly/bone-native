@@ -43,6 +43,8 @@ pub fn DroidHost.more_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module:
     if HAS_DEVICE_TRACK && module == "track" { did = h.track_call() }
     if HAS_ALLOW && module == "allow" { did = h.allow_call(method, args) }
     if HAS_ADDON && module == "addon" { did = h.addon_call(token, method, args) }
+    if HAS_ICON && module == "icon" { did = h.icon_call(args) }
+    if HAS_DROP && module == "drop" { did = h.drop_call(args) }
     if HAS_KEYS && module == "keys" { did = h.keys_call(args) }
     if HAS_GLIDE && module == "glide" { did = h.glide_call(method, args) }
     if HAS_HOLD && module == "hold" { did = h.hold_call(args) }
@@ -58,6 +60,8 @@ pub fn DroidHost.more_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
     if what == AT_INTENT {
         if HAS_PERSON { h.person_intent(mut w, args) }
         if HAS_SHOP { h.shop_intent(mut w, args) }
+        if HAS_ICON { h.icon_intent(mut w, args) }
+        if HAS_SHARED { h.shared_intent(mut w, args) }
         return !w.words.is_empty()
     }
     if what == AT_RESULT || what == AT_ANSWERED {
@@ -105,7 +109,10 @@ pub fn DroidHost.more_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
         45 => {
             if HAS_SHADE && what == AT_SHADE { h.shade_event() }
             if HAS_CUES && (what == AT_CUE || what == AT_TIMED) { h.film_words_event(what, about, args) }
-            if HAS_KEYS && what == AT_KEYED { h.keys_event(mut w, args) } else if HAS_POINTER && (what == AT_HOVER || what == AT_WHEELED) { h.pointer_event(mut w, what, about.to_u32(), args) } else { false }
+            if (HAS_DROP || HAS_SHARED) && (what == AT_DROPPED || what == AT_DROP_DONE) { let _ = h.drop_event(mut w, what, about, args) }
+            if HAS_KEYS && what == AT_KEYED { let _ = h.keys_event(mut w, args) }
+            if HAS_POINTER && (what == AT_HOVER || what == AT_WHEELED) { let _ = h.pointer_event(mut w, what, about.to_u32(), args) }
+            !w.words.is_empty()
         }
         41 => h.look_event(mut w, what, about, args)
         _ => false
@@ -123,6 +130,14 @@ pub fn DroidHost.more_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, first:
     if HAS_PLAYER && !first { h.player_wakes() }
     if HAS_SHADE && !first { h.shade_event() }
     if HAS_KEYS { h.keys_look() }
+    if HAS_ICON || HAS_SHARED {
+        // One from the list of recent apps is an old one.
+        let intent = h.d.obj(h.d.get(D_ACTIVITY), LINK_FIRST, [0])
+        if intent != 0 && h.d.int(intent, LINK_FLAGS, [0]) & 0x10_0000 == 0 {
+            if HAS_ICON { h.icon_intent(mut w, intent) }
+            if HAS_SHARED { h.shared_intent(mut w, intent) }
+        }
+    }
     if HAS_SOCK && !first { h.sock_wakes() }
     if HAS_REFRESH && first { h.refresh_look(mut w) }
     if HAS_ONLINE && first { h.net_open(mut w) }
@@ -138,7 +153,7 @@ pub fn Droid.more_answer(d: Droid, kind: u32, name: str, args: u64) -> u64 needs
         3 => if HAS_SHOP { d.shop_answer(kind, name, args) } else { 0 }
         4 => d.live_answer(kind, name, args)
         25 => if HAS_MENU { d.menu_answer(kind) } else { 0 }
-        45 => if HAS_KEYS && kind == AT_KEYED { d.box_bool(d.keys_answer(args)) } else if HAS_POINTER && (kind == AT_HOVER || kind == AT_WHEELED) { d.box_bool(d.pointer_answer(kind, args)) } else { 0 }
+        45 => if HAS_DROP && kind == AT_DROPPED { d.box_bool(true) } else if HAS_KEYS && kind == AT_KEYED { d.box_bool(d.keys_answer(args)) } else if HAS_POINTER && (kind == AT_HOVER || kind == AT_WHEELED) { d.box_bool(d.pointer_answer(kind, args)) } else { 0 }
         _ => 0
     }
 }
@@ -167,6 +182,7 @@ pub fn Droid.more_work(d: Droid, kind: u32, about: u64, args: u64) -> bool needs
         36 => if HAS_SIGN { d.sign_work(kind, about) } else {  }
         37 => d.background_work(kind, about, args)
         41 => d.look_work(kind, about)
+        45 => if HAS_DROP || HAS_SHARED { d.drop_work(kind, about) } else {  }
         _ => {}
     }
     true

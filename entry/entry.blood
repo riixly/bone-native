@@ -104,6 +104,8 @@ pub fn on_scene(this: u64, cmd: u64, scene: u64, session: u64, options: u64) {
         if bone.HAS_CRASH { bone.Kit.crash_open() }
         // A link that started the app is known only here.
         if bone.HAS_PERSON { bone.person_opened(options) }
+        if bone.HAS_ICON { bone.icon_opened(options) }
+        if bone.HAS_SHARED { bone.shared_opened(options) }
     }
 }
 

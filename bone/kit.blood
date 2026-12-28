@@ -246,6 +246,44 @@ pub extern service Kit {
     @objc("sublayers") fn layers(o: Obj) -> u64;
     @objc("setMaskedCorners:") fn set_corners(o: Obj, which: u64);
 
+    // The menu on the icon, and things from other apps, see `icon_menu_phone.blood` and `drop_phone.blood`.
+    @c_symbol("bone_icon_pick") fn icon_on_pick() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
+    @objc("shortcutItem") fn icon_first(options: Obj) -> u64;
+    @objc("type") fn icon_type(o: Obj) -> Obj;
+    @objc("iconWithSystemImageName:") fn icon_symbol(class: Obj, name: Obj) -> u64;
+    @objc("initWithType:localizedTitle:localizedSubtitle:icon:userInfo:") fn icon_entry(o: Obj, id: Obj, title: Obj, detail: u64, icon: u64, more: u64) -> Obj;
+    @objc("setShortcutItems:") fn icon_set(phone: Obj, list: Obj);
+    @c_symbol("bone_drop_can") fn drop_on_can() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> u64>;
+    @c_symbol("bone_drop_in") fn drop_on_in() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_drop_out") fn drop_on_out() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_drop_moves") fn drop_on_moves() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> u64>;
+    @c_symbol("bone_drop_falls") fn drop_on_falls() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_drop_drag") fn drop_on_drag() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> u64>;
+    @c_symbol("bone_drop_link") fn drop_on_link() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_drop_text") fn drop_on_text() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_drop_file") fn drop_on_file() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @objc("initWithDelegate:") fn drop_new(o: Obj, ear: Obj) -> Obj;
+    @objc("addInteraction:") fn drop_add(view: Obj, one: Obj);
+    @objc("initWithDropOperation:") fn drop_plan(o: Obj, how: u64) -> Obj;
+    @objc("items") fn drop_items(session: Obj) -> Obj;
+    @objc("itemProvider") fn drop_giver(item: Obj) -> Obj;
+    @objc("registeredTypeIdentifiers") fn drop_kinds(giver: Obj) -> Obj;
+    @objc("canLoadObjectOfClass:") fn drop_can_give(giver: Obj, class: Obj) -> bool;
+    @objc("hasItemConformingToTypeIdentifier:") fn drop_is(giver: Obj, kind: Obj) -> bool;
+    @objc("loadObjectOfClass:completionHandler:") fn drop_load(giver: Obj, class: Obj, block: u64) -> u64;
+    @objc("loadFileRepresentationForTypeIdentifier:completionHandler:") fn drop_load_file(giver: Obj, kind: Obj, block: u64) -> u64;
+    @objc("absoluteString") fn drop_address(url: Obj) -> u64;
+    @objc("path") fn drop_path(url: Obj) -> u64;
+    @objc("initWithObject:") fn drop_of(o: Obj, what: Obj) -> u64;
+    @objc("initWithContentsOfURL:") fn drop_of_file(o: Obj, url: Obj) -> u64;
+    @objc("setSuggestedName:") fn drop_called(giver: Obj, name: Obj);
+    @objc("initWithItemProvider:") fn drop_item(o: Obj, giver: Obj) -> Obj;
+    fn autoreleased(o: Obj) -> u64 = "objc_autorelease";
+    @c_symbol("bone_shared_open") fn shared_on_open() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @objc("URLContexts") fn shared_contexts(options: Obj) -> u64;
+    @objc("allObjects") fn shared_all(set: Obj) -> Obj;
+    @objc("URL") fn shared_url(context: Obj) -> u64;
+    @objc("isFileURL") fn shared_is_file(url: Obj) -> bool;
     // Subtitles and the small window of a film, see `framewords_phone.blood`.
     @c_symbol("bone_film_cue") fn film_on_cue() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_small_begin") fn small_on_begin() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;

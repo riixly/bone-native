@@ -201,7 +201,12 @@ pub fn Runtime.hear<S: std.Storable, Msg: std.Clone + std.Storable>(
             if at != NONE { r.dispatch(r.view.msgs[at.to_u64()].clone(), on) }
         } else if kind == EV_NEWS {
             let text = src.str(input)
-            r.ask_view(Probe { kind: P_NEWS, text: move text }, draw, on)
+            if (HAS_ICON || HAS_SHARED || HAS_DROP) && text.starts_with(CAME_MARK) {
+                let rest = text[1..text.len()].clone()
+                r.ask_view(Probe { kind: P_CAME, text: move rest }, draw, on)
+            } else {
+                r.ask_view(Probe { kind: P_NEWS, text: move text }, draw, on)
+            }
         } else if HAS_ADDON && kind == EV_ADDON {
             let flag = src.word(input) != 0
             let text = src.str(input)
@@ -352,7 +357,7 @@ priv fn Runtime.timer<S: std.Storable, Msg: std.Clone + std.Storable>(
         let at = r.view.tree.find(r.press.id)
         if at == NONE { return }
         let m = r.view.tree.nodes[at.to_u64()].long_press
-        if HAS_MENU && m == MENU_OPEN { r.menu_open(at, true) } else if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
+        if HAS_DROP && m == DRAG_OPEN { r.drag_open(at) } else if HAS_MENU && m == MENU_OPEN { r.menu_open(at, true) } else if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
         return
     }
     if r.list_timer(token) || HAS_HEARS && r.list_quiet(token) { return }
@@ -503,7 +508,7 @@ priv fn Runtime.held<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runt
         r.spoken_does(at, m, draw, on)
         return
     }
-    if HAS_MENU && m == MENU_OPEN { r.menu_open(at, true) } else if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
+    if HAS_DROP && m == DRAG_OPEN { r.drag_open(at) } else if HAS_MENU && m == MENU_OPEN { r.menu_open(at, true) } else if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
 }
 
 priv fn Runtime.end_press<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
