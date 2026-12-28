@@ -1,0 +1,55 @@
+/// Google's Play Integrity, by Google's own library: it asks the shop on the phone, and that asks Google.
+namespace genuine
+
+priv const ENDS: u32 = 1
+priv const REQUEST: std.ffi.CStr = c"com/google/android/play/core/integrity/IntegrityTokenRequest$$Builder"
+priv const TASK: std.ffi.CStr = c"com/google/android/gms/tasks/Task"
+
+pub fn Addon.droid(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Vm, std.Unsafe } {
+    // Only an iPhone has a key.
+    if ask.what == "accepted" || ask.what == "forget" { return .Yes("[]") }
+    if ask.what != "prove" { return .Unknown }
+    if it.ask != 0 { return .No("${AGAIN}A proof is being made already.") }
+    let i = bone.addon_in(ask.args)
+    let challenge = i.str()
+    let project = std.num.parse_u64(i.str()) ?? 0
+    if challenge.len() < 16 { return .No(SHORT) }
+    let d = a.d
+    let factory = bone.java(c"com/google/android/play/core/integrity/IntegrityManagerFactory", c"create", c"(Landroid/content/Context;)Lcom/google/android/play/core/integrity/IntegrityManager;")
+    let manager = d.still(factory, [a.whole()])
+    let b = d.still(bone.java(c"com/google/android/play/core/integrity/IntegrityTokenRequest", c"builder", c"()Lcom/google/android/play/core/integrity/IntegrityTokenRequest$$Builder;"), [0])
+    if manager == 0 || b == 0 { return .No("Google's library is not in the app.") }
+    // Google calls it a nonce, and takes base64 as it stands in addresses.
+    let nonce = std.enc.base64_str(sum_of(challenge), .UrlNoPad)
+    let _ = d.obj(b, bone.java(REQUEST, c"setNonce", c"(Ljava/lang/String;)Lcom/google/android/play/core/integrity/IntegrityTokenRequest$$Builder;"), [d.words(nonce)])
+    if project > 0 { let _ = d.obj(b, bone.java(REQUEST, c"setCloudProjectNumber", c"(J)Lcom/google/android/play/core/integrity/IntegrityTokenRequest$$Builder;"), [project]) }
+    let request = d.obj(b, bone.java(REQUEST, c"build", c"()Lcom/google/android/play/core/integrity/IntegrityTokenRequest;"), [0])
+    let go = bone.java(c"com/google/android/play/core/integrity/IntegrityManager", c"requestIntegrityToken", c"(Lcom/google/android/play/core/integrity/IntegrityTokenRequest;)Lcom/google/android/gms/tasks/Task;")
+    let task = d.obj(manager, go, [request])
+    if task == 0 { return .No("Google does not take the question.") }
+    it.ask = ask.id
+    let hear = bone.java(TASK, c"addOnCompleteListener", c"(Lcom/google/android/gms/tasks/OnCompleteListener;)Lcom/google/android/gms/tasks/Task;")
+    let _ = d.obj(task, hear, [a.listener(c"com/google/android/gms/tasks/OnCompleteListener", ENDS)])
+    .Later
+}
+
+pub fn Addon.droid_heard(mut it: Addon, a: bone.AddonDroid, heard: bone.AddonHeard) -> u64 needs { bone.Vm, std.Unsafe } {
+    if heard.what != ENDS || heard.name != "onComplete" || it.ask == 0 { return 0 }
+    let d = a.d
+    let task = d.item(heard.args, 0)
+    let ask = it.ask
+    it.ask = 0
+    if d.yes(task, bone.java(TASK, c"isSuccessful", c"()Z"), [0]) {
+        let made = d.obj(task, bone.java(TASK, c"getResult", c"()Ljava/lang/Object;"), [0])
+        let token = d.str(d.obj(made, bone.java(c"com/google/android/play/core/integrity/IntegrityTokenResponse", c"token", c"()Ljava/lang/String;"), [0]))
+        a.answer(ask, true, proof_text(.Google, "", token))
+        return 0
+    }
+    // Its text begins with the number: "-3: Integrity API error (-3): ...".
+    let why = d.str(d.obj(task, bone.java(TASK, c"getException", c"()Ljava/lang/Exception;"), [0]))
+    // The network (-3), too many at once (-8), Google's own trouble (-12), and for a moment (-17, -18).
+    let again = false
+    for n in ["(-3)", "(-8)", "(-12)", "(-17)", "(-18)"] { if why.contains(n) { again = true } }
+    a.answer(ask, false, if again { "$AGAIN$why" } else { why })
+    0
+}

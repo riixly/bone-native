@@ -1,0 +1,132 @@
+/// Apple's App Attest, in Blood. The secret half of the key never leaves the iPhone's safe chip; we only have its name.
+namespace genuine
+
+pub extern service Attest {
+    @objc("sharedService") fn one(class: bone.Obj) -> bone.Obj;
+    @objc("isSupported") fn can(o: bone.Obj) -> bool;
+    @objc("generateKeyWithCompletionHandler:") fn new_key(o: bone.Obj, block: u64);
+    @objc("attestKey:clientDataHash:completionHandler:") fn sign_key(o: bone.Obj, key: bone.Obj, sum: bone.Obj, block: u64);
+    @objc("generateAssertion:clientDataHash:completionHandler:") fn sign(o: bone.Obj, key: bone.Obj, sum: bone.Obj, block: u64);
+    @objc("code") fn code(o: bone.Obj) -> i64;
+    @objc("localizedDescription") fn why(o: bone.Obj) -> u64;
+
+    @c_symbol("genuine_new_key") fn on_new_key() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("genuine_signed_key") fn on_signed_key() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("genuine_signed") fn on_signed() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+}
+
+priv const NEW_KEY: u32 = 1
+priv const SIGNED_KEY: u32 = 2
+priv const SIGNED: u32 = 3
+
+pub struct Addon {
+    /// The question that waits, or 0.
+    ask: u32 = 0
+    challenge: str = ""
+    key: str = ""
+}
+
+/// "key" is one that the server has accepted. "fresh" is one that Apple could not sign yet: Apple wants the same one again then.
+priv fn kept(name: str) -> str needs { bone.Kit } { bone.addon_text(bone.Kit.load(bone.Kit.defaults(bone.Kit.class(c"NSUserDefaults")), bone.words("bone.addon.genuine.$name"))) }
+
+priv fn keep(name: str, text: str) needs { bone.Kit } { bone.Kit.save(bone.Kit.defaults(bone.Kit.class(c"NSUserDefaults")), bone.words(text), bone.words("bone.addon.genuine.$name")) }
+
+pub fn Addon.phone(mut it: Addon, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Kit, Attest, std.Unsafe } {
+    let i = bone.addon_in(ask.args)
+    if ask.what == "accepted" {
+        keep("key", i.str())
+        return .Yes("[]")
+    }
+    if ask.what == "forget" {
+        keep("key", "")
+        keep("fresh", "")
+        return .Yes("[]")
+    }
+    if ask.what != "prove" { return .Unknown }
+    let class = bone.Kit.class_if(c"DCAppAttestService")
+    if class == 0 || !Attest.can(Attest.one(bone.obj(class))) { return .No("This device cannot prove it, as the simulator.") }
+    if it.ask != 0 { return .No("${AGAIN}A proof is being made already.") }
+    it.challenge = i.str()
+    if it.challenge.len() < 16 { return .No(SHORT) }
+    it.ask = ask.id
+    it.key = kept("key")
+    if it.key.len() > 0 {
+        let block = bone.addon_block(Attest.on_signed().raw(), 0)
+        Attest.sign(service(), bone.words(it.key), sum_data(it.challenge), block)
+        bone.Kit.drop_block(block)
+        return .Later
+    }
+    it.key = kept("fresh")
+    if it.key.len() > 0 { sign_new(it.key, it.challenge) } else {
+        let block = bone.addon_block(Attest.on_new_key().raw(), 0)
+        Attest.new_key(service(), block)
+        bone.Kit.drop_block(block)
+    }
+    .Later
+}
+
+priv fn service() -> bone.Obj needs { bone.Kit, Attest } { Attest.one(bone.Kit.class(c"DCAppAttestService")) }
+
+priv fn sum_data(challenge: str) -> bone.Obj needs { bone.Kit } {
+    let sum = sum_of(challenge)
+    bone.Kit.ota_data(bone.Kit.class(c"NSData"), sum, sum.len())
+}
+
+/// Asks Apple's server.
+priv fn sign_new(key: str, challenge: str) needs { bone.Kit, Attest, std.Unsafe } {
+    let block = bone.addon_block(Attest.on_signed_key().raw(), 0)
+    Attest.sign_key(service(), bone.words(key), sum_data(challenge), block)
+    bone.Kit.drop_block(block)
+}
+
+pub fn Addon.phone_heard(mut it: Addon, heard: bone.AddonPhoneHeard) needs { bone.Kit, Attest, std.Unsafe } {
+    if it.ask == 0 { return }
+    let i = bone.addon_in(heard.text)
+    let good = i.str()
+    let code = i.whole()
+    let why = i.str()
+    if good.len() == 0 {
+        // 3: the key is worth nothing, for example after a move to a new iPhone. 4: Apple's server did not answer, and wants the same key later.
+        if code != 4 { keep(if heard.what == SIGNED { "key" } else { "fresh" }, "") }
+        bone.addon_answer(it.ask, false, if code == 3 || code == 4 { "$AGAIN$why" } else { why })
+        it.ask = 0
+        return
+    }
+    if heard.what == NEW_KEY {
+        it.key = good.clone()
+        keep("fresh", good)
+        sign_new(it.key, it.challenge)
+        return
+    }
+    // Apple signs a key only once. If your server does not accept it, the next proof has a new one.
+    if heard.what == SIGNED_KEY { keep("fresh", "") }
+    bone.addon_answer(it.ask, true, proof_text(if heard.what == SIGNED { .AppleAgain } else { .AppleKey }, it.key, good))
+    it.ask = 0
+}
+
+/// From a thread of Apple's: what was made, or the number of the error and its reason.
+priv fn tell(what: u32, made: str, error: u64) needs { bone.Kit, Attest } {
+    let o = bone.addon_out()
+    o.str(made)
+    o.whole(if error == 0 { 0 } else { Attest.code(bone.obj(error)) })
+    let why = if error == 0 { "" } else { bone.addon_text(Attest.why(bone.obj(error))) }
+    o.str(if why == "" { "Apple does not say why." } else { why })
+    let _ = bone.addon_tell_phone("genuine", what, 0, o.done())
+}
+
+priv fn letters(data: u64) -> str needs { bone.Kit } {
+    if data == 0 { return "" }
+    let n = bone.Kit.pic_long(bone.obj(data))
+    let bytes = Vec.filled<u8>(n, 0u8)
+    if n > 0 { bone.Kit.files_take(bone.obj(data), mut bytes, n) }
+    std.enc.base64_str(bytes, .Standard)
+}
+
+@c_fn("genuine_new_key")
+pub fn hear_new_key(block: u64, key: u64, error: u64) { provide { std.Unsafe } { provide { bone.Kit, Attest } { tell(NEW_KEY, bone.addon_text(key), error) } } }
+
+@c_fn("genuine_signed_key")
+pub fn hear_signed_key(block: u64, data: u64, error: u64) { provide { std.Unsafe } { provide { bone.Kit, Attest } { tell(SIGNED_KEY, letters(data), error) } } }
+
+@c_fn("genuine_signed")
+pub fn hear_signed(block: u64, data: u64, error: u64) { provide { std.Unsafe } { provide { bone.Kit, Attest } { tell(SIGNED, letters(data), error) } } }
