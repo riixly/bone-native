@@ -124,14 +124,16 @@ def parts():
     words = book(source, folders)
     write("bone/wordbook.blood", words.blood())
     # Asking the internet is a call of "http" or a picture's address. Looks of texts are fields of a style, and small sounds a single call.
-    for name, sign in (("NET", r"\.fetch\(|\.image\(|\.updates\(|\bpicture(?:_on)?:|\"http\""), ("LOOKS", r"\b(?:color_to|outline|glow):"), ("BLIP", r"\.blip\("), ("KEEP", r"\.keep_state\("),
+    for name, sign in (("NET", r"\.fetch\(|\.image\(|\.picture(?:_icon|_ahead)?\(|\.pictures_ahead\(|\.updates\(|\bpicture(?:_on)?:|\"http\""), ("LOOKS", r"\b(?:color_to|outline|glow):"), ("BLIP", r"\.blip\("), ("KEEP", r"\.keep_state\("),
                        # Room around a view for fingers, views that let them through, the cross in a field, who fills it in, and texts to select.
                        ("AREA", r"\bpress_area:"), ("TOUCHES", r"\.touches\("), ("CLEAR", r"\bclear_button:"),
                        ("FILL", r"\bpurpose:"), ("SELECT", r"\bselectable:"),
+                       # Pictures with looks, and GIFs that move.
+                       ("PICTURE", r"\.picture(?:_icon)?\("), ("GIF", r"\bmoving:"),
                        ("RTL", r"\.(?:rtl|is_rtl)\b|\b(?:padding|margin)_(?:start|end):")):
         out.append(f"pub const HAS_{name}: bool = " + ("true" if re.search(sign, code) or signs and name == "NET" else "false"))
     # Pictures from an address. Those of the app itself, `asset:`, need none of it when the code says so in the same place.
-    sign = r'\bimage\((?!\s*"[^"]*"\s*,\s*"asset:)|\bpicture(?:_on)?:(?!\s*"asset:)'
+    sign = r'\bimage\((?!\s*"[^"]*"\s*,\s*"asset:)|\bpicture(?:_on)?:(?!\s*"asset:)|\.picture(?:_icon)?\((?!\s*"[^"]*"\s*,\s*"asset:)|\.pictures?_ahead\('
     out.append("pub const HAS_PIC: bool = " + ("true" if re.search(sign, code) else "false"))
     # A class of its own, and a line in the manifest, only for an app that shares a file.
     out.append("pub const HAS_SHARE: bool = " + ("true" if re.search(r"\.share_file\(", code) else "false"))

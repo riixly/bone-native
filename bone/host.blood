@@ -222,8 +222,11 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
             return
         }
         if j.token == 0 {
-            if HAS_PIC && j.serial == PIC_LOAD { h.pic_done(at) } else if j.result != 0 && j.slot < h.pieces.len() && h.pieces[j.slot].serial == j.serial { Kit.set_image(Obj { raw: h.pieces[j.slot].obj }, Obj { raw: j.result }) }
+            if HAS_PIC && j.serial == PIC_LOAD { h.pic_done(at) } else if HAS_PICTURE && j.slot < h.pieces.len() && h.pieces[j.slot].serial == j.serial { h.pic_shown_file(j.slot, j.result) } else if j.result != 0 && j.slot < h.pieces.len() && h.pieces[j.slot].serial == j.serial { Kit.set_image(Obj { raw: h.pieces[j.slot].obj }, Obj { raw: j.result }) }
             end_work(at)
+            // A picture may have told that it is there.
+            if !HAS_PICTURE || h.replies.words.is_empty() { return }
+            h.send(std.mem.replace(mut h.replies, Wire {}), draw, on)
             return
         }
         say_reply(mut w, j.token.to_u32(), j.status > 0, j.status.to_u32(), if j.result == 0 { "" } else { Kit.utf8(Obj { raw: j.result }) ?? "" })
@@ -487,6 +490,7 @@ priv fn Host.drop<S, Msg>(mut h: Host<S, Msg>, slot: u64) needs { Kit, PickKit, 
     let o = Obj { raw: h.pieces[slot].obj }
     let view = h.pieces[slot].view
     if o.raw != 0 && is_more(view) { h.more_drop(o, slot, view) }
+    if HAS_GIF && view == V_IMAGE { h.reel_end(slot) }
     h.pieces[slot] = Piece {}
     if o.raw == 0 { return }
     Kit.leave(o)
@@ -720,12 +724,13 @@ priv fn Host.dress_image<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, node: u
         _ => 2
     })
     let source = t.attr_str(node, K_SOURCE)
-    let told = std.hash.fnv1a(source)
+    let told = std.hash.fnv1a(source) ^ (if HAS_PICTURE { t.pic_sum(node) } else { 0 })
     if told == h.pieces[slot].told { return }
     let had = h.pieces[slot].told != 0
     h.pieces[slot].told = told
     h.serial += 1
     h.pieces[slot].serial = h.serial
+    if HAS_PICTURE { h.pic_fresh(o, slot, had) }
     if source.starts_with("[") {
         let texts = list_words(source)
         if HAS_PICK && texts.len() == 2 && texts[1].starts_with("file:") {
@@ -734,10 +739,10 @@ priv fn Host.dress_image<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, node: u
             return
         }
         // It loads when its size is known: see `pic_fit`.
-        if HAS_PIC && texts.len() == 2 { h.pic.pics.show(slot, h.serial, texts[1], had) }
+        if HAS_PIC && texts.len() == 2 { h.pic.pics.show(slot, h.serial, if HAS_PICTURE { pic_key(texts[1], t.attr_num(node, K_BLUR)) } else { texts[1].clone() }, had) }
     } else {
         let picture = Kit.image_named(Kit.class(c"UIImage"), words(source))
-        if picture != 0 { Kit.set_image(o, Obj { raw: picture }) }
+        if HAS_PICTURE { h.pic_asset(o, slot, node, picture) } else if picture != 0 { Kit.set_image(o, Obj { raw: picture }) }
     }
 }
 

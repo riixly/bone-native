@@ -109,6 +109,8 @@ pub struct PicOrder {
     pub until: u64 = 0
     /// How many bytes were written to the disk.
     pub wrote: u64 = 0
+    /// How soft it becomes, in dots of the screen, as the bits of an `f64`.
+    pub blur: u64 = 0
 }
 
 pub fn PicOrder.box(o: PicOrder) -> PicBox { PicBox { w: o.w.to_u32(), h: o.h.to_u32(), fit: o.fit.to_u32() } }
@@ -116,6 +118,9 @@ pub fn PicOrder.box(o: PicOrder) -> PicBox { PicBox { w: o.w.to_u32(), h: o.h.to
 pub fn PicOrder.got(o: PicOrder, picture: u64) -> PicGot {
     PicGot { picture, w: o.got_w.to_u32(), h: o.got_h.to_u32(), best: o.best != 0, bytes: o.bytes, until: o.until }
 }
+
+/// So many words it takes.
+pub const PIC_ORDER_WORDS: u64 = 12
 
 /// A load has the serial 0, which no view has.
 pub const PIC_LOAD: u64 = 0
@@ -152,6 +157,8 @@ pub struct PicDo {
     pub keep: bool = false
     /// Show these. The picture 0 is an empty view.
     pub set: Vec<PicSet> = []
+    /// These views wait no longer, because it did not come.
+    pub lost: Vec<PicSet> = []
     /// Give these back.
     pub free: Vec<u64> = []
     /// Begin this load, when it is not 0.
@@ -170,7 +177,14 @@ pub struct Pics {
 }
 
 /// What the hosts keep of this part: the pictures, and the folder of their files.
-pub struct PicState { pub pics: Pics = Pics {}, pub home: str = "" }
+pub struct PicState {
+    pub pics: Pics = Pics {}
+    pub home: str = ""
+    /// The last source of each view that told how it went, the pictures of the app that are blurred once their size is known, and the GIFs that move.
+    told: Vec<u64> = []
+    soft: Vec<u64> = []
+    reels: Vec<(u64, u64)> = []
+}
 
 /// A view has a new source. `had`: it showed something before.
 pub fn Pics.show(mut p: Pics, slot: u64, serial: u64, address: str, had: bool) {
@@ -219,7 +233,7 @@ priv fn Pics.seek(mut p: Pics, slot: u64, now: u64, mut out: PicDo) {
     out.load = p.last
 }
 
-priv fn Pics.find(mut p: Pics, address: str, box: PicBox, now: u64) -> Option<PicGot> {
+pub fn Pics.find(mut p: Pics, address: str, box: PicBox, now: u64) -> Option<PicGot> {
     let best = p.kept.len()
     for i in 0..p.kept.len() {
         let g = p.kept[i].got
@@ -259,6 +273,7 @@ pub fn Pics.came(mut p: Pics, id: u64, got: PicGot, room: u64, now: u64) -> PicD
         p.views[w.slot].busy = false
         if got.picture == 0 {
             p.views[w.slot].failed = true
+            if HAS_PICTURE { out.lost.push(PicSet { slot: w.slot, serial: w.serial, picture: 0 }) }
         } else if w.box == box || got.serves(w.box) {
             p.views[w.slot].got = got
             out.set.push(PicSet { slot: w.slot, serial: w.serial, picture: got.picture })

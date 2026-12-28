@@ -271,6 +271,26 @@ pub extern service Kit {
     @c_symbol("bone_pic_look") fn pic_on_look() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_pic_sweep") fn pic_on_sweep() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
 
+    // Pictures with looks, see `picture_phone.blood`.
+    @objc("imageWithRenderingMode:") fn pic_as(o: Obj, how: i64) -> Obj;
+    @objc("CGImage") fn pic_core(o: Obj) -> u64;
+    @objc("imageOrientation") fn pic_way(o: Obj) -> i64;
+    @objc("imageWithCGImage:scale:orientation:") fn pic_of_core(class: Obj, image: u64, scale: f64, way: i64) -> Obj;
+    @objc("imageWithCGImage:") fn pic_raw(class: Obj, image: u64) -> Obj;
+    @objc("imageByClampingToExtent") fn pic_endless(o: Obj) -> Obj;
+    @objc("imageByApplyingGaussianBlurWithSigma:") fn pic_soft(o: Obj, by: f64) -> Obj;
+    @objc("extent") fn pic_extent(o: Obj) -> Four;
+    @objc("context") fn pic_lab(class: Obj) -> Obj;
+    @objc("createCGImage:fromRect:") fn pic_develop(o: Obj, image: Obj, move r: Four) -> u64;
+    fn pic_core_end(image: u64) = "CGImageRelease";
+    @objc("bundlePath") fn pic_bundle(o: Obj) -> Obj;
+    @objc("isHidden") fn is_hidden(o: Obj) -> bool;
+    @objc("setDuration:") fn set_long(o: Obj, seconds: f64);
+    @objc("addAnimation:forKey:") fn add_motion(o: Obj, motion: Obj, key: Obj);
+    fn reel_play(url: Obj, how: Obj, block: u64) -> i32 = "CGAnimateImageAtURLWithBlock";
+    @c_symbol("bone_reel_frame") fn reel_on_frame() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_reel_look") fn reel_on_look() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+
     // The wheel for a time.
     @objc("setPreferredDatePickerStyle:") fn set_wheels(o: Obj, how: i64);
     @objc("setDatePickerMode:") fn set_picks(o: Obj, what: i64);

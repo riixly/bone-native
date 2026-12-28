@@ -333,8 +333,11 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         }
         if j.token == 0 {
             let at = j.slot
-            if HAS_PIC && j.serial == PIC_LOAD { h.pic_done(about) } else if at < h.parts.len() && h.parts[at].serial == j.serial { d.run(h.parts[at].obj, SET_BITMAP, [j.result]) }
+            if HAS_PIC && j.serial == PIC_LOAD { h.pic_done(about) } else if HAS_PICTURE && at < h.parts.len() && h.parts[at].serial == j.serial { if j.result == 0 { h.pic_lost(at) } else { h.pic_shown(at, j.result, true) } } else if at < h.parts.len() && h.parts[at].serial == j.serial { d.run(h.parts[at].obj, SET_BITMAP, [j.result]) }
             d.end_job(about)
+            // A picture may have told that it is there.
+            if !HAS_PICTURE || h.replies.words.is_empty() { return }
+            h.send(std.mem.replace(mut h.replies, Wire {}), draw, on)
             return
         }
         say_reply(mut w, j.token.to_u32(), j.status > 0, j.status.to_u32(), d.str(j.result))
@@ -871,12 +874,13 @@ priv fn DroidHost.dress_image<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u6
     }
     d.run(o, SCALE_TYPE, [d.constant(c"android/widget/ImageView$$ScaleType", how, c"Landroid/widget/ImageView$$ScaleType;")])
     let source = t.attr_str(node, K_SOURCE)
-    let told = std.hash.fnv1a(source)
+    let told = std.hash.fnv1a(source) ^ (if HAS_PICTURE { t.pic_sum(node) } else { 0 })
     if told == h.parts[slot].told { return }
     let had = h.parts[slot].told != 0
     h.parts[slot].told = told
     h.serial += 1
     h.parts[slot].serial = h.serial
+    if HAS_PICTURE { h.pic_fresh(slot, had) }
     if source.starts_with("[") {
         let texts = list_words(source)
         if HAS_PICK && texts.len() == 2 && texts[1].starts_with("file:") {
@@ -884,7 +888,9 @@ priv fn DroidHost.dress_image<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u6
             return
         }
         // It loads when its size is known: see `pic_fit`.
-        if HAS_PIC && texts.len() == 2 { h.pic.pics.show(slot, h.serial, texts[1], had) }
+        if HAS_PIC && texts.len() == 2 { h.pic.pics.show(slot, h.serial, if HAS_PICTURE { pic_key(texts[1], t.attr_num(node, K_BLUR)) } else { texts[1].clone() }, had) }
+    } else if HAS_PICTURE {
+        h.pic_asset(slot, node)
     } else {
         let file = d.obj(d.obj(d.get(D_ACTIVITY), ASSETS, [0]), ASSET, [d.words(source)])
         if file != 0 { d.run(o, SET_BITMAP, [d.still(DECODE, [file])]) }
