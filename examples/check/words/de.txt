@@ -1,0 +1,8 @@
+language = Deutsch
+hello = Guten Tag
+name = Ich heiße {who}
+things.one = {n} Ding
+things.other = {n} Dinge
+hello_en = Good day
+hello_de = Guten Tag
+hello_ar = يوم سعيد

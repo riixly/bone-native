@@ -1,0 +1,9 @@
+# The languages of the check. `hello_...` stand in all of them, so that one page shows all three.
+language = English
+hello = Good day
+name = My name is {who}
+things.one = {n} thing
+things.other = {n} things
+hello_en = Good day
+hello_de = Guten Tag
+hello_ar = يوم سعيد

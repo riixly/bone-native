@@ -1,0 +1,46 @@
+/// The kits that need Swift or a library of Google: widgets, siri, genuine.
+namespace app
+
+pub enum NativeNews { Widget(widgets.News), Asked(str), Genuine(genuine.News) }
+
+fn native_steps() -> Vec<Step> {
+    [Step { name: "widgets.show" }, Step { name: "widgets.placed" }, Step { name: "widgets.live" }, Step { name: "widgets.live_end" }, Step { name: "siri.listen", ms: 1000.0 }, Step { name: "genuine.prove", ms: 20000.0 }]
+}
+
+fn native_begin(mut s: State, name: str, mut c: bone.Cmds<Msg>) {
+    if name == "widgets.show" { widgets.show(mut c, "tea", widgets.Card { title: "Tea", line: "Still too hot", until: c.time() + 180_000, since: c.time() }) }
+    if name == "widgets.placed" { widgets.placed(mut c) }
+    if name == "widgets.live" { widgets.live_start(mut c, "tea", widgets.Card { title: "Tea", line: "Still too hot", until: c.time() + 180_000, since: c.time() }) }
+    if name == "widgets.live_end" { widgets.live_end(mut c, "tea", widgets.Card { title: "Tea", line: "Ready" }) }
+    if name == "siri.listen" {
+        siri.listen(mut c)
+        c.after(700.0, .Native(.Asked("")))
+    }
+    if name == "genuine.prove" { genuine.prove(mut c, "only-a-sample-of-a-challenge") }
+}
+
+fn native_listen(mut v: bone.View<Msg>) {
+    widgets.on_news(mut v) { move n => .Native(.Widget(move n)) }
+    siri.on_asked(mut v) { move id => .Native(.Asked(move id)) }
+    genuine.on_news(mut v) { move n => .Native(.Genuine(move n)) }
+}
+
+fn native_heard(mut s: State, move n: NativeNews, mut c: bone.Cmds<Msg>) {
+    let name = s.now()
+    match move n {
+        .Widget(r) => {
+            if !name.starts_with("widgets.") { return }
+            match r {
+                .Failed { what, why } => s.fail("$what: $why")
+                .Shown { .. } => if name == "widgets.show" { s.pass() }
+                .Placed(_) => if name == "widgets.placed" { s.pass() }
+                .Live { .. } => if name == "widgets.live" { s.pass() }
+                .LiveEnded { .. } => if name == "widgets.live_end" { s.pass() }
+            }
+        }
+        // Nobody asks Siri here. It shows that the app goes on.
+        .Asked(_) => if name == "siri.listen" { s.pass() }
+        // Neither a simulator nor an emulator is genuine, so the right answer is a reason.
+        .Genuine(r) => if name == "genuine.prove" { if r is .Failed { why, .. } { s.ends(why.len() > 0, "there is no reason") } else { s.pass() } }
+    }
+}

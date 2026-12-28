@@ -1,0 +1,247 @@
+/// What needs a finger, a key or somebody outside. The app writes `asks: tap 100 260` and the like, and `tools/check_phone.sh` does it: on Android with `adb`,
+/// on a simulator with `idb` when that is installed. Without anybody these steps are skipped.
+namespace app
+
+fn touch_steps() -> Vec<Step> {
+    [
+        Step { name: "touch.tap" }, Step { name: "touch.double" }, Step { name: "touch.hold" }, Step { name: "touch.room" }, Step { name: "touch.through" }, Step { name: "touch.disabled", ms: 2500.0 }
+        Step { name: "touch.drag" }, Step { name: "touch.swipe" }, Step { name: "touch.pen" }, Step { name: "touch.switch" }, Step { name: "touch.slider" }, Step { name: "touch.checkbox" }
+        Step { name: "touch.segment" }, Step { name: "touch.type", ms: 12000.0 }, Step { name: "touch.scroll" }, Step { name: "touch.pages" }, Step { name: "touch.pull" }, Step { name: "touch.row" }
+        Step { name: "touch.sort", ms: 9000.0 }, Step { name: "touch.tab" }, Step { name: "touch.link" }, Step { name: "touch.sheet" }, Step { name: "touch.back" }, Step { name: "touch.keys" }
+        Step { name: "touch.menu", ms: 12000.0 }, Step { name: "touch.hold_menu", ms: 12000.0 }
+        Step { name: "touch.leave", ms: 20000.0 }, Step { name: "touch.link_in", ms: 12000.0 }, Step { name: "touch.shared", ms: 12000.0 }, Step { name: "touch.dark", ms: 12000.0 }
+        Step { name: "touch.large_text", ms: 12000.0 }, Step { name: "touch.turn", ms: 12000.0 }, Step { name: "touch.screenshot", ms: 10000.0 }, Step { name: "touch.kept", ms: 40000.0 }
+    ]
+}
+
+fn touch_begin(mut s: State, name: str, mut c: bone.Cmds<Msg>) {
+    if !name.starts_with("touch.") { return }
+    if name.ends_with("menu") && !s.able("choose") {
+        // An open menu would lie over everything that comes after it.
+        s.skip("it needs a person, or a script that can do \"choose\"")
+        return
+    }
+    if name == "touch.screenshot" { c.watch_screenshots(true) }
+    // First the page has to be there.
+    c.after(700.0, .Turn(true))
+}
+
+/// Numbers as the tools want them: dots on Android, points on a simulator.
+fn place(s: State, list: [f32]) -> str {
+    let out = ""
+    let k = if s.ios { 1.0f32 } else { s.scale }
+    for x in list { out.push("${if out.len() > 0 { " " } else { "" }}${(x * k).to_i64()}") }
+    out
+}
+
+fn touch_go(mut s: State, name: str, mut c: bone.Cmds<Msg>) {
+    let (what, words): (str, str) = if name == "touch.tap" || name == "touch.disabled" || name == "touch.through" || name == "touch.menu" {
+        ("tap", place(s, [100.0, 260.0]))
+    } else if name == "touch.double" { ("double", place(s, [100.0, 260.0])) } else if name == "touch.hold" || name == "touch.hold_menu" { ("hold", place(s, [100.0, 260.0])) } else if name == "touch.room" {
+        // 10 points beside the box, which has 16 of room.
+        ("tap", place(s, [30.0, 260.0]))
+    } else if name == "touch.drag" || name == "touch.pen" { ("swipe", place(s, [100.0, 260.0, 260.0, 300.0])) } else if name == "touch.swipe" { ("swipe", place(s, [150.0, 260.0, 45.0, 260.0])) } else if name == "touch.switch" || name == "touch.checkbox" {
+        ("tap", place(s, [60.0, 222.0]))
+    } else if name == "touch.slider" { ("tap", place(s, [40.0 + 280.0 * 0.75, 222.0])) } else if name == "touch.segment" { ("tap", place(s, [40.0 + 280.0 * 0.85, 222.0])) } else if name == "touch.type" {
+        ("type", "${place(s, [140.0, 222.0])} hello")
+    } else if name == "touch.scroll" { ("swipe", place(s, [150.0, 500.0, 150.0, 250.0])) } else if name == "touch.pages" { ("swipe", place(s, [300.0, 300.0, 60.0, 300.0])) } else if name == "touch.pull" {
+        ("swipe", place(s, [150.0, 250.0, 150.0, 560.0]))
+    } else if name == "touch.row" { ("swipe", place(s, [s.wide - 20.0, 228.0, 20.0, 228.0])) } else if name == "touch.sort" { ("carry", place(s, [100.0, 228.0, 100.0, 350.0])) } else if name == "touch.tab" {
+        ("tap", place(s, [s.wide * 0.75, s.high - 60.0]))
+    } else if name == "touch.link" { ("tap", place(s, [90.0, 214.0])) } else if name == "touch.sheet" { ("swipe", place(s, [s.wide / 2.0, s.high * 0.5 + 12.0, s.wide / 2.0, s.high - 20.0])) } else if name == "touch.back" {
+        ("back", "")
+    } else if name == "touch.keys" { ("keys", "ctrl s") } else if name == "touch.leave" { ("leave", "") } else if name == "touch.link_in" { ("link", "bonecheck://list/week?from=check") } else if name == "touch.shared" { ("share", "shared words") } else if name == "touch.dark" {
+        ("dark", "")
+    } else if name == "touch.large_text" { ("large", "") } else if name == "touch.turn" { ("turn", "") } else if name == "touch.screenshot" { ("shot", "") } else { ("kill", "") }
+    // The menu is open after the tap, and a second wish chooses its first line.
+    if s.n == 1 && name.ends_with("menu") {
+        let _ = s.asks("choose", "")
+        return
+    }
+    if !s.asks(what, words) { return }
+    if name.ends_with("menu") {
+        s.n = 1
+        c.after(2500.0, .Turn(true))
+    }
+}
+
+/// What a view, or the page itself, has told.
+fn touch_heard(mut s: State, what: str, mut c: bone.Cmds<Msg>) {
+    let name = s.now()
+    let want = if name == "touch.tap" || name == "touch.room" || name == "touch.through" { "press" } else if name == "touch.disabled" { "none" } else { name[6..name.len()].clone() }
+    if what == "press" && name == "touch.disabled" { s.n += 1 }
+    if what == want { s.pass() } else if name != "touch.disabled" { s.word = what.clone() }
+    if name == "touch.dark" && what == "dark" { s.line("asks: light") }
+    if name == "touch.large_text" && what == "large_text" { s.line("asks: small") }
+    if name == "touch.turn" && what == "turn" { s.line("asks: upright") }
+}
+
+fn touch_drag(mut s: State, d: bone.Drag) {
+    if s.now() == "touch.drag" && d.stage is .End { s.ends(d.dx > 80.0 && d.dy > 10.0 && d.dy < 80.0, "it was moved by ${d.dx}, ${d.dy} and not by about 160, 40") }
+}
+
+const SPOT: bone.Style = bone.Style { position: .Absolute, left: 40.0, top: 200.0, width: 120.0, height: 120.0, background: BLUE, radius: 12.0 }
+const LONG: bone.Style = bone.Style { position: .Absolute, left: 40.0, top: 200.0, width: 280.0, height: 44.0 }
+
+fn touch_draw(s: State, mut v: bone.View<Msg>) {
+    let name = s.now()
+    if name == "touch.dark" && v.env.dark { v.after("dark", 0.0, .Heard("dark")) }
+    if name == "touch.large_text" && v.env.font_scale > 1.1 { v.after("large", 0.0, .Heard("large_text")) }
+    if name == "touch.turn" && v.env.width > v.env.height { v.after("turn", 0.0, .Heard("turn")) }
+    if name == "touch.keys" { v.shortcut("cmd+s", "Save", .Heard("keys")) }
+    v.on_shared { move it => .Heard(if it.text == "shared words" { "shared" } else { "other words were shared: ${it.text}" }) }
+    if name == "touch.tab" {
+        let list: Vec<bone.Tab> = [bone.Tab { label: "One", icon: bone.ICON_HOME, lines: true }, bone.Tab { label: "Two", icon: bone.ICON_STAR, lines: true }]
+        v.tabs("tabs", 0, list, bone.TabLook {}, { n => .Heard(if n == 1 { "tab" } else { "the first tab" }) }) { mut v, n => v.col("in", bone.Style { flex: 1.0, background: PAPER }) { mut v => } }
+        return
+    }
+    if name == "touch.sheet" || name == "touch.back" {
+        v.stack("nav") { mut v =>
+            v.screen("first", bone.Screen { title: "Below", background: PAPER }) { mut v => rows(mut v, 30) }
+            v.screen("second", if name == "touch.back" { bone.Screen { title: "Second", background: PAPER } } else { bone.Screen { presentation: .Sheet, stops: [0.5], background: PAPER } }) { mut v =>
+                v.on_back(.Heard(if name == "touch.back" { "back" } else { "sheet" }))
+                say(mut v, "t", "Go back")
+            }
+        }
+        return
+    }
+    v.col("page", bone.Style { flex: 1.0, background: PAPER }) { mut v =>
+        v.text("name", name, bone.Style { position: .Absolute, left: 20.0, top: v.env.top + 10.0, font_size: 26.0, weight: .Bold, color: INK })
+        touch_views(s, name, mut v)
+    }
+}
+
+fn touch_views(s: State, name: str, mut v: bone.View<Msg>) {
+    if name == "touch.tap" || name == "touch.room" || name == "touch.disabled" || name == "touch.through" {
+        v.col("spot", bone.Style { press_area: 16.0, press_opacity: 0.5, ..SPOT }) { mut v =>
+            v.disabled(name == "touch.disabled")
+            v.on_press(.Heard("press"))
+        }
+    }
+    if name == "touch.through" { v.col("above", bone.Style { opacity: 0.3, ..SPOT }) { mut v => v.touches(.Through) } }
+    if name == "touch.double" { v.col("spot", SPOT) { mut v =>
+        v.on_press(.Heard("one tap"))
+        v.on_double_press(.Heard("double"))
+        v.ripple(bone.CLEAR)
+    } }
+    if name == "touch.hold" { v.col("spot", SPOT) { mut v =>
+        v.on_press(.Heard("a tap"))
+        v.on_long_press(.Heard("hold"))
+    } }
+    if name == "touch.drag" { v.col("spot", SPOT) { mut v => v.on_drag { d => .Drag(d) } } }
+    if name == "touch.swipe" { v.col("spot", SPOT) { mut v => v.on_swipe(.Left, .Heard("swipe")) } }
+    if name == "touch.pen" {
+        v.sketch_with("paper", "Paper", bone.Style { position: .Absolute, left: 40.0, top: 200.0, width: 280.0, height: 200.0, background: GREY }, { mut c => c.box(4.0, 4.0, 10.0, 10.0, 0.0, .Plain(RED)) }, { mut v => v.on_pen(bone.PenOptions {}) { p => if p.stage is .End { .Heard("pen") } else { .Pen(p.points.len()) } } })
+    }
+    if name == "touch.switch" { v.row("line", LONG) { mut v => v.switch("switch", false, GREEN) { on => .Heard("switch") } } }
+    if name == "touch.checkbox" { v.row("line", LONG) { mut v => v.checkbox("box", "I agree", false, bone.Style {}) { on => .Heard(if on { "checkbox" } else { "off" }) } } }
+    if name == "touch.slider" { v.slider("slider", 0.1, BLUE, LONG) { x => .Heard(if x > 0.6 && x < 0.9 { "slider" } else { "it stands at $x" }) } }
+    if name == "touch.segment" { v.segments("span", ["Day", "Week", "Month"], 0, bone.SegmentLook {}, LONG, { n => .Heard(if n == 2 { "segment" } else { "number $n" }) }) }
+    if name == "touch.type" { v.field("field", s.word, bone.Field { autocorrect: false, capitalize: .None }, bone.Style { background: GREY, padding: 8.0, color: INK, ..LONG }) { move t => .Typed(move t) } }
+    if name == "touch.scroll" {
+        v.list("rows", 200, 56.0, bone.Style { flex: 1.0, padding_top: 160.0 }) { mut v, i => say(mut v, "t", "Row $i") }
+        v.on_scroll(100.0, { p => .Heard(if p.y > 60.0 { "scroll" } else { "at ${p.y}" }) })
+    }
+    if name == "touch.pages" { v.pages("pages", 3, 0, bone.Style { flex: 1.0 }, { i => .Number(i) }) { mut v, i => v.col("p", bone.Style { flex: 1.0, background: if i == 0 { GREY } else { BLUE } }) { mut v => } } }
+    if name == "touch.pull" { v.refresh("rows", false, BLUE, .Heard("pull")) { mut v => for i in 0..30u32 { say(mut v, "$i", "Pull down, line $i") } } }
+    if name == "touch.row" {
+        v.col("above", bone.Style { position: .Absolute, left: 0.0, right: 0.0, top: 200.0, height: 56.0 }) { mut v =>
+            v.swipe_row("row", bone.Style { height: 56.0 }, [bone.RowAction<Msg> { label: "Delete", msg: .Heard("row"), full: true }], []) { mut v => v.col("in", bone.Style { height: 56.0, flex: 1.0, background: GREY, padding: 14.0 }) { mut v => say(mut v, "t", "Swipe me away") } }
+        }
+    }
+    if name == "touch.sort" { v.sort_list("order", 8, 56.0, bone.Style { flex: 1.0, padding_top: 200.0 }, { from, to => .Heard(if from == 0 && to > 0 { "sort" } else { "from $from to $to" }) }) { mut v, i => v.col("in", bone.Style { flex: 1.0, background: GREY, padding: 14.0 }) { mut v => say(mut v, "t", "Row $i") } } }
+    if name == "touch.link" { v.linked("text", "www.example.com is an address", bone.Links { web: true, color: BLUE }, bone.Style { font_size: 20.0, color: INK, ..LONG }) { move found => .Heard(if found is .Web(_) { "link" } else { "another link" }) } }
+    if name == "touch.menu" { v.col("spot", SPOT) { mut v => v.menu("Menu", [bone.MenuItem<Msg> { label: "First", msg: .Some(.Heard("menu")), icon: bone.ICON_STAR }, bone.MenuItem<Msg> { label: "Second", msg: .Some(.Heard("the second line")) }]) } }
+    if name == "touch.hold_menu" { v.col("spot", SPOT) { mut v => v.hold_menu("Menu", [bone.MenuItem<Msg> { label: "First", msg: .Some(.Heard("hold_menu")) }, bone.MenuItem<Msg> { label: "Second", msg: .Some(.Heard("the second line")) }]) } }
+}
+
+// ---------------------------------------------------------------- the end: what covers the page, or ends the app
+
+fn last_steps() -> Vec<Step> {
+    [
+        // First, because ending the app in another way may take the plan for the refresh with it.
+        Step { name: "last.closed", ms: 60000.0 }, Step { name: "last.away" }
+        Step { name: "last.action_sheet", ms: 9000.0 }, Step { name: "last.question", ms: 9000.0 }, Step { name: "last.share", ms: 9000.0 }, Step { name: "last.share_file", ms: 9000.0 }
+        Step { name: "last.photos", ms: 9000.0 }, Step { name: "last.pick_file", ms: 9000.0 }, Step { name: "last.print", ms: 9000.0 }, Step { name: "last.notices", ms: 9000.0 }
+        Step { name: "last.crash", ms: 9000.0 }, Step { name: "last.refresh_stop", ms: 500.0 }
+    ]
+}
+
+fn last_begin(mut s: State, name: str, mut c: bone.Cmds<Msg>) {
+    if name == "pages.begin" {
+        // The script begins a new film here.
+        s.line("asks: film")
+        c.after(2000.0, .Turn(true))
+    }
+    if !name.starts_with("last.") { return }
+    if name == "last.away" {
+        if !s.able("closed") { s.skip("nobody can load something while the app is closed") }
+        return
+    }
+    if name == "last.refresh_stop" {
+        c.refresh_stop("news")
+        s.pass()
+        return
+    }
+    if !s.able("again") {
+        s.skip("somebody has to end the app and open it again")
+        return
+    }
+    if name == "last.closed" {
+        if s.can.is_empty() || !s.able("closed") {
+            s.skip("nobody can load something while the app is closed")
+            return
+        }
+        let _ = s.asks("closed", "")
+        return
+    }
+    if name == "last.crash" {
+        // Its own message, so that the line above is written before.
+        c.after(400.0, .Turn(true))
+        return
+    }
+    if name == "last.action_sheet" { c.action_sheet("Page ${page_total(s) + 1}: action sheet", "Delete is red", [bone.Choice { label: "Delete", msg: .Nothing, danger: true }, bone.Choice { label: "Keep", msg: .Nothing, cancel: true }]) }
+    if name == "last.question" { c.ask("Page ${page_total(s) + 2}: question", "Two buttons", [bone.Choice { label: "Yes", msg: .Nothing }, bone.Choice { label: "No", msg: .Nothing, cancel: true }]) }
+    if name == "last.share" { c.share("Words to share") }
+    if name == "last.share_file" {
+        c.file_write("share/one.txt", "a file")
+        c.share_file("share/one.txt", "One.txt")
+    }
+    if name == "last.photos" { c.pick_photos(3) }
+    if name == "last.pick_file" { c.pick_file(["txt"]) }
+    if name == "last.print" { c.print_text("Check", "Printed by the check") }
+    if name == "last.notices" { c.allow_ask(.Notifications) }
+    c.after(2800.0, .Turn(true))
+}
+
+fn page_total(s: State) -> u64 {
+    let n: u64 = 0
+    for one in s.steps { if one.page { n += 1 } }
+    n
+}
+
+fn last_go(mut s: State, name: str, mut c: bone.Cmds<Msg>) {
+    if name == "last.crash" {
+        // On purpose: a place behind the end of a list. The app ends, and the next start has to know why.
+        let few: Vec<u32> = [1]
+        s.n = few[s.steps.len()].to_u64()
+        return
+    }
+    if name != "last.away" { let _ = s.asks("again", "") }
+}
+
+/// After a start: whether this step wanted the app to end. Says whether it has written its line.
+fn last_judge(mut s: State, name: str) -> bool {
+    if name == "touch.kept" {
+        s.same(name, s.restored, "kept words")
+        return true
+    }
+    if name == "last.crash" {
+        s.test(name, s.crash.contains("bounds"), if s.crash.len() == 0 { "the app ended and `on_crash` heard nothing" } else { "the report says ${s.crash}" })
+        return true
+    }
+    if !name.starts_with("last.") || s.crash.len() > 0 { return false }
+    // The script has ended it, as it was asked to.
+    s.good(name)
+    true
+}

@@ -1,0 +1,3 @@
+[
+  { "id": "tea", "title": "Make tea", "phrases": ["Make tea with {app}"], "symbol": "cup.and.saucer.fill" }
+]

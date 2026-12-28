@@ -1,0 +1,13 @@
+/// The kits that need Swift or a library of Google: widgets, siri, genuine.
+/// Without them there is nothing to try. `tools/check_phone.sh` puts the kits into a copy of this app and `kits_native.txt` in the place of this file.
+namespace app
+
+pub enum NativeNews { None }
+
+fn native_steps() -> Vec<Step> { [Step { name: "kits.native" }] }
+
+fn native_begin(mut s: State, name: str, mut c: bone.Cmds<Msg>) { if name == "kits.native" { s.skip("the app was built without them") } }
+
+fn native_listen(mut v: bone.View<Msg>) {}
+
+fn native_heard(mut s: State, move n: NativeNews, mut c: bone.Cmds<Msg>) {}
