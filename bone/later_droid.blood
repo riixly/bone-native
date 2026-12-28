@@ -30,7 +30,7 @@ priv const D_LATER_NUMBER: u64 = FOUND + 3984
 /// What ends the one that runs now, and its ID.
 priv const D_LATER_STOP: u64 = FOUND + 3985
 priv const D_LATER_ID: u64 = FOUND + 3986
-/// Android wants the whole work to stop.
+/// Android wants the whole work to stop. 1: Android starts it again by itself. 2: the person has stopped it. 3: we must ask for it again.
 priv const D_LATER_HALT: u64 = FOUND + 3987
 /// The title that the notification has now.
 priv const D_LATER_TITLE: u64 = FOUND + 3988
@@ -216,7 +216,11 @@ priv fn Droid.later_starts(d: Droid, me: u64, job: u64) -> bool needs { Vm, std.
         d.run(d.get(D_LATER_AWAKE), AWAKE_ONCE, [0])
         d.run(d.get(D_LATER_AWAKE), AWAKE, [0])
     } else {
-        if runs { return false }
+        if runs {
+            // Android starts it again before the old work has ended: then that one asks for the next.
+            if d.get(D_LATER_HALT) == 1 { d.set(D_LATER_HALT, 3) }
+            return false
+        }
         d.set(D_LATER_NUMBER, d.int(job, LATER_NUMBER, [0]).to_u32().to_u64())
         d.set(D_LATER_JOB, d.hold(job))
         // 1: it goes when the job ends.
