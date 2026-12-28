@@ -9,17 +9,17 @@
 # BONE_BUNDLE=1 makes the .aab for Google Play in place of the .apk, with the same content. It needs your own key: see tools/bundle.py.
 # Needs the Android SDK and NDK (ANDROID_HOME, ANDROID_NDK_HOME), Java for the signing tool, and Blood. The result is build/android/NAME.apk or NAME.aab.
 set -euo pipefail
-app=$(cd "${1:-$(dirname "$0")/../examples/rain}" && pwd)   # from where you are, so it may be anywhere
+top=$(cd "$(dirname "$0")/.." && pwd)
+app=$(cd "${1:-$top/examples/rain}" && { pwd -W 2>/dev/null || pwd; })   # from where you are, so it may be anywhere
 # So may the key.
 if [ -n "${BONE_KEY:-}" ]; then
   if [ ! -f "$BONE_KEY" ]; then echo "BONE_KEY: there is no file $BONE_KEY" >&2; exit 1; fi
-  export BONE_KEY="$(cd "$(dirname "$BONE_KEY")" && pwd)/$(basename "$BONE_KEY")"
+  export BONE_KEY="$(cd "$(dirname "$BONE_KEY")" && { pwd -W 2>/dev/null || pwd; })/$(basename "$BONE_KEY")"
 fi
-cd "$(dirname "$0")/.."
+cd "$top"
+. tools/here.sh   # tools, platform, java, and python3
 short=$(basename "$app")
 name="$(echo "${short:0:1}" | tr a-z A-Z)${short:1}"
-tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-platform=$(ls -d "$ANDROID_HOME"/platforms/android-* | sort -V | tail -1)
 out=build/android
 bundle=${BONE_BUNDLE:-}
 if [ -n "$bundle" ]; then python3 tools/bundle.py ready; fi
@@ -29,6 +29,13 @@ python3 tools/addons.py check android "$app/Info.plist"
 blood pkg lock
 rm -rf "$out/$name"
 abis=${BONE_ABIS:-arm64-v8a}
+# Blood finds the NDK's clang by itself, unless BLOOD_CC names another one. On Windows that is usual: programs for the PC need it, and it knows nothing of Android.
+blood_droid() { blood "$@"; }
+if [ -n "$end" ] && [ -n "${BLOOD_CC:-}" ]; then
+  ndk_clang=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/windows-x86_64/bin/clang.exe
+  if [ ! -f "$ndk_clang" ]; then echo "The NDK in $ANDROID_NDK_HOME has no clang for Windows. \`bone doctor\` says more." >&2; exit 1; fi
+  blood_droid() { BLOOD_CC=$ndk_clang blood "$@"; }
+fi
 for abi in ${abis//,/ }; do
   case "$abi" in
     arm64-v8a) target=android-arm64 ;;
@@ -41,11 +48,11 @@ for abi in ${abis//,/ }; do
   esac
   mkdir -p "$out/$name/lib/$abi"
   # Built for size, like the iPhone app.
-  blood build droid ${BONE_BUILD:---release --opt=${BONE_OPT:-z} --lto=full} --emit cdylib --target $target -o "$out/$name/lib/$abi/libapp.so"
+  blood_droid build droid ${BONE_BUILD:---release --opt=${BONE_OPT:-z} --lto=full} --emit cdylib --target $target -o "$out/$name/lib/$abi/libapp.so"
 done
 # The few Java classes that Android wants to find in an app. Blood writes them too.
-# That program runs here, so it needs a clang for this machine: the one of the NDK will do.
-if ! command -v clang >/dev/null; then export BLOOD_CC=${BLOOD_CC:-$(ls "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin/clang{,.exe} 2>/dev/null | head -1)}; fi
+# That program runs here, so it needs a clang for this machine: the one of the NDK will do. Not on Windows, where it needs the one with the tools of Visual Studio.
+if [ -z "$end" ] && ! command -v clang >/dev/null; then export BLOOD_CC=${BLOOD_CC:-$(ls "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin/clang{,.exe} 2>/dev/null | head -1)}; fi
 wants=" $(python3 tools/features.py classes "$app/Info.plist") "
 libs=$(python3 tools/features.py libs "$app/Info.plist")
 # `v.touches` needs a class too, and that is a question of the code: see tools/names.py.
@@ -61,7 +68,7 @@ blood run tools/classes.blood -- "$out/$name/classes.dex" $wants
 # The id and the name are in the app's Info.plist, for both phones.
 plist() { python3 -c 'import plistlib,sys; p=plistlib.load(open(sys.argv[1],"rb")); print(p.get(sys.argv[2]) or p["CFBundleName"])' "$app/Info.plist" "$1"; }
 # Android only takes an update whose number is higher. 1.2.3 becomes 1002003, a whole number stays as it is.
-code=$(python3 - "$app/Info.plist" <<'E'
+number=$(python3 - "$app/Info.plist" <<'E'
 import plistlib, re, sys
 said = str(plistlib.load(open(sys.argv[1], "rb")).get("CFBundleVersion", "1"))
 if not re.fullmatch(r"\d+(\.\d{1,3}){0,2}", said):
@@ -74,7 +81,7 @@ print(number)
 E
 )
 version=$(python3 -c 'import plistlib,re,sys; print(re.sub(r"[^0-9A-Za-z.+-]", "", str(plistlib.load(open(sys.argv[1],"rb")).get("CFBundleShortVersionString", "0.1"))))' "$app/Info.plist")
-sed -e "s/{code}/$code/" -e "s/{version}/$version/" -e "s/{id}/$(plist CFBundleIdentifier)/g" -e "s/{name}/$(plist CFBundleDisplayName)/" tools/AndroidManifest.xml > "$out/$name/AndroidManifest.xml"
+sed -e "s/{code}/$number/" -e "s/{version}/$version/" -e "s/{id}/$(plist CFBundleIdentifier)/g" -e "s/{name}/$(plist CFBundleDisplayName)/" tools/AndroidManifest.xml > "$out/$name/AndroidManifest.xml"
 without() { sed -i.old "/<!-- $1/,/<!-- end of $1/d" "$out/$name/AndroidManifest.xml"; rm "$out/$name/AndroidManifest.xml.old"; }
 [ -n "$notes" ] || without notes
 [[ "$wants" == *" share "* ]] || without share
@@ -123,11 +130,12 @@ python3 tools/bundle.py add "$out/$name" "$out/$name.raw"
 "$tools/zipalign" -f -P 16 4 "$out/$name.raw" "$out/$name.apk"
 # Without a key of yours it is signed with one for trying, which no store takes.
 key=${BONE_KEY:-$out/debug.keystore}
-[ -f "$key" ] || keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias bone -dname CN=debug -keyalg RSA -validity 10000 2>/dev/null
-signer=$tools/apksigner; [ -f "$signer" ] || signer=$signer.bat   # as it is called on Windows
+keytool=keytool; if [ -n "${JAVA_HOME:-}" ]; then keytool="$JAVA_HOME/bin/keytool"; fi
+[ -f "$key" ] || "$keytool" -genkeypair -keystore "$key" -storepass android -keypass android -alias bone -dname CN=debug -keyalg RSA -validity 10000 2>/dev/null
 # The password goes by its name, or everybody could read it in the list of running programs.
 export BONE_KEY_PASS=${BONE_KEY_PASS:-android}
-"$signer" sign --ks "$key" --ks-pass env:BONE_KEY_PASS ${BONE_KEY_ALIAS:+--ks-key-alias "$BONE_KEY_ALIAS"} "$out/$name.apk"
+# This is what the SDK's own script `apksigner` calls. On Windows that is a .bat, which reads some signs in a path as its own.
+"$java" -jar "$tools/lib/apksigner.jar" sign --ks "$key" --ks-pass env:BONE_KEY_PASS ${BONE_KEY_ALIAS:+--ks-key-alias "$BONE_KEY_ALIAS"} "$out/$name.apk"
 rm "$out/$name.raw"
 # Newer phones have memory pages of 16 KB. An app whose libraries do not fit them is no good, so the build ends here.
 python3 -I tools/pages.py "$out/$name.apk" || { rm "$out/$name.apk"; exit 1; }

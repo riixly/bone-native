@@ -19,9 +19,30 @@ def hear(*words, cwd=None):
 
 def blood():
     """How Blood is called: BLOOD, or the one on the PATH."""
-    call = shlex.split(os.environ.get("BLOOD", "blood"))
+    call = shlex.split(os.environ.get("BLOOD", "blood"), posix=not WINDOWS)
+    call = [word.strip('"') for word in call]
     found = shutil.which(call[0]) if call else None
+    if not found and WINDOWS and "BLOOD" not in os.environ:
+        # Where Blood's own installer puts it. The PATH is only new in windows that were opened afterwards.
+        usual = local() / "Programs/Blood/bin/blood.exe"
+        found = str(usual) if usual.is_file() else None
     return [found, *call[1:]] if found else None
+
+
+def local():
+    """The folder on Windows for the programs and data of one person."""
+    return pathlib.Path(os.environ.get("LOCALAPPDATA") or pathlib.Path.home() / "AppData/Local")
+
+
+def programs():
+    """The folders on Windows for the programs of everybody."""
+    return [pathlib.Path(os.environ[n]) for n in ("ProgramFiles", "ProgramFiles(x86)") if os.environ.get(n)] if WINDOWS else []
+
+
+def clang():
+    """The clang for programs on this computer, or None."""
+    usual = [str(p / "LLVM/bin/clang.exe") for p in programs()]
+    return next((c for c in [os.environ.get("BLOOD_CC") or "clang", *usual] if hear(c, "--version") is not None), None)
 
 
 def bash():
@@ -32,7 +53,8 @@ def bash():
     for up in pathlib.Path(git).resolve().parents if git else []:
         if (up / "bin/bash.exe").is_file():
             return str(up / "bin/bash.exe")
-    return None
+    usual = [p / "Git/bin/bash.exe" for p in [*programs(), local() / "Programs"]]
+    return next((str(p) for p in usual if p.is_file()), None)
 
 
 def newest(folder):
@@ -46,24 +68,47 @@ def newest(folder):
 def sdk():
     """The Android SDK: where the settings say, or where Android Studio puts it."""
     home = pathlib.Path.home()
-    usual = pathlib.Path(os.environ.get("LOCALAPPDATA", home / "AppData/Local")) / "Android/Sdk" if WINDOWS else home / "Library/Android/sdk" if MAC else home / "Android/Sdk"
+    # The second is where Visual Studio puts it.
+    usual = [local() / "Android/Sdk", *(p / "Android/android-sdk" for p in programs())] if WINDOWS else [home / "Library/Android/sdk"] if MAC else [home / "Android/Sdk"]
     said = [pathlib.Path(os.environ[n]) for n in ("ANDROID_HOME", "ANDROID_SDK_ROOT") if os.environ.get(n)]
-    return next((p for p in [*said, usual] if p.is_dir()), None)
+    return next((p for p in [*said, *usual] if p.is_dir()), None)
 
 
 def ndk():
-    said = os.environ.get("ANDROID_NDK_HOME")
-    if said and pathlib.Path(said).is_dir():
-        return pathlib.Path(said)
+    for name in ("ANDROID_NDK_HOME", "ANDROID_NDK_ROOT"):
+        if os.environ.get(name) and pathlib.Path(os.environ[name]).is_dir():
+            return pathlib.Path(os.environ[name])
     return newest(sdk() / "ndk") if sdk() else None
+
+
+def ndk_clang():
+    """The NDK's own clang for this computer, or None. One that was made for another system does not run here."""
+    system = "windows-x86_64" if WINDOWS else "darwin-x86_64" if MAC else "linux-x86_64"
+    file = ndk() / "toolchains/llvm/prebuilt" / system / ("bin/clang.exe" if WINDOWS else "bin/clang") if ndk() else None
+    return file if file and file.is_file() else None
+
+
+def javas():
+    """The folders where a Java may be. Those with a whole JDK come first in each place."""
+    yield os.environ.get("JAVA_HOME")
+    on_path = shutil.which("java")
+    yield on_path and pathlib.Path(on_path).resolve().parent.parent
+    if not WINDOWS:
+        yield "/Applications/Android Studio.app/Contents/jbr/Contents/Home" if MAC else "/opt/android-studio/jbr"
+        return
+    for at in [*(p / "Android/Android Studio" for p in programs()), local() / "Programs/Android Studio"]:
+        yield at / "jbr"
+    # Those that put themselves below Program Files, one folder for each version, and those of IntelliJ.
+    makers = ("Eclipse Adoptium", "Java", "Microsoft", "Amazon Corretto", "Zulu", "BellSoft")
+    for at in [*(p / maker for p in programs() for maker in makers), pathlib.Path.home() / ".jdks"]:
+        if at.is_dir():
+            yield from sorted((p for p in at.iterdir() if (p / "bin/javac.exe").is_file()), reverse=True)
 
 
 def java():
     """The folder of a Java 11 or later, and its number. An older one is only named when there is no other."""
-    studio = [r"C:\Program Files\Android\Android Studio\jbr"] if WINDOWS else ["/Applications/Android Studio.app/Contents/jbr/Contents/Home"] if MAC else ["/opt/android-studio/jbr"]
-    on_path = shutil.which("java")
     old = (None, 0)
-    for home in [os.environ.get("JAVA_HOME"), on_path and pathlib.Path(on_path).resolve().parent.parent, *studio]:
+    for home in javas():
         # Java 8 calls itself 1.8.
         found = re.search(r'version "(?:1\.)?(\d+)', hear(pathlib.Path(home) / "bin/java", "-version") or "") if home else None
         if found and int(found[1]) >= 11:
@@ -86,8 +131,7 @@ def code():
     else:
         lack.append(f"Blood {BLOOD}, on the PATH or named by BLOOD: https://github.com/anomalyco/blood/releases/tag/v{BLOOD}")
     # Blood makes its programs with Clang, also for a test.
-    clang = os.environ.get("BLOOD_CC") or "clang"
-    if hear(clang, "--version") is not None:
+    if clang():
         have.append("Clang")
     else:
         lack.append("Clang, on the PATH or named by BLOOD_CC. " + ("On Windows: winget install LLVM.LLVM, and Visual Studio Build Tools with C++" if WINDOWS else "On a Mac: xcode-select --install" if MAC else "On Ubuntu: sudo apt install clang"))
@@ -114,12 +158,17 @@ def android():
         tools, platform = newest(home / "build-tools"), newest(home / "platforms")
         one(tools, f"build tools {tools and tools.name}", "the SDK's build tools: sdkmanager \"build-tools;36.0.0\"")
         one(platform, f"platform {platform and platform.name}", "one platform of the SDK: sdkmanager \"platforms;android-36\"")
+    if home and tools and WINDOWS:
+        # Folders are easily copied from WSL or a Mac, and nothing in them would start.
+        one((tools / "aapt2.exe").is_file(), "aapt2.exe", f"the SDK's programs for Windows: {home} is one for another system")
     one(ndk(), f"Android NDK in {ndk()}", "the Android NDK (we use 28.2): sdkmanager \"ndk;28.2.13676358\", or set ANDROID_NDK_HOME to its folder")
+    if ndk():
+        one(ndk_clang(), "the NDK's clang", f"the NDK's clang for this computer: the one in {ndk()} is not whole, or for another system")
+        if " " in str(ndk()):
+            have.append("a space in the NDK's path. Google advises against that; if the build stops there, put the NDK elsewhere and set ANDROID_NDK_HOME")
     where, number = java()
     one(number >= 11, f"Java {number} in {where}", "Java 11 or later, for Google's signing tool" + (f". The one in {where} is Java {number}" if number else ""))
     one(bash(), "bash", "Git for Windows: its bash runs the build" if WINDOWS else "bash")
-    # On Windows the build runs in Git's bash, which looks on the same PATH.
-    one(shutil.which("python3"), "python3", "python3 on the PATH")
     return have, lack
 
 
@@ -136,8 +185,13 @@ def settings():
             env[name] = at.as_posix()
     home, number = java()
     if number >= 11:
-        env["JAVA_HOME"] = str(home)
+        env["JAVA_HOME"] = home.as_posix()
         env["PATH"] = str(home / "bin") + os.pathsep + env.get("PATH", "")
+    # The scripts run with the Python that runs this.
+    env["BONE_PYTHON"] = pathlib.Path(sys.executable).as_posix()
+    here = clang()
+    if here and pathlib.Path(here).is_absolute() and "BLOOD_CC" not in os.environ:
+        env["PATH"] = str(pathlib.Path(here).parent) + os.pathsep + env.get("PATH", "")
     call = blood()
     if call and len(call) == 1:
         env["PATH"] = str(pathlib.Path(call[0]).parent) + os.pathsep + env.get("PATH", "")

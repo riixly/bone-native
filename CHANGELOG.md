@@ -21,6 +21,8 @@ None of this has run on a phone, a simulator or an emulator yet. It is only comp
 - **Fixed:** every Android app had version 0.1 and the number 1. Now both come from `Info.plist`, so that Android takes an update.
 - **Google Play:** `bone build android --bundle` makes a signed `.aab` with the same content as the `.apk`. The password of a key is no longer in the list of running programs, and a wrong path in `BONE_KEY` stops the build.
 - **Apple's privacy file:** the build writes `PrivacyInfo.xcprivacy` from the calls that are left in the finished app, and from `BoneCollects` in `Info.plist` for the data that an app takes. Add-ons bring their own.
+- **Android builds on Windows,** in Git's own bash and without WSL or `zip`. Not yet run to the end by anybody. `bone doctor` finds the SDK, the NDK, a JDK, Clang and Blood in their usual places.
+- **Fixed:** every Android app was put through the steps for Google's libraries, also one without any.
 - **What is allowed:** `cmds.allow_look`, `allow_ask` and `open_settings` for the camera, the place and notifications.
 
 ## 0.1.0 - 27 December 2026

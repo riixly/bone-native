@@ -14,6 +14,23 @@ bone build ios --phone         # on a Mac: for a real iPhone
 
 `bone` is in the folder `bin` of Bone Native. What each phone's tools are, and where they come from, is in the [README](../../README.md#build-it).
 
+### Android apps on Windows
+
+`bone build android` works in Windows itself, without WSL. It has been written, but never run to its end: the PC on which we write has no Android SDK. If something stops, please tell us where.
+
+`bone doctor` finds what is in the usual places and names the rest:
+
+| | |
+|---|---|
+| the Android SDK, with build tools and one platform | from Android Studio, or `ANDROID_HOME` |
+| the NDK, the one for Windows | in the SDK's folder `ndk`, or `ANDROID_NDK_HOME`. Best in a path without spaces |
+| Java 11 or later | Android Studio's own, a JDK in `Program Files` or `.jdks`, or `JAVA_HOME` |
+| Clang and Visual Studio Build Tools with C++ | two small programs of the build run on the PC itself |
+| Git for Windows | its bash runs the build |
+| Blood | on the PATH, where its installer puts it, or `BLOOD` |
+
+An SDK that was copied from WSL or a Mac does not do, because its programs are for that system.
+
 ## `Info.plist`
 
 It is the app's card for both phones:

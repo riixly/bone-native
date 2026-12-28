@@ -21,6 +21,8 @@ BONE_SIGN        for `phone`: the identity to sign with, such as "Apple Developm
 BONE_PROFILE     for `phone`: the .mobileprovision file that knows the app and the iPhone"""
 import argparse, json, os, pathlib, plistlib, queue, re, secrets, shlex, shutil, socket, subprocess, sys, tempfile, threading, time, zlib
 
+import doctor
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TREE = ROOT / "build/live"
 WINDOWS = os.name == "nt"
@@ -544,7 +546,9 @@ class Android:
         out = TREE / "build/swap.so"
         out.unlink(missing_ok=True)
         out.parent.mkdir(exist_ok=True)
-        self.build.make(lambda: self.build.blood("build", "droid", "--dev", "--emit", "cdylib", "--target", "android-arm64", "-o", "build/swap.so"))
+        # BLOOD_CC may name the clang for this computer, which knows nothing of Android. See tools/android.sh.
+        env = {**os.environ, "BLOOD_CC": str(doctor.ndk_clang())} if WINDOWS and os.environ.get("BLOOD_CC") and doctor.ndk_clang() else None
+        self.build.make(lambda: self.build.blood("build", "droid", "--dev", "--emit", "cdylib", "--target", "android-arm64", "-o", "build/swap.so", env=env))
         return send(self.port, self.build.key, kind, out.read_bytes())
 
     def tell(self, kind, text=""):
