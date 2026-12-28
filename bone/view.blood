@@ -31,6 +31,7 @@ pub struct Probe {
     drag: Drag = Drag {}
     pinch: Pinch = Pinch {}
     swipe: Swipe = .Left
+    pen: Pen = Pen {}
 }
 
 pub struct Scroll {
@@ -198,10 +199,17 @@ pub struct View<Msg> {
     suited: bool = false
     /// The menus of this drawing, see menu.blood.
     menus: Vec<MenuSpot> = []
+    /// What keys do, and how the view is marked that they are on, see keys.blood.
+    shortcuts: Vec<KeyWish> = []
+    key_mark: Option<KeyMark> = .None
     /// In a test all rows around the screen are there at once.
     eager: bool = false
     /// The page that scrolls that was drawn last, and what the app wants to hear of these.
     just: u32 = NONE
+    /// The film that was drawn last, for what is said about it after it.
+    film: u32 = NONE
+    /// The same for a map.
+    map_now: u32 = NONE
     hears: Vec<Hear> = []
     /// What flies between pages, and the page that a finger draws aside, see fly.blood.
     flies: Vec<(u32, Id)> = []
@@ -210,6 +218,8 @@ pub struct View<Msg> {
     keeps: KeptAll = KeptAll {}
     before: KeptBefore<Msg>
     unkept: bool = false
+    /// How large the phone made each canvas, see sketch.blood.
+    sketched: Vec<SketchSize> = []
 }
 
 pub fn View.new<Msg>() -> View<Msg> { View<Msg> { tree: Tree { text: std.bytes.Bytes.new() }, before: KeptBefore<Msg> { tree: Tree { text: std.bytes.Bytes.new() } } } }
@@ -227,6 +237,8 @@ pub fn View.start<Msg>(mut v: View<Msg>, env: Env) {
     v.under_bar = NONE
     v.slides = false
     v.just = NONE
+    v.film = NONE
+    v.map_now = NONE
     v.hears.clear()
     v.flies.clear()
     v.sound_on = NONE
@@ -242,6 +254,8 @@ pub fn View.start<Msg>(mut v: View<Msg>, env: Env) {
     v.beside = false
     v.suited = false
     v.menus.clear()
+    v.shortcuts.clear()
+    v.key_mark = .None
     v.turn += 1
     v.tree.nodes.push(Node { id: ROOT, scope: ROOT, view: V_ROOT, parent: NONE, style: Style { height_pct: 100.0, background: v.paper() } })
     v.open.push(0)
@@ -290,7 +304,7 @@ pub fn View.skips<Msg>(v: View<Msg>) -> bool {
     if v.probe.kind == P_NONE { return false }
     if v.reply is .Some(_) { return true }
     // News belongs to no view, so it looks everywhere.
-    if v.probe.kind == P_NEWS || HAS_ADDON && v.probe.kind == P_ADDON || HAS_KEEP && v.probe.kind >= P_KEEP { return false }
+    if v.probe.kind == P_NEWS || (HAS_ICON || HAS_SHARED || HAS_DROP) && v.probe.kind == P_CAME || HAS_ADDON && v.probe.kind == P_ADDON || HAS_KEEP && v.probe.kind >= P_KEEP { return false }
     let id = v.parent_id()
     for t in v.probe.trail {
         if t == id { return false }

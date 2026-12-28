@@ -1,0 +1,135 @@
+/// The pencil, the mouse and the trackpad on Android, see `pointer.blood`.
+namespace bone
+
+pub const AT_HOVER: u32 = 4502
+pub const AT_WHEELED: u32 = 4503
+
+priv const POINT_TOOL: Java = Java { at: 2875, on: c"android/view/MotionEvent", name: c"getToolType", sig: c"(I)I" }
+priv const POINT_FORCE: Java = Java { at: 2876, on: c"android/view/MotionEvent", name: c"getPressure", sig: c"(I)F" }
+priv const POINT_TURN: Java = Java { at: 2877, on: c"android/view/MotionEvent", name: c"getOrientation", sig: c"(I)F" }
+priv const POINT_AXIS: Java = Java { at: 2878, on: c"android/view/MotionEvent", name: c"getAxisValue", sig: c"(II)F" }
+priv const POINT_PAST: Java = Java { at: 2879, on: c"android/view/MotionEvent", name: c"getHistorySize", sig: c"()I" }
+priv const POINT_PAST_X: Java = Java { at: 2880, on: c"android/view/MotionEvent", name: c"getHistoricalX", sig: c"(II)F" }
+priv const POINT_PAST_Y: Java = Java { at: 2881, on: c"android/view/MotionEvent", name: c"getHistoricalY", sig: c"(II)F" }
+priv const POINT_PAST_FORCE: Java = Java { at: 2882, on: c"android/view/MotionEvent", name: c"getHistoricalPressure", sig: c"(II)F" }
+priv const POINT_PAST_TURN: Java = Java { at: 2883, on: c"android/view/MotionEvent", name: c"getHistoricalOrientation", sig: c"(II)F" }
+priv const POINT_PAST_AXIS: Java = Java { at: 2884, on: c"android/view/MotionEvent", name: c"getHistoricalAxisValue", sig: c"(III)F" }
+priv const POINT_BUTTONS: Java = Java { at: 2885, on: c"android/view/MotionEvent", name: c"getButtonState", sig: c"()I" }
+priv const POINT_HOVERS: Java = Java { at: 2886, on: c"android/view/View", name: c"setOnHoverListener", sig: c"(Landroid/view/View$$OnHoverListener;)V" }
+priv const POINT_ROLLS: Java = Java { at: 2887, on: c"android/view/View", name: c"setOnGenericMotionListener", sig: c"(Landroid/view/View$$OnGenericMotionListener;)V" }
+
+/// One notch of a wheel, in points.
+priv const POINT_NOTCH: f32 = 48.0
+priv const AXIS_LEAN: i32 = 25
+
+/// With `dress_moves`: a view gets the listeners that it asks for, once.
+pub fn DroidHost.pointer_dress<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u64) needs { Vm, std.Unsafe } {
+    if h.app.view.tree.attr(i.to_u32(), K_POINTER) == NONE { return }
+    let wants = h.app.view.tree.attr_num(i.to_u32(), K_POINTER).to_u32() & ~h.parts[slot].points
+    h.parts[slot].points |= wants
+    if wants & POINT_HOVER != 0 { h.d.run(o, POINT_HOVERS, [h.d.listener(c"android/view/View$$OnHoverListener", AT_HOVER, slot)]) }
+    if wants & POINT_WHEEL != 0 { h.d.run(o, POINT_ROLLS, [h.d.listener(c"android/view/View$$OnGenericMotionListener", AT_WHEELED, slot)]) }
+}
+
+pub fn DroidHost.pointer_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, slot: u32, args: u64) -> bool needs { Vm, std.Unsafe } {
+    let d = h.d
+    let e = d.item(args, 1)
+    let act = d.int(e, ACTION, [0])
+    let k = h.env.scale
+    if what == AT_HOVER {
+        // A click ends the hovering on Android and begins it anew right after, so that is no leaving to speak of, but the app hears it.
+        say_point(mut w, if act == 10 { POINT_OUT } else { POINT_IN }, slot, 0, [d.float(e, X_IN, [0]) / k, d.float(e, Y_IN, [0]) / k])
+        return true
+    }
+    if act != 8 { return false }
+    let (across, down) = (d.float(e, POINT_AXIS, [10, 0]), d.float(e, POINT_AXIS, [9, 0]))
+    if across == 0.0 && down == 0.0 { return false }
+    say_point(mut w, POINT_ROLL, slot, 0, [across * POINT_NOTCH, 0.0 - down * POINT_NOTCH])
+    true
+}
+
+/// Whether the event was a turn of the wheel, which is then used up. Hovering never is.
+pub fn Droid.pointer_answer(d: Droid, kind: u32, args: u64) -> bool needs { Vm, std.Unsafe } { kind == AT_WHEELED && d.int(d.item(args, 1), ACTION, [0]) == 8 }
+
+/// The right button opens what a long press opens. True when nobody else shall hear of this touch.
+pub fn DroidHost.right_touch<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, slot: u32, e: u64) -> bool needs { Vm, std.Unsafe } {
+    let act = h.d.int(e, ACTION, [0])
+    if act == 0 {
+        h.pen.right = false
+        if h.d.int(e, POINT_BUTTONS, [0]) & 2 == 0 { return false }
+        let node = h.nodes[slot.to_u64()]
+        let at = if node == NONE { NONE } else { h.app.view.tree.right_view(node) }
+        if at == NONE { return false }
+        h.pen.right = true
+        hold_news(mut w, at)
+        return true
+    }
+    let ours = h.pen.right
+    if act == 1 || act == 3 { h.pen.right = false }
+    ours
+}
+
+/// A touch belongs to a view that draws. True when nobody else shall hear of it.
+pub fn DroidHost.pen_touch<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, slot: u32, e: u64) -> bool needs { Vm, std.Unsafe } {
+    let d = h.d
+    let act = d.int(e, ACTION, [0])
+    if act == 0 { h.pen.slot = NONE }
+    let node = h.nodes[slot.to_u64()]
+    if act == 0 {
+        if node == NONE { return false }
+        let tool = d.int(e, POINT_TOOL, [0])
+        let at = h.app.view.tree.pen_view(node, tool == 2 || tool == 4)
+        if at == NONE { return false }
+        h.pen.slot = h.app.view.tree.nodes[at.to_u64()].slot
+        h.pen.finger = d.int(e, FINGER, [0]).to_u64()
+    }
+    if h.pen.slot == NONE { return false }
+    // Which of the fingers is the one that draws.
+    let i: i32 = 0
+    let all = d.int(e, FINGERS, [0])
+    while i < all && d.int(e, FINGER, [ji(i)]).to_u64() != h.pen.finger { i += 1 }
+    if i == all { return true }
+    let gone = act == 1 || act == 3 || act == 6 && d.int(e, ACTION_INDEX, [0]) == i
+    if act == 5 || act == 6 && !gone { return true }
+    let mine = h.pen.slot
+    if gone { h.pen.slot = NONE }
+    let o = h.parts[mine.to_u64()].obj
+    if o == 0 { return true }
+    let k = h.env.scale
+    // The numbers of the event count from the view that was touched, which may lie in the one that draws.
+    let (off_x, off_y): (f32, f32) = if mine == slot { (0.0, 0.0) } else {
+        let spot = d.ints([0, 0])
+        d.run(o, ON_SCREEN, [spot])
+        let (ox, oy) = d.two(spot)
+        d.run(h.parts[slot.to_u64()].obj, ON_SCREEN, [spot])
+        let (sx, sy) = d.two(spot)
+        ((sx - ox).to_f32(), (sy - oy).to_f32())
+    }
+    let tool = d.int(e, POINT_TOOL, [ji(i)])
+    let pencil = tool == 2 || tool == 4
+    let n: Vec<f32> = []
+    if act == 2 {
+        for past in 0..d.int(e, POINT_PAST, [0]) {
+            pen_place(
+                mut n, (d.float(e, POINT_PAST_X, [ji(i), ji(past)]) + off_x) / k, (d.float(e, POINT_PAST_Y, [ji(i), ji(past)]) + off_y) / k, d.float(e, POINT_PAST_FORCE, [ji(i), ji(past)])
+                d.float(e, POINT_PAST_AXIS, [ji(AXIS_LEAN), ji(i), ji(past)]), d.float(e, POINT_PAST_TURN, [ji(i), ji(past)]), pencil
+            )
+        }
+    }
+    pen_place(
+        mut n, (d.float(e, X_IN, [ji(i)]) + off_x) / k, (d.float(e, Y_IN, [ji(i)]) + off_y) / k, d.float(e, POINT_FORCE, [ji(i)]), d.float(e, POINT_AXIS, [ji(AXIS_LEAN), ji(i)])
+        d.float(e, POINT_TURN, [ji(i)]), pencil
+    )
+    say_point(mut w, if act == 0 { 0 } else if act == 2 { 1 } else if act == 3 { 3 } else { 2 }, mine, if tool == 2 { 1 } else if tool == 4 { 2 } else if tool == 3 { 3 } else { 0 }, n)
+    true
+}
+
+/// Android counts the direction from the top, clockwise, and says where the tip points to: the pencil leans the other way.
+priv fn pen_place(mut n: Vec<f32>, x: f32, y: f32, force: f32, lean: f32, turn: f32, pencil: bool) {
+    n.push(x)
+    n.push(y)
+    n.push(if pencil { std.num.clamp(force, 0.0, 1.0) } else { 0.5 })
+    n.push(if pencil { lean * 180.0 / std.f32.PI } else { 0.0 })
+    let to = turn * 180.0 / std.f32.PI + 90.0
+    n.push(if pencil { if to > 180.0 { to - 360.0 } else { to } } else { 0.0 })
+}

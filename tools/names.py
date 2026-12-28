@@ -147,6 +147,10 @@ def parts():
     out.append(f"pub const HAS_MIC: bool = {'true' if info.get('BoneMic') else 'false'}")
     if "pub const HAS_REFRESH: bool = true" in out and not info.get("BoneRefresh"):
         sys.exit("cmds.refresh_every needs <key>BoneRefresh</key><true/> in Info.plist.")
+    if re.search(r"\.on_shared\(", code) and not info.get("BoneReceive"):
+        sys.exit("v.on_shared needs the key BoneReceive in Info.plist, a list with some of: text, link, image, file.")
+    if re.search(r"\.video_small\(", code) and not info.get("BoneSmallVideo"):
+        sys.exit("v.video_small needs <key>BoneSmallVideo</key><true/> in Info.plist.")
     # Sound files that go on without the app.
     out.append(f"pub const HAS_AUDIO: bool = {'true' if info.get('BoneAudio') else 'false'}")
     # Heavy work beside the main thread is a function of the app.
@@ -212,13 +216,26 @@ def parts():
                        # Views that the phone moves along with a page.
                        ("PAGES", r"\.pages(?:_by)?\(|\b(?:paging|snap|fast):"), ("ZOOM", r"\.zoom\("),
                        ("FOLLOW", r"\.(?:sections|sections_by|with_scroll|shrink_header)\(|\bsystem:"),
+                       # A free canvas, and shaders.
+                       ("SKETCH", r"\.sketch(?:_with)?\("),
+                       # The menu on the icon, and things from other apps and for them.
+                       ("ICON", r"\.(?:icon_menu|on_icon_menu)\("), ("SHARED", r"\.on_shared\("), ("DROP", r"\.(?:on_drop|on_drop_over|drags)\("),
+                       # Areas, circles, pictures and joined pins of maps, and the part that is seen.
+                       ("MAPS", r"\b(?:MapArea|MapCircle)\b|\bjoin_pins:|\.(?:map_fit|map_fit_spots|on_map_part)\(|\bMapPin\s*\{[^}]*\bpicture:"),
+                       # Subtitles, and the small window of a film.
+                       ("CUES", r"\.video_words\("), ("SMALL", r"\.video_small\("),
+                       # Real keys, the pencil and the mouse, and a right click for a menu.
+                       ("KEYS", r"\.(?:shortcut|key_moves)\("), ("POINTER", r"\.(?:on_pen|on_hover|on_wheel)\("), ("RIGHT", r"\.hold_menu\("),
+                       # Movements that the phone carries out alone.
+                       ("GLIDE", r"\.(?:glide|holds_finger|with_finger|with_keyboard)\("),
+                       ("SHADE", r"\.shade(?:_with)?\("),
                        ("RTL", r"\.(?:rtl|is_rtl)\b|\b(?:padding|margin)_(?:start|end):")):
         out.append(f"pub const HAS_{name}: bool = " + ("true" if re.search(sign, code) or signs and name == "NET" else "false"))
     # Pictures from an address. Those of the app itself, `asset:`, need none of it when the code says so in the same place.
     sign = r'\bimage\((?!\s*"[^"]*"\s*,\s*"asset:)|\bpicture(?:_on)?:(?!\s*"asset:)|\.picture(?:_icon)?\((?!\s*"[^"]*"\s*,\s*"asset:)|\.pictures?_ahead\('
     out.append("pub const HAS_PIC: bool = " + ("true" if re.search(sign, code) else "false"))
     # A class of its own, and a line in the manifest, only for an app that shares a file.
-    out.append("pub const HAS_SHARE: bool = " + ("true" if re.search(r"\.share_file\(", code) else "false"))
+    out.append("pub const HAS_SHARE: bool = " + ("true" if re.search(r"\.share_file\(|\bDragOut\s*\{[^}]*\bfile:", code) else "false"))
     # Printing a PDF needs a class of its own too.
     out.append("pub const HAS_PAPER: bool = " + ("true" if re.search(r"\.print_pdf\(", code) else "false"))
     # Add-ons. An app that asks for one it does not have hears so. Its own class `BoneAddon` in Java or Kotlin is another thing.

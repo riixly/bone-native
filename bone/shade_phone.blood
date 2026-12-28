@@ -1,0 +1,160 @@
+/// Shaders on the iPhone: Metal draws into a layer of its own class, `BoneShade`, and that layer hears the clock of the screen itself, so the app sleeps.
+///
+/// The clock holds the layer. When the view is gone the layer is in nothing any more, and at the next tick it stops the clock, which lets go of it.
+namespace bone
+
+/// What the layer needs to draw, in memory of its own that hangs on it.
+@derive(Copy)
+pub struct ShadeFacts { began: f64, w: f32, h: f32, k: f32, n: [f32; 8] }
+
+priv const SHADE_WORDS: u64 = 8
+
+/// The pipelines that were made, by their code. They are few and live as long as the page.
+pub struct ShadeDesk { pipes: Vec<(str, u64)> = [], device: u64 = 0, queue: u64 = 0 }
+
+/// With `draw_ink`: when the shader or the size is another.
+pub fn Host.shade_draw<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64, f: Frame) needs { Kit, std.Unsafe } {
+    let o = Obj { raw: h.pieces[slot].obj }
+    let has = h.app.view.tree.attr(i.to_u32(), K_SHADE) != NONE
+    let old = Obj { raw: h.pieces[slot].shade }
+    if !has || f.w <= 0.0 || f.h <= 0.0 {
+        if old.raw != 0 {
+            // Its clock ends itself.
+            Kit.leave_layer(old)
+            h.pieces[slot].shade = 0
+        }
+        return
+    }
+    let what = shade_read(h.app.view.tree.attr_str(i.to_u32(), K_SHADE))
+    let pipe = h.shade_pipe(what)
+    // The color that stands in for it is there already.
+    if pipe == 0 { return }
+    let layer = old
+    if layer.raw == 0 {
+        if Kit.class_if(c"BoneShade") == 0 {
+            let c = Kit.new_class(Kit.class(c"CAMetalLayer"), c"BoneShade", 0)
+            let _ = Kit.add_method(c, Kit.sel(c"boneTick:"), Kit.shade_on_tick().raw(), c"v@:@")
+            Kit.end_class(c)
+        }
+        layer = Kit.make(Kit.class(c"BoneShade"))
+        Kit.shade_set_device(layer, Obj { raw: h.shade.device })
+        Kit.shade_set_solid(layer, false)
+        Kit.insert_layer(Kit.layer(o), layer, 0)
+        // The layer around it holds it now.
+        Kit.release(layer)
+        h.pieces[slot].shade = layer.raw
+        Kit.tie(layer, Kit.sel(c"boneQueue"), h.shade.queue, 1)
+    }
+    let s = h.app.view.tree.nodes[i].style
+    Kit.set_back(o, paint(CLEAR))
+    s.round(layer)
+    Kit.set_frame(layer, Four { a: 0.0, b: 0.0, c: f.w.to_f64(), d: f.h.to_f64() })
+    let k = h.env.scale
+    Kit.set_sharp(layer, k.to_f64())
+    Kit.shade_set_dots(layer, Pair { x: (f.w * k).round().to_f64(), y: (f.h * k).round().to_f64() })
+    Kit.tie(layer, Kit.sel(c"bonePipe"), pipe, 1)
+    let had = Kit.tied(layer, Kit.sel(c"boneFacts"))
+    let facts = ShadeFacts { began: Kit.seconds(), w: f.w, h: f.h, k, n: [0.0; 8] }
+    for n in 0..SHADE_NUMBERS { facts.n[n] = what.numbers[n] }
+    let room = had
+    if had == 0 {
+        // An object of iOS that is nothing but room, so that it goes with the layer.
+        let empty: [u32; 16] = [0; 16]
+        let words = Kit.hold(Kit.shade_room(Kit.class(c"NSMutableData"), empty, SHADE_WORDS * 8))
+        Kit.tie(layer, Kit.sel(c"boneFacts"), words.raw, 1)
+        Kit.release(words)
+        room = words.raw
+    } else {
+        // The time goes on where it was.
+        facts.began = std.ffi.MutPtr.from_raw<ShadeFacts>(Kit.shade_inside(Obj { raw: had })).read().began
+    }
+    std.ffi.MutPtr.from_raw<ShadeFacts>(Kit.shade_inside(Obj { raw: room })).write(facts)
+    let clock = Kit.tied(layer, Kit.sel(c"boneClock"))
+    if what.runs && clock == 0 {
+        let link = Kit.link(Kit.class(c"CADisplayLink"), layer, Kit.sel(c"boneTick:"))
+        let mode = std.ffi.MutPtr.from_raw<u64>(Kit.symbol(-2, c"NSRunLoopCommonModes")).read()
+        Kit.join(link, Kit.main_loop(Kit.class(c"NSRunLoop")), Obj { raw: mode })
+        Kit.tie(layer, Kit.sel(c"boneClock"), link.raw, 0)
+    } else if !what.runs && clock != 0 {
+        Kit.tie(layer, Kit.sel(c"boneClock"), 0, 0)
+        Kit.shade_stop(Obj { raw: clock })
+    }
+    if !what.runs { shade_paint(layer, 0.0) }
+}
+
+/// The pipeline of a program, or 0 when it has a mistake or this device has no Metal.
+priv fn Host.shade_pipe<S, Msg>(mut h: Host<S, Msg>, what: ShadeRead) -> u64 needs { Kit, std.Unsafe } {
+    let code = what.metal()
+    for one in h.shade.pipes { if one.0 == code { return one.1 } }
+    if h.shade.device == 0 {
+        h.shade.device = Kit.shade_device()
+        if h.shade.device == 0 { return 0 }
+        h.shade.queue = Kit.shade_queue(Obj { raw: h.shade.device })
+    }
+    let device = Obj { raw: h.shade.device }
+    let error = Kit.memory(1, 8)
+    let pipe: u64 = 0
+    let library = Kit.shade_library(device, words(code), 0, error)
+    if library != 0 {
+        let how = Kit.make(Kit.class(c"MTLRenderPipelineDescriptor"))
+        let corner = Kit.shade_function(Obj { raw: library }, words("bone_corner"))
+        let dot = Kit.shade_function(Obj { raw: library }, words("bone_dot"))
+        Kit.shade_set_corner(how, corner)
+        Kit.shade_set_dot(how, dot)
+        // Eight bits each of blue, green, red and how solid, as the layer has them.
+        Kit.shade_set_format(Kit.shade_target(Kit.shade_targets(how), 0), 80)
+        pipe = Kit.shade_pipe(device, how, 0)
+        if corner != 0 { Kit.release(Obj { raw: corner }) }
+        if dot != 0 { Kit.release(Obj { raw: dot }) }
+        Kit.release(how)
+        Kit.release(Obj { raw: library })
+    } else {
+        let why = std.ffi.MutPtr.from_raw<u64>(error).read()
+        if why != 0 { Kit.shade_show(why) }
+    }
+    Kit.give_back(error)
+    h.shade.pipes.push((move code, pipe))
+    pipe
+}
+
+/// The clock of the screen, on the main thread.
+@c_fn("bone_shade_tick")
+pub fn shade_tick(this: u64, cmd: u64, clock: u64) {
+    if !HAS_SHADE { return }
+    provide { std.Unsafe } { provide { Kit } {
+        let layer = Obj { raw: this }
+        if Kit.shade_over(layer) == 0 {
+            Kit.shade_stop(Obj { raw: clock })
+            return
+        }
+        let facts = Kit.tied(layer, Kit.sel(c"boneFacts"))
+        if facts == 0 { return }
+        let began = std.ffi.MutPtr.from_raw<ShadeFacts>(Kit.shade_inside(Obj { raw: facts })).read().began
+        shade_paint(layer, (Kit.seconds() - began).to_f32())
+    } }
+}
+
+priv fn shade_paint(layer: Obj, time: f32) needs { Kit, std.Unsafe } {
+    let (pipe, queue, room) = (Kit.tied(layer, Kit.sel(c"bonePipe")), Kit.tied(layer, Kit.sel(c"boneQueue")), Kit.tied(layer, Kit.sel(c"boneFacts")))
+    if pipe == 0 || queue == 0 || room == 0 { return }
+    let pool = Kit.pool()
+    let to = Kit.shade_next(layer)
+    let orders = if to == 0 { 0 } else { Kit.shade_orders(Obj { raw: queue }) }
+    if orders != 0 {
+        let pass = Kit.shade_pass(Kit.class(c"MTLRenderPassDescriptor"))
+        Kit.shade_set_texture(Kit.shade_target(Kit.shade_targets(pass), 0), Kit.shade_texture(Obj { raw: to }))
+        let writer = Kit.shade_writer(Obj { raw: orders }, pass)
+        if writer != 0 {
+            let w = Obj { raw: writer }
+            let f = std.ffi.MutPtr.from_raw<ShadeFacts>(Kit.shade_inside(Obj { raw: room })).read()
+            let list: [f32; 12] = [f.w, f.h, time, f.k, f.n[0], f.n[1], f.n[2], f.n[3], f.n[4], f.n[5], f.n[6], f.n[7]]
+            Kit.shade_set_pipe(w, Obj { raw: pipe })
+            Kit.shade_set_facts(w, list, 48, 0)
+            Kit.shade_triangle(w, 3, 0, 3)
+            Kit.shade_end(w)
+            Kit.shade_present(Obj { raw: orders }, Obj { raw: to })
+        }
+        Kit.shade_go(Obj { raw: orders })
+    }
+    Kit.end_pool(pool)
+}

@@ -1,0 +1,262 @@
+/// Things from other apps and for them on the iPhone, see `drop.blood`.
+///
+/// One object, `BoneDrop`, hears for all views. What it needs hangs on the views, because iOS asks in the middle of its own work.
+namespace bone
+
+priv fn drop_ear() -> Obj needs { Kit } {
+    let there = Kit.class_if(c"BoneDrop")
+    if there != 0 { return Obj { raw: Kit.tied(Obj { raw: there }, Kit.sel(c"boneEar")) } }
+    let c = Kit.new_class(Kit.class(c"NSObject"), c"BoneDrop", 0)
+    let _ = Kit.add_method(c, Kit.sel(c"dropInteraction:canHandleSession:"), Kit.drop_on_can().raw(), c"B@:@@")
+    let _ = Kit.add_method(c, Kit.sel(c"dropInteraction:sessionDidEnter:"), Kit.drop_on_in().raw(), c"v@:@@")
+    let _ = Kit.add_method(c, Kit.sel(c"dropInteraction:sessionDidExit:"), Kit.drop_on_out().raw(), c"v@:@@")
+    let _ = Kit.add_method(c, Kit.sel(c"dropInteraction:sessionDidUpdate:"), Kit.drop_on_moves().raw(), c"@@:@@")
+    let _ = Kit.add_method(c, Kit.sel(c"dropInteraction:performDrop:"), Kit.drop_on_falls().raw(), c"v@:@@")
+    let _ = Kit.add_method(c, Kit.sel(c"dragInteraction:itemsForBeginningSession:"), Kit.drop_on_drag().raw(), c"@@:@@")
+    adopt(c, c"UIDropInteractionDelegate")
+    adopt(c, c"UIDragInteractionDelegate")
+    Kit.end_class(c)
+    // It lives as long as the app: the views only borrow it.
+    let ear = Kit.make(c)
+    Kit.tie(c, Kit.sel(c"boneEar"), ear.raw, 0)
+    ear
+}
+
+/// With `dress_moves`: a view takes drops or can be dragged from now on.
+pub fn Host.drop_dress<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64) needs { Kit } {
+    let node = i.to_u32()
+    let t = h.app.view.tree
+    let takes = t.attr_true(node, K_DROPS)
+    if takes { Kit.tie(o, Kit.sel(c"boneDropId"), words("${t.nodes[i].id.bits}").raw, 1) }
+    if takes && !h.pieces[slot].drops {
+        h.pieces[slot].drops = true
+        let one = Kit.drop_new(Kit.alloc(Kit.class(c"UIDropInteraction")), drop_ear())
+        Kit.drop_add(o, one)
+        Kit.release(one)
+    }
+    if t.attr(node, K_DRAG_OUT) == NONE {
+        // One that is dragged no longer has nothing to give.
+        if h.pieces[slot].drags { Kit.tie(o, Kit.sel(c"boneDrag"), 0, 1) }
+        return
+    }
+    Kit.tie(o, Kit.sel(c"boneDrag"), words(t.attr_str(node, K_DRAG_OUT)).raw, 1)
+    if h.pieces[slot].drags { return }
+    h.pieces[slot].drags = true
+    let one = Kit.drop_new(Kit.alloc(Kit.class(c"UIDragInteraction")), drop_ear())
+    // On an iPhone it is off unless one says so.
+    Kit.set_enabled(one, true)
+    Kit.drop_add(o, one)
+    Kit.release(one)
+}
+
+priv fn drop_id(interaction: u64) -> str needs { Kit } {
+    let id = Kit.tied(Obj { raw: Kit.touched(Obj { raw: interaction }) }, Kit.sel(c"boneDropId"))
+    if id == 0 { "0" } else { Kit.utf8(Obj { raw: id }) ?? "0" }
+}
+
+@c_fn("bone_drop_can")
+pub fn drop_can(this: u64, cmd: u64, interaction: u64, session: u64) -> u64 { 1 }
+
+@c_fn("bone_drop_in")
+pub fn drop_in(this: u64, cmd: u64, interaction: u64, session: u64) {
+    if !HAS_DROP { return }
+    provide { Kit } { tell_page("\u{1}came over ${drop_id(interaction)} 1") }
+}
+
+@c_fn("bone_drop_out")
+pub fn drop_out(this: u64, cmd: u64, interaction: u64, session: u64) {
+    if !HAS_DROP { return }
+    provide { Kit } { tell_page("\u{1}came over ${drop_id(interaction)} 0") }
+}
+
+/// 2: a copy of it.
+@c_fn("bone_drop_moves")
+pub fn drop_moves(this: u64, cmd: u64, interaction: u64, session: u64) -> u64 {
+    if !HAS_DROP { return 0 }
+    provide { Kit } { Kit.autoreleased(Kit.drop_plan(Kit.alloc(Kit.class(c"UIDropProposal")), 2)) }
+}
+
+/// Everything must be asked for before this ends. The answers come on other threads.
+@c_fn("bone_drop_falls")
+pub fn drop_falls(this: u64, cmd: u64, interaction: u64, session: u64) {
+    if !HAS_DROP { return }
+    provide { std.Unsafe } { provide { Kit } {
+        let list = Kit.drop_items(Obj { raw: session })
+        let count = Kit.count(list)
+        let id = drop_id(interaction)
+        let token = (Kit.seconds() * 1000.0).to_u64() & 0x7FFF_FFFF
+        tell_page("\u{1}came over $id 0")
+        tell_page("\u{1}drop begin $token $count $id")
+        for i in 0..count {
+            let from = Kit.drop_giver(Kit.item(list, i))
+            let kinds = Kit.drop_kinds(from)
+            let first = if Kit.count(kinds) == 0 { "" } else { Kit.utf8(Kit.item(kinds, 0)) ?? "" }
+            if Kit.drop_can_give(from, Kit.class(c"NSURL")) && first != "public.file-url" && !Kit.drop_is(from, words("public.image")) {
+                let b = answer_block(page_now(), Kit.drop_on_link().raw(), token.to_u32(), i)
+                let _ = Kit.drop_load(from, Kit.class(c"NSURL"), b)
+                Kit.drop_block(b)
+            } else if Kit.drop_can_give(from, Kit.class(c"NSString")) {
+                let b = answer_block(page_now(), Kit.drop_on_text().raw(), token.to_u32(), i)
+                let _ = Kit.drop_load(from, Kit.class(c"NSString"), b)
+                Kit.drop_block(b)
+            } else if first.len() > 0 {
+                let b = answer_block(page_now(), Kit.drop_on_file().raw(), token.to_u32(), i)
+                let _ = Kit.drop_load_file(from, words(first), b)
+                Kit.drop_block(b)
+            } else {
+                tell_page("\u{1}drop none $token")
+            }
+        }
+    } }
+}
+
+priv fn drop_word(block: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(block + 40).read() }
+
+/// What the blocks have in common: on any thread, a word, the number of the drop, and what came.
+priv fn drop_said(block: u64, word: str, rest: str) needs { Kit, std.Unsafe } { tell_page("\u{1}drop $word ${drop_word(block) & 0xFFFF_FFFF} $rest") }
+
+@c_fn("bone_drop_link")
+pub fn drop_links(block: u64, url: u64, error: u64) {
+    if !HAS_DROP { return }
+    provide { std.Unsafe } { provide { Kit } {
+        let text = if url == 0 { 0 } else { Kit.drop_address(Obj { raw: url }) }
+        if text == 0 { drop_said(block, "none", "") } else { drop_said(block, "link", Kit.utf8(Obj { raw: text }) ?? "") }
+    } }
+}
+
+@c_fn("bone_drop_text")
+pub fn drop_texts(block: u64, text: u64, error: u64) {
+    if !HAS_DROP { return }
+    provide { std.Unsafe } { provide { Kit } { if text == 0 { drop_said(block, "none", "") } else { drop_said(block, "text", Kit.utf8(Obj { raw: text }) ?? "") } } }
+}
+
+/// iOS deletes the file when this ends, so it is copied here.
+@c_fn("bone_drop_file")
+pub fn drop_files(block: u64, url: u64, error: u64) {
+    if !HAS_DROP { return }
+    provide { std.Unsafe } { provide { Kit } {
+        let pool = Kit.pool()
+        let took = if url == 0 { "" } else { drop_copy(Obj { raw: url }, drop_word(block) >> 32) }
+        if took.len() == 0 { drop_said(block, "none", "") } else { drop_said(block, "file", took) }
+        Kit.end_pool(pool)
+    } }
+}
+
+/// Copies a file into the folder of picked files. Its three texts, as `pick_three` writes them, or nothing.
+priv fn drop_copy(url: Obj, mark: u64) -> str needs { Kit } {
+    let from = Kit.drop_path(url)
+    if from == 0 { return "" }
+    let path = Kit.utf8(Obj { raw: from }) ?? ""
+    let name = path[files_name_at(path)..path.len()].clone()
+    let folder = files_folder(.Picked)
+    files_make_folder(folder)
+    let ending = pick_ending(name)
+    let file = "${(Kit.unix() * 1000.0).to_i64()}-$mark${if ending.len() > 0 { ".$ending" } else { "" }}"
+    if !Kit.later_copy(files_manager(), Obj { raw: from }, words("$folder/$file"), 0) { return "" }
+    let bytes = if files_look("$folder/$file") is .Some(it) { it.0 } else { 0 }
+    pick_three("$PICK_FOLDER$file", name, "$bytes")
+}
+
+priv fn files_name_at(path: str) -> u64 {
+    let i = path.len()
+    while i > 0 && path.byte(i - 1) != '/' { i -= 1 }
+    i
+}
+
+/// What a view gives away.
+@c_fn("bone_drop_drag")
+pub fn drop_drag(this: u64, cmd: u64, interaction: u64, session: u64) -> u64 {
+    if !HAS_DROP { return 0 }
+    provide { Kit } {
+        let none: Vec<Obj> = []
+        let class = Kit.class(c"NSArray")
+        let said = Kit.tied(Obj { raw: Kit.touched(Obj { raw: interaction }) }, Kit.sel(c"boneDrag"))
+        let t = if said == 0 { [] } else { list_words(Kit.utf8(Obj { raw: said }) ?? "") }
+        if t.len() != 4 { return Kit.array(class, none, 0).raw }
+        let maker = Kit.class(c"NSItemProvider")
+        let giver: u64 = 0
+        if t[2].len() > 0 {
+            if files_place(t[2], false) is .Some(place) {
+                giver = Kit.drop_of_file(Kit.alloc(maker), Kit.file_url(Kit.class(c"NSURL"), words("${files_folder(place.0)}/${place.1}")))
+                if giver != 0 && t[3].len() > 0 { Kit.drop_called(Obj { raw: giver }, words(t[3])) }
+            }
+        }
+        if giver == 0 && t[1].len() > 0 {
+            let url = Kit.url(Kit.class(c"NSURL"), words(t[1]))
+            if url != 0 { giver = Kit.drop_of(Kit.alloc(maker), Obj { raw: url }) }
+        }
+        if giver == 0 && t[0].len() > 0 { giver = Kit.drop_of(Kit.alloc(maker), words(t[0])) }
+        // An empty list: nothing is dragged.
+        if giver == 0 { return Kit.array(class, none, 0).raw }
+        let item = Kit.drop_item(Kit.alloc(Kit.class(c"UIDragItem")), Obj { raw: giver })
+        Kit.release(Obj { raw: giver })
+        let list = Kit.array(class, [item], 1)
+        Kit.release(item)
+        list.raw
+    }
+}
+
+/// News of the functions above, on the main thread.
+pub fn Host.drop_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) {
+    let (word, after) = frame_word(text)
+    let (number, rest) = frame_word(after)
+    let token = std.num.parse_u32(number) ?? 0
+    if word == "begin" {
+        let (count, id) = frame_word(rest)
+        let left = std.num.parse_u32(count) ?? 0
+        if left > 0 { h.drops.push(DropWait { token, node: Id { bits: std.num.parse_u64(id) ?? 0 }, left }) }
+        return
+    }
+    for k in 0..h.drops.len() {
+        if h.drops[k].token != token { continue }
+        if word == "link" { h.drops[k].link = rest.clone() }
+        if word == "text" {
+            if h.drops[k].text.len() > 0 { h.drops[k].text.push("\n") }
+            h.drops[k].text.push(rest)
+        }
+        if word == "file" { h.drops[k].files.push(rest.clone()) }
+        h.drops[k].left -= 1
+        if h.drops[k].left > 0 { return }
+        let out = "drop ${h.drops[k].node.bits} [${shared_words(h.drops[k].text, h.drops[k].link)}"
+        for one in h.drops[k].files { out.push(",$one") }
+        out.push("]")
+        say_came(mut w, out)
+        let _ = try h.drops.swap_remove(k)
+        return
+    }
+}
+
+// Files that another app shares. iOS lays a copy into the app's folder and opens its address.
+
+pub fn shared_open(scene: Obj) needs { Kit } { let _ = Kit.add_method(scene, Kit.sel(c"scene:openURLContexts:"), Kit.shared_on_open().raw(), c"v@:@@") }
+
+@c_fn("bone_shared_open")
+pub fn shared_opens(this: u64, cmd: u64, scene: u64, contexts: u64) {
+    if !HAS_SHARED { return }
+    provide { Kit } { shared_urls(contexts) }
+}
+
+/// The file that started the app is known only here.
+pub fn shared_opened(options: u64) needs { Kit } { if options != 0 { shared_urls(Kit.shared_contexts(Obj { raw: options })) } }
+
+priv fn shared_urls(contexts: u64) needs { Kit } {
+    if contexts == 0 { return }
+    let list = Kit.shared_all(Obj { raw: contexts })
+    let out = "shared [\"\",\"\""
+    let found = false
+    for i in 0..Kit.count(list) {
+        let url = Kit.shared_url(Kit.item(list, i))
+        if url == 0 || !Kit.shared_is_file(Obj { raw: url }) { continue }
+        let took = drop_copy(Obj { raw: url }, i)
+        // The copy of iOS lies in a folder of its own, which nobody else empties.
+        let path = Kit.drop_path(Obj { raw: url })
+        if took.len() > 0 && path != 0 && (Kit.utf8(Obj { raw: path }) ?? "").contains("/Documents/Inbox/") { let _ = Kit.pic_drop(files_manager(), Obj { raw: path }, 0) }
+        if took.len() == 0 { continue }
+        out.push(",$took")
+        found = true
+    }
+    if found { tell_page("\u{1}came $out]") }
+}
+
+/// Whether a link is such a file, for the part that hears links: then it is no link of the app.
+pub fn shared_is(url: u64) -> bool needs { Kit } { HAS_SHARED && url != 0 && Kit.shared_is_file(Obj { raw: url }) }

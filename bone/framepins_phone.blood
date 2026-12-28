@@ -1,0 +1,167 @@
+/// Areas, circles, own pictures and joined pins on the iPhone, see `framepins.blood`. MapKit joins the pins by itself, those that would touch.
+namespace bone
+
+/// With `map_dress`: before the pins, because joined pins are other views than single ones.
+priv fn map_more(mut f: FrameMap, joins: bool, part: bool, text: str) needs { Kit, FrameKit } {
+    f.part = part
+    if joins != f.joins {
+        f.joins = joins
+        // All are made anew.
+        for i in 0..f.pins.len() { f.pins[i] = "" }
+    }
+    if text == f.shapes_text { return }
+    f.shapes_text = text.clone()
+    let map = Obj { raw: f.map }
+    for s in f.shapes {
+        FrameKit.remove_line(map, Obj { raw: s })
+        Kit.release(Obj { raw: s })
+    }
+    f.shapes.clear()
+    for s in map_shapes_read(text) {
+        let o = if s.meters > 0.0 { Kit.hold(FrameKit.round(Kit.class(c"MKCircle"), Pair { x: s.points[0].lat, y: s.points[0].lon }, s.meters)) } else {
+            let points: Vec<Pair> = []
+            for p in s.points { points.push(Pair { x: p.lat, y: p.lon }) }
+            Kit.hold(FrameKit.area(Kit.class(c"MKPolygon"), points, points.len()))
+        }
+        let numbers = Kit.class(c"NSNumber")
+        Kit.tie(o, Kit.sel(c"frameFill"), Kit.number(numbers, s.fill.argb).raw, 1)
+        Kit.tie(o, Kit.sel(c"frameColor"), Kit.number(numbers, s.color.argb).raw, 1)
+        Kit.tie(o, Kit.sel(c"frameWidth"), Kit.number(numbers, (std.num.max(s.width, 0.0) * 10.0).round().to_u32()).raw, 1)
+        // Below the lines, in their own order.
+        FrameKit.put_shape(map, o, f.shapes.len())
+        f.shapes.push(o.raw)
+    }
+}
+
+/// How an area or a circle is painted, or 0 when it is a line.
+priv fn map_shape_view(l: Obj) -> u64 needs { Kit, FrameKit } {
+    let fill = Kit.tied(l, Kit.sel(c"frameFill"))
+    if fill == 0 { return 0 }
+    let v = if Kit.is_a(l, Kit.class(c"MKCircle")) { FrameKit.round_view(Kit.alloc(Kit.class(c"MKCircleRenderer")), l) } else { FrameKit.area_view(Kit.alloc(Kit.class(c"MKPolygonRenderer")), l) }
+    Kit.set_fill(v, paint(Color { argb: Kit.number_of(Obj { raw: fill }) }))
+    let (color, width) = (Kit.tied(l, Kit.sel(c"frameColor")), Kit.tied(l, Kit.sel(c"frameWidth")))
+    let line = if width == 0 { 0 } else { Kit.number_of(Obj { raw: width }) }
+    // MapKit draws an edge of no width as wide as it likes.
+    if color != 0 && line > 0 {
+        Kit.set_stroke(v, paint(Color { argb: Kit.number_of(Obj { raw: color }) }))
+        Kit.set_line(v, line.to_f64() / 10.0)
+    }
+    FrameKit.autorelease(v)
+}
+
+/// What a pin remembers for its view.
+priv fn map_pin_more(m: Obj, p: MapPin, joins: bool) needs { Kit } {
+    if joins { Kit.tie(m, Kit.sel(c"frameJoins"), words("bone").raw, 1) }
+    if p.picture.len() == 0 { return }
+    Kit.tie(m, Kit.sel(c"framePicture"), words(if p.picture.starts_with("asset:") { p.picture[6..p.picture.len()].clone() } else { p.picture.clone() }).raw, 1)
+    Kit.tie(m, Kit.sel(c"frameTall"), Kit.number(Kit.class(c"NSNumber"), std.num.clamp(p.size, 4.0, 400.0).round().to_u32()).raw, 1)
+}
+
+/// The view of a pin with a picture or of many pins, or 0 when it is an ordinary one.
+priv fn map_mark_more(map: u64, m: Obj) -> u64 needs { Kit, FrameKit } {
+    let marker = Kit.class_if(c"MKMarkerAnnotationView")
+    if marker == 0 { return 0 }
+    if Kit.is_a(m, Kit.class(c"MKClusterAnnotation")) {
+        let old = FrameKit.old_mark(Obj { raw: map }, words("boneMany"))
+        let v = Obj { raw: old }
+        if old == 0 {
+            v = FrameKit.mark_view(Kit.alloc(Obj { raw: marker }), m, words("boneMany"))
+            let _ = FrameKit.autorelease(v)
+        } else {
+            FrameKit.set_mark(v, m)
+        }
+        let all = FrameKit.members(m)
+        let color = if Kit.count(all) == 0 { 0 } else { Kit.tied(Kit.item(all, 0), Kit.sel(c"frameColor")) }
+        if color != 0 { FrameKit.set_mark_color(v, paint(Color { argb: Kit.number_of(Obj { raw: color }) })) }
+        FrameKit.set_mark_words(v, words("${Kit.count(all)}"))
+        FrameKit.set_rank(v, 1000.0)
+        return v.raw
+    }
+    let name = Kit.tied(m, Kit.sel(c"framePicture"))
+    if name == 0 { return 0 }
+    let found = Kit.image_named(Kit.class(c"UIImage"), Obj { raw: name })
+    // Without its picture it is an ordinary pin.
+    if found == 0 { return 0 }
+    let old = FrameKit.old_mark(Obj { raw: map }, words("bonePicture"))
+    let v = Obj { raw: old }
+    if old == 0 {
+        v = FrameKit.mark_view(Kit.alloc(Kit.class(c"MKAnnotationView")), m, words("bonePicture"))
+        let _ = FrameKit.autorelease(v)
+    } else {
+        FrameKit.set_mark(v, m)
+    }
+    let image = Obj { raw: found }
+    let was = Kit.image_size(image)
+    let high = Kit.number_of(Obj { raw: Kit.tied(m, Kit.sel(c"frameTall")) }).to_f64()
+    let wide = if was.y > 0.0 { high * was.x / was.y } else { high }
+    // 0: as sharp as the screen.
+    Kit.begin_picture(Pair { x: wide, y: high }, false, 0.0)
+    Kit.draw_image(image, Four { a: 0.0, b: 0.0, c: wide, d: high })
+    let small = Kit.picture()
+    Kit.end_picture()
+    Kit.set_image(v, Obj { raw: if small == 0 { found } else { small } })
+    // The middle of its lower edge stands on the place.
+    FrameKit.set_middle(v, Pair { x: 0.0, y: 0.0 - high / 2.0 })
+    FrameKit.set_bubble(v, true)
+    map_mark_joins(v, m)
+    v.raw
+}
+
+/// Pins that may be joined have a name in common. They give way to each other, others all show.
+priv fn map_mark_joins(v: Obj, m: Obj) needs { Kit, FrameKit } {
+    let joins = Kit.tied(m, Kit.sel(c"frameJoins"))
+    FrameKit.set_group(v, joins)
+    FrameKit.set_rank(v, if joins == 0 { 1000.0 } else { 750.0 })
+}
+
+/// A tap on many: the map comes nearer until it shows each of them. True when it was one of these.
+priv fn map_many_tapped(map: Obj, mark: Obj) -> bool needs { Kit, FrameKit } {
+    if !Kit.is_a(mark, Kit.class(c"MKClusterAnnotation")) { return false }
+    let all = FrameKit.members(mark)
+    let spots: Vec<MapSpot> = []
+    for i in 0..Kit.count(all) {
+        let at = FrameKit.spot(Kit.item(all, i))
+        spots.push(MapSpot { lat: at.x, lon: at.y })
+    }
+    FrameKit.unpick(map, mark, false)
+    let b = Kit.bounds(map)
+    if spots.is_empty() || b.c <= 0.0 { return true }
+    let eye = map_fitted(spots, b.c, b.d)
+    // Pins at the same place: at least some steps nearer.
+    let zoom = std.f64.min(std.f64.max(eye.zoom, map_now(map).zoom + 1.0), 20.0)
+    let across = std.f64.min(360.0 * b.c / (256.0 * std.f64.exp2(zoom)), 360.0)
+    FrameKit.set_region(map, Four { a: eye.lat, b: eye.lon, c: across * 0.001, d: across }, true)
+    true
+}
+
+/// Goes to what `map_fit` asked for, as soon as the map has a size. The app hears of it as of a finger that moved the map.
+pub fn Host.map_fits<S, Msg>(mut h: Host<S, Msg>, k: u64) needs { Kit, FrameKit } {
+    if h.frame.maps[k].fits.is_empty() { return }
+    let b = Kit.bounds(Obj { raw: h.frame.maps[k].map })
+    if b.c <= 0.0 || b.d <= 0.0 { return }
+    let eye = map_fitted(h.frame.maps[k].fits, b.c, b.d)
+    h.frame.maps[k].fits.clear()
+    h.frame.maps[k].finds = false
+    h.map_go(k, eye)
+    h.frame.maps[k].told = MapEye {}
+}
+
+/// The map stands still.
+pub fn Host.map_tells_part<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, k: u64) needs { Kit, FrameKit } {
+    if !h.frame.maps[k].part || !h.frame.maps[k].seen { return }
+    let map = Obj { raw: h.frame.maps[k].map }
+    let r = FrameKit.part_shown(map)
+    if r.d <= 0.0 { return }
+    let (west, east): (f64, f64) = if r.d >= 359.9 { (-180.0, 180.0) } else { (map_lon(map_x(r.b - r.d / 2.0)), map_lon(map_x(r.b + r.d / 2.0))) }
+    let text = map_part_text(std.f64.max(r.a - r.c / 2.0, -90.0), west, std.f64.min(r.a + r.c / 2.0, 90.0), east, map_now(map).zoom)
+    if text == h.frame.maps[k].part_told { return }
+    h.frame.maps[k].part_told = text.clone()
+    view_says(mut w, h.frame.maps[k].slot, text)
+}
+
+/// The pins as they are now.
+priv fn map_pins_of(f: FrameMap) -> Vec<MapPin> {
+    let out: Vec<MapPin> = []
+    for one in f.pins { for p in frame_pins(one) { out.push(MapPin { id: "", lat: p.lat, lon: p.lon }) } }
+    out
+}

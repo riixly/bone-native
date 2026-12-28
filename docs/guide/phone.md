@@ -124,12 +124,80 @@ v.on_out({ move o => .Out(move o) })
 
 An app that is opened by links lists its own scheme under `CFBundleURLTypes`. `bone.read_link(text)` then has `path` and `questions`.
 
+## The menu on the app's icon
+
+A long press on the icon opens a menu. Entries that never change stand in `Info.plist` and are there before the app was ever opened:
+
+```xml
+<key>BoneIconMenu</key><array>
+  <dict><key>id</key><string>new</string><key>title</key><string>New note</string><key>symbol</key><string>square.and.pencil</string></dict>
+</array>
+```
+
+`cmds.icon_menu` sets those that change. `v.on_icon_menu` hears which one was chosen, also when that started the app:
+
+```blood
+cmds.icon_menu([bone.IconEntry { id: "last", title: "Last note", detail: "Shopping", symbol: "clock" }])
+
+v.on_icon_menu { id => .Said("icon menu: $id") }
+```
+
+`symbol` is one of the iPhone's own drawings. For Android give `picture: "asset:clock.png"`.
+
+## What other apps share
+
+```xml
+<key>BoneReceive</key><array><string>text</string><string>link</string><string>image</string><string>file</string></array>
+```
+
+With this the app stands in the share sheet of other apps, and `v.on_shared` gets what the person sent:
+
+```blood
+v.on_shared { move it => .Got(move it) }
+```
+
+`it.text` and `it.link` are words, and `it.files` are copies in the app's own folder, as from `cmds.pick_file`.
+
+**On the iPhone only pictures and files arrive.** For texts and links iOS wants a share extension, a second program beside the app, and Bone Native does not make one.
+
+## Dragging from app to app
+
+```blood
+v.col("out", bone.Style { height: 50.0 }) { mut v => v.drags(bone.DragOut { text: "Hello from the box" }) }
+v.col("in", bone.Style { height: 70.0 }) { mut v =>
+    v.on_drop { move it => .Got(move it) }
+    v.on_drop_over { on => .Drop(on) }
+}
+```
+
+A long press begins to drag. `v.drags` takes a text, a link or a `file` of the app. `v.on_drop` gets the same as `v.on_shared`, on both phones with all four kinds. On Android `v.drags` takes the
+place of `v.on_long_press` and `v.hold_menu` on the same view.
+
+In your tests: `t.icon_menu("new")`, `t.shared(bone.Shared { text: "Hi" })` and `t.drop_on("page/in", bone.Shared { text: "Hi" })`.
+
 ## Web pages and maps
 
 ```blood
 v.web("help", "https://example.com/help", bone.WebLook {}, bone.Style { flex: 1.0 }) { move news => .Web(move news) }
 v.map("town", bone.MapLook { lat: 48.8584, lon: 2.2945, zoom: 14.0 }, bone.Style { flex: 1.0 }) { move news => .Map(move news) }
 ```
+
+A map can show more than pins and lines:
+
+```blood
+v.map("town", bone.MapLook {
+    lat: 48.862, lon: 2.31, zoom: 11.5, pins, join_pins: true
+    areas: [bone.MapArea { points: corners }]
+    circles: [bone.MapCircle { lat: 48.8584, lon: 2.2945, meters: 900.0 }]
+}, bone.Style { height: 300.0 }) { move news => .Map(move news) }
+v.on_map_part { p => .Part(p) }
+```
+
+- `bone.MapPin { .., picture: "asset:shop.png", size: 44.0 }` shows a picture of yours. The middle of its lower edge stands on the place.
+- `join_pins: true` draws pins that are close together as one with their number. A tap on it brings the map nearer. The iPhone joins pins that would touch, Android those in the same square of the
+  map, so the two do not join quite the same ones.
+- `cmds.map_fit("page/town")` moves the map so that all pins are seen, `cmds.map_fit_spots(path, spots)` does it for places of your own, and `cmds.map_go` goes to one place.
+- `v.on_map_part`, just after its map, tells the edges of the part that is seen: once at the beginning, and whenever the map stands still somewhere else.
 
 ## The screen
 

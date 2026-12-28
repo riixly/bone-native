@@ -92,3 +92,29 @@ v.on_return(.Load)
 ```
 
 The first is sent when the person leaves the app or locks the phone, the second when they come back. Pulling down the notifications does not count. The phone may end an app that is out of sight at any time, so save before.
+
+## Movements that the phone does alone
+
+`v.spring` asks the app to draw every frame. For moving, turning, growing and fading that is not needed: `v.glide` hands it to the phone, and the app draws once.
+
+```blood
+v.col("card", bone.Style { move_x: if s.open { 200.0 } else { 0.0 }, opacity: if s.open { 0.5 } else { 1.0 } }) { mut v => v.glide(bone.BOUNCY) }
+```
+
+Whenever `move_x`, `move_y`, `scale`, `rotate` or `opacity` of this view change, it goes there from where it is seen. It takes the same springs and curves as `v.spring`.
+
+A view can also go with a finger, without the app:
+
+```blood
+v.col("drag", bone.Style { width: 60.0, height: 60.0, background: RED }) { mut v =>
+    v.holds_finger(bone.DragOptions { way: .Sideways })
+    v.with_finger("page/drag", .Sideways, [bone.ScrollMove { part: .MoveX, from: -400.0, to: 400.0, start: -400.0, end: 400.0 }], bone.BOUNCY)
+}
+```
+
+`v.holds_finger` makes it one that can be dragged, and every view that names its path in `v.with_finger` goes along. When the finger leaves, they go back. `v.on_drag` on the same view still
+tells the app. `v.with_keyboard(moves)` ties a view to the height of the keyboard, and `v.with_scroll` to a page. A view has one tie to a finger or to the keyboard.
+
+- On the iPhone this goes on while the app's code is busy. Android moves the views on the main thread, so there a long piece of work in `on` holds it up.
+- When a new movement interrupts one that is going on, it begins from where the view is, but without its speed.
+- With less motion switched on, the iPhone only fades and Android goes there at once.

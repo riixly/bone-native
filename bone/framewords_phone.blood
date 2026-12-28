@@ -1,0 +1,155 @@
+/// Subtitles and the small window on the iPhone, see `framewords.blood`.
+namespace bone
+
+/// With `film_dress` and when the film is ready: what the app wants of subtitles and of the small window.
+pub fn Host.film_more<S, Msg>(mut h: Host<S, Msg>, k: u64) needs { Kit, FrameKit, std.Unsafe } {
+    let node = h.app.view.tree.find_slot(h.frame.films[k].slot)
+    if node == NONE || h.frame.films[k].player == 0 { return }
+    if HAS_SMALL && h.app.view.tree.attr_true(node, K_FILM_SMALL) { film_small_ready(mut h.frame.films[k]) }
+    if !HAS_CUES || h.app.view.tree.attr(node, K_FILM_WORDS) == NONE { return }
+    let asked = h.app.view.tree.attr_str(node, K_FILM_WORDS).clone()
+    let own = asked == h.frame.films[k].cue_asked
+    // The film knows its own subtitles only once it is ready.
+    if own && !(h.frame.films[k].ready && !h.frame.films[k].cue_picked) { return }
+    let w = video_words_read(asked)
+    h.frame.films[k].cue_asked = move asked
+    h.frame.films[k].cue_size = w.size
+    let from_film = w.link.len() == 0 && w.text.len() == 0
+    if h.frame.films[k].ready {
+        h.frame.films[k].cue_picked = true
+        film_pick(Obj { raw: h.frame.films[k].item }, if w.on && from_film { w.language } else { "" })
+    }
+    if own { return }
+    let file = if !w.on || from_film { "" } else if w.text.len() > 0 { w.text.clone() } else { film_file(w.link) }
+    if w.on && w.link.len() > 0 && file.len() == 0 { Kit.shade_show(words("Bone Native: there are no subtitles at ${w.link}").raw) }
+    h.frame.films[k].cues = cues_read(file)
+    h.film_cue(k)
+}
+
+priv fn film_file(link: str) -> str needs { Kit, FrameKit } {
+    let url = frame_url(link)
+    if url == 0 { return "" }
+    let data = Kit.film_data(Kit.class(c"NSData"), Obj { raw: url })
+    if data == 0 { return "" }
+    let text = Kit.text_of(Kit.alloc(Kit.class(c"NSString")), Obj { raw: data }, 4)
+    if text == 0 { return "" }
+    let out = Kit.utf8(Obj { raw: text }) ?? ""
+    Kit.release(Obj { raw: text })
+    out
+}
+
+/// Chooses among the film's own subtitles, or none for "".
+priv fn film_pick(item: Obj, language: str) needs { Kit, std.Unsafe } {
+    let kind = constant(c"AVMediaCharacteristicLegible")
+    if kind == 0 { return }
+    let group = Kit.film_group(Kit.film_asset(item), Obj { raw: kind })
+    if group == 0 { return }
+    let g = Obj { raw: group }
+    let pick: u64 = 0
+    if language.len() > 0 {
+        let list = Kit.film_options(g)
+        for i in 0..Kit.count(list) {
+            let one = Kit.item(list, i)
+            let tag = Kit.film_tag(one)
+            let name = if tag == 0 { "" } else { Kit.utf8(Obj { raw: tag }) ?? "" }
+            if pick == 0 && (name == language || name.starts_with("$language-")) { pick = one.raw }
+        }
+    }
+    Kit.film_select(item, pick, g)
+}
+
+/// Shows what belongs to this moment, and comes again when that changes. The clock of the films calls it twice a second.
+pub fn Host.film_cue<S, Msg>(mut h: Host<S, Msg>, k: u64) needs { Kit, FrameKit, std.Unsafe } {
+    if h.frame.films[k].player == 0 { return }
+    let (text, next): (str, f64) = if h.frame.films[k].cues.is_empty() { ("", 1.0e9) } else {
+        cues_at(h.frame.films[k].cues, std.f64.max(frame_seconds(FrameKit.now(Obj { raw: h.frame.films[k].player })), 0.0))
+    }
+    if h.frame.films[k].told == FILM_PLAYS && next < 0.5 {
+        let _ = Kit.later(Kit.class(c"NSTimer"), std.f64.max(next, 0.02), Obj { raw: h.frame.ear }, Kit.sel(c"frameCue:"), Kit.number(Kit.class(c"NSNumber"), 0), false)
+    }
+    // On the whole screen another player shows the film.
+    let full = h.frame.films[k].full
+    let around = if full != 0 { Kit.film_front(Obj { raw: full }) } else if h.frame.films[k].bare { h.frame.films[k].shown } else { Kit.film_front(Obj { raw: h.frame.films[k].shown }) }
+    if around == 0 { return }
+    let over = Obj { raw: around }
+    let label = Obj { raw: h.frame.films[k].cue_label }
+    if label.raw == 0 {
+        if text.len() == 0 { return }
+        label = Kit.make(Kit.class(c"UILabel"))
+        Kit.set_lines(label, 0)
+        Kit.set_align(label, 1)
+        Kit.set_color(label, paint(WHITE))
+        Kit.set_back(label, paint(BLACK.fade(0.6)))
+        Kit.set_radius(Kit.layer(label), 4.0)
+        Kit.set_clips(label, true)
+        h.frame.films[k].cue_label = label.raw
+    }
+    if Kit.above(label) != around { Kit.add(over, label) }
+    if text != h.frame.films[k].cue_told {
+        Kit.set_text(label, words(text))
+        Kit.set_font(label, Kit.font(Kit.class(c"UIFont"), h.frame.films[k].cue_size.to_f64(), 0.23))
+        h.frame.films[k].cue_told = text.clone()
+    }
+    put_switch(label, "hidden", text.len() == 0)
+    let b = Kit.bounds(over)
+    let need = Kit.fits(label, Pair { x: std.f64.max(b.c - 48.0, 20.0), y: 10_000.0 })
+    let wide = std.f64.min(need.x + 12.0, b.c)
+    Kit.set_frame(label, Four { a: (b.c - wide) / 2.0, b: b.d - need.y - 6.0 - std.f64.max(b.d * 0.06, 8.0), c: wide, d: need.y + 6.0 })
+}
+
+/// The film is closed.
+pub fn film_more_ends(mut f: FrameFilm) needs { Kit } {
+    if HAS_CUES && f.cue_label != 0 {
+        Kit.leave(Obj { raw: f.cue_label })
+        Kit.release(Obj { raw: f.cue_label })
+        f.cue_label = 0
+    }
+    if HAS_SMALL && f.small != 0 {
+        Kit.small_end(Obj { raw: f.small })
+        Kit.release(Obj { raw: f.small })
+        f.small = 0
+    }
+}
+
+// The small window. A film with the phone's controls has a button for it. A bare one gets a controller of its own.
+
+priv fn film_small_ready(mut f: FrameFilm) needs { Kit } {
+    if f.small != 0 || !f.bare || f.shown == 0 { return }
+    let class = Kit.class_if(c"AVPictureInPictureController")
+    if class == 0 || !Kit.small_may(Obj { raw: class }) { return }
+    let made = Kit.small_new(Kit.alloc(Obj { raw: class }), Kit.layer(Obj { raw: f.shown }))
+    if made == 0 { return }
+    f.small = made
+    Kit.small_alone(Obj { raw: made }, true)
+}
+
+pub fn Host.film_small<S, Msg>(mut h: Host<S, Msg>, k: u64, on: bool) -> bool needs { Kit } {
+    let small = Obj { raw: h.frame.films[k].small }
+    if small.raw == 0 { return false }
+    if !on {
+        h.frame.films[k].small_asks = 0
+        Kit.small_end(small)
+        return true
+    }
+    // iOS needs a moment before it can, so the clock of the films asks again.
+    h.frame.films[k].small_asks = if Kit.small_can(small) { 0 } else { 6 }
+    if h.frame.films[k].small_asks == 0 { Kit.small_begin(small) }
+    true
+}
+
+/// Twice a second.
+pub fn Host.film_small_look<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, k: u64) needs { Kit } {
+    let small = Obj { raw: h.frame.films[k].small }
+    if small.raw == 0 { return }
+    if h.frame.films[k].small_asks > 0 {
+        h.frame.films[k].small_asks -= 1
+        if Kit.small_can(small) {
+            h.frame.films[k].small_asks = 0
+            Kit.small_begin(small)
+        }
+    }
+    let is = Kit.small_is(small)
+    if is == h.frame.films[k].small_told { return }
+    h.frame.films[k].small_told = is
+    view_says(mut w, h.frame.films[k].slot, if is { "small 1" } else { "small 0" })
+}

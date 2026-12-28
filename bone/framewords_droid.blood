@@ -1,0 +1,185 @@
+/// Subtitles and the small window on Android, see `framewords.blood`.
+namespace bone
+
+pub const AT_CUE: u32 = 4504
+pub const AT_TIMED: u32 = 4505
+
+priv const CUE_FILE: Java = Java { at: 2888, on: c"java/io/FileInputStream", name: c"<init>", sig: c"(Ljava/lang/String;)V" }
+priv const CUE_CLOSE: Java = Java { at: 2889, on: c"java/util/Scanner", name: c"close", sig: c"()V" }
+priv const CUE_TRACKS: Java = Java { at: 2890, on: c"android/media/MediaPlayer", name: c"getTrackInfo", sig: c"()[Landroid/media/MediaPlayer$$TrackInfo;" }
+priv const CUE_KIND: Java = Java { at: 2891, on: c"android/media/MediaPlayer$$TrackInfo", name: c"getTrackType", sig: c"()I" }
+priv const CUE_TONGUE: Java = Java { at: 2892, on: c"android/media/MediaPlayer$$TrackInfo", name: c"getLanguage", sig: c"()Ljava/lang/String;" }
+priv const CUE_PICK: Java = Java { at: 2893, on: c"android/media/MediaPlayer", name: c"selectTrack", sig: c"(I)V" }
+priv const CUE_UNPICK: Java = Java { at: 2894, on: c"android/media/MediaPlayer", name: c"deselectTrack", sig: c"(I)V" }
+priv const CUE_HEAR: Java = Java { at: 2895, on: c"android/media/MediaPlayer", name: c"setOnTimedTextListener", sig: c"(Landroid/media/MediaPlayer$$OnTimedTextListener;)V" }
+priv const CUE_TEXT: Java = Java { at: 2896, on: c"android/media/TimedText", name: c"getText", sig: c"()Ljava/lang/String;" }
+priv const CUE_BACK: Java = Java { at: 2897, on: c"android/view/View", name: c"setBackgroundColor", sig: c"(I)V" }
+priv const SMALL_NEW: Java = Java { at: 2898, on: c"android/app/PictureInPictureParams$$Builder", name: c"<init>", sig: c"()V" }
+priv const SMALL_SHAPE: Java = Java { at: 2899, on: c"android/app/PictureInPictureParams$$Builder", name: c"setAspectRatio", sig: c"(Landroid/util/Rational;)Landroid/app/PictureInPictureParams$$Builder;" }
+priv const SMALL_DONE: Java = Java { at: 2900, on: c"android/app/PictureInPictureParams$$Builder", name: c"build", sig: c"()Landroid/app/PictureInPictureParams;" }
+priv const SMALL_PART: Java = Java { at: 2901, on: c"android/util/Rational", name: c"<init>", sig: c"(II)V" }
+priv const SMALL_GO: Java = Java { at: 2902, on: c"android/app/Activity", name: c"enterPictureInPictureMode", sig: c"(Landroid/app/PictureInPictureParams;)Z" }
+priv const SMALL_IS: Java = Java { at: 2903, on: c"android/app/Activity", name: c"isInPictureInPictureMode", sig: c"()Z" }
+priv const SMALL_FRONT: Java = Java { at: 2904, on: c"android/content/Intent", name: c"addFlags", sig: c"(I)Landroid/content/Intent;" }
+priv const SMALL_PAGE: Java = Java { at: 2905, on: c"android/app/Activity", name: c"getIntent", sig: c"()Landroid/content/Intent;" }
+priv const SMALL_OPEN: Java = Java { at: 2906, on: c"android/app/Activity", name: c"startActivity", sig: c"(Landroid/content/Intent;)V" }
+
+/// With `film_dress` and when the film is ready: what the app wants of subtitles.
+pub fn DroidHost.film_more<S, Msg>(mut h: DroidHost<S, Msg>, k: u64) needs { Vm, std.Unsafe } {
+    let node = h.app.view.tree.find_slot(h.frame.films[k].slot)
+    if !HAS_CUES || node == NONE || h.frame.films[k].player == 0 || h.app.view.tree.attr(node, K_FILM_WORDS) == NONE { return }
+    let asked = h.app.view.tree.attr_str(node, K_FILM_WORDS).clone()
+    let own = asked == h.frame.films[k].cue_asked
+    if own && !(h.frame.films[k].ready && !h.frame.films[k].cue_picked) { return }
+    let w = video_words_read(asked)
+    h.frame.films[k].cue_asked = move asked
+    h.frame.films[k].cue_size = w.size
+    let from_film = w.link.len() == 0 && w.text.len() == 0
+    if h.frame.films[k].ready {
+        h.frame.films[k].cue_picked = true
+        h.film_pick(k, if w.on && from_film { w.language } else { "" })
+    }
+    if own { return }
+    h.frame.films[k].cue_timed = ""
+    h.frame.films[k].cues = cues_read(if !w.on || from_film { "" } else if w.text.len() > 0 { w.text.clone() } else { film_file_droid(h.d, w.link) })
+    h.film_cue(k)
+}
+
+priv fn film_file_droid(d: Droid, link: str) -> str needs { Vm, std.Unsafe } {
+    let from = if link.starts_with("asset:") { d.obj(d.obj(d.get(D_ACTIVITY), ASSETS, [0]), ASSET, [d.words(link[6..link.len()])]) } else { d.make(CUE_FILE, [d.words(frame_file(d, link))]) }
+    // Android has written into its log that there is none.
+    if from == 0 { return "" }
+    let scan = d.make(NEW_SCANNER, [from, d.words("UTF-8")])
+    // Nothing is the beginning of the text again, so the first piece is all of it.
+    let _ = d.obj(scan, SCAN_BY, [d.words("\\A")])
+    let text = if d.yes(scan, SCAN_MORE, [0]) { d.str(d.obj(scan, SCAN_NEXT, [0])) } else { "" }
+    d.run(scan, CUE_CLOSE, [0])
+    text
+}
+
+/// Chooses among the timed texts in the film, or none for "".
+priv fn DroidHost.film_pick<S, Msg>(mut h: DroidHost<S, Msg>, k: u64, language: str) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let player = h.frame.films[k].player
+    if h.frame.films[k].cue_track >= 0 { d.run(player, CUE_UNPICK, [ji(h.frame.films[k].cue_track)]) }
+    h.frame.films[k].cue_track = -1
+    if language.len() == 0 { return }
+    let list = d.obj(player, CUE_TRACKS, [0])
+    if list == 0 { return }
+    let short = cue_tongue(language)
+    for i in 0..d.count_bytes(list) {
+        let one = d.item(list, i)
+        // 3: timed text.
+        if d.int(one, CUE_KIND, [0]) != 3 { continue }
+        let name = d.str(d.obj(one, CUE_TONGUE, [0]))
+        // Films write the language with two letters or with three, or not at all.
+        if name != language && name != "und" && !cue_tongue(name).starts_with(short) { continue }
+        d.run(player, CUE_HEAR, [d.listener(c"android/media/MediaPlayer$$OnTimedTextListener", AT_TIMED, h.frame.films[k].note)])
+        d.run(player, CUE_PICK, [ji(i.to_i32())])
+        h.frame.films[k].cue_track = i.to_i32()
+        return
+    }
+}
+
+priv fn cue_tongue(name: str) -> str { if name.len() >= 2 { name[0..2].clone() } else { name.clone() } }
+
+/// Shows what belongs to this moment, and comes again when that changes. The clock of the films calls it twice a second.
+pub fn DroidHost.film_cue<S, Msg>(mut h: DroidHost<S, Msg>, k: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    if h.frame.films[k].film == 0 { return }
+    let text = h.frame.films[k].cue_timed.clone()
+    if h.frame.films[k].ready && !h.frame.films[k].cues.is_empty() {
+        let (now, next) = cues_at(h.frame.films[k].cues, film_now(d, h.frame.films[k].player))
+        text = move now
+        if h.frame.films[k].told == FILM_PLAYS && next < 0.5 { d.later(AT_CUE, h.frame.films[k].note, std.num.max((next * 1000.0).ceil().to_i64(), 20)) }
+    }
+    if text == h.frame.films[k].cue_told { return }
+    let label = h.frame.films[k].cue_label
+    let k_dots = h.env.scale
+    if label == 0 {
+        label = d.hold(d.make(NEW_TEXT, [d.get(D_ACTIVITY)]))
+        h.frame.films[k].cue_label = label
+        d.run(label, TEXT_COLOR, [0xFFFF_FFFF])
+        d.run(label, CUE_BACK, [0x9900_0000])
+        d.run(label, TEXT_ALIGN, [ji(17)])
+        let side = ji((6.0 * k_dots).round().to_i32())
+        d.run(label, PADDING, [side, ji((2.0 * k_dots).round().to_i32()), side, ji((2.0 * k_dots).round().to_i32())])
+        // As large as its words, below and in the middle.
+        let place = d.make(NEW_PLACE, [ji(-2), ji(-2), ji(81)])
+        let edge = ji((24.0 * k_dots).round().to_i32())
+        d.run(place, SET_MARGINS, [edge, 0, edge, ji((12.0 * k_dots).round().to_i32())])
+        d.run(label, SET_PLACE, [place])
+        d.run(h.frame.films[k].film, ADD, [label])
+    }
+    // 1: points, not letters of the person's own size.
+    d.run(label, TEXT_SIZE, [ji(1), jf(h.frame.films[k].cue_size)])
+    d.run(label, SET_TEXT, [d.words(text)])
+    d.run(label, SET_SEEN, [ji(if text.len() == 0 { 4 } else { 0 })])
+    h.frame.films[k].cue_told = move text
+}
+
+pub fn DroidHost.film_words_event<S, Msg>(mut h: DroidHost<S, Msg>, what: u32, note: u64, args: u64) needs { Vm, std.Unsafe } {
+    let k: u64 = 0
+    while k < h.frame.films.len() && h.frame.films[k].note != note { k += 1 }
+    if note == 0 || k == h.frame.films.len() { return }
+    if what == AT_TIMED {
+        let said = h.d.item(args, 1)
+        h.frame.films[k].cue_timed = if said == 0 { "" } else { h.d.str(h.d.obj(said, CUE_TEXT, [0])).trim().clone() }
+    }
+    h.film_cue(k)
+}
+
+/// The film is closed.
+pub fn film_more_over(d: Droid, mut f: DroidFilm) needs { Vm, std.Unsafe } {
+    if !HAS_CUES || f.cue_label == 0 { return }
+    d.let_go(f.cue_label)
+    f.cue_label = 0
+    f.cue_told = ""
+}
+
+/// The whole app becomes the small window, so the film is laid over the page first.
+pub fn DroidHost.film_small<S, Msg>(mut h: DroidHost<S, Msg>, k: u64, on: bool) -> bool needs { Vm, std.Unsafe } {
+    let d = h.d
+    let me = d.get(D_ACTIVITY)
+    if !on {
+        // Android has no way back but to open the app.
+        if h.frame.films[k].small == 2 { d.run(me, SMALL_OPEN, [d.obj(d.obj(me, SMALL_PAGE, [0]), SMALL_FRONT, [ji(0x2002_0000)])]) }
+        return true
+    }
+    if h.frame.films[k].small != 0 || !h.frame.films[k].ready { return false }
+    h.frame.films[k].small_lifts = !h.frame.films[k].full
+    if h.frame.films[k].small_lifts { h.film_whole(k, true) }
+    if h.frame.films[k].close != 0 { d.run(h.frame.films[k].close, SET_SEEN, [ji(4)]) }
+    if h.frame.films[k].control != 0 { d.run(h.frame.films[k].control, CONTROL_HIDE, [0]) }
+    let build = d.make(SMALL_NEW, [0])
+    // Android refuses what is much wider or higher than usual.
+    let shape = std.num.clamp(h.frame.films[k].wide.to_f32() / std.num.max(h.frame.films[k].high, 1).to_f32(), 0.42, 2.38)
+    if h.frame.films[k].wide > 0 { let _ = d.obj(build, SMALL_SHAPE, [d.make(SMALL_PART, [ji((shape * 1000.0).to_i32()), ji(1000)])]) }
+    h.frame.films[k].small = 1
+    h.frame.films[k].small_asks = 6
+    if d.yes(me, SMALL_GO, [d.obj(build, SMALL_DONE, [0])]) { return true }
+    h.film_small_ends(k)
+    false
+}
+
+priv fn DroidHost.film_small_ends<S, Msg>(mut h: DroidHost<S, Msg>, k: u64) needs { Vm, std.Unsafe } {
+    h.frame.films[k].small = 0
+    if h.frame.films[k].close != 0 { h.d.run(h.frame.films[k].close, SET_SEEN, [0]) }
+    if h.frame.films[k].small_lifts && h.frame.films[k].full { h.film_whole(k, false) }
+}
+
+/// Twice a second: whether it is in the small window by now, or no longer.
+pub fn DroidHost.film_small_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, k: u64) needs { Vm, std.Unsafe } {
+    if h.frame.films[k].small == 0 { return }
+    let is = h.d.yes(h.d.get(D_ACTIVITY), SMALL_IS, [0])
+    let slot = h.frame.films[k].slot
+    if is && h.frame.films[k].small == 1 {
+        h.frame.films[k].small = 2
+        view_says(mut w, slot, "small 1")
+    } else if !is && h.frame.films[k].small == 2 {
+        h.film_small_ends(k)
+        view_says(mut w, slot, "small 0")
+    } else if !is {
+        if h.frame.films[k].small_asks == 0 { h.film_small_ends(k) } else { h.frame.films[k].small_asks -= 1 }
+    }
+}

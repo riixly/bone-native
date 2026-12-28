@@ -35,6 +35,9 @@ pub fn make_classes(scene: Method, touch: Vec<Method>, root: Vec<Method>, press:
     adopt(s, c"UISceneDelegate")
     adopt(s, c"UIWindowSceneDelegate")
     more_classes(app, s)
+    if HAS_ICON { icon_menu_open(s) }
+    // The part that hears links has this method already, and hands files on.
+    if HAS_SHARED && !HAS_PERSON { shared_open(s) }
     Kit.end_class(app)
     Kit.end_class(s)
     let r = Kit.new_class(Kit.class(c"UIView"), c"BoneRoot", 0)
@@ -42,6 +45,8 @@ pub fn make_classes(scene: Method, touch: Vec<Method>, root: Vec<Method>, press:
     for m in touch { let _ = Kit.add_method(r, Kit.sel(m.name), m.call, m.types) }
     for m in root { let _ = Kit.add_method(r, Kit.sel(m.name), m.call, m.types) }
     if HAS_TYPING { typing_open(r) }
+    if HAS_KEYS { keys_open(r) }
+    if HAS_POINTER || HAS_RIGHT { pointer_open(r) }
     if HAS_FINDS { finds_open(r) }
     if HAS_FOLD { fold_open(r) }
     adopt(r, c"UIScrollViewDelegate")

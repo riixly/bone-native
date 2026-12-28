@@ -43,6 +43,8 @@ pub fn DroidHost.finger_at<S, Msg>(h: DroidHost<S, Msg>, e: u64, i: i32, node: u
 pub fn DroidHost.dress_moves<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u64) needs { Vm, std.Unsafe } {
     let d = h.d
     let node = i.to_u32()
+    if HAS_POINTER { h.pointer_dress(o, i, slot) }
+    if HAS_DROP { h.drop_dress(o, i, slot) }
     if h.app.view.tree.attr(node, K_HIDDEN) != NONE || h.parts[slot].hidden {
         let hidden = h.app.view.tree.attr_true(node, K_HIDDEN)
         if hidden != h.parts[slot].hidden { d.run(o, SET_SEEN, [ji(if hidden { 4 } else { 0 })]) }

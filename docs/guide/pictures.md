@@ -74,3 +74,55 @@ v.video("film", "asset:film.mp4", bone.VideoLook { loops: true, quiet: true }, b
 ```
 
 It needs `<key>BoneVideo</key><true/>` in `Info.plist`.
+
+Subtitles and a small window belong to the film just before them:
+
+```blood
+v.video_words(bone.VideoWords { on: s.words, link: "asset:film.vtt" })
+v.video_small { on => .Said(if on { "small window" } else { "film is back" }) }
+```
+
+- `link` is a WebVTT file of the assets or of the app's files. Text that came from the internet goes into `text`. With neither, the film's own subtitles in `language` show. The iPhone has those of
+  every film and stream, Android only plain timed text in an MP4.
+- `v.video_small` needs `<key>BoneSmallVideo</key><true/>` in `Info.plist`. `cmds.video_small("page/film", true)` begins it. On the iPhone the command is for films with `bare: true`: the phone's
+  own controls have a button for it, which an app cannot press. On Android the whole app becomes the small window, with only the film in it, and our subtitles show there too. On the iPhone
+  they do not.
+
+## A canvas to draw on
+
+`v.sketch` is an empty area that you draw on yourself: for a chart, a gauge, a signature. The phone draws it, and only again when something in it or its size changed.
+
+```blood
+v.sketch("chart", "Sales rise over five months", bone.Style { height: 170.0 }) { mut c =>
+    c.stroke(bone.soft_trace(line), BLUE, bone.SketchLine { width: 3.0 })
+    c.circle(120.0, 60.0, 6.0, .Plain(RED))
+    c.text(c.width / 2.0, 22.0, "Sales", bone.Style { font_size: 15.0, text_align: .Center })
+}
+```
+
+- The text after the key is what a screen reader says. Say what the drawing shows. For one that means nothing give `""`.
+- `c.width` and `c.height` are the size that the canvas got from the page. All numbers are points from the upper left corner.
+- `c.line`, `c.stroke`, `c.fill`, `c.fill_holes`, `c.circle`, `c.box`, `c.text` and `c.image("asset:star.png", ..)` draw. Shapes come from `bone.trace`, `bone.soft_trace`,
+  `bone.round_path`, `bone.box_path`, or a `bone.Trace` with `move_to`, `line_to`, `curve_to` and `close`.
+- A filling is `.Plain(color)`, `.Down(a, b)`, `.Across(a, b)`, `.Line { .. }` or `.Round { .. }`.
+- `c.clip(path) { mut c => .. }` shows what is inside only within the shape. `c.moved(bone.SketchMove { x, y, turn, scale, opacity }) { mut c => .. }` moves, turns and fades all of it as one.
+- `v.sketch_with(.., draw, more)` has a second block for gestures on the canvas.
+
+In your tests `t.size("page/chart", 320.0, 170.0)` tells how large the canvas is, and `t.drawn("page/chart")` lists what is on it.
+
+## Shaders
+
+A shader is a small program that says the color of every dot. `v.shade` fills an area with one, and with `runs: true` the phone draws it again for every frame without asking the app.
+
+```blood
+v.shade("waves", "", bone.Shader {
+    code: "float w = sin(at.x / 24.0 + time * 2.0) * 0.5 + 0.5; return float4(0.1, w * n[0], 0.9, 1.0);"
+    numbers: [0.6], runs: true, instead: BLUE
+}, bone.Style { height: 100.0, radius: 12.0 })
+```
+
+- The code knows `at` (the dot, in points), `size`, `time` in seconds, and your numbers `n[0]` to `n[7]`. It returns red, green, blue and how solid, each from 0 to 1.
+- The iPhone reads it as Metal, Android from version 13 as AGSL. Where the two differ, give Android its own text in `android`.
+- An older Android shows the color `instead`. So does every phone when the code has a mistake, and then the phone's log says which.
+- `v.shade_with(.., body)` puts views in front of it. When the person wants less motion, it stands still.
+

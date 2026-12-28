@@ -40,6 +40,8 @@ if grep -q 'HAS_PHOTO: bool = true' bone/parts.blood; then frameworks+=(-framewo
 if grep -q 'HAS_DB: bool = true' bone/parts.blood; then frameworks+=(-lsqlite3); fi
 # Blur, one color and other colors for pictures.
 if grep -q 'HAS_PICTURE: bool = true' bone/parts.blood; then frameworks+=(-framework CoreImage); fi
+# Shaders.
+if grep -q 'HAS_SHADE: bool = true' bone/parts.blood; then frameworks+=(-framework Metal); fi
 # GIFs that move.
 if grep -q 'HAS_GIF: bool = true' bone/parts.blood; then frameworks+=(-framework ImageIO); fi
 # Signing in through a web page, for an app that calls `sign_in`.

@@ -25,6 +25,17 @@ priv struct Piece {
     /// The layer of its drawing, and whether that must be drawn again.
     ink: u64 = 0
     stale: bool = false
+    /// The layer of its canvas, see `sketch_phone.blood`.
+    sketch: u64 = 0
+    /// That of its shader, see `shade_phone.blood`.
+    shade: u64 = 0
+    /// The looks that it had, for one that glides to new ones. See `glide_phone.blood`.
+    moved: Option<Style> = .None
+    /// Which gestures of a mouse it has, see `pointer_phone.blood`.
+    points: u32 = 0
+    /// Whether it hears of drops, and whether it can be dragged away.
+    drops: bool = false
+    drags: bool = false
     frame: Frame = Frame {}
     content: Frame = Frame {}
     changed: bool = false
@@ -78,6 +89,12 @@ pub struct Host<S, Msg> {
     night: Night = Night {}
     shine: Shine = Shine {}
     come: ComeState = ComeState {}
+    shade: ShadeDesk = ShadeDesk {}
+    hand_tie: TieHand = TieHand {}
+    keys: KeyDesk = KeyDesk {}
+    pen: PenHand = PenHand {}
+    /// Drops whose parts are still coming.
+    drops: Vec<DropWait> = []
     /// The slot that a finger touched last.
     hand: u32 = NONE
     serial: u64 = 0
@@ -177,7 +194,9 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         if HAS_OTA && !h.started && h.far.box == 0 { h.ota_run_pick() }
         let env = h.read_env()
         if env.width <= 0.0 || h.started && env == h.env { return }
+        let keys = h.env.keyboard
         h.env = env
+        if HAS_GLIDE && h.started && keys != env.keyboard { h.tie_keys(keys) }
         h.layout.forget_all()
         h.resized = true
         w.word(if h.started { EV_ENV } else { EV_START })
@@ -236,6 +255,7 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
     } else if what == AT_TYPE {
         view_says(mut w, slot_of(Obj { raw: a }), Kit.utf8(Obj { raw: Kit.text(Obj { raw: a }) }) ?? "")
     } else if what == AT_ENTER || what == AT_LEAVE || what == AT_SUBMIT {
+        if HAS_KEYS && what != AT_SUBMIT { h.keys_field(slot_of(Obj { raw: a }), what == AT_ENTER) }
         view_did(mut w, if what == AT_ENTER { E_FOCUS } else if what == AT_LEAVE { E_BLUR } else { E_SUBMIT_EDITING }, slot_of(Obj { raw: a }))
     } else if what == AT_PICK {
         let picked = Kit.big_number_of(Obj { raw: a })
@@ -354,6 +374,7 @@ priv fn Host.touch<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, what: u32, touches:
         let p = Kit.place(t, Obj { raw: h.root })
         let slot = slot_of(Obj { raw: Kit.touched(t) })
         if what == AT_TOUCH { h.hand = slot }
+        if HAS_POINTER && h.pen_touch(mut w, what, t, event, slot) { continue }
         // How many are down after this one. Those that come or go at the same time are told one by one.
         let down = if gone { all - std.num.min(all, i + 1) } else if what == AT_TOUCH { all - std.num.min(all, n - 1 - i) } else { all }
         if LESS_VIEWS { h.flat.fingers = down.to_u32() }
@@ -590,6 +611,7 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameK
     h.resized = false
     if resized { provide { PhoneRuler } { if HAS_RTL { h.layout.rtl_run(mut h.app.view.tree, h.env.width, h.env.height) } else { h.layout.run(h.app.view.tree, h.env.width, h.env.height) } } }
     if resized && h.app.view.learn(h.layout) { h.replies.word(EV_REDRAW) }
+    if HAS_SKETCH && resized { h.app.view.tree.sketch_sizes(h.layout, mut h.replies) }
     if HAS_OTA && resized && h.far.box != 0 { h.far.learn(h.app.view.tree, h.layout, mut h.replies) }
     for i in 0..n {
         let slot = h.app.view.tree.nodes[i].slot.to_u64()
@@ -627,6 +649,8 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameK
     h.speak_top()
     if HAS_READER { h.reader_orders() }
     if HAS_FOLLOW { h.follow_pages(NONE) }
+    if HAS_GLIDE { h.tie_again() }
+    if HAS_KEYS { h.keys_fit() }
     Kit.commit(still)
     h.turn_wheels()
 }
@@ -681,7 +705,7 @@ priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit, 
     h.pieces[slot].does = 0
     if does & CHANGE_REST == 0 {
         if does & CHANGE_MOVES != 0 {
-            place_moves(o, s)
+            if HAS_GLIDE { h.glide_dress(o, i, slot) } else { place_moves(o, s) }
             if HAS_PAINT { h.turn_view(o, i, h.pieces[slot].frame) }
         }
         if does & CHANGE_PAINT != 0 {
@@ -702,7 +726,7 @@ priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit, 
     let layer = Kit.layer(o)
     h.pieces[slot].stale = true
     h.dress_box(o, slot, s)
-    place_moves(o, s)
+    if HAS_GLIDE { h.glide_dress(o, i, slot) } else { place_moves(o, s) }
     let node = i.to_u32()
     h.voice(o, i, view)
     h.dress_moves(o, i, slot)

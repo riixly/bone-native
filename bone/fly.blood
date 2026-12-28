@@ -54,7 +54,16 @@ priv const FLY_THERE: f32 = 0.003
 ///
 /// What is in the box should fill it, as a picture with `flex: 1.0` and `.Cover` does. The two boxes may have different sizes, shapes and corners. When the
 /// other page has none of this name, or the person asked for less motion, it only fades with its page.
-pub fn View.fly<Msg>(mut v: View<Msg>, name: str) { v.flies.push((v.parent(), ROOT.child(name))) }
+pub fn View.fly<Msg>(mut v: View<Msg>, name: str) {
+    let i = v.parent()
+    v.flies.push((i, ROOT.child(name)))
+    // It needs a view of its own, and must be seen by each drawing.
+    v.tree.nodes[i.to_u64()].flags |= F_FLY
+    v.redraws()
+}
+
+/// Something of this view flies between pages.
+pub const F_FLY: u32 = 1 << 21
 
 /// The page around a view, or NONE.
 priv fn Tree.fly_page(t: Tree, node: u32) -> u32 {

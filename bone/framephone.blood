@@ -44,6 +44,17 @@ priv struct FrameFilm {
     asleep: bool = false
     /// The second player, for the whole screen.
     full: u64 = 0
+    /// Subtitles: what the app asked for, whether the film's own were chosen, the lines, the label and what it says. See `framewords.blood`.
+    cue_asked: str = ""
+    cue_picked: bool = false
+    cue_size: f32 = 16.0
+    cues: Vec<Cue> = []
+    cue_label: u64 = 0
+    cue_told: str = ""
+    /// What makes the small window, how often it is asked for again, and whether the app knows of it.
+    small: u64 = 0
+    small_asks: u32 = 0
+    small_told: bool = false
 }
 
 priv struct FrameWeb {
@@ -78,6 +89,13 @@ priv struct FrameMap {
     marks: Vec<u64> = []
     ways: str = ""
     lines: Vec<u64> = []
+    /// See `framepins_phone.blood`: areas and circles, whether pins are joined, whether the app hears of the part, and where `map_fit` wants to go.
+    shapes_text: str = ""
+    shapes: Vec<u64> = []
+    joins: bool = false
+    part: bool = false
+    part_told: str = ""
+    fits: Vec<MapSpot> = []
     person: bool = false
     manager: u64 = 0
     /// The map goes to the person as soon as it is known where that is.
@@ -213,6 +231,16 @@ pub extern service FrameKit {
     @objc("addOverlay:") fn add_line(o: Obj, line: Obj);
     @objc("removeOverlay:") fn remove_line(o: Obj, line: Obj);
     @objc("initWithPolyline:") fn line_view(o: Obj, line: Obj) -> Obj;
+    @objc("polygonWithCoordinates:count:") fn area(class: Obj, @ptr points: [Pair], count: u64) -> Obj;
+    @objc("circleWithCenterCoordinate:radius:") fn round(class: Obj, move at: Pair, meters: f64) -> Obj;
+    @objc("insertOverlay:atIndex:") fn put_shape(o: Obj, shape: Obj, at: u64);
+    @objc("initWithPolygon:") fn area_view(o: Obj, shape: Obj) -> Obj;
+    @objc("initWithCircle:") fn round_view(o: Obj, shape: Obj) -> Obj;
+    @objc("memberAnnotations") fn members(o: Obj) -> Obj;
+    @objc("setGlyphText:") fn set_mark_words(o: Obj, text: Obj);
+    @objc("setClusteringIdentifier:") fn set_group(o: Obj, name: u64);
+    @objc("setCenterOffset:") fn set_middle(o: Obj, move by: Pair);
+    @objc("deselectAnnotation:animated:") fn unpick(o: Obj, mark: Obj, soft: bool);
     @objc("convertPoint:toCoordinateFromView:") fn spot_at(o: Obj, move at: Pair, view: Obj) -> Pair;
     @objc("hitTest:withEvent:") fn hit(o: Obj, move at: Pair, event: u64) -> u64;
     @objc("setNumberOfTapsRequired:") fn set_taps(o: Obj, count: u64);
@@ -268,6 +296,16 @@ pub fn frame_grows(this: u64, cmd: u64, player: u64, how: u64) { provide { Kit }
 
 @c_fn("bone_frame_shrinks")
 pub fn frame_shrinks(this: u64, cmd: u64, player: u64, how: u64) { provide { Kit } { frame_tell(this, "full", "0") } }
+
+@c_fn("bone_film_cue")
+pub fn frame_cues(this: u64, cmd: u64, timer: u64) { provide { Kit } { frame_tell(this, "cue", "") } }
+
+/// The button of the phone's player for the small window.
+@c_fn("bone_small_begin")
+pub fn frame_small_begins(this: u64, cmd: u64, player: u64) { provide { Kit } { frame_tell(this, "small", "1") } }
+
+@c_fn("bone_small_end")
+pub fn frame_small_ends(this: u64, cmd: u64, player: u64) { provide { Kit } { frame_tell(this, "small", "0") } }
 
 /// Where the app's own files are, as an address.
 priv fn frame_home() -> str needs { Kit, FrameKit } {
@@ -396,6 +434,10 @@ pub fn frame_moved(this: u64, cmd: u64, map: u64, animated: u64) { provide { Kit
 pub fn frame_mark(this: u64, cmd: u64, map: u64, mark: u64) -> u64 {
     provide { Kit, FrameKit } {
         let m = Obj { raw: mark }
+        if HAS_MAPS {
+            let v = map_mark_more(map, m)
+            if v != 0 { return v }
+        }
         let color = Kit.tied(m, Kit.sel(c"frameColor"))
         let class = Kit.class_if(c"MKMarkerAnnotationView")
         if color == 0 || class == 0 { return 0 }
@@ -411,6 +453,7 @@ pub fn frame_mark(this: u64, cmd: u64, map: u64, mark: u64) -> u64 {
         FrameKit.set_bubble(v, true)
         // All of them show, also where they are close together.
         FrameKit.set_rank(v, 1000.0)
+        if HAS_MAPS { map_mark_joins(v, m) }
         v.raw
     }
 }
@@ -419,6 +462,10 @@ pub fn frame_mark(this: u64, cmd: u64, map: u64, mark: u64) -> u64 {
 pub fn frame_line(this: u64, cmd: u64, map: u64, line: u64) -> u64 {
     provide { Kit, FrameKit } {
         let l = Obj { raw: line }
+        if HAS_MAPS {
+            let v = map_shape_view(l)
+            if v != 0 { return v }
+        }
         let v = FrameKit.line_view(Kit.alloc(Kit.class(c"MKPolylineRenderer")), l)
         let color = Kit.tied(l, Kit.sel(c"frameColor"))
         let width = Kit.tied(l, Kit.sel(c"frameWidth"))
@@ -432,6 +479,7 @@ pub fn frame_line(this: u64, cmd: u64, map: u64, line: u64) -> u64 {
 pub fn frame_pin(this: u64, cmd: u64, map: u64, view: u64) {
     provide { Kit, FrameKit } {
         let mark = FrameKit.mark_of(Obj { raw: view })
+        if HAS_MAPS && mark != 0 && map_many_tapped(Obj { raw: map }, Obj { raw: mark }) { return }
         let name = if mark == 0 { 0 } else { Kit.tied(Obj { raw: mark }, Kit.sel(c"frameName")) }
         if name != 0 { frame_tell(this, "pin", frame_text(name)) }
     }
@@ -484,6 +532,11 @@ pub fn frame_classes(app: Obj, scene: Obj) needs { Kit, FrameKit } {
     let _ = Kit.add_method(c, Kit.sel(c"frameEnd:"), FrameKit.on_end().raw(), c"v@:@")
     let _ = Kit.add_method(c, Kit.sel(c"frameBroke:"), FrameKit.on_broke().raw(), c"v@:@")
     let _ = Kit.add_method(c, Kit.sel(c"frameTick:"), FrameKit.on_tick().raw(), c"v@:@")
+    if HAS_CUES { let _ = Kit.add_method(c, Kit.sel(c"frameCue:"), Kit.film_on_cue().raw(), c"v@:@") }
+    if HAS_SMALL {
+        let _ = Kit.add_method(c, Kit.sel(c"playerViewControllerDidStartPictureInPicture:"), Kit.small_on_begin().raw(), c"v@:@")
+        let _ = Kit.add_method(c, Kit.sel(c"playerViewControllerDidStopPictureInPicture:"), Kit.small_on_end().raw(), c"v@:@")
+    }
     let _ = Kit.add_method(c, Kit.sel(c"frameSleep:"), FrameKit.on_sleep().raw(), c"v@:@")
     let _ = Kit.add_method(c, Kit.sel(c"frameWake:"), FrameKit.on_wake().raw(), c"v@:@")
     let _ = Kit.add_method(c, Kit.sel(c"playerViewController:willBeginFullScreenPresentationWithAnimationCoordinator:"), FrameKit.on_grows().raw(), c"v@:@@")
@@ -627,9 +680,11 @@ priv fn Host.film_dress<S, Msg>(mut h: Host<S, Msg>, box: u64, node: u32) needs 
         let fault = film_open(mut h.frame.films[k], parent)
         if fault.len() > 0 { view_says(mut h.replies, h.frame.films[k].slot, "failed $fault") }
         if fault.len() == 0 { h.film_clock() }
+        if HAS_CUES || HAS_SMALL { h.film_more(k) }
         return
     }
     if h.frame.films[k].player == 0 { return }
+    if HAS_CUES || HAS_SMALL { h.film_more(k) }
     let player = Obj { raw: h.frame.films[k].player }
     if quiet != h.frame.films[k].quiet { FrameKit.set_quiet(player, quiet) }
     if loops != h.frame.films[k].loops { FrameKit.set_at_end(player, if loops { 2 } else { 1 }) }
@@ -701,6 +756,7 @@ priv fn film_fit(shown: u64, bare: bool, fit: u32) needs { Kit, FrameKit, std.Un
 
 priv fn film_close(mut f: FrameFilm) needs { Kit, FrameKit } {
     if f.player == 0 { return }
+    if HAS_CUES || HAS_SMALL { film_more_ends(mut f) }
     let player = Obj { raw: f.player }
     let item = Obj { raw: f.item }
     let helper = Obj { raw: f.helper }
@@ -779,7 +835,7 @@ priv fn Host.film_rest<S, Msg>(mut h: Host<S, Msg>) needs { Kit, FrameKit } {
 }
 
 /// Looks at a film and tells the app what is new.
-priv fn Host.film_look<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, k: u64) needs { Kit, FrameKit } {
+priv fn Host.film_look<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, k: u64) needs { Kit, FrameKit, std.Unsafe } {
     if h.frame.films[k].player == 0 || h.frame.films[k].failed { return }
     let slot = h.frame.films[k].slot
     let player = Obj { raw: h.frame.films[k].player }
@@ -795,6 +851,7 @@ priv fn Host.film_look<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, k: u64) needs {
     if state != 1 { return }
     if !h.frame.films[k].ready {
         h.frame.films[k].ready = true
+        if HAS_CUES { h.film_more(k) }
         view_says(mut w, slot, "ready ${std.f64.max(frame_seconds(FrameKit.long(item)), 0.0)}")
         if h.frame.films[k].from > 0.0 { film_seek(h.frame.films[k], h.frame.films[k].from) }
         if h.frame.films[k].wants {
@@ -818,10 +875,12 @@ priv fn Host.film_look<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, k: u64) needs {
     }
 }
 
-priv fn Host.film_tick<S, Msg>(mut h: Host<S, Msg>, mut w: Wire) needs { Kit, FrameKit } {
+priv fn Host.film_tick<S, Msg>(mut h: Host<S, Msg>, mut w: Wire) needs { Kit, FrameKit, std.Unsafe } {
     for k in 0..h.frame.films.len() {
         h.film_look(mut w, k)
         if h.frame.films[k].player == 0 { continue }
+        if HAS_CUES { h.film_cue(k) }
+        if HAS_SMALL { h.film_small_look(mut w, k) }
         let slot = h.frame.films[k].slot
         let at = frame_seconds(FrameKit.now(Obj { raw: h.frame.films[k].player }))
         if h.frame.films[k].ready && at >= 0.0 && (at - h.frame.films[k].at).abs() > 0.05 {
@@ -996,6 +1055,12 @@ priv fn Host.map_dress<S, Msg>(mut h: Host<S, Msg>, box: u64, node: u32) needs {
         // The view has its size only after this drawing.
         tell_page("\u{1}frame place ${h.frame.maps[k].id} ")
     }
+    if HAS_MAPS {
+        let shapes = h.app.view.tree.attr_str(node, K_MAP_SHAPES).clone()
+        let joins = h.app.view.tree.attr_true(node, K_MAP_JOIN)
+        let part = h.app.view.tree.attr_true(node, K_MAP_PART)
+        map_more(mut h.frame.maps[k], joins, part, shapes)
+    }
     map_pins(mut h.frame.maps[k], pins)
     map_lines(mut h.frame.maps[k], ways)
     if person != h.frame.maps[k].person {
@@ -1048,6 +1113,7 @@ priv fn map_close(mut f: FrameMap) needs { Kit, FrameKit } {
     Kit.leave(map)
     for m in f.marks { Kit.release(Obj { raw: m }) }
     for l in f.lines { Kit.release(Obj { raw: l }) }
+    for s in f.shapes { Kit.release(Obj { raw: s }) }
     Kit.release(map)
     Kit.release(Obj { raw: f.helper })
     f.map = 0
@@ -1078,6 +1144,7 @@ priv fn map_pins(mut f: FrameMap, text: str) needs { Kit, FrameKit } {
         if list[0].title.len() > 0 { Kit.set_title(m, words(list[0].title)) }
         Kit.tie(m, Kit.sel(c"frameName"), words(list[0].id).raw, 1)
         Kit.tie(m, Kit.sel(c"frameColor"), Kit.number(Kit.class(c"NSNumber"), list[0].color.argb).raw, 1)
+        if HAS_MAPS { map_pin_more(m, list[0], f.joins) }
         FrameKit.add_mark(map, m)
         marks.push(m.raw)
     }
@@ -1169,6 +1236,8 @@ pub fn Host.frame_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, met
                 view_says(mut h.replies, slot, "at ${n[0]}")
             } else if method == "full" {
                 h.film_full(k, n[0] > 0.0)
+            } else if HAS_SMALL && method == "small" {
+                return if h.film_small(k, n[0] > 0.0) { .Yes } else { .No }
             } else {
                 return .No
             }
@@ -1203,6 +1272,11 @@ pub fn Host.frame_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, met
             if method == "go" && n.len() == 3 {
                 h.frame.maps[k].finds = false
                 h.map_go(k, frame_eye(n))
+            } else if HAS_MAPS && method == "fit" {
+                let spots = map_fit_asked(n, map_pins_of(h.frame.maps[k]))
+                if spots.is_empty() { return .No }
+                h.frame.maps[k].fits = move spots
+                h.map_fits(k)
             } else if method == "me" {
                 if h.frame.maps[k].found { h.map_to_person(k) } else { h.frame.maps[k].finds = true }
             } else {
@@ -1214,7 +1288,7 @@ pub fn Host.frame_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, met
     .No
 }
 
-priv fn Host.map_go<S, Msg>(mut h: Host<S, Msg>, k: u64, eye: MapEye) needs { Kit, FrameKit } {
+pub fn Host.map_go<S, Msg>(mut h: Host<S, Msg>, k: u64, eye: MapEye) needs { Kit, FrameKit } {
     h.frame.maps[k].eye = eye
     h.frame.maps[k].placed = false
     map_place(mut h.frame.maps[k])
@@ -1239,6 +1313,10 @@ pub fn Host.frame_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) need
     let id = n[0].to_u32()
     if word == "tick" {
         h.film_tick(mut w)
+        return
+    }
+    if HAS_CUES && word == "cue" {
+        for k in 0..h.frame.films.len() { h.film_cue(k) }
         return
     }
     if word == "sleep" {
@@ -1267,7 +1345,7 @@ pub fn Host.frame_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) need
         if h.frame.films[k].id != id { continue }
         let slot = h.frame.films[k].slot
         if word == "look" { h.film_look(mut w, k) }
-        if word == "full" { view_says(mut w, slot, "full $rest") }
+        if word == "full" || word == "small" { view_says(mut w, slot, "$word $rest") }
         if word == "broke" && !h.frame.films[k].failed {
             h.frame.films[k].failed = true
             view_says(mut w, slot, "failed the film broke off")
@@ -1304,10 +1382,19 @@ pub fn Host.frame_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) need
         let slot = h.frame.maps[k].slot
         if word == "place" {
             map_place(mut h.frame.maps[k])
+            if HAS_MAPS {
+                h.map_fits(k)
+                h.map_tells_part(mut w, k)
+            }
         } else if word == "moved" {
             if !h.frame.maps[k].placed {
                 map_place(mut h.frame.maps[k])
+                if HAS_MAPS { h.map_fits(k) }
                 return
+            }
+            if HAS_MAPS {
+                h.map_fits(k)
+                h.map_tells_part(mut w, k)
             }
             let now = map_now(Obj { raw: h.frame.maps[k].map })
             if !h.frame.maps[k].seen || now.near(h.frame.maps[k].told) { return }

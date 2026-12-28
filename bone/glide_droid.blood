@@ -1,0 +1,128 @@
+/// Movements without the app on Android, see `glide.blood`. Android's own animator moves the views, and nothing is drawn anew by the app.
+///
+/// It works on the main thread, as Android offers no other to an app, so a long piece of work in `on` holds it up. On the iPhone it goes on.
+namespace bone
+
+priv const TURN_BY: Java = Java { at: 2864, on: c"android/view/ViewPropertyAnimator", name: c"rotation", sig: c"(F)Landroid/view/ViewPropertyAnimator;" }
+priv const TIE_START: Java = Java { at: 2865, on: c"android/view/ViewPropertyAnimator", name: c"start", sig: c"()V" }
+priv const TIE_X: Java = Java { at: 2866, on: c"android/view/ViewPropertyAnimator", name: c"translationX", sig: c"(F)Landroid/view/ViewPropertyAnimator;" }
+priv const TIE_WIDE: Java = Java { at: 2867, on: c"android/view/ViewPropertyAnimator", name: c"scaleX", sig: c"(F)Landroid/view/ViewPropertyAnimator;" }
+priv const TIE_HIGH: Java = Java { at: 2868, on: c"android/view/ViewPropertyAnimator", name: c"scaleY", sig: c"(F)Landroid/view/ViewPropertyAnimator;" }
+priv const TIE_HOW: Java = Java { at: 2869, on: c"android/view/ViewPropertyAnimator", name: c"setInterpolator", sig: c"(Landroid/animation/TimeInterpolator;)Landroid/view/ViewPropertyAnimator;" }
+priv const TIE_CURVE: Java = Java { at: 2870, on: c"android/view/animation/PathInterpolator", name: c"<init>", sig: c"(Landroid/graphics/Path;)V" }
+
+/// About as long as Android's own keyboard takes.
+priv const KEYS_MOTION_DROID: Motion = Motion { ms: 285.0, ease: .Out }
+/// So many straight pieces are a curve to the eye.
+priv const TIE_PIECES: u32 = 60
+
+/// The way of a spring or a curve, from 0 to 1 in the time from 0 to 1. A spring may go beyond.
+priv fn Droid.tie_curve(d: Droid, how: Motion) -> u64 needs { Vm, std.Unsafe } {
+    let t = Trace {}
+    t.move_to(0.0, 0.0)
+    let long = how.lasts()
+    for i in 1u32..TIE_PIECES {
+        let p = i.to_f32() / TIE_PIECES.to_f32()
+        t.line_to(p.to_f64(), (if how.ms > 0.0 { how.ease.at(p) } else { how.swing(p * long) }).to_f64())
+    }
+    t.line_to(1.0, 1.0)
+    d.make(TIE_CURVE, [d.path_of(t, 1.0)])
+}
+
+/// From where the view is to what the style says.
+priv fn DroidHost.glide_moves<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u64, s: Style, how: Motion) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let k = h.env.scale
+    h.glide_ends(o, slot)
+    let clear = if s.opacity == UNSET { 1.0f32 } else { s.opacity }
+    if h.env.reduce_motion {
+        d.place_moves(o, s, k)
+        return
+    }
+    d.frame()
+    let a = d.obj(o, MOVE_BY, [0])
+    let _ = d.obj(a, MOVE_ALPHA, [jf(clear)])
+    let _ = d.obj(a, TIE_X, [jf(s.move_x * k)])
+    let _ = d.obj(a, MOVE_Y, [jf(s.move_y * k)])
+    let _ = d.obj(a, TIE_WIDE, [jf(s.scale)])
+    let _ = d.obj(a, TIE_HIGH, [jf(s.scale)])
+    let _ = d.obj(a, TURN_BY, [jf(s.rotate)])
+    let _ = d.obj(a, MOVE_TIME, [(how.lasts() * 1000.0).round().to_u64()])
+    let _ = d.obj(a, TIE_HOW, [d.tie_curve(how)])
+    // At once, so that it begins from where the view is now, whatever is set in the same moment.
+    d.run(a, TIE_START, [0])
+    d.end_frame()
+    h.parts[slot].glides = true
+}
+
+/// In place of `place_moves` for a node that may glide. A view that is new is simply there.
+pub fn DroidHost.glide_dress<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u64) needs { Vm, std.Unsafe } {
+    let s = h.app.view.tree.nodes[i].style
+    let how = h.app.view.tree.glides(i.to_u32())
+    let was = h.parts[slot].moved
+    h.parts[slot].moved = .Some(s)
+    if how is .Some(motion) {
+        if was is .Some(old) {
+            // On its way already, or there.
+            if old.opacity == s.opacity && old.move_x == s.move_x && old.move_y == s.move_y && old.scale == s.scale && old.rotate == s.rotate { return }
+            h.glide_moves(o, slot, s, motion)
+            return
+        }
+    }
+    h.glide_ends(o, slot)
+    h.d.place_moves(o, s, h.env.scale)
+}
+
+pub fn DroidHost.glide_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
+    let n = list_numbers(args)
+    if n.len() != 3 || n[0] < 0.0 { return .No }
+    let slot = n[0].to_u32()
+    if method == "finger" {
+        // What still goes back from the last drag stops under the finger.
+        let first = h.hand_tie.slot == NONE
+        h.hand_tie = TieHand { slot, dx: n[1].to_f32(), dy: n[2].to_f32() }
+        if first {
+            for i in 0..h.app.view.tree.nodes.len() {
+                if h.app.view.tree.tied_look(i.to_u32(), TIE_FINGER, slot, 0.0, 0.0) is .None { continue }
+                let at = h.app.view.tree.nodes[i].slot.to_u64()
+                if h.parts[at].obj != 0 { h.glide_ends(h.parts[at].obj, at) }
+            }
+        }
+        h.tie_again()
+        return .Yes
+    }
+    h.hand_tie = TieHand {}
+    for i in 0..h.app.view.tree.nodes.len() {
+        let .Some(look) = h.app.view.tree.tied_look(i.to_u32(), TIE_FINGER, slot, 0.0, 0.0) else { continue }
+        let at = h.app.view.tree.nodes[i].slot.to_u64()
+        let s = h.app.view.tree.nodes[i].style
+        if h.parts[at].obj != 0 { h.glide_moves(h.parts[at].obj, at, s, look.1) }
+    }
+    .Yes
+}
+
+/// The keyboard has another height, which `h.env` knows.
+pub fn DroidHost.tie_keys<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    for i in 0..h.app.view.tree.nodes.len() {
+        let .Some(look) = h.app.view.tree.tied_look(i.to_u32(), TIE_KEYS, NONE, 0.0, h.env.keyboard) else { continue }
+        let at = h.app.view.tree.nodes[i].slot.to_u64()
+        if h.parts[at].obj != 0 { h.glide_moves(h.parts[at].obj, at, look.0, KEYS_MOTION_DROID) }
+    }
+}
+
+/// After the app drew: what is tied stays where the finger or the keyboard has it.
+pub fn DroidHost.tie_again<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let t = h.app.view.tree
+    for i in 0..t.nodes.len() {
+        if t.attr(i.to_u32(), K_TIED) == NONE { continue }
+        let at = t.nodes[i].slot.to_u64()
+        let o = h.parts[at].obj
+        // The animator is at work on it and knows the end.
+        if o == 0 || h.parts[at].glides && h.hand_tie.slot == NONE { continue }
+        let keys = t.tied_look(i.to_u32(), TIE_KEYS, NONE, 0.0, h.env.keyboard)
+        if keys is .Some(look) { h.d.place_moves(o, look.0, h.env.scale) }
+        if h.hand_tie.slot == NONE { continue }
+        let hand = t.tied_look(i.to_u32(), TIE_FINGER, h.hand_tie.slot, h.hand_tie.dx, h.hand_tie.dy)
+        if hand is .Some(look) { h.d.place_moves(o, look.0, h.env.scale) }
+    }
+}

@@ -1,0 +1,215 @@
+/// Areas, circles, own pictures and joined pins on Android, see `framepins.blood`. The map there is drawn by us, and so are these.
+namespace bone
+
+/// 538 follows those of `framemap.blood`.
+priv const AT_MAP_PART: u32 = 538
+
+priv const PIN_HIGH: Java = Java { at: 2929, on: c"android/graphics/Bitmap", name: c"getHeight", sig: c"()I" }
+
+/// A picture for pins. It is held. 0 when there is none of this name.
+@derive(Copy)
+pub struct MapStamp { name: u64, picture: u64, wide: i32 = 1, high: i32 = 1 }
+
+/// With `map_dress`, when the app says something else.
+pub fn DroidHost.map_more<S, Msg>(mut h: DroidHost<S, Msg>, k: u64, node: u32, fresh: bool) needs { Vm, std.Unsafe } {
+    let joins = h.app.view.tree.attr_true(node, K_MAP_JOIN)
+    if fresh || joins != h.frame.maps[k].joins { h.frame.maps[k].group_step = -1.0 }
+    h.frame.maps[k].joins = joins
+    h.frame.maps[k].part = h.app.view.tree.attr_true(node, K_MAP_PART)
+    let text = h.app.view.tree.attr_str(node, K_MAP_SHAPES).clone()
+    if text != h.frame.maps[k].shapes_text {
+        h.frame.maps[k].shapes = map_shapes_read(text)
+        h.frame.maps[k].shapes_text = move text
+    }
+    if !fresh { return }
+    for i in 0..h.frame.maps[k].pins.len() {
+        let name = h.frame.maps[k].pins[i].picture.clone()
+        if name.len() == 0 { continue }
+        let key = std.hash.fnv1a(name)
+        if map_stamp_at(h.frame.maps[k], key) is .Some(_) { continue }
+        let picture = map_stamp_load(h.d, name)
+        h.frame.maps[k].stamps.push(MapStamp {
+            name: key, picture, wide: if picture == 0 { 1 } else { h.d.int(picture, BITMAP_WIDE, [0]) }, high: if picture == 0 { 1 } else { std.num.max(h.d.int(picture, PIN_HIGH, [0]), 1) }
+        })
+    }
+}
+
+priv fn map_stamp_at(m: DroidMap, key: u64) -> Option<MapStamp> {
+    for s in m.stamps { if s.name == key { return .Some(s) } }
+    .None
+}
+
+priv fn map_stamp_load(d: Droid, name: str) -> u64 needs { Vm, std.Unsafe } {
+    d.frame()
+    let file = d.obj(d.obj(d.get(D_ACTIVITY), ASSETS, [0]), ASSET, [d.words(if name.starts_with("asset:") { name[6..name.len()].clone() } else { name.clone() })])
+    let made = if file == 0 { 0 } else { d.still(DECODE, [file]) }
+    if file != 0 { d.run(file, STREAM_END, [0]) }
+    let kept = if made == 0 { 0 } else { d.hold(made) }
+    d.end_frame()
+    kept
+}
+
+pub fn map_stamps_end(d: Droid, mut m: DroidMap) needs { Vm, std.Unsafe } {
+    for s in m.stamps { if s.picture != 0 { d.let_go(s.picture) } }
+    m.stamps.clear()
+}
+
+/// Before each drawing: which pins are one now.
+pub fn DroidHost.map_join<S, Msg>(mut h: DroidHost<S, Msg>, k: u64) {
+    if !h.frame.maps[k].joins {
+        h.frame.maps[k].groups.clear()
+        h.frame.maps[k].alone.clear()
+        return
+    }
+    let step = std.f64.clamp(h.frame.maps[k].eye.zoom.floor(), 0.0, 22.0)
+    if step == h.frame.maps[k].group_step { return }
+    h.frame.maps[k].group_step = step
+    let groups = map_groups(h.frame.maps[k].pins, step)
+    let alone = Vec.filled<bool>(h.frame.maps[k].pins.len(), false)
+    for g in groups { if g.count == 1 { alone[g.one] = true } }
+    h.frame.maps[k].groups = move groups
+    h.frame.maps[k].alone = move alone
+}
+
+/// Whether a pin is drawn by itself.
+pub fn DroidMap.stands(m: DroidMap, pin: u64) -> bool { !m.joins || pin < m.alone.len() && m.alone[pin] }
+
+/// Areas and circles, below the lines.
+priv fn map_shapes_paint(d: Droid, m: DroidMap, b: MapBrush) needs { Vm, std.Unsafe } {
+    let size = map_size(m.eye.zoom, b.scale)
+    let (mid_x, mid_y) = (m.w / 2.0, m.h / 2.0)
+    for s in m.shapes {
+        d.frame()
+        let (x, y) = map_way(m.eye, s.points[0].lat, s.points[0].lon, b.scale)
+        // As large as these meters are at that height of the earth.
+        let far = if s.meters > 0.0 { s.meters / (40_075_016.7 * std.f64.max((s.points[0].lat * std.f64.PI / 180.0).cos(), 0.05)) * size } else { 0.0 }
+        let path: u64 = 0
+        if s.meters <= 0.0 {
+            path = d.make(NEW_PATH, [0])
+            d.run(path, PATH_MOVE, [map_dot(mid_x + x), map_dot(mid_y + y)])
+            let (at_x, put_x, put_y) = (x, x, y)
+            for i in 1..s.points.len() {
+                let step = map_x(s.points[i].lon) - map_x(s.points[i - 1].lon)
+                step -= step.round()
+                at_x += step * size
+                let at_y = (map_y(s.points[i].lat) - map_y(m.eye.lat)) * size
+                // Points closer than a dot or two look like one.
+                if i + 1 < s.points.len() && (at_x - put_x).abs() + (at_y - put_y).abs() < 2.0 { continue }
+                d.run(path, PATH_LINE, [map_dot(mid_x + at_x), map_dot(mid_y + at_y)])
+                put_x = at_x
+                put_y = at_y
+            }
+            d.run(path, PATH_CLOSE, [0])
+        }
+        for edge in [false, true] {
+            if edge && s.width <= 0.0 { continue }
+            d.run(b.brush, PAINT_STYLE, [if edge { b.stroke } else { b.fill }])
+            d.run(b.brush, PAINT_COLOR, [(if edge { s.color.argb } else { s.fill.argb }).to_u64()])
+            if edge { d.run(b.brush, PAINT_WIDTH, [jf(s.width * b.scale)]) }
+            if path == 0 { d.run(b.canvas, MAP_CIRCLE, [map_dot(mid_x + x), map_dot(mid_y + y), map_dot(far), b.brush]) } else { d.run(b.canvas, DRAW_PATH, [path, b.brush]) }
+        }
+        d.end_frame()
+    }
+}
+
+/// A pin with a picture, whose lower edge stands on the place. False when there is no such picture.
+priv fn map_stamp(d: Droid, m: DroidMap, b: MapBrush, p: MapPin, x: f64, y: f64) -> bool needs { Vm, std.Unsafe } {
+    let .Some(s) = map_stamp_at(m, std.hash.fnv1a(p.picture)) else { return false }
+    if s.picture == 0 { return false }
+    let high = p.size.to_f64() * b.scale.to_f64()
+    let half = high * s.wide.to_f64() / s.high.to_f64() / 2.0
+    d.frame()
+    let to = d.make(NEW_RECT, [ji((x - half).round().to_i32()), ji((y - high).round().to_i32()), ji((x + half).round().to_i32()), ji(y.round().to_i32())])
+    // The brush colors nothing here, but how solid it is counts.
+    d.run(b.brush, PAINT_COLOR, [0xFF00_0000])
+    d.run(b.canvas, MAP_BITMAP, [s.picture, 0, to, b.brush])
+    d.end_frame()
+    true
+}
+
+/// Where a group lies on the screen, from its middle.
+priv fn map_group_way(m: DroidMap, g: MapGroup, scale: f32) -> (f64, f64) {
+    let size = map_size(m.eye.zoom, scale)
+    let x = g.x - map_x(m.eye.lon)
+    x -= x.round()
+    (x * size, (g.y - map_y(m.eye.lat)) * size)
+}
+
+/// Many pins as one: a disc with their number.
+priv fn map_groups_paint(d: Droid, m: DroidMap, b: MapBrush) needs { Vm, std.Unsafe } {
+    let k = b.scale.to_f64()
+    d.run(b.brush, MAP_LETTERS, [map_dot(14.0 * k)])
+    d.run(b.brush, PAINT_STYLE, [b.fill])
+    for g in m.groups {
+        if g.count < 2 { continue }
+        let (x, y) = map_group_way(m, g, b.scale)
+        if x.abs() > m.w / 2.0 + 30.0 * k || y.abs() > m.h / 2.0 + 30.0 * k { continue }
+        d.frame()
+        let (at_x, at_y) = (m.w / 2.0 + x, m.h / 2.0 + y)
+        let text = d.words("${g.count}")
+        let wide = d.float(b.brush, MAP_LONG, [text]).to_f64()
+        let round = std.f64.max(18.0 * k, wide / 2.0 + 8.0 * k)
+        d.run(b.brush, PAINT_COLOR, [0xFFFF_FFFF])
+        d.run(b.canvas, MAP_CIRCLE, [map_dot(at_x), map_dot(at_y), map_dot(round + 2.0 * k), b.brush])
+        d.run(b.brush, PAINT_COLOR, [m.pins[g.one].color.argb.to_u64()])
+        d.run(b.canvas, MAP_CIRCLE, [map_dot(at_x), map_dot(at_y), map_dot(round), b.brush])
+        d.run(b.brush, PAINT_COLOR, [0xFFFF_FFFF])
+        d.run(b.canvas, MAP_WORDS, [text, map_dot(at_x - wide / 2.0), map_dot(at_y + 5.0 * k), b.brush])
+        d.end_frame()
+    }
+}
+
+/// A tap on many: the map comes nearer until it shows each of them. `x` and `y` count from the middle. True when it was one of these.
+pub fn DroidHost.map_many_tapped<S, Msg>(mut h: DroidHost<S, Msg>, k: u64, x: f64, y: f64) -> bool needs { Vm, std.Unsafe } {
+    let scale = h.env.scale
+    let hit: Option<MapGroup> = .None
+    for g in h.frame.maps[k].groups {
+        if g.count < 2 { continue }
+        let (at_x, at_y) = map_group_way(h.frame.maps[k], g, scale)
+        if std.f64.hypot(x - at_x, y - at_y) < 26.0 * scale.to_f64() { hit = .Some(g) }
+    }
+    let .Some(g) = hit else { return false }
+    let spots: Vec<MapSpot> = [MapSpot { lat: map_lat(g.top), lon: map_lon(g.left) }, MapSpot { lat: map_lat(g.bottom), lon: map_lon(g.right) }]
+    let eye = map_fitted(spots, h.frame.maps[k].w / scale.to_f64(), h.frame.maps[k].h / scale.to_f64())
+    // Pins at the same place: at least one step nearer.
+    h.map_glide(k, 2, MapEye { zoom: std.f64.max(eye.zoom, h.frame.maps[k].eye.zoom.floor() + 1.0), ..eye })
+    true
+}
+
+/// Goes to what `map_fit` asked for, as soon as the map has a size. The app hears of it as of a finger that moved the map.
+pub fn DroidHost.map_fits<S, Msg>(mut h: DroidHost<S, Msg>, k: u64) needs { Vm, std.Unsafe } {
+    if h.frame.maps[k].fits.is_empty() || h.frame.maps[k].w <= 0.0 || h.frame.maps[k].h <= 0.0 { return }
+    let scale = h.env.scale.to_f64()
+    let eye = map_fitted(h.frame.maps[k].fits, h.frame.maps[k].w / scale, h.frame.maps[k].h / scale)
+    h.frame.maps[k].fits.clear()
+    h.frame.maps[k].finds = false
+    let known = h.frame.maps[k].told
+    h.map_goes(k, eye)
+    h.frame.maps[k].told = known
+    if h.frame.maps[k].glide == 0 { h.map_glide(k, 2, h.frame.maps[k].eye) }
+    h.map_draw(k)
+}
+
+/// After each drawing: when nothing moves any more, the app may want to know what is seen.
+pub fn DroidHost.map_part_looks<S, Msg>(mut h: DroidHost<S, Msg>, k: u64) needs { Vm, std.Unsafe } {
+    if !h.frame.maps[k].part || h.frame.maps[k].glide != 0 || h.frame.maps[k].touch.count != 0 { return }
+    let text = h.map_part_now(k)
+    if text != h.frame.maps[k].part_told { h.d.later(AT_MAP_PART, h.frame.maps[k].id.to_u64(), 0) }
+}
+
+priv fn DroidHost.map_part_now<S, Msg>(h: DroidHost<S, Msg>, k: u64) -> str {
+    let m = h.frame.maps[k]
+    let scale = h.env.scale
+    let a = map_there(m.eye, 0.0 - m.w / 2.0, m.h / 2.0, scale)
+    let b = map_there(m.eye, m.w / 2.0, 0.0 - m.h / 2.0, scale)
+    let all = m.w >= map_size(m.eye.zoom, scale)
+    map_part_text(a.lat, if all { -180.0 } else { a.lon }, b.lat, if all { 180.0 } else { b.lon }, m.eye.zoom)
+}
+
+pub fn DroidHost.map_tells_part<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, k: u64) {
+    if !h.frame.maps[k].part || h.frame.maps[k].glide != 0 || h.frame.maps[k].touch.count != 0 { return }
+    let text = h.map_part_now(k)
+    if text == h.frame.maps[k].part_told { return }
+    h.frame.maps[k].part_told = text.clone()
+    view_says(mut w, h.frame.maps[k].slot, text)
+}

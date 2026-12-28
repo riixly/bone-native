@@ -122,7 +122,12 @@ pub fn person_unlocked(block: u64, yes: u64, error: u64) {
 
 /// Links of the app's own scheme, while the app is there.
 @c_fn("bone_person_links")
-pub fn person_links(this: u64, cmd: u64, scene: u64, contexts: u64) { provide { std.Unsafe } { provide { Kit, PersonKit } { person_tell_urls(contexts) } } }
+pub fn person_links(this: u64, cmd: u64, scene: u64, contexts: u64) {
+    provide { std.Unsafe } { provide { Kit, PersonKit } {
+        person_tell_urls(contexts)
+        if HAS_SHARED { shared_urls(contexts) }
+    } }
+}
 
 /// Links of its web site.
 @c_fn("bone_person_goes_on")
@@ -510,7 +515,7 @@ pub fn person_opened(options: u64) needs { Kit, PersonKit } {
 priv fn person_tell_urls(contexts: u64) needs { Kit, PersonKit } {
     if contexts == 0 { return }
     let list = PersonKit.all(Obj { raw: contexts })
-    for i in 0..Kit.count(list) { person_tell_url(PersonKit.url_in(Kit.item(list, i))) }
+    for i in 0..Kit.count(list) { if !HAS_SHARED || !shared_is(PersonKit.url_in(Kit.item(list, i))) { person_tell_url(PersonKit.url_in(Kit.item(list, i))) } }
 }
 
 priv fn person_tell_url(url: u64) needs { Kit, PersonKit } {

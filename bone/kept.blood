@@ -143,6 +143,13 @@ priv fn View.kept_touched<Msg>(mut v: View<Msg>, inner: u32, mut springs: Vec<Id
         v.springs[i].turn = turn
         springs.push(v.springs[i].id)
     }
+    if HAS_SKETCH {
+        for i in 0..v.sketched.len() {
+            if v.sketched[i].turn != inner { continue }
+            v.sketched[i].turn = turn
+            springs.push(v.sketched[i].id)
+        }
+    }
     for i in 0..v.scrolls.len() {
         if v.scrolls[i].turn != inner { continue }
         v.scrolls[i].turn = turn
@@ -230,6 +237,7 @@ priv fn View.takes_over<Msg: std.Clone>(mut v: View<Msg>, id: Id, sum: u64, arou
     let springs = v.before.all.parts[at].springs.clone()
     let turn = v.turn
     for s in springs { for i in 0..v.springs.len() { if v.springs[i].id == s { v.springs[i].turn = turn } } }
+    if HAS_SKETCH { for s in springs { for i in 0..v.sketched.len() { if v.sketched[i].id == s { v.sketched[i].turn = turn } } } }
     // It is there for the next drawing too.
     let parent = v.parent_id()
     v.keeps.parts.push(KeptPart { id, parent, sum, from: base, to: v.tree.nodes.len(), first: tasks, last: v.tasks.len(), env: v.env, around, springs: move springs })

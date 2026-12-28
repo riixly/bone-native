@@ -1,0 +1,137 @@
+/// More for films: subtitles, and a small window that stays when the person leaves the app. See `framewords_phone.blood` and `framewords_droid.blood`.
+///
+///     v.video("film", "asset:film.mp4", bone.VideoLook {}, bone.Style { aspect_ratio: 16.0 / 9.0 }) { news => .Film(news) }
+///     v.video_words(bone.VideoWords { on: s.words, link: "asset:film.vtt" })
+///     v.video_small { on => .Small(on) }
+///
+/// Both belong to the `v.video` just before them.
+namespace bone
+
+/// Subtitles. They come from a WebVTT file (`link`, one of the app's assets or a file), from its text (`text`, such as one that `v.fetch` brought), or, when both
+/// are empty, from the film itself in the language `language`.
+pub struct VideoWords {
+    pub on: bool = true
+    pub link: str = ""
+    pub text: str = ""
+    pub language: str = "en"
+    pub size: f32 = 16.0
+}
+
+/// Shows subtitles in the film just before. Those of a file or a text are drawn by us on both phones. Those of the film itself are drawn by the iPhone;
+/// Android gives only plain timed text (3GPP) out of an MP4, and none of a stream.
+pub fn View.video_words<Msg>(mut v: View<Msg>, w: VideoWords) {
+    if v.film == NONE { return }
+    let out = std.bytes.Bytes.new()
+    out.push_str(if w.on { "1" } else { "0" })
+    out.push_byte(FRAME_PART)
+    out.push_str("${w.size}")
+    out.push_byte(FRAME_PART)
+    out.push_str(w.language)
+    out.push_byte(FRAME_PART)
+    out.push_str(w.link)
+    out.push_byte(FRAME_PART)
+    out.push_str(w.text)
+    v.set_str(v.film, K_FILM_WORDS, out.into_str_lossy())
+}
+
+/// Lets the film just before go into a small window above other apps, and tells when it does and when it is back. `cmds.video_small` begins it.
+/// Needs `BoneSmallVideo` in the app's Info.plist.
+///
+/// With the phone's own controls the iPhone has a button for it, and an app cannot press that. So there the command is for films with `bare: true`. The iPhone
+/// also does it by itself when the person leaves the app while such a film plays. On Android the whole app becomes the small window, with nothing but the film in it.
+pub fn View.video_small<Msg>(mut v: View<Msg>, send: |bool| -> Msg) {
+    if v.film == NONE { return }
+    v.set_bool(v.film, K_FILM_SMALL, true)
+    if v.probing(v.tree.nodes[v.film.to_u64()].id, P_TEXT) && v.probe.text.starts_with("small ") { v.reply = .Some(send(v.probe.text == "small 1")) }
+}
+
+pub fn Cmds.video_small<Msg>(mut c: Cmds<Msg>, path: str, on: bool) {
+    let which = frame_which(path)
+    c.call("video", "small", "[$which,$on]")
+}
+
+/// One subtitle: from when to when, in seconds.
+pub struct Cue { pub from: f64, pub to: f64, pub text: str }
+
+/// What a phone reads of `VideoWords`.
+pub fn video_words_read(text: str) -> VideoWords {
+    let p = frame_parts(text, FRAME_PART)
+    if p.len() < 5 { return VideoWords { on: false } }
+    VideoWords { on: p[0] == "1", size: (std.num.parse_f64(p[1]) ?? 16.0).to_f32(), language: p[2].clone(), link: p[3].clone(), text: p[4].clone() }
+}
+
+/// The subtitles of a WebVTT file, in their order. Files of the older kind, SRT, are read too. Places and colors in the file are passed over.
+pub fn cues_read(file: str) -> Vec<Cue> {
+    let out: Vec<Cue> = []
+    let inside = false
+    let words = ""
+    let (from, to) = (0.0f64, 0.0f64)
+    // An empty line at the end closes the last one.
+    for raw in std.text.split("$file\n\n", "\n") {
+        let line = raw.trim()
+        if inside {
+            if line.len() == 0 {
+                if words.len() > 0 && to > from { out.push(Cue { from, to, text: words.clone() }) }
+                inside = false
+                words = ""
+                continue
+            }
+            if words.len() > 0 { words.push("\n") }
+            words.push(cue_plain(line))
+            continue
+        }
+        let halves = std.text.split(line, "-->")
+        if halves.len() != 2 { continue }
+        let end = std.text.split(halves[1].trim(), " ")
+        let (a, b) = (cue_time(halves[0].trim()), cue_time(end[0].trim()))
+        if a < 0.0 || b < 0.0 { continue }
+        from = a
+        to = b
+        inside = true
+        words = ""
+    }
+    out
+}
+
+/// `01:02:03.500`, `02:03.500` or with a comma, in seconds. Below 0 when it is no time.
+priv fn cue_time(text: str) -> f64 {
+    let sum = 0.0f64
+    let parts = std.text.split(text, ":")
+    if parts.len() < 2 || parts.len() > 3 { return -1.0 }
+    for i in 0..parts.len() {
+        let part = frame_swap(parts[i], ",", ".")
+        let n = std.num.parse_f64(part) ?? -1.0
+        if n < 0.0 { return -1.0 }
+        sum = sum * 60.0 + n
+    }
+    sum
+}
+
+/// Without the marks for bold letters, speakers and the like.
+priv fn cue_plain(line: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let mark = false
+    for i in 0..line.len() {
+        let c = line.byte(i)
+        if c == '<' { mark = true } else if c == '>' && mark { mark = false } else if !mark { out.push_byte(c) }
+    }
+    let text = out.into_str_lossy()
+    for swap in [("&lt;", "<"), ("&gt;", ">"), ("&nbsp;", " "), ("&lrm;", ""), ("&rlm;", ""), ("&amp;", "&")] { text = frame_swap(text, swap.0, swap.1) }
+    text
+}
+
+/// What shows at a time, and how many seconds later that may change. Two at once stand below each other.
+pub fn cues_at(cues: Vec<Cue>, at: f64) -> (str, f64) {
+    let text = ""
+    let next = 1.0e9f64
+    for c in cues {
+        if c.from <= at && at < c.to {
+            if text.len() > 0 { text.push("\n") }
+            text.push(c.text)
+            next = std.num.min(next, c.to - at)
+        } else if c.from > at {
+            next = std.num.min(next, c.from - at)
+        }
+    }
+    (move text, next)
+}

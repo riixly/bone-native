@@ -1,0 +1,39 @@
+/// The menu on the icon of the iPhone, see `icon_menu.blood`.
+namespace bone
+
+/// The class of the scene hears of it while the app is there.
+pub fn icon_menu_open(scene: Obj) needs { Kit } {
+    let _ = Kit.add_method(scene, Kit.sel(c"windowScene:performActionForShortcutItem:completionHandler:"), Kit.icon_on_pick().raw(), c"v@:@@@?")
+}
+
+@c_fn("bone_icon_pick")
+pub fn icon_picks(this: u64, cmd: u64, scene: u64, item: u64, done: u64) {
+    if !HAS_ICON { return }
+    provide { std.Unsafe } { provide { Kit, Blocks } {
+        icon_tell(item)
+        if done != 0 { Blocks.one(block_code(done), done, 1) }
+    } }
+}
+
+/// The entry that started the app is known only here.
+pub fn icon_opened(options: u64) needs { Kit } { if options != 0 { icon_tell(Kit.icon_first(Obj { raw: options })) } }
+
+priv fn icon_tell(item: u64) needs { Kit } {
+    if item == 0 { return }
+    let id = Kit.utf8(Kit.icon_type(Obj { raw: item })) ?? ""
+    tell_page("\u{1}came icon $id")
+}
+
+pub fn Host.icon_call<S, Msg>(mut h: Host<S, Msg>, args: str) -> Did needs { Kit } {
+    let t = list_words(args)
+    let list: Vec<Obj> = []
+    for i in 0..t.len() / 5 {
+        let icon: u64 = if t[i * 5 + 3].len() == 0 { 0 } else { Kit.icon_symbol(Kit.class(c"UIApplicationShortcutIcon"), words(t[i * 5 + 3])) }
+        let detail: u64 = if t[i * 5 + 2].len() == 0 { 0 } else { words(t[i * 5 + 2]).raw }
+        let one = Kit.icon_entry(Kit.alloc(Kit.class(c"UIApplicationShortcutItem")), words(t[i * 5]), words(t[i * 5 + 1]), detail, icon, 0)
+        list.push(one)
+    }
+    Kit.icon_set(Kit.phone(Kit.class(c"UIApplication")), Kit.array(Kit.class(c"NSArray"), list, list.len()))
+    for one in list { Kit.release(one) }
+    .Yes
+}

@@ -1,0 +1,122 @@
+/// Movements without the app on the iPhone, see `glide.blood`. The layer is told at once where it is meant to be, and Core Animation, which runs in a process of
+/// its own, shows the way there. So it goes on smoothly while the app's code is busy.
+namespace bone
+
+/// The spring of iOS's own keyboard: 1000 and 500 for a weight of 3.
+priv const KEYS_MOTION: Motion = Motion { stiffness: 333.33, damping: 166.67 }
+
+priv const GLIDE_PARTS: [str; 6] = ["opacity", "transform.translation.x", "transform.translation.y", "transform.scale.x", "transform.scale.y", "transform.rotation.z"]
+
+priv fn glide_goals(s: Style) -> [f64; 6] {
+    [
+        (if s.opacity == UNSET { 1.0 } else { s.opacity }).to_f64(), s.move_x.to_f64(), s.move_y.to_f64(), s.scale.to_f64(), s.scale.to_f64(), s.rotate.to_f64() * std.f64.PI / 180.0
+    ]
+}
+
+/// `place_moves` with a way there. `was` is the style that the view had, for how often it had turned around itself.
+pub fn glide_moves(o: Obj, was: Style, s: Style, how: Motion, calm: bool) needs { Kit } {
+    let layer = Kit.layer(o)
+    let (old, goals) = (glide_goals(was), glide_goals(s))
+    let seen = Kit.layer_seen(layer)
+    let from = if seen == 0 { layer } else { Obj { raw: seen } }
+    let starts: Vec<f64> = []
+    for i in 0u64..6 {
+        let value = Kit.setting_at(from, words(GLIDE_PARTS[i]))
+        let at = if value == 0 { old[i] } else { Kit.glide_real(Obj { raw: value }) }
+        if i == 5 {
+            // iOS knows a turn only up to a half one.
+            let whole = std.f64.PI * 2.0
+            at += ((old[i] - at) / whole).round() * whole
+        }
+        starts.push(at)
+    }
+    place_moves(o, s)
+    let numbers = Kit.class(c"NSNumber")
+    for i in 0u64..6 {
+        if calm && i > 0 || (starts[i] - goals[i]).abs() < 0.0001 {
+            // It may still be on its way to another place.
+            Kit.glide_none(layer, words("bone.glide.${GLIDE_PARTS[i]}"))
+            continue
+        }
+        let a = Kit.motion_of(Kit.class(if how.ms > 0.0 { c"CABasicAnimation" } else { c"CASpringAnimation" }), words(GLIDE_PARTS[i]))
+        Kit.motion_from(a, Kit.real(numbers, starts[i]).raw)
+        Kit.glide_to(a, Kit.real(numbers, goals[i]))
+        if how.ms > 0.0 {
+            Kit.set_long(a, how.ms.to_f64() / 1000.0)
+            Kit.set_timing(a, Kit.timing(Kit.class(c"CAMediaTimingFunction"), words(match how.ease {
+                .In => "easeIn"
+                .Out => "easeOut"
+                .InOut => "easeInEaseOut"
+                .Even => "linear"
+            })))
+        } else {
+            Kit.set_stiff(a, how.stiffness.to_f64())
+            Kit.set_damp(a, how.slowed().to_f64())
+            Kit.set_long(a, Kit.settles(a))
+        }
+        Kit.add_motion(layer, a, words("bone.glide.${GLIDE_PARTS[i]}"))
+    }
+}
+
+/// In place of `place_moves` for a node that may glide. A view that is new is simply there.
+pub fn Host.glide_dress<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64) needs { Kit } {
+    let s = h.app.view.tree.nodes[i].style
+    let how = h.app.view.tree.glides(i.to_u32())
+    let was = h.pieces[slot].moved
+    h.pieces[slot].moved = .Some(s)
+    if how is .Some(motion) {
+        if was is .Some(old) {
+            let same = old.opacity == s.opacity && old.move_x == s.move_x && old.move_y == s.move_y && old.scale == s.scale && old.rotate == s.rotate
+            // On its way already, or there.
+            if same { place_moves(o, s) } else { glide_moves(o, old, s, motion, h.env.reduce_motion) }
+            return
+        }
+    }
+    place_moves(o, s)
+}
+
+pub fn Host.glide_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> Did needs { Kit } {
+    let n = list_numbers(args)
+    if n.len() != 3 || n[0] < 0.0 { return .No }
+    let slot = n[0].to_u32()
+    if method == "finger" {
+        h.hand_tie = TieHand { slot, dx: n[1].to_f32(), dy: n[2].to_f32() }
+        h.tie_again()
+        return .Yes
+    }
+    let was = h.hand_tie
+    h.hand_tie = TieHand {}
+    let t = h.app.view.tree
+    for i in 0..t.nodes.len() {
+        let .Some(look) = t.tied_look(i.to_u32(), TIE_FINGER, slot, was.dx, was.dy) else { continue }
+        let o = h.pieces[t.nodes[i].slot.to_u64()].obj
+        if o != 0 { glide_moves(Obj { raw: o }, look.0, t.nodes[i].style, look.1, h.env.reduce_motion) }
+    }
+    .Yes
+}
+
+/// The keyboard has another height: `was` before, and `h.env.keyboard` now.
+pub fn Host.tie_keys<S, Msg>(h: Host<S, Msg>, was: f32) needs { Kit } {
+    let t = h.app.view.tree
+    for i in 0..t.nodes.len() {
+        let .Some(old) = t.tied_look(i.to_u32(), TIE_KEYS, NONE, 0.0, was) else { continue }
+        let .Some(new) = t.tied_look(i.to_u32(), TIE_KEYS, NONE, 0.0, h.env.keyboard) else { continue }
+        let o = h.pieces[t.nodes[i].slot.to_u64()].obj
+        if o != 0 { glide_moves(Obj { raw: o }, old.0, new.0, KEYS_MOTION, false) }
+    }
+}
+
+/// After the app drew: what is tied stays where the finger or the keyboard has it.
+pub fn Host.tie_again<S, Msg>(h: Host<S, Msg>) needs { Kit } {
+    let t = h.app.view.tree
+    for i in 0..t.nodes.len() {
+        if t.attr(i.to_u32(), K_TIED) == NONE { continue }
+        let o = h.pieces[t.nodes[i].slot.to_u64()].obj
+        if o == 0 { continue }
+        let keys = t.tied_look(i.to_u32(), TIE_KEYS, NONE, 0.0, h.env.keyboard)
+        if keys is .Some(look) { place_moves(Obj { raw: o }, look.0) }
+        if h.hand_tie.slot == NONE { continue }
+        let hand = t.tied_look(i.to_u32(), TIE_FINGER, h.hand_tie.slot, h.hand_tie.dx, h.hand_tie.dy)
+        if hand is .Some(look) { place_moves(Obj { raw: o }, look.0) }
+    }
+}

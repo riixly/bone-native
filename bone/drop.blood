@@ -1,0 +1,106 @@
+/// Things from other apps and for them: what somebody shares with this app, what is dropped on a view, and what is dragged out of one.
+/// See `drop_phone.blood` and `drop_droid.blood`. The menu on the app's icon is in `icon_menu.blood`.
+namespace bone
+
+/// What came from another app. Only what was in it is there; the rest is empty.
+pub struct Shared {
+    pub text: str = ""
+    pub link: str = ""
+    /// Copies in the app's own folder, as from `cmds.pick_file`: `link` goes into `v.image`, and may be kept. Delete what you do not need, with `cmds.file_delete`.
+    pub files: Vec<PickedFile> = []
+}
+
+/// What can be dragged out of a view. Set one of them, or several that mean the same.
+pub struct DragOut {
+    pub text: str = ""
+    pub link: str = ""
+    /// A file of the app, named as for `cmds.share_file`, and what others see as its name.
+    pub file: str = ""
+    pub called: str = ""
+}
+
+/// Somebody chose this app in the share sheet of another one. It also comes when that started the app.
+///
+/// `BoneReceive` in Info.plist says what the app takes: a list of `text`, `link`, `image` and `file`. **On the iPhone only `image` and `file` arrive this way.**
+/// For texts and links iOS asks for a share extension, a program of its own beside the app, which Bone Native does not make.
+pub fn View.on_shared<Msg>(mut v: View<Msg>, send: |move Shared| -> Msg) {
+    if v.probe.kind == P_CAME && v.reply is .None && v.probe.text.starts_with("shared ") { v.reply = .Some(send(shared_read(v.probe.text[7..v.probe.text.len()]))) }
+}
+
+/// Something was dropped on the view that is open, from this app or another one: texts, links, pictures and files.
+pub fn View.on_drop<Msg>(mut v: View<Msg>, send: |move Shared| -> Msg) {
+    v.set_bool(v.parent(), K_DROPS, true)
+    if v.probe.kind != P_CAME || v.reply is .Some(_) { return }
+    let head = "drop ${v.parent_id().bits} "
+    if v.probe.text.starts_with(head) { v.reply = .Some(send(shared_read(v.probe.text[head.len()..v.probe.text.len()]))) }
+}
+
+/// Something is held over the view that is open, or no longer: a good moment for another color. It needs `on_drop` too.
+pub fn View.on_drop_over<Msg>(mut v: View<Msg>, send: |bool| -> Msg) {
+    if v.probe.kind != P_CAME || v.reply is .Some(_) { return }
+    let head = "over ${v.parent_id().bits} "
+    if v.probe.text.starts_with(head) { v.reply = .Some(send(v.probe.text.ends_with(" 1"))) }
+}
+
+/// The view that is open can be dragged away after a long press, also into another app where the phone shows two. On Android it takes the place of the long press
+/// that the view has otherwise. An iPhone lets things go from app to app with a second finger that opens the other one.
+pub fn View.drags<Msg>(mut v: View<Msg>, what: DragOut) {
+    let i = v.parent()
+    let out = std.bytes.Bytes.new()
+    out.push_str("[")
+    quote(mut out, what.text)
+    out.push_str(",")
+    quote(mut out, what.link)
+    out.push_str(",")
+    quote(mut out, what.file)
+    out.push_str(",")
+    quote(mut out, what.called)
+    out.push_str("]")
+    v.set_str(i, K_DRAG_OUT, out.into_str_lossy())
+    if v.env.platform is .Android {
+        v.tree.nodes[i.to_u64()].long_press = DRAG_OPEN
+        v.pressable(i.to_u64())
+    }
+}
+
+/// A long press that begins to drag, in the place of a message.
+pub const DRAG_OPEN: u32 = 0xFFFF_FFFB
+/// Something came from outside. The text begins with what it is.
+pub const P_CAME: u32 = 21
+/// News that begin like this belong to `P_CAME`, so that `v.on_news` does not take them.
+pub const CAME_MARK: str = "\u{2}"
+
+pub fn say_came(mut w: Wire, text: str) { say_news(mut w, "$CAME_MARK$text") }
+
+priv fn shared_read(text: str) -> Shared {
+    let t = list_words(text)
+    let out = Shared {}
+    if t.len() < 2 { return out }
+    out.text = t[0].clone()
+    out.link = t[1].clone()
+    let i: u64 = 2
+    while i + 2 < t.len() {
+        out.files.push(PickedFile { link: t[i].clone(), name: t[i + 1].clone(), bytes: std.num.parse_i64(t[i + 2]) ?? 0 })
+        i += 3
+    }
+    out
+}
+
+/// A text alone may be a link: many apps share one like that.
+pub fn shared_words(text: str, link: str) -> str {
+    let only = text.trim()
+    let is_link = link.len() == 0 && (only.starts_with("https://") || only.starts_with("http://")) && !only.contains(" ") && !only.contains("\n")
+    "${quoted(if is_link { "" } else { text })},${quoted(if is_link { only } else { link })}"
+}
+
+/// After a long press on a view with `drags`, on Android.
+pub fn Runtime.drag_open<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, at: u32) {
+    r.out.word(OP_CALL)
+    r.out.word(0)
+    r.out.str("drop")
+    r.out.str("begin")
+    r.out.str("[${r.view.tree.nodes[at.to_u64()].slot}]")
+}
+
+/// A drop on the iPhone whose parts are still coming.
+pub struct DropWait { token: u32, node: Id, left: u32, text: str = "", link: str = "", files: Vec<str> = [] }
