@@ -471,7 +471,7 @@ priv fn OtaAsk.done(mut a: OtaAsk) -> OtaDo {
 }
 
 /// What a host keeps of this part. `hold` is the request that is on its way, `most` how many bytes it may bring, `ticks` its age.
-pub struct OtaShip { pub ask: OtaAsk = OtaAsk {}, pub hold: u64 = 0, pub most: u64 = 0, pub ticks: u32 = 0 }
+pub struct OtaShip { pub ask: OtaAsk = OtaAsk {}, pub hold: u64 = 0, pub most: u64 = 0, pub ticks: u32 = 0, pub play: PlayDesk = PlayDesk {} }
 
 /// Seconds without a sign from the server, after which a request is given up.
 pub const OTA_SILENCE: f64 = 20.0

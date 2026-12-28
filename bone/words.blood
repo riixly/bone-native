@@ -153,6 +153,8 @@ pub fn Test.language<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test
 
 /// The language to begin with. `wanted` are those of the person, the best first, as the phone writes them: "pt-BR", "zh-Hant-TW".
 pub fn words_pick(wanted: [str]) -> Tongue {
+    // Bone Player does not know which languages the app has that it runs. That one takes the nearest, see `words_for`.
+    if HAS_PLAY && wanted.len > 0 && wanted[0].len() > 0 { return Tongue.of(wanted[0].trim()) }
     for tag in wanted { if words_book(tag) is .Some(i) { return Tongue.of(WORD_TAGS[i]) } }
     Tongue.of(WORD_TAGS[0])
 }

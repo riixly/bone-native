@@ -94,6 +94,10 @@ def ota_words(info):
             f"pub const OTA_BASE: u32 = {base}", f"pub const OTA_LOCAL: bool = {'true' if local else 'false'}"]
 
 
+# What Bone Player cannot lend to an app: shops, push, signing in and add-ons belong to the app itself, and work without the app to its Info.plist.
+NOT_PLAYED = ("SHOP", "SIGN", "LATER", "REFRESH", "AUDIO", "ADDON", "OWN_JAVA", "DEVICE_TRACK", "CRASH")
+
+
 def parts():
     """Which of the larger parts the app uses: those of which it calls something, or that its Info.plist asks for. The others stay out."""
     keys = {"pick": ["BoneCamera"], "frame": ["BoneVideo", "BoneWeb", "BoneMaps"], "person": ["BoneLocation", "BoneFace", "BoneDomain", "CFBundleURLTypes"],
@@ -138,6 +142,8 @@ def parts():
     signs = "pub const HAS_SIGN: bool = true" in out
     if signs:
         out = [line.replace("HAS_PERSON: bool = false", "HAS_PERSON: bool = true") for line in out]
+    # Bone Player runs other apps, so it has all parts that need no account and no key of Info.plist that it lacks. See bone/ota_play.blood.
+    play = bool(info.get("BonePlayer"))
     # Updates without a store bring their own calls of the internet.
     ota = bool(re.search(r"\.updates\(", code))
     words = book(source, folders)
@@ -187,15 +193,18 @@ def parts():
     out.append("pub const HAS_ADDON: bool = " + ("true" if extras or re.search(r"\.(?:ask|on)_addon\(|\"addon\"", code) else "false"))
     out.append("pub const HAS_OWN_JAVA: bool = " + ("true" if addons.own_java(source) else "false"))
     # A development build for a real iPhone has the interpreter too, because new code comes to it as a module. See tools/live.py.
-    out.append(f"pub const HAS_OTA: bool = {'true' if ota or module else 'false'}")
+    out.append(f"pub const HAS_OTA: bool = {'true' if ota or module or play else 'false'}")
+    out.append(f"pub const HAS_PLAY: bool = {'true' if play else 'false'}")
+    if play:
+        out = [line if any(f"HAS_{name}:" in line for name in NOT_PLAYED) else re.sub(r"^(pub const HAS_\w+: bool = )false$", r"\1true", line) for line in out]
     out += ota_words(info if ota else None)
     out += Start(source, info).blood()
     # What an update must have been made for. tools/ota_module.py makes the inside of an update, of a copy.
     has = [line for line in out if line.startswith("pub const HAS_")] + (["words"] if words.tags else [])
-    out.append(f'pub const OTA_MARK: str = "{mark(root, source, has, info) if ota else ""}"')
+    out.append(f'pub const OTA_MARK: str = "{mark(root, source, has, info) if ota or play else ""}"')
     out.append(f"pub const OTA_INSIDE: bool = {'true' if inside else 'false'}")
     write("bone/parts.blood", "\n".join(out) + "\n")
-    return ota or module
+    return ota or module or play
 
 
 # The inside of an update needs no interpreter. All other apps with updates have it as one more package behind their front doors, see ota/ota.blood.

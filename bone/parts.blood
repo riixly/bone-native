@@ -66,6 +66,7 @@ pub const HAS_PAPER: bool = false
 pub const HAS_ADDON: bool = false
 pub const HAS_OWN_JAVA: bool = false
 pub const HAS_OTA: bool = false
+pub const HAS_PLAY: bool = false
 pub const OTA_URL: str = ""
 pub const OTA_KEY: str = ""
 pub const OTA_APP: str = ""

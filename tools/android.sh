@@ -103,7 +103,8 @@ fi
 python3 tools/features.py android "$app/Info.plist" "$out/$name/AndroidManifest.xml" "$out/$name.res"
 python3 tools/addons.py manifest "$out/$name/AndroidManifest.xml"
 # Updates from this computer, for trying them: Android wants to know of an address without https.
-if [ -n "${BONE_UPDATE_LOCAL:-}" ]; then
+# Bone Player asks this computer too, and nobody but a developer has it.
+if [ -n "${BONE_UPDATE_LOCAL:-}" ] || grep -q 'HAS_PLAY: bool = true' bone/parts.blood; then
   sed -i.old 's/<application /<application android:usesCleartextTraffic="true" /' "$out/$name/AndroidManifest.xml"; rm "$out/$name/AndroidManifest.xml.old"
 fi
 # Pictures and fonts of the app, if it has any. Fonts belong in assets/fonts.

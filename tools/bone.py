@@ -4,6 +4,7 @@
     bone new NAME                 makes an app in the folder NAME and shows it. Also: --name "My App", --id com.me.myapp, --no-run
     bone dev [APP]                shows every change at once, in what is running. Also: android, sim or phone, and --device SERIAL
     bone dev --browser [APP]      the app in a phone frame in the browser, for its layout, taps and typing. Also: --no-open
+    bone play [APP]               a code for Bone Player on your phone, which runs the app without installing it. See: bone play --help
     bone test [APP]               its tests, without a phone. What follows goes to `blood test`, for example -k "a tap"
     bone replay FILE              makes a test of what `bone dev` has recorded. Also: --show, and bone replay --help
     bone build ios [APP]          for the simulator, or with --phone for a real iPhone
@@ -119,6 +120,17 @@ def dev(words):
     return run([sys.executable, "tools/live.py", app, *words], env=doctor.settings())
 
 
+def play(words):
+    import play as player
+    if words and words[0] in ("-h", "--help"):
+        print(player.__doc__)
+        return 0
+    app = take_app(words)
+    need(doctor.code()[1], "bone play")
+    os.environ.update(doctor.settings())
+    return player.main(app, words)
+
+
 def update(words):
     import ota
     if words and words[0] in ("build", "publish"):
@@ -160,7 +172,7 @@ def main():
     if what == "replay":
         import replay
         return replay.main(words, take_app)
-    work = {"dev": dev, "test": test, "build": build, "update": update}.get(what)
+    work = {"dev": dev, "test": test, "build": build, "update": update, "play": play}.get(what)
     if not work:
         sys.exit(f"bone does not know {what}. See: bone help")
     return work(words)

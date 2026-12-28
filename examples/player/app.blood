@@ -1,0 +1,175 @@
+/// Bone Player: runs an app from this computer without installing it. `bone play` on the computer shows a code; scan or type it here.
+/// Three fingers on the screen lead back. It is for people who write apps, and none for a store.
+namespace app
+
+@derive(Copy, Eq)
+pub enum Doing { Nothing, Asking, Loading }
+
+pub struct State {
+    typed: str = ""
+    scans: bool = false
+    /// The code in use. It stays here until the player is closed, and is never written down.
+    code: bone.PlayCode = bone.PlayCode {}
+    doing: Doing = .Nothing
+    /// The computer was allowed already in this run, so its app comes again without a question.
+    known: bool = false
+    /// Each fetch has a number of its own, so that it goes out again.
+    turn: u32 = 0
+    note: str = ""
+    offer: bone.PlayNote = bone.PlayNote {}
+    said: str = ""
+}
+
+pub enum Msg { Typed(str), Go, Scan, NoScan, News(str), Noted(bool, str), Came(bool, str), Yes, No, Again }
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) {
+    match move msg {
+        .Typed(text) => { s.typed = text }
+        .Go => {
+            cmds.blur()
+            s.begin(s.typed)
+        }
+        .Scan => {
+            s.scans = true
+            s.said = ""
+        }
+        .NoScan => { s.scans = false }
+        .News(text) => s.hear(text, mut cmds)
+        .Noted(ok, text) => {
+            s.doing = .Nothing
+            if !ok {
+                s.said = "Nobody answers at ${s.code.server}. Are the phone and the computer in the same Wi-Fi, does bone play still run, and may this app use the local network?"
+                return
+            }
+            match s.code.read_note(text) {
+                .Ok(n) => {
+                    s.offer = bone.PlayNote { name: n.name.clone(), computer: n.computer.clone(), lacks: n.lacks.clone() }
+                    s.note = text
+                    if s.known {
+                        s.load()
+                        return
+                    }
+                    let lacks = if n.lacks == "" { "" } else { "\n\nThis player does not have:\n${n.lacks}" }
+                    cmds.ask("Run ${n.name}?", "It comes from the computer ${n.computer}. It can use what you allow this player.$lacks", [
+                        bone.Choice<Msg> { label: "Cancel", msg: .No, cancel: true }, bone.Choice<Msg> { label: "Run", msg: .Yes }
+                    ])
+                }
+                .Err(why) => { s.said = reason(why) }
+            }
+        }
+        .Yes => {
+            s.known = true
+            s.load()
+        }
+        .No => {
+            s.said = ""
+            s.code = bone.PlayCode {}
+        }
+        .Came(ok, text) => {
+            s.doing = .Nothing
+            if ok { cmds.play_app(s.code, s.note, text) } else { s.said = "The app did not arrive. Try again." }
+        }
+        .Again => {
+            s.said = ""
+            s.ask()
+        }
+    }
+}
+
+priv fn State.begin(mut s: State, text: str) {
+    s.scans = false
+    let .Some(code) = bone.read_play_code(text) else {
+        s.said = "That is no code of bone play. It looks like 192.168.1.5:8378 ABCD-EFGH-IJKL-MNOP."
+        return
+    }
+    // Another computer, or the same one with a new secret: the question comes again.
+    if code != s.code { s.known = false }
+    s.code = bone.PlayCode { server: code.server.clone(), secret: code.secret.clone() }
+    s.said = ""
+    s.ask()
+}
+
+priv fn State.ask(mut s: State) {
+    s.turn += 1
+    s.doing = .Asking
+}
+
+priv fn State.load(mut s: State) {
+    s.turn += 1
+    s.doing = .Loading
+}
+
+priv fn State.hear(mut s: State, text: str, mut cmds: bone.Cmds<Msg>) {
+    if bone.read_play_end(text) is .Some(end) {
+        // What the app may have left on.
+        cmds.where_stop()
+        cmds.record_drop()
+        cmds.keep_awake(false)
+        cmds.dim(-1.0)
+        s.code = bone.PlayCode { server: end.code.server.clone(), secret: end.code.secret.clone() }
+        s.known = end.code.secret.len() > 0
+        s.said = if end.why is .Some(why) { reason(why) } else { "" }
+        return
+    }
+    if !s.scans { return }
+    if bone.read_pick(text) is .Some(p) {
+        match p {
+            .Code { text } => if bone.read_play_code(text) is .Some(_) { s.begin(text) }
+            .Denied => {
+                s.scans = false
+                s.said = "The camera is not allowed. Type the code, or allow it in the phone's settings."
+            }
+            .Missing { .. } => {
+                s.scans = false
+                s.said = "This phone reads no codes with its camera. Type the one below the picture."
+            }
+            _ => {}
+        }
+    }
+}
+
+fn reason(why: bone.PlayWhy) -> str {
+    match why {
+        .Code => "The answer was not signed with this code. Look at the code again: it is new each time bone play starts."
+        .Version => "This player was built with another version of Bone Native, or of its own code. Build it again from the same folder."
+        .Changed => "The app changed while it was loading. Try again."
+        .Start => "The app could not begin."
+        .Stopped => "The app stopped by a mistake, or was busy for too long. bone dev shows more."
+    }
+}
+
+pub fn draw(s: State, mut v: bone.View<Msg>) {
+    v.status_bar(.Auto)
+    v.on_news { move t => .News(move t) }
+    if s.doing == .Asking { v.fetch("note${s.turn}", bone.Request { url: s.code.note_url(), timeout: 10.0 }) { move r => .Noted(r.ok, r.body.clone()) } }
+    if s.doing == .Loading { v.fetch("app${s.turn}", bone.Request { url: s.code.app_url(), timeout: 60.0 }) { move r => .Came(r.ok, r.body.clone()) } }
+    let c = v.colors()
+    v.scroll("page", bone.Style { flex: 1.0, background: c.paper, padding_top: v.env.top + 28.0, padding_bottom: v.env.bottom + v.env.keyboard + 24.0, padding_left: v.env.left + 20.0, padding_right: v.env.right + 20.0, gap: 14.0 }) { mut v =>
+        v.text("title", "Bone Player", bone.Style { color: c.ink, ..v.letters(.Title) })
+        v.text("how", "Run bone play in the folder of your app, on a computer in the same Wi-Fi.", bone.Style { color: c.soft, ..v.letters(.Body) })
+        if s.scans {
+            v.camera("camera", bone.CameraOptions { codes: true }, bone.Style { height: 300.0, radius: 16.0, overflow: .Hidden })
+            v.push_button("noscan", "Close the camera", .Soft, .NoScan, bone.Style {})
+        } else {
+            if v.env.platform is .Ios { v.push_button("scan", "Scan the code", .Main, .Scan, bone.Style {}) }
+            v.field("code", s.typed, bone.Field { placeholder: "192.168.1.5:8378 ABCD-EFGH-IJKL-MNOP", autocorrect: false, capitalize: .Characters, return_key: .Go }, bone.Style {
+                background: c.fill, color: c.ink, radius: 12.0, padding: 14.0, font: .Mono, font_size: 15.0
+            }) { move t => .Typed(move t) }
+            v.on_submit(.Go)
+            v.push_button("go", "Run it", if v.env.platform is .Ios { .Soft } else { .Main }, .Go, bone.Style {})
+        }
+        if s.doing != .Nothing {
+            v.row("wait", bone.Style { gap: 10.0 }) { mut v =>
+                v.spinner("spin", c.soft)
+                v.text("t", if s.doing == .Asking { "Asking the computer" } else { "Loading ${s.offer.name}" }, bone.Style { color: c.soft, ..v.letters(.Body) })
+            }
+        } else if s.known { v.push_button("again", "Run it again", .Soft, .Again, bone.Style {}) }
+        if s.said.len() > 0 { v.text("said", s.said, bone.Style { color: c.ink, ..v.letters(.Body) }) }
+        v.text("back", "Touch the screen with three fingers at once to come back from an app, or close this one. Nothing of the app's code is kept. What it saves is kept with this player, where the next app can read it.", bone.Style { color: c.soft, ..v.letters(.Caption) })
+    }
+}
+
+/// An app that runs here cannot bring live sound: this stays silent.
+pub struct Sound {}
+pub fn Sound.new() -> Sound { Sound {} }
+pub fn Sound.step(mut s: Sound, knobs: [f32; 64]) -> (f32, f32) { (0.0, 0.0) }
