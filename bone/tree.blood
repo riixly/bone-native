@@ -118,6 +118,23 @@ pub fn Tree.attr_str(t: Tree, node: u32, key: u32) -> str {
     std.bytes.to_str(t.text.view_range(from, from + len)) catch { _ => "" }
 }
 
+pub fn Tree.attr_bits(t: Tree, node: u32, key: u32) -> u32 {
+    let at = t.attr(node, key)
+    if at == NONE { 0 } else { t.attrs[at.to_u64()].bits }
+}
+
+pub fn Tree.attr_num(t: Tree, node: u32, key: u32) -> f32 { std.f32.from_bits(t.attr_bits(node, key)) }
+
+pub fn Tree.attr_false(t: Tree, node: u32, key: u32) -> bool {
+    let at = t.attr(node, key)
+    at != NONE && t.attrs[at.to_u64()].kind == T_FALSE
+}
+
+pub fn Tree.attr_true(t: Tree, node: u32, key: u32) -> bool {
+    let at = t.attr(node, key)
+    at != NONE && t.attrs[at.to_u64()].kind == T_TRUE
+}
+
 pub struct Slots {
     next: u32 = 0
     free: Vec<u32> = []
