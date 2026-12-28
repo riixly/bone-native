@@ -81,7 +81,8 @@ pub fn View.even_rows<Msg>(mut v: View<Msg>, key: str, count: u64, row: f32, s: 
     let page = v.open_content(Style { height: long }, false)
     v.tree.nodes[page.to_u64()].style.height = long
     defer v.close()
-    let (first, last) = v.window(id, count, row)
+    let at = v.ready_rows(id, count, row, top, bottom, false)
+    let (first, last) = (v.scrolls[at].first, v.scrolls[at].last)
     let seen: Vec<u64> = []
     for n in first..std.num.min(last, count) {
         let called = if keyed { v.row_key(name(n), n, mut seen) } else { name(n) }
@@ -116,21 +117,46 @@ pub fn View.feed_rows<Msg>(mut v: View<Msg>, key: str, count: u64, guess: f32, s
     let seen: Vec<u64> = []
     for n in first..std.num.min(last, count) {
         let called = if keyed { v.row_key(name(n), n, mut seen) } else { name(n) }
-        let _ = v.begin(called, V_VIEW, Style { margin_bottom: if n + 1 < count { gap } else { 0.0 } })
+        let cell = v.begin(called, V_VIEW, Style { margin_bottom: if n + 1 < count { gap } else { 0.0 } })
+        v.tree.nodes[cell.to_u64()].flags |= F_ROW
         if !v.skips() { body(mut v, n) }
         v.close()
     }
 }
 
-/// The place of the list in `scrolls`. An event asks for the rows that are there, a drawing chooses them anew.
-priv fn View.ready_feed<Msg>(mut v: View<Msg>, id: Id, count: u64, guess: f32, gap: f32, lead: f32, tail: f32, move how: Feeding) -> u64 {
+/// The place of a list in `scrolls`, a new one if need be.
+pub fn View.scroll_of<Msg>(mut v: View<Msg>, id: Id) -> u64 {
     let at: u64 = 0
     while at < v.scrolls.len() && v.scrolls[at].id != id { at += 1 }
-    let fresh = at == v.scrolls.len()
-    if fresh { v.scrolls.push(Scroll { id, height: v.env.height, width: v.env.width }) }
+    if at == v.scrolls.len() { v.scrolls.push(Scroll { id, height: v.env.height, width: v.env.width }) }
     v.scrolls[at].turn = v.turn
-    if v.probe.kind != P_NONE && !fresh && v.scrolls[at].feed { return at }
+    if v.eager { v.scrolls[at].warm = true }
+    at
+}
+
+/// Chooses which rows of one height are drawn. An event asks for those that are there, a drawing chooses them anew.
+pub fn View.ready_rows<Msg>(mut v: View<Msg>, id: Id, count: u64, row: f32, lead: f32, tail: f32, across: bool) -> u64 {
+    let at = v.scroll_of(id)
+    if v.probe.kind != P_NONE && v.scrolls[at].count > 0 { return at }
+    v.scrolls[at].count = count
+    v.scrolls[at].row = row
+    v.scrolls[at].lead = lead
+    v.scrolls[at].across = across
+    v.scrolls[at].full = lead + count.to_f32() * row + tail
+    v.scrolls[at].calms(v.now)
+    v.scrolls[at].aims()
+    let (first, last) = v.scrolls[at].window()
+    v.scrolls[at].first = first
+    v.scrolls[at].last = last
+    at
+}
+
+/// The same for rows of any height.
+priv fn View.ready_feed<Msg>(mut v: View<Msg>, id: Id, count: u64, guess: f32, gap: f32, lead: f32, tail: f32, move how: Feeding) -> u64 {
+    let at = v.scroll_of(id)
+    if v.probe.kind != P_NONE && v.scrolls[at].feed { return at }
     if how.keyed { v.scrolls[at].rekey(move how.marks) }
+    v.scrolls[at].calms(v.now)
     v.scrolls[at].ready(count, guess, gap, lead, tail)
     let (first, last) = v.scrolls[at].window()
     v.scrolls[at].first = first

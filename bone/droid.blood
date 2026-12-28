@@ -227,10 +227,13 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         h.notes_look(mut w)
         h.more_look(mut w, true)
         if h.fresh {
-            h.top_of_pages(mut w)
+            // Only an update knows where its pages are.
+            let far = HAS_OTA && h.far.box != 0
+            if far { h.top_of_pages(mut w) }
             h.send(move w, draw, on)
             h.resized = true
             h.dress_all()
+            if !far { h.list_again() }
             h.fresh = false
             return
         }
@@ -604,12 +607,7 @@ priv fn DroidHost.dress_all<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Rul
             let high = px(f.y + f.h, k) - y
             d.run(o, MEASURE, [0x4000_0000 | std.num.max(wide, 0).to_u64(), 0x4000_0000 | std.num.max(high, 0).to_u64()])
         }
-        // The page inside a scroll view keeps its full height, with the space below the last row.
-        if i > 0 && h.app.view.tree.nodes[i - 1].view == V_SCROLL {
-            d.run(o, SET_MIN_H, [ji(px(f.h, k))])
-            // Also at once: Android scrolls no further than the page is high.
-            d.run(o, SET_BOTTOM, [ji(px(f.y + f.h, k))])
-        }
+        h.list_size(o, i, f)
     }
     h.speak_top()
     h.speak_around()
@@ -948,9 +946,7 @@ priv fn DroidHost.dress_text<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, s
 priv fn DroidHost.command<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, name: u32, args: str) needs { Vm, std.Unsafe } {
     let o = h.parts[slot].obj
     let n = list_numbers(args)
-    if name == C_SCROLL_TO && n.len() == 3 {
-        h.d.run(o, if n[2] == 1.0 { GLIDE_TO } else { SCROLL_TO }, [ji(px(n[0].to_f32(), h.env.scale)), ji(px(n[1].to_f32(), h.env.scale))])
-    }
+    if name == C_SCROLL_TO && n.len() >= 3 && o != 0 { h.d.list_go(o, h.parts[slot].view, n, h.env.scale) }
     if name == C_SET_NATIVE_REFRESHING { h.ball_goes(slot, false) }
     if name == C_SET_NATIVE_VALUE && n.len() == 1 { h.d.run(o, SET_ON, [jb(n[0] == 1.0)]) }
     let keys = h.d.obj(h.d.get(D_ACTIVITY), SERVICE, [h.d.words("input_method")])

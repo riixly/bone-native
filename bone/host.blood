@@ -816,7 +816,7 @@ priv fn Host.command<S, Msg>(h: Host<S, Msg>, slot: u64, name: u32, args: str) n
     let o = Obj { raw: h.pieces[slot].obj }
     let n = list_numbers(args)
     if o.raw == 0 { return }
-    if name == C_SCROLL_TO && n.len() == 3 { Kit.scroll_to(o, Pair { x: n[0], y: n[1] }, n[2] == 1.0) }
+    if name == C_SCROLL_TO && n.len() >= 3 { list_go(o, n) }
     if name == C_SET_VALUE && n.len() == 1 { Kit.slide_on(o, n[0] == 1.0, true) }
     if name == C_SET_NATIVE_REFRESHING && Kit.refreshing(o) { Kit.end_refresh(o) }
     if name == C_FOCUS { let _ = Kit.focus(o) }

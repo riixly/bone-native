@@ -393,25 +393,8 @@ pub fn View.feed<Msg>(mut v: View<Msg>, key: str, count: u64, guess: f32, s: Sty
 }
 
 pub fn View.window<Msg>(mut v: View<Msg>, id: Id, count: u64, row: f32) -> (u64, u64) {
-    let probing = v.probe.kind != P_NONE
-    for i in 0..v.scrolls.len() {
-        if v.scrolls[i].id == id {
-            if probing { return (v.scrolls[i].first, v.scrolls[i].last) }
-            v.scrolls[i].count = count
-            v.scrolls[i].row = row
-            v.scrolls[i].turn = v.turn
-            let (first, last) = v.scrolls[i].window()
-            v.scrolls[i].first = first
-            v.scrolls[i].last = last
-            return (first, last)
-        }
-    }
-    let s = Scroll { id, height: v.env.height, width: v.env.width, row, count, turn: v.turn }
-    let (first, last) = s.window()
-    s.first = first
-    s.last = last
-    if !probing { v.scrolls.push(move s) }
-    (first, last)
+    let at = v.ready_rows(id, count, row, 0.0, 0.0, false)
+    (v.scrolls[at].first, std.num.min(v.scrolls[at].last, count))
 }
 
 pub fn View.drop_scrolls<Msg>(mut v: View<Msg>) {

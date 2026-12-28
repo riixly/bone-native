@@ -191,6 +191,7 @@ pub fn Test.open_in<S: std.Storable, Msg: std.Clone + std.Storable>(
     on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
 ) -> Test<S, Msg> {
     let t = Test<S, Msg> { app: Runtime.new<S, Msg>(move state), draw, on, screen: Mirror {} }
+    t.app.view.eager = true
     let w = Wire {}
     w.word(EV_START)
     env.write(mut w)

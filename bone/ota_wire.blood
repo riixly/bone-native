@@ -7,7 +7,7 @@
 namespace bone
 
 /// Counts up whenever something in this file changes its form.
-pub const OTA_FORM: u32 = 1
+pub const OTA_FORM: u32 = 2
 
 /// What the app wants of the module, the first word of each call.
 pub const OTA_HELLO: u32 = 1
@@ -16,7 +16,7 @@ pub const OTA_KEEP: u32 = 3
 
 /// Among the orders: here come those that make the tree.
 pub const OP_TREE: u32 = 200
-/// Only in a module: the phone has laid out the rows of a `View.feed`, and these are their heights.
+/// Only in a module: the phone has laid out a list, and this is its size and, for a `View.feed`, how tall its rows are.
 pub const EV_LEARN: u32 = 42
 
 /// More than that is a mistake.

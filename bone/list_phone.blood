@@ -1,0 +1,13 @@
+/// Lists and pages that scroll: the iPhone's part.
+namespace bone
+
+/// Sends a page to a place: `n` has x, y, whether it glides, and whether the two are a distance from where the page is.
+pub fn list_go(o: Obj, n: Vec<f64>) needs { Kit } {
+    if n.len() == 4 && n[3] == 1.0 {
+        // Set like this, a page that is moving moves on.
+        let p = Kit.offset(o)
+        Kit.set_offset(o, Pair { x: p.x + n[0], y: p.y + n[1] })
+        return
+    }
+    Kit.scroll_to(o, Pair { x: n[0], y: n[1] }, n[2] == 1.0)
+}

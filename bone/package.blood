@@ -566,6 +566,7 @@ Package {
             "setColors:"
             "setContentInsetAdjustmentBehavior:"
             "setContentMode:"
+            "setContentOffset:"
             "setContentOffset:animated:"
             "setContentSize:"
             "setContentsScale:"

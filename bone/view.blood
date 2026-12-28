@@ -62,6 +62,32 @@ pub struct Scroll {
     rest: u32 = 0
     /// The keys of all rows, for a list that has some.
     marks: Vec<u64> = []
+    /// It scrolls sideways, stops at whole pages, or has as much in a line as fits, so that its width counts.
+    across: bool = false
+    paged: bool = false
+    fits: bool = false
+    /// How long all of it is.
+    full: f32 = 0.0
+    /// The rows around the screen are ready too, the timer for that, and how often it was put off.
+    warm: bool = false
+    warming: u32 = 0
+    waits: u32 = 0
+    /// Points in a millisecond, and when the phone last said where the page is.
+    speed: f32 = 0.0
+    moved_at: i64 = 0
+    /// Where the page glides to. `soft`: it shall glide to `aim`, and `due`: all is measured for that. `glides` goes with `push`.
+    to: f32 = UNSET
+    soft: bool = false
+    due: bool = false
+    glides: bool = false
+    /// The page moves by so much without anybody seeing it, because all rows do.
+    shift: f32 = 0.0
+    /// A chat: whether it stays at its end, whether new rows glide in, and how many rows and what height it had before.
+    chat: bool = false
+    follow: bool = false
+    glide_new: bool = false
+    had: u64 = 0
+    high_was: f32 = 0.0
 }
 
 pub struct Task {
@@ -128,6 +154,8 @@ pub struct View<Msg> {
     sight_on: u32 = NONE
     /// What the app wrote for `keep_state`.
     kept: str = ""
+    /// In a test all rows around the screen are there at once.
+    eager: bool = false
 }
 
 pub fn View.new<Msg>() -> View<Msg> { View<Msg> { tree: Tree { text: std.bytes.Bytes.new() } } }

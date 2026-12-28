@@ -20,6 +20,8 @@ None of this has run on a phone, a simulator or an emulator yet. It is only comp
 - **Leaving and coming back:** `v.on_leave` and `v.on_return`.
 - **Fixed:** every Android app had version 0.1 and the number 1. Now both come from `Info.plist`, so that Android takes an update.
 - **Rows with keys:** `v.list_by`, `feed_by` and `sort_list_by` know each row by a key of the app's. A row that goes, comes or moves leaves the others with their views and what is typed in them.
+- **Lists open lighter:** first only the rows on the screen, the others a moment later. A quick scroll prepares more rows in its direction, before they are missing.
+- **Fixed:** on Android a strip ended at its last view and forgot the space behind it, and a list that was moved while it glided jumped back. After Android made the page anew, lists stay where they were.
 - **What is allowed:** `cmds.allow_look`, `allow_ask` and `open_settings` for the camera, the place and notifications.
 
 ## 0.1.0 - 27 December 2026

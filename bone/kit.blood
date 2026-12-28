@@ -290,6 +290,7 @@ pub extern service Kit {
     @objc("contentSize") fn content(o: Obj) -> Pair;
     @objc("contentOffset") fn offset(o: Obj) -> Pair;
     @objc("setContentOffset:animated:") fn scroll_to(o: Obj, move p: Pair, animated: bool);
+    @objc("setContentOffset:") fn set_offset(o: Obj, move p: Pair);
     @objc("delegate") fn delegate(o: Obj) -> u64;
     @objc("setDelegate:") fn set_delegate(o: Obj, d: Obj);
     @objc("setAlwaysBounceVertical:") fn set_bounce(o: Obj, on: bool);

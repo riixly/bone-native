@@ -13,6 +13,8 @@ v.list("letters", s.names.len(), 56.0, bone.Style { flex: 1.0 }) { mut v, i =>
 
 You say how many rows there are and how tall each is, and draw the row with the number `i`. Only the rows on the screen exist, so a list may have thousands. The names inside a row may be the same in every row.
 
+A list opens with the rows on the screen alone and prepares those around it a moment later, so a page comes up sooner. In a quick scroll it prepares more rows where the scroll goes. You do nothing for either. In a test all of them are there at once.
+
 ## Rows of any height
 
 For a chat, or texts of any length:
