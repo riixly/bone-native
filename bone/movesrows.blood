@@ -59,6 +59,9 @@ pub struct Sorting {
     /// How strongly the finger at an edge pulls the page along, from -1 to 1.
     pull: f32 = 0.0
     session: u32 = 0
+    /// The rows are known by keys, and this is the one in the hand.
+    keyed: bool = false
+    cell: Id = Id {}
 }
 
 @derive(Copy)
@@ -396,7 +399,20 @@ pub fn View.sort_list<Msg>(mut v: View<Msg>, key: str, count: u64, row: f32, s: 
     v.sort_list_with(key, count, row, s, SortOptions {}, moved, body)
 }
 
+/// The same with a key for each row, as in `View.list_by`: a row that lands elsewhere takes its views and what is typed in it along.
+pub fn View.sort_list_by<Msg, K: RowId>(
+    mut v: View<Msg>, key: str, count: u64, row: f32, s: Style, o: SortOptions, id: |u64| -> K, moved: |u64, u64| -> Msg, body: |mut View<Msg>, u64| -> (),
+) {
+    v.sort_rows(key, count, row, s, o, true, { i => id(i).row_name() }, moved, body)
+}
+
 pub fn View.sort_list_with<Msg>(mut v: View<Msg>, key: str, count: u64, row: f32, s: Style, o: SortOptions, moved: |u64, u64| -> Msg, body: |mut View<Msg>, u64| -> ()) {
+    v.sort_rows(key, count, row, s, o, false, { i => "$i" }, moved, body)
+}
+
+priv fn View.sort_rows<Msg>(
+    mut v: View<Msg>, key: str, count: u64, row: f32, s: Style, o: SortOptions, keyed: bool, name: |u64| -> str, moved: |u64, u64| -> Msg, body: |mut View<Msg>, u64| -> (),
+) {
     let id = v.id(key)
     let s = v.above_home(v.rtl_here(s))
     let i = v.open_scroll(key, s, ScrollOptions {}, false)
@@ -417,15 +433,18 @@ pub fn View.sort_list_with<Msg>(mut v: View<Msg>, key: str, count: u64, row: f32
     v.sorts[at].row = row
     v.sorts[at].lead = top
     v.sorts[at].long = long
+    v.sorts[at].keyed = keyed
+    let seen: Vec<u64> = []
     let m = v.sorts[at]
     if m.live && m.pull != 0.0 { v.moving = true }
     // The row in the hand stays, also when its place has left the screen: the finger is on it.
     let rows: Vec<u64> = []
     if m.live && m.from < first { rows.push(m.from) }
-    for n in first..last { rows.push(n) }
+    for n in first..std.num.min(last, count) { rows.push(n) }
     if m.live && m.from >= last && m.from < count { rows.push(m.from) }
     for n in rows {
-        let cell = v.sort_cell(m, n, Style { position: .Absolute, left, right, height: row, top: top + n.to_f32() * row }, o)
+        let called = if keyed { v.row_key(name(n), n, mut seen) } else { name(n) }
+        let cell = v.sort_cell(m, n, called, Style { position: .Absolute, left, right, height: row, top: top + n.to_f32() * row }, o)
         if o.hold { v.want(cell, M_SORT | M_HELD | M_ACROSS | M_DOWN) }
         let inside = v.wrap("~row", V_VIEW, Style { flex: 1.0 })
         if !v.skips() { body(mut v, n) }
@@ -437,10 +456,10 @@ pub fn View.sort_list_with<Msg>(mut v: View<Msg>, key: str, count: u64, row: f32
 }
 
 /// Opens the box of one row, moved to where it is seen now.
-priv fn View.sort_cell<Msg>(mut v: View<Msg>, m: Sorting, n: u64, place: Style, o: SortOptions) -> u32 {
-    let id = v.id("$n")
+priv fn View.sort_cell<Msg>(mut v: View<Msg>, m: Sorting, n: u64, name: str, place: Style, o: SortOptions) -> u32 {
+    let id = v.id(name)
     if m.live && n == m.from {
-        return v.begin("$n", V_VIEW, Style {
+        return v.begin(name, V_VIEW, Style {
             move_y: m.by, z: 10.0, scale: 1.02, background: o.background
             shadow_color: BLACK.fade(0.28), shadow_blur: 18.0, shadow_y: 5.0, ..place
         })
@@ -449,13 +468,13 @@ priv fn View.sort_cell<Msg>(mut v: View<Msg>, m: Sorting, n: u64, place: Style, 
         let to = if m.from < n && n <= m.to { 0.0 - m.row } else if m.to <= n && n < m.from { m.row } else { 0.0 }
         // Another name each time, because the rows stand elsewhere afterwards.
         let move_y = v.spring_at(id.child("~make${m.session}"), to, SNAPPY)
-        return v.begin("$n", V_VIEW, Style { move_y, ..place })
+        return v.begin(name, V_VIEW, Style { move_y, ..place })
     }
     // The row that was let go moves the rest of the way.
     let lift = id.child("~lift")
-    if v.rests_at_zero(v.spring_of(lift)) { return v.begin("$n", V_VIEW, place) }
+    if v.rests_at_zero(v.spring_of(lift)) { return v.begin(name, V_VIEW, place) }
     let move_y = v.spring_at(lift, 0.0, SNAPPY)
-    v.begin("$n", V_VIEW, Style { move_y, z: 5.0, background: o.background, ..place })
+    v.begin(name, V_VIEW, Style { move_y, z: 5.0, background: o.background, ..place })
 }
 
 priv fn View.ready_sort<Msg>(mut v: View<Msg>, id: Id) -> u64 {
@@ -507,6 +526,17 @@ priv fn Runtime.sort_place<S: std.Storable, Msg: std.Clone + std.Storable>(r: Ru
     (r.view.sorts.len(), 0)
 }
 
+/// The row around `node` in the list at `list`: the page that scrolls is between the two.
+priv fn Tree.cell_of(t: Tree, node: u32, list: u32) -> Id {
+    let at = node
+    while at != NONE {
+        let page = t.nodes[at.to_u64()].parent
+        if page != NONE && t.nodes[page.to_u64()].parent == list { return t.nodes[at.to_u64()].id }
+        at = page
+    }
+    Id {}
+}
+
 priv fn Runtime.page_y<S: std.Storable, Msg: std.Clone + std.Storable>(r: Runtime<S, Msg>, id: Id) -> f32 {
     for i in 0..r.view.scrolls.len() { if r.view.scrolls[i].id == id { return r.view.scrolls[i].y } }
     0.0
@@ -522,7 +552,8 @@ pub fn Runtime.sort_begins<S: std.Storable, Msg: std.Clone + std.Storable>(mut r
     let slot = r.view.tree.nodes[at.to_u64()].slot
     let start = r.page_y(id)
     let was = r.view.sorts[list]
-    r.view.sorts[list] = Sorting { live: true, from: row, to: row, by: 0.0, start, slot, top: 0.0, bottom: 0.0, pull: 0.0, session: was.session + 1, ..was }
+    let cell = r.view.tree.cell_of(node, at)
+    r.view.sorts[list] = Sorting { cell, live: true, from: row, to: row, by: 0.0, start, slot, top: 0.0, bottom: 0.0, pull: 0.0, session: was.session + 1, ..was }
     r.out.word(OP_MEASURE)
     r.out.word(slot)
     // A finger that was held has been felt already.
@@ -595,7 +626,7 @@ pub fn Runtime.sort_ends<S: std.Storable, Msg: std.Clone + std.Storable>(
         r.view.sorts[i].live = false
         r.view.sorts[i].pull = 0.0
         let rest = m.by - (to.to_f32() - m.from.to_f32()) * m.row
-        r.view.throw_spring(m.id.child("$to").child("~lift"), rest, 0.0)
+        r.view.throw_spring((if m.keyed { m.cell } else { m.id.child("$to") }).child("~lift"), rest, 0.0)
         r.dirty = true
         if to != m.from { r.sorted(m.id, m.from, to, draw, on) }
         return

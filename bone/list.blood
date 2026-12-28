@@ -31,7 +31,7 @@ pub const NO_ROW: u64 = 0xFFFF_FFFF_FFFF_FFFF
 pub const REST: f32 = 160.0
 
 /// The row with the gap below it.
-priv fn Scroll.tall(s: Scroll, i: u64) -> f32 {
+pub fn Scroll.tall(s: Scroll, i: u64) -> f32 {
     let known = i < s.heights.len() && s.heights[i] >= 0.0
     (if known { s.heights[i] } else { s.row }) + (if i + 1 < s.count { s.gap } else { 0.0 })
 }

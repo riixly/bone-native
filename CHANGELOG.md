@@ -19,6 +19,7 @@ None of this has run on a phone, a simulator or an emulator yet. It is only comp
 - **Screen readers:** hints, values, off, open and closed.
 - **Leaving and coming back:** `v.on_leave` and `v.on_return`.
 - **Fixed:** every Android app had version 0.1 and the number 1. Now both come from `Info.plist`, so that Android takes an update.
+- **Rows with keys:** `v.list_by`, `feed_by` and `sort_list_by` know each row by a key of the app's. A row that goes, comes or moves leaves the others with their views and what is typed in them.
 - **What is allowed:** `cmds.allow_look`, `allow_ask` and `open_settings` for the camera, the place and notifications.
 
 ## 0.1.0 - 27 December 2026

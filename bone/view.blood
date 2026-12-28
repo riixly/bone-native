@@ -60,6 +60,8 @@ pub struct Scroll {
     push: bool = false
     calm: bool = false
     rest: u32 = 0
+    /// The keys of all rows, for a list that has some.
+    marks: Vec<u64> = []
 }
 
 pub struct Task {

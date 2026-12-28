@@ -25,6 +25,18 @@ v.feed("chat", s.names.len(), 70.0, bone.Style { flex: 1.0, gap: 8.0, padding_x:
 
 70 is only a guess how tall a row is. It helps the scroll bar until a row was seen. `cmds.scroll_to_row("page/chat", 200)` goes to a row, and `cmds.scroll_to_end("page/chat")` to the last one.
 
+## Rows that keep what is theirs
+
+In `list` and `feed` a row is known by its place. When rows can go away, come in between or move, tell which is which:
+
+```blood
+v.list_by("mail", s.mails.len(), 56.0, bone.Style { flex: 1.0 }, { i => s.mails[i].id }) { mut v, i =>
+    v.text("name", s.mails[i].name, bone.BODY)
+}
+```
+
+The key is a number or a text, and no two rows have the same. A text is given with `.clone()`. What is typed in a row, how far it is swiped aside and its views then stay with the thing and not with the place. `feed_by` does the same for rows of any height, and what is read stays where it is when rows come in above. `sort_list_by` is for a list in the person's own order. In a test such a row is called by its key: `page/mail/17`.
+
 ## Swiped aside
 
 ```blood
