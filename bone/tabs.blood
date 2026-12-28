@@ -66,10 +66,13 @@ pub fn View.tabs<Msg>(mut v: View<Msg>, key: str, chosen: u64, list: Vec<Tab>, l
         // What a page that nobody sees says about the bar at the top does not count.
         let top_bar = v.top_bar
         let bar = v.bar
+        let (top_hold, hold) = (v.top_hold, v.hold)
         if !v.skips() { body(mut v, n) }
         if n != on {
             v.top_bar = top_bar
             v.bar = bar
+            v.top_hold = top_hold
+            v.hold = hold
         }
         v.close()
     }

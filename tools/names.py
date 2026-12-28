@@ -126,11 +126,13 @@ def parts():
     # Asking the internet is a call of "http" or a picture's address. Looks of texts are fields of a style, and small sounds a single call.
     for name, sign in (("NET", r"\.fetch\(|\.image\(|\.updates\(|\bpicture(?:_on)?:|\"http\""), ("LOOKS", r"\b(?:color_to|outline|glow):"), ("BLIP", r"\.blip\("), ("KEEP", r"\.keep_state\("),
                        # Room around a view for fingers, views that let them through, the cross in a field, who fills it in, and texts to select.
-                       ("AREA", r"\bpress_area:"), ("TOUCHES", r"\.touches\(|\.tip\(|\bopen_behind:"), ("CLEAR", r"\bclear_button:"),
+                       ("AREA", r"\bpress_area:"), ("TOUCHES", r"\.touches\(|\.tip\(|\bopen_behind:"), ("CLEAR", r"\bclear_button:|\.header_search\("),
                        ("FILL", r"\bpurpose:"), ("SELECT", r"\bselectable:"),
                        # The look of the whole app, see bone/theme.blood.
                        # The phone's menus and choices from below, see bone/menu.blood.
                        ("MENU", r"\.(?:menu|hold_menu|action_sheet|dropdown)\("),
+                       # What a page asks of the whole screen, and a search field in its header.
+                       ("HOLD", r"\.(?:hide_status_bar|lock_direction)\("), ("SEARCH", r"\.header_search\("),
                        ("THEME", r"\.theme\("),
                        ("RTL", r"\.(?:rtl|is_rtl)\b|\b(?:padding|margin)_(?:start|end):")):
         out.append(f"pub const HAS_{name}: bool = " + ("true" if re.search(sign, code) or signs and name == "NET" else "false"))

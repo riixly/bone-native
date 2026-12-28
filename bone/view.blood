@@ -117,6 +117,9 @@ pub struct View<Msg> {
     pull: Pull = Pull {}
     bar: StatusBar = .Auto
     top_bar: Option<StatusBar> = .None
+    /// What the page on top asks of the screen, see nav_hold.blood.
+    hold: PageHold = PageHold {}
+    top_hold: Option<PageHold> = .None
     fonts: Vec<str> = []
     now: i64 = 0
     offset: i64 = 0
@@ -155,6 +158,8 @@ pub fn View.start<Msg>(mut v: View<Msg>, env: Env) {
     v.pull = Pull {}
     v.bar = .Auto
     v.top_bar = .None
+    v.hold = PageHold {}
+    v.top_hold = .None
     v.suited = false
     v.menus.clear()
     v.turn += 1

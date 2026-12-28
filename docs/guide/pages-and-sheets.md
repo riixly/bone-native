@@ -70,3 +70,46 @@ v.screen("places", bone.Screen { presentation: .Sheet, stops: [0.25, 0.6, 0.93],
 - `v.on_stop` tells where it stands now, and another `stop` in your state sends it there. You need neither: without them it begins at the first and remembers the rest itself.
 - `open_behind: true` darkens nothing, and the page behind can still be used, as with a map.
 - `grabber: false` takes the small line at the top away.
+
+## A search field in the header
+
+```blood
+v.screen("songs", bone.Screen { title: "Songs" }) { mut v =>
+    v.header_search("find", s.find, bone.Search { placeholder: "Title or name" }) { move t => .Find(move t) }
+    v.text("found", "Results for ${s.find}", v.letters(.Body))
+}
+```
+
+It stands below the title and stays there while the page scrolls. Call it directly inside `v.screen`. Every key sends the whole text, and the cross sends "". Sheets have no header, so they have no place for it.
+
+## The whole screen, and one direction
+
+```blood
+v.screen("photo", bone.Screen { header: false, background: bone.BLACK }) { mut v =>
+    v.on_back(.Close)
+    v.hide_status_bar()
+    v.lock_direction(.Landscape)
+}
+```
+
+Both count while this page is on top, and end with it. Before the first `v.stack` they are for the whole app. `Info.plist` must allow the direction under `UISupportedInterfaceOrientations`. An iPad and large Android screens leave the direction to the person.
+
+## Links that open a page
+
+A small table says which link belongs to which page, and which page lies below it:
+
+```blood
+let routes: Vec<bone.Route> = [
+    bone.Route { page: "songs", path: "songs" }
+    bone.Route { page: "song", path: "songs/#id", under: "songs" }
+]
+if bone.link_pages(news, routes) is .Some(pages) {
+    s.open = .None
+    for at in pages { if at.page == "song" { s.open = at.number("id") } }
+}
+```
+
+`news` is what `v.on_news` hears. `myapp://songs/12` and `https://your.site/songs/12` both give the pages "songs" and "song", the lowest first. `#id` takes only a whole number and `:id` any one step. `at.text("from")` also finds what stands after the "?".
+
+News that are no link give `.None`. A link that is broken or in no line of the table gives an empty list, so the app shows its first page. Anybody can write a link: look whether there is such a song, and delete nothing because of one. How an app gets links is in
+[The phone's features](phone.md).

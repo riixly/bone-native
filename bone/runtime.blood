@@ -75,6 +75,8 @@ pub struct Runtime<S, Msg> {
     /// The number of the menu that was opened last.
     menu: u32 = 0
     bar: Option<StatusBar> = .None
+    hold: PageHold = PageHold {}
+    hold_told: bool = true
     back: bool = false
     token: u32 = 0
     listening: u32 = 0
@@ -131,6 +133,7 @@ pub fn Runtime.step<S: std.Storable, Msg: std.Clone + std.Storable>(
         } else if kind == EV_ENV {
             r.env = Env.read(mut src, input)
             r.bar = .None
+            r.hold_told = false
             r.dirty = true
         } else if kind == EV_NATIVE {
             let e = read_native(mut src, input)
@@ -865,6 +868,7 @@ priv fn Runtime.render<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Ru
     if !r.pulls.is_empty() { r.sync_pulls() }
     r.after_commit()
     r.sync_bar()
+    if HAS_HOLD { r.sync_hold() }
     let back = r.view.back_msg() != NONE
     if back != r.back {
         r.back = back

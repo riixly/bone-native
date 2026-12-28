@@ -67,7 +67,7 @@ pub fn open_window(scene: u64, root: u64) needs { Kit } {
         let color = Kit.color_named(Kit.class(c"UIColor"), words("BoneStart"))
         if color != 0 { Kit.set_back(window, Obj { raw: color }) }
     }
-    let page = Kit.make(Kit.class(c"UIViewController"))
+    let page = if HAS_HOLD { hold_controller() } else { Kit.make(Kit.class(c"UIViewController")) }
     Kit.set_view(page, Obj { raw: root })
     Kit.set_root(window, page)
     Kit.show(window)

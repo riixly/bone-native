@@ -30,6 +30,12 @@ pub struct Field {
 }
 
 pub fn View.field<Msg>(mut v: View<Msg>, key: str, value: str, f: Field, s: Style, send: |move str| -> Msg) {
+    let _ = v.field_drawn(key, value, f, s)
+    if v.probing(v.id(key), P_TEXT) { v.reply = .Some(send(v.probe.text.clone())) }
+}
+
+/// A field without its message. Whoever draws it asks for what was typed.
+pub fn View.field_drawn<Msg>(mut v: View<Msg>, key: str, value: str, f: Field, s: Style) -> u32 {
     let id = v.id(key)
     let android = v.env.platform is .Android
     let look = v.inked(s)
@@ -86,7 +92,7 @@ pub fn View.field<Msg>(mut v: View<Msg>, key: str, value: str, f: Field, s: Styl
     } else {
         v.set_num(i, K_MOST_RECENT_EVENT_COUNT, 0.0)
     }
-    if v.probing(id, P_TEXT) { v.reply = .Some(send(v.probe.text.clone())) }
+    i
 }
 
 priv fn View.count_of<Msg>(v: View<Msg>, id: Id) -> u32 {

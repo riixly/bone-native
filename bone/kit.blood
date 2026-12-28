@@ -474,6 +474,13 @@ pub extern service Kit {
     fn menu_stroke(canvas: u64) = "CGContextStrokePath";
     @objc("setValue:forKey:") fn menu_unset(o: Obj, none: u64, name: Obj);
 
+    // What the page on top asks of the screen, see `nav_hold.blood`.
+    @c_symbol("bone_hold_bare") fn hold_on_bare() -> std.ffi.CFn<fn(u64, u64) -> u64>;
+    @c_symbol("bone_hold_ways") fn hold_on_ways() -> std.ffi.CFn<fn(u64, u64) -> u64>;
+    @objc("currentDevice") fn hold_device(class: Obj) -> Obj;
+    @objc("setNeedsStatusBarAppearanceUpdate") fn hold_bar_again(o: Obj);
+    @objc("setNeedsUpdateOfSupportedInterfaceOrientations") fn hold_ways_again(o: Obj);
+
     // The screen at night, the alarm, and the iPad.
     @objc("setIdleTimerDisabled:") fn set_awake(o: Obj, on: bool);
     @objc("brightness") fn brightness(o: Obj) -> f64;
