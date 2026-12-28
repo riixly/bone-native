@@ -89,6 +89,13 @@ priv struct FrameMap {
     marks: Vec<u64> = []
     ways: str = ""
     lines: Vec<u64> = []
+    /// See `framepins_phone.blood`: areas and circles, whether pins are joined, whether the app hears of the part, and where `map_fit` wants to go.
+    shapes_text: str = ""
+    shapes: Vec<u64> = []
+    joins: bool = false
+    part: bool = false
+    part_told: str = ""
+    fits: Vec<MapSpot> = []
     person: bool = false
     manager: u64 = 0
     /// The map goes to the person as soon as it is known where that is.
@@ -224,6 +231,16 @@ pub extern service FrameKit {
     @objc("addOverlay:") fn add_line(o: Obj, line: Obj);
     @objc("removeOverlay:") fn remove_line(o: Obj, line: Obj);
     @objc("initWithPolyline:") fn line_view(o: Obj, line: Obj) -> Obj;
+    @objc("polygonWithCoordinates:count:") fn area(class: Obj, @ptr points: [Pair], count: u64) -> Obj;
+    @objc("circleWithCenterCoordinate:radius:") fn round(class: Obj, move at: Pair, meters: f64) -> Obj;
+    @objc("insertOverlay:atIndex:") fn put_shape(o: Obj, shape: Obj, at: u64);
+    @objc("initWithPolygon:") fn area_view(o: Obj, shape: Obj) -> Obj;
+    @objc("initWithCircle:") fn round_view(o: Obj, shape: Obj) -> Obj;
+    @objc("memberAnnotations") fn members(o: Obj) -> Obj;
+    @objc("setGlyphText:") fn set_mark_words(o: Obj, text: Obj);
+    @objc("setClusteringIdentifier:") fn set_group(o: Obj, name: u64);
+    @objc("setCenterOffset:") fn set_middle(o: Obj, move by: Pair);
+    @objc("deselectAnnotation:animated:") fn unpick(o: Obj, mark: Obj, soft: bool);
     @objc("convertPoint:toCoordinateFromView:") fn spot_at(o: Obj, move at: Pair, view: Obj) -> Pair;
     @objc("hitTest:withEvent:") fn hit(o: Obj, move at: Pair, event: u64) -> u64;
     @objc("setNumberOfTapsRequired:") fn set_taps(o: Obj, count: u64);
@@ -417,6 +434,10 @@ pub fn frame_moved(this: u64, cmd: u64, map: u64, animated: u64) { provide { Kit
 pub fn frame_mark(this: u64, cmd: u64, map: u64, mark: u64) -> u64 {
     provide { Kit, FrameKit } {
         let m = Obj { raw: mark }
+        if HAS_MAPS {
+            let v = map_mark_more(map, m)
+            if v != 0 { return v }
+        }
         let color = Kit.tied(m, Kit.sel(c"frameColor"))
         let class = Kit.class_if(c"MKMarkerAnnotationView")
         if color == 0 || class == 0 { return 0 }
@@ -432,6 +453,7 @@ pub fn frame_mark(this: u64, cmd: u64, map: u64, mark: u64) -> u64 {
         FrameKit.set_bubble(v, true)
         // All of them show, also where they are close together.
         FrameKit.set_rank(v, 1000.0)
+        if HAS_MAPS { map_mark_joins(v, m) }
         v.raw
     }
 }
@@ -440,6 +462,10 @@ pub fn frame_mark(this: u64, cmd: u64, map: u64, mark: u64) -> u64 {
 pub fn frame_line(this: u64, cmd: u64, map: u64, line: u64) -> u64 {
     provide { Kit, FrameKit } {
         let l = Obj { raw: line }
+        if HAS_MAPS {
+            let v = map_shape_view(l)
+            if v != 0 { return v }
+        }
         let v = FrameKit.line_view(Kit.alloc(Kit.class(c"MKPolylineRenderer")), l)
         let color = Kit.tied(l, Kit.sel(c"frameColor"))
         let width = Kit.tied(l, Kit.sel(c"frameWidth"))
@@ -453,6 +479,7 @@ pub fn frame_line(this: u64, cmd: u64, map: u64, line: u64) -> u64 {
 pub fn frame_pin(this: u64, cmd: u64, map: u64, view: u64) {
     provide { Kit, FrameKit } {
         let mark = FrameKit.mark_of(Obj { raw: view })
+        if HAS_MAPS && mark != 0 && map_many_tapped(Obj { raw: map }, Obj { raw: mark }) { return }
         let name = if mark == 0 { 0 } else { Kit.tied(Obj { raw: mark }, Kit.sel(c"frameName")) }
         if name != 0 { frame_tell(this, "pin", frame_text(name)) }
     }
@@ -1028,6 +1055,12 @@ priv fn Host.map_dress<S, Msg>(mut h: Host<S, Msg>, box: u64, node: u32) needs {
         // The view has its size only after this drawing.
         tell_page("\u{1}frame place ${h.frame.maps[k].id} ")
     }
+    if HAS_MAPS {
+        let shapes = h.app.view.tree.attr_str(node, K_MAP_SHAPES).clone()
+        let joins = h.app.view.tree.attr_true(node, K_MAP_JOIN)
+        let part = h.app.view.tree.attr_true(node, K_MAP_PART)
+        map_more(mut h.frame.maps[k], joins, part, shapes)
+    }
     map_pins(mut h.frame.maps[k], pins)
     map_lines(mut h.frame.maps[k], ways)
     if person != h.frame.maps[k].person {
@@ -1080,6 +1113,7 @@ priv fn map_close(mut f: FrameMap) needs { Kit, FrameKit } {
     Kit.leave(map)
     for m in f.marks { Kit.release(Obj { raw: m }) }
     for l in f.lines { Kit.release(Obj { raw: l }) }
+    for s in f.shapes { Kit.release(Obj { raw: s }) }
     Kit.release(map)
     Kit.release(Obj { raw: f.helper })
     f.map = 0
@@ -1110,6 +1144,7 @@ priv fn map_pins(mut f: FrameMap, text: str) needs { Kit, FrameKit } {
         if list[0].title.len() > 0 { Kit.set_title(m, words(list[0].title)) }
         Kit.tie(m, Kit.sel(c"frameName"), words(list[0].id).raw, 1)
         Kit.tie(m, Kit.sel(c"frameColor"), Kit.number(Kit.class(c"NSNumber"), list[0].color.argb).raw, 1)
+        if HAS_MAPS { map_pin_more(m, list[0], f.joins) }
         FrameKit.add_mark(map, m)
         marks.push(m.raw)
     }
@@ -1237,6 +1272,11 @@ pub fn Host.frame_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, met
             if method == "go" && n.len() == 3 {
                 h.frame.maps[k].finds = false
                 h.map_go(k, frame_eye(n))
+            } else if HAS_MAPS && method == "fit" {
+                let spots = map_fit_asked(n, map_pins_of(h.frame.maps[k]))
+                if spots.is_empty() { return .No }
+                h.frame.maps[k].fits = move spots
+                h.map_fits(k)
             } else if method == "me" {
                 if h.frame.maps[k].found { h.map_to_person(k) } else { h.frame.maps[k].finds = true }
             } else {
@@ -1248,7 +1288,7 @@ pub fn Host.frame_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, met
     .No
 }
 
-priv fn Host.map_go<S, Msg>(mut h: Host<S, Msg>, k: u64, eye: MapEye) needs { Kit, FrameKit } {
+pub fn Host.map_go<S, Msg>(mut h: Host<S, Msg>, k: u64, eye: MapEye) needs { Kit, FrameKit } {
     h.frame.maps[k].eye = eye
     h.frame.maps[k].placed = false
     map_place(mut h.frame.maps[k])
@@ -1342,10 +1382,19 @@ pub fn Host.frame_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) need
         let slot = h.frame.maps[k].slot
         if word == "place" {
             map_place(mut h.frame.maps[k])
+            if HAS_MAPS {
+                h.map_fits(k)
+                h.map_tells_part(mut w, k)
+            }
         } else if word == "moved" {
             if !h.frame.maps[k].placed {
                 map_place(mut h.frame.maps[k])
+                if HAS_MAPS { h.map_fits(k) }
                 return
+            }
+            if HAS_MAPS {
+                h.map_fits(k)
+                h.map_tells_part(mut w, k)
             }
             let now = map_now(Obj { raw: h.frame.maps[k].map })
             if !h.frame.maps[k].seen || now.near(h.frame.maps[k].told) { return }

@@ -206,6 +206,8 @@ pub struct View<Msg> {
     just: u32 = NONE
     /// The film that was drawn last, for what is said about it after it.
     film: u32 = NONE
+    /// The same for a map.
+    map_now: u32 = NONE
     hears: Vec<Hear> = []
     /// How large the phone made each canvas, see sketch.blood.
     sketched: Vec<SketchSize> = []
@@ -227,6 +229,7 @@ pub fn View.start<Msg>(mut v: View<Msg>, env: Env) {
     v.slides = false
     v.just = NONE
     v.film = NONE
+    v.map_now = NONE
     v.hears.clear()
     v.sound_on = NONE
     v.sound_off = NONE

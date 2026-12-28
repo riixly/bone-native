@@ -182,6 +182,8 @@ def parts():
                        ("SKETCH", r"\.sketch(?:_with)?\("),
                        # The menu on the icon, and things from other apps and for them.
                        ("ICON", r"\.(?:icon_menu|on_icon_menu)\("), ("SHARED", r"\.on_shared\("), ("DROP", r"\.(?:on_drop|on_drop_over|drags)\("),
+                       # Areas, circles, pictures and joined pins of maps, and the part that is seen.
+                       ("MAPS", r"\b(?:MapArea|MapCircle)\b|\bjoin_pins:|\.(?:map_fit|map_fit_spots|on_map_part)\(|\bMapPin\s*\{[^}]*\bpicture:"),
                        # Subtitles, and the small window of a film.
                        ("CUES", r"\.video_words\("), ("SMALL", r"\.video_small\("),
                        # Real keys, the pencil and the mouse, and a right click for a menu.

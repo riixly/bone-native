@@ -180,6 +180,23 @@ v.web("help", "https://example.com/help", bone.WebLook {}, bone.Style { flex: 1.
 v.map("town", bone.MapLook { lat: 48.8584, lon: 2.2945, zoom: 14.0 }, bone.Style { flex: 1.0 }) { move news => .Map(move news) }
 ```
 
+A map can show more than pins and lines:
+
+```blood
+v.map("town", bone.MapLook {
+    lat: 48.862, lon: 2.31, zoom: 11.5, pins, join_pins: true
+    areas: [bone.MapArea { points: corners }]
+    circles: [bone.MapCircle { lat: 48.8584, lon: 2.2945, meters: 900.0 }]
+}, bone.Style { height: 300.0 }) { move news => .Map(move news) }
+v.on_map_part { p => .Part(p) }
+```
+
+- `bone.MapPin { .., picture: "asset:shop.png", size: 44.0 }` shows a picture of yours. The middle of its lower edge stands on the place.
+- `join_pins: true` draws pins that are close together as one with their number. A tap on it brings the map nearer. The iPhone joins pins that would touch, Android those in the same square of the
+  map, so the two do not join quite the same ones.
+- `cmds.map_fit("page/town")` moves the map so that all pins are seen, `cmds.map_fit_spots(path, spots)` does it for places of your own, and `cmds.map_go` goes to one place.
+- `v.on_map_part`, just after its map, tells the edges of the part that is seen: once at the beginning, and whenever the map stands still somewhere else.
+
 ## The screen
 
 `cmds.keep_awake(true)` keeps it on, `cmds.dim(0.1)` makes it dark, and `cmds.dim(-1.0)` gives back what the person had.

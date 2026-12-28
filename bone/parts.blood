@@ -63,6 +63,7 @@ pub const HAS_SKETCH: bool = false
 pub const HAS_ICON: bool = false
 pub const HAS_SHARED: bool = false
 pub const HAS_DROP: bool = false
+pub const HAS_MAPS: bool = false
 pub const HAS_CUES: bool = false
 pub const HAS_SMALL: bool = false
 pub const HAS_KEYS: bool = false
