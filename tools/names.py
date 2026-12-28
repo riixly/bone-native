@@ -174,6 +174,8 @@ def parts():
                        # Views that the phone moves along with a page.
                        ("PAGES", r"\.pages(?:_by)?\(|\b(?:paging|snap|fast):"), ("ZOOM", r"\.zoom\("),
                        ("FOLLOW", r"\.(?:sections|sections_by|with_scroll|shrink_header)\("),
+                       # A free canvas, and shaders.
+                       ("SKETCH", r"\.sketch(?:_with)?\("),
                        ("RTL", r"\.(?:rtl|is_rtl)\b|\b(?:padding|margin)_(?:start|end):")):
         out.append(f"pub const HAS_{name}: bool = " + ("true" if re.search(sign, code) or signs and name == "NET" else "false"))
     # Pictures from an address. Those of the app itself, `asset:`, need none of it when the code says so in the same place.

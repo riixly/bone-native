@@ -131,6 +131,7 @@ pub struct DroidHost<S, Msg> {
     sign: SignDesk = SignDesk {}
     money: MoneyDroid = MoneyDroid {}
     out: OutDroid = OutDroid {}
+    sketch: SketchDesk = SketchDesk {}
 }
 
 /// News that only Android has.
@@ -650,6 +651,7 @@ priv fn DroidHost.dress_all<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Rul
     h.resized = false
     if resized { if HAS_RTL { h.layout.rtl_run(mut h.app.view.tree, h.env.width, h.env.height) } else { h.layout.run(h.app.view.tree, h.env.width, h.env.height) } }
     if resized && h.app.view.learn(h.layout) { h.replies.word(EV_REDRAW) }
+    if HAS_SKETCH && resized { h.app.view.tree.sketch_sizes(h.layout, mut h.replies) }
     if HAS_OTA && resized && h.far.box != 0 { h.far.learn(h.app.view.tree, h.layout, mut h.replies) }
     for i in 0..n {
         let slot = h.app.view.tree.nodes[i].slot.to_u64()

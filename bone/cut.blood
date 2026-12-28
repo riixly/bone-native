@@ -123,7 +123,7 @@ pub fn Tree.by_slot(t: Tree, mut out: Vec<u32>) {
 
 priv fn change_of(key: u32) -> u32 {
     if key == K_TRANSFORM || key == K_OPACITY || key == K_TURN { return CHANGE_MOVES }
-    if key == K_BACKGROUND_COLOR || key == K_BORDER_COLOR || key == K_BOX_SHADOW || key == K_EXPERIMENTAL_BACKGROUND_IMAGE { return CHANGE_PAINT }
+    if key == K_BACKGROUND_COLOR || key == K_BORDER_COLOR || key == K_BOX_SHADOW || key == K_EXPERIMENTAL_BACKGROUND_IMAGE || key == K_SKETCH { return CHANGE_PAINT }
     if key == K_BORDER_RADIUS || key == K_BORDER_TOP_LEFT_RADIUS || key == K_BORDER_TOP_RIGHT_RADIUS || key == K_BORDER_BOTTOM_LEFT_RADIUS || key == K_BORDER_BOTTOM_RIGHT_RADIUS { return CHANGE_PAINT }
     CHANGE_REST
 }

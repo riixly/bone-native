@@ -52,11 +52,12 @@ pub fn DroidHost.draw_ink<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64, f
     h.parts[slot].stale = false
     let s = h.app.view.tree.nodes[i].style
     let svg = is_svg(p.view)
-    if !svg && !s.has_edges() && !p.inked { return }
+    let sketched = HAS_SKETCH && h.app.view.tree.attr(i.to_u32(), K_SKETCH) != NONE
+    if !svg && !s.has_edges() && !p.inked && !sketched { return }
     let shapes = if svg { h.app.view.tree.ink(i.to_u32(), f.w, f.h) } else if s.has_edges() { s.edges(f.w, f.h) } else { [] }
-    h.parts[slot].inked = !shapes.is_empty()
+    h.parts[slot].inked = !shapes.is_empty() || sketched
     let d = h.d
-    if shapes.is_empty() {
+    if shapes.is_empty() && !sketched || f.w <= 0.0 || f.h <= 0.0 {
         d.run(p.obj, SET_FRONT, [0])
         return
     }
@@ -64,6 +65,7 @@ pub fn DroidHost.draw_ink<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64, f
     let k = h.env.scale
     let picture = d.make(NEW_PICTURE, [0])
     let canvas = d.obj(picture, PICTURE_BEGIN, [ji(px(f.w, k)), ji(px(f.h, k))])
+    if HAS_SKETCH && sketched { h.sketch_draw(canvas, i) }
     let brush = d.make(NEW_PAINT, [1])
     for shape in shapes { d.draw_shape(canvas, brush, shape, k, f) }
     d.run(picture, PICTURE_END, [0])
@@ -81,18 +83,18 @@ pub fn Droid.small_picture(d: Droid, shapes: Vec<InkShape>, size: f32, k: f32) -
     d.make(NEW_PICTURE_VIEW, [picture])
 }
 
-priv fn Droid.draw_shape(d: Droid, canvas: u64, brush: u64, s: InkShape, k: f32, f: Frame) needs { Vm, std.Unsafe } {
-    d.frame()
+/// A shape as Android's own path, `k` times as large.
+pub fn Droid.path_of(d: Droid, t: Trace, k: f32) -> u64 needs { Vm, std.Unsafe } {
     let path = d.make(NEW_PATH, [0])
     let at: u64 = 0
-    for step in s.path.steps {
+    for step in t.steps {
         let n: u64 = match step {
             .Close => 0
             .Curve => 6
             _ => 2
         }
         let v: [u64; 6] = [0; 6]
-        for j in 0..n { v[j] = jf(s.path.at[at + j].to_f32() * k) }
+        for j in 0..n { v[j] = jf(t.at[at + j].to_f32() * k) }
         at += n
         d.run(path, match step {
             .Move => PATH_MOVE
@@ -101,6 +103,12 @@ priv fn Droid.draw_shape(d: Droid, canvas: u64, brush: u64, s: InkShape, k: f32,
             .Close => PATH_CLOSE
         }, v)
     }
+    path
+}
+
+priv fn Droid.draw_shape(d: Droid, canvas: u64, brush: u64, s: InkShape, k: f32, f: Frame) needs { Vm, std.Unsafe } {
+    d.frame()
+    let path = d.path_of(s.path, k)
     if s.evenodd { d.run(path, PATH_FILL, [d.constant(c"android/graphics/Path$$FillType", c"EVEN_ODD", c"Landroid/graphics/Path$$FillType;")]) }
     let filled = s.fill.argb >> 24 != 0
     let lined = s.stroke.argb >> 24 != 0 && s.width > 0.0

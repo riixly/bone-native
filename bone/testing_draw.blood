@@ -1,0 +1,42 @@
+/// For your own tests: what a phone would say about drawings, keys, pointers and what comes from other apps.
+namespace bone
+
+priv fn test_slot<S: std.Storable, Msg: std.Clone + std.Storable>(t: Test<S, Msg>, path: str) -> u32 {
+    let at = if path.starts_with("#") { t.app.view.tree.find_named(path[1..path.len()]) } else { t.app.view.tree.find(Id.of(path)) }
+    if at == NONE { NONE } else { t.app.view.tree.nodes[at.to_u64()].slot }
+}
+
+/// The phone has laid out a canvas: `t.size("page/chart", 320.0, 160.0)`. Without it only a canvas with a `width` and a `height` in its style is drawn.
+pub fn Test.size<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str, width: f32, height: f32) {
+    let slot = test_slot(t, path)
+    assert slot != NONE
+    let w = Wire {}
+    w.word(EV_SIZE)
+    w.word(slot)
+    w.num(width)
+    w.num(height)
+    t.feed(w)
+}
+
+/// What a canvas shows, one line for each thing in it, such as `fill`, `line #FF0000FF 2` or `text Sales`.
+pub fn Test.drawn<S: std.Storable, Msg: std.Clone + std.Storable>(t: Test<S, Msg>, path: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let slot = test_slot(t, path)
+    if slot == NONE { return out }
+    let text = t.app.view.tree.attr_str(t.app.view.tree.find_slot(slot), K_SKETCH)
+    let r = SketchReader {}
+    let _ = r.num(text)
+    let _ = r.num(text)
+    while r.next(text) is .Some(one) {
+        out.push(match move one {
+            .Fill { .. } => "fill"
+            .Stroke { line, .. } => "line ${line.width}"
+            .Text { text, .. } => "text $text"
+            .Image { name, .. } => "image $name"
+            .Clip { .. } => "clip"
+            .Push { .. } => "part"
+            .Pop => "end"
+        })
+    }
+    out
+}

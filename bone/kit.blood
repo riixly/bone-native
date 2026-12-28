@@ -246,6 +246,31 @@ pub extern service Kit {
     @objc("sublayers") fn layers(o: Obj) -> u64;
     @objc("setMaskedCorners:") fn set_corners(o: Obj, which: u64);
 
+    // A free canvas, see `sketch_phone.blood`. The rest of what it needs is among the menus.
+    @objc("setContents:") fn sketch_put(layer: Obj, picture: u64);
+    fn sketch_fill_color(canvas: u64, color: Obj) = "CGContextSetFillColorWithColor";
+    fn sketch_fill(canvas: u64) = "CGContextFillPath";
+    fn sketch_fill_holes(canvas: u64) = "CGContextEOFillPath";
+    fn sketch_save(canvas: u64) = "CGContextSaveGState";
+    fn sketch_restore(canvas: u64) = "CGContextRestoreGState";
+    fn sketch_clip(canvas: u64) = "CGContextClip";
+    fn sketch_clip_holes(canvas: u64) = "CGContextEOClip";
+    fn sketch_clip_box(canvas: u64, move r: Four) = "CGContextClipToRect";
+    fn sketch_dash(canvas: u64, from: f64, @ptr list: [f64], n: u64) = "CGContextSetLineDash";
+    fn sketch_move(canvas: u64, x: f64, y: f64) = "CGContextTranslateCTM";
+    fn sketch_turn(canvas: u64, by: f64) = "CGContextRotateCTM";
+    fn sketch_size(canvas: u64, x: f64, y: f64) = "CGContextScaleCTM";
+    fn sketch_alpha(canvas: u64, a: f64) = "CGContextSetAlpha";
+    fn sketch_part(canvas: u64, facts: u64) = "CGContextBeginTransparencyLayer";
+    fn sketch_part_end(canvas: u64) = "CGContextEndTransparencyLayer";
+    fn sketch_gradient(space: u64, colors: Obj, @ptr places: [f64]) -> u64 = "CGGradientCreateWithColors";
+    fn sketch_gradient_end(g: u64) = "CGGradientRelease";
+    fn sketch_straight(canvas: u64, g: u64, x1: f64, y1: f64, x2: f64, y2: f64, on: u32) = "CGContextDrawLinearGradient";
+    fn sketch_round(canvas: u64, g: u64, x1: f64, y1: f64, r1: f64, x2: f64, y2: f64, r2: f64, on: u32) = "CGContextDrawRadialGradient";
+    @objc("sizeWithAttributes:") fn sketch_wide(text: Obj, looks: Obj) -> Pair;
+    @objc("drawAtPoint:withAttributes:") fn sketch_letters(text: Obj, move at: Pair, looks: Obj);
+    @objc("ascender") fn sketch_rise(font: Obj) -> f64;
+
     // Controls.
     @objc("addTarget:action:forControlEvents:") fn on(o: Obj, target: Obj, sel: Sel, events: u64);
     @objc("setValue:") fn set_value(o: Obj, v: f32);

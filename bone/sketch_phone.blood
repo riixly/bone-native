@@ -1,0 +1,154 @@
+/// The free canvas on the iPhone, see `sketch.blood`. CoreGraphics draws it into a picture that lies in a layer of the view, at the sharpness of the screen.
+namespace bone
+
+/// With `draw_ink`: when the content or the size is another.
+pub fn Host.sketch_draw<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64, f: Frame) needs { Kit } {
+    let p = h.pieces[slot]
+    let has = h.app.view.tree.attr(i.to_u32(), K_SKETCH) != NONE
+    if !has && p.sketch == 0 { return }
+    let text = if has { h.app.view.tree.attr_str(i.to_u32(), K_SKETCH) } else { "" }
+    if p.sketch == 0 {
+        let new = Kit.make(Kit.class(c"CALayer"))
+        Kit.insert_layer(Kit.layer(Obj { raw: p.obj }), new, if p.gradient == 0 { 0 } else { 1 })
+        // The layer above holds it now.
+        Kit.release(new)
+        h.pieces[slot].sketch = new.raw
+    }
+    let layer = Obj { raw: h.pieces[slot].sketch }
+    let (w, tall) = (f.w.to_f64(), f.h.to_f64())
+    let r = SketchReader {}
+    let _ = r.num(text)
+    let _ = r.num(text)
+    if w <= 0.0 || tall <= 0.0 || r.at >= text.len() {
+        Kit.sketch_put(layer, 0)
+        return
+    }
+    Kit.set_frame(layer, Four { a: 0.0, b: 0.0, c: w, d: tall })
+    let sharp = h.env.scale.to_f64()
+    Kit.set_sharp(layer, sharp)
+    Kit.begin_picture(Pair { x: w, y: tall }, false, sharp)
+    let on = Kit.canvas()
+    if on != 0 {
+        h.sketch_all(on, mut r, text)
+        let picture = Kit.picture()
+        if picture != 0 { Kit.sketch_put(layer, Kit.pic_core(Obj { raw: picture })) }
+    }
+    Kit.end_picture()
+}
+
+priv fn Host.sketch_all<S, Msg>(mut h: Host<S, Msg>, on: u64, mut r: SketchReader, text: str) needs { Kit } {
+    // What was begun and not ended yet, and whether it is a part of its own that is put on the rest as one.
+    let open: Vec<bool> = []
+    while r.next(text) is .Some(one) {
+        match move one {
+            .Fill { path, holes, with } => {
+                sketch_way(on, path)
+                if with.kind == 0 {
+                    Kit.sketch_fill_color(on, Kit.core(paint(with.colors[0])))
+                    if holes { Kit.sketch_fill_holes(on) } else { Kit.sketch_fill(on) }
+                } else {
+                    Kit.sketch_save(on)
+                    if holes { Kit.sketch_clip_holes(on) } else { Kit.sketch_clip(on) }
+                    sketch_flow(on, with)
+                    Kit.sketch_restore(on)
+                }
+            }
+            .Stroke { path, color, line } => {
+                sketch_way(on, path)
+                Kit.menu_stroke_color(on, Kit.core(paint(color)))
+                Kit.menu_stroke_width(on, line.width.to_f64())
+                Kit.menu_stroke_cap(on, match line.cap {
+                    .Round => 1
+                    .Square => 2
+                    _ => 0
+                })
+                Kit.menu_stroke_join(on, match line.join {
+                    .Round => 1
+                    .Bevel => 2
+                    _ => 0
+                })
+                let dashes: [f64; 2] = [line.dash.to_f64(), line.gap.to_f64()]
+                Kit.sketch_dash(on, 0.0, dashes, if line.dash > 0.0 && line.gap > 0.0 { 2 } else { 0 })
+                Kit.menu_stroke(on)
+            }
+            .Text { text, x, y, align, style } => h.sketch_letters(text, x, y, align, style)
+            .Image { name, x, y, w, h: tall } => {
+                let picture = Kit.image_named(Kit.class(c"UIImage"), words(name))
+                if picture != 0 { Kit.draw_image(Obj { raw: picture }, Four { a: x.to_f64(), b: y.to_f64(), c: w.to_f64(), d: tall.to_f64() }) }
+            }
+            .Clip { path } => {
+                Kit.sketch_save(on)
+                sketch_way(on, path)
+                // Nothing at all cuts everything off, and iOS would take it for no cut.
+                if path.steps.is_empty() { Kit.sketch_clip_box(on, Four { a: 0.0, b: 0.0, c: 0.0, d: 0.0 }) } else { Kit.sketch_clip(on) }
+                open.push(false)
+            }
+            .Push { to } => {
+                Kit.sketch_save(on)
+                Kit.sketch_move(on, to.x.to_f64(), to.y.to_f64())
+                Kit.sketch_turn(on, to.turn.to_f64() * std.f64.PI / 180.0)
+                Kit.sketch_size(on, to.scale.to_f64(), to.scale.to_f64())
+                let whole = to.opacity < 1.0
+                if whole {
+                    Kit.sketch_alpha(on, to.opacity.to_f64())
+                    Kit.sketch_part(on, 0)
+                }
+                open.push(whole)
+            }
+            .Pop => {
+                let whole = open.pop() catch { _ => {
+                    // One too many: the canvas itself must stay.
+                    continue
+                } }
+                if whole { Kit.sketch_part_end(on) }
+                Kit.sketch_restore(on)
+            }
+        }
+    }
+    while !open.is_empty() {
+        if open[open.len() - 1] { Kit.sketch_part_end(on) }
+        Kit.sketch_restore(on)
+        open.truncate(open.len() - 1)
+    }
+}
+
+/// Makes a shape the present one of the canvas.
+priv fn sketch_way(on: u64, t: Trace) needs { Kit } {
+    let p = phone_path(t)
+    Kit.menu_add_path(on, p)
+    Kit.path_end(p)
+}
+
+/// The colors of a filling, over all that is not cut off. Before its first and after its last color it goes on with these.
+priv fn sketch_flow(on: u64, with: SketchPaint) needs { Kit } {
+    let colors: Vec<Obj> = []
+    let places: Vec<f64> = []
+    for n in 0..with.colors.len() {
+        colors.push(Kit.core(paint(with.colors[n])))
+        places.push(with.places[n].to_f64())
+    }
+    let flow = Kit.sketch_gradient(0, Kit.array(Kit.class(c"NSArray"), colors, colors.len()), places)
+    if flow == 0 { return }
+    let (a, b, c, d) = (with.a.to_f64(), with.b.to_f64(), with.c.to_f64(), with.d.to_f64())
+    if with.kind == 1 { Kit.sketch_straight(on, flow, a, b, c, d, 3) } else { Kit.sketch_round(on, flow, a, b, 0.0, a, b, c, 3) }
+    Kit.sketch_gradient_end(flow)
+}
+
+priv fn Host.sketch_letters<S, Msg>(mut h: Host<S, Msg>, text: str, x: f32, y: f32, align: u8, s: Style) needs { Kit } {
+    if s.font is .Named(n) { if n.to_u64() >= h.app.view.fonts.len() { return } }
+    let (font, lean) = h.font(s)
+    let looks = Kit.nothing(Kit.class(c"NSMutableDictionary"))
+    let numbers = Kit.class(c"NSNumber")
+    Kit.save(looks, font, words("NSFont"))
+    Kit.save(looks, paint(s.color), words("NSColor"))
+    if s.letter_spacing != 0.0 { Kit.save(looks, Kit.real(numbers, s.letter_spacing.to_f64()), words("NSKern")) }
+    if lean { Kit.save(looks, Kit.real(numbers, 0.2), words("NSObliqueness")) }
+    let line = words(text)
+    let left = x.to_f64()
+    if align != 0 {
+        let wide = Kit.sketch_wide(line, looks).x
+        left -= if align == 1 { wide / 2.0 } else { wide }
+    }
+    // iOS counts from the top of the line, and everybody else from where the letters stand.
+    Kit.sketch_letters(line, Pair { x: left, y: y.to_f64() - Kit.sketch_rise(font) }, looks)
+}

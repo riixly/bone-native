@@ -74,3 +74,25 @@ v.video("film", "asset:film.mp4", bone.VideoLook { loops: true, quiet: true }, b
 ```
 
 It needs `<key>BoneVideo</key><true/>` in `Info.plist`.
+
+## A canvas to draw on
+
+`v.sketch` is an empty area that you draw on yourself: for a chart, a gauge, a signature. The phone draws it, and only again when something in it or its size changed.
+
+```blood
+v.sketch("chart", "Sales rise over five months", bone.Style { height: 170.0 }) { mut c =>
+    c.stroke(bone.soft_trace(line), BLUE, bone.SketchLine { width: 3.0 })
+    c.circle(120.0, 60.0, 6.0, .Plain(RED))
+    c.text(c.width / 2.0, 22.0, "Sales", bone.Style { font_size: 15.0, text_align: .Center })
+}
+```
+
+- The text after the key is what a screen reader says. Say what the drawing shows. For one that means nothing give `""`.
+- `c.width` and `c.height` are the size that the canvas got from the page. All numbers are points from the upper left corner.
+- `c.line`, `c.stroke`, `c.fill`, `c.fill_holes`, `c.circle`, `c.box`, `c.text` and `c.image("asset:star.png", ..)` draw. Shapes come from `bone.trace`, `bone.soft_trace`,
+  `bone.round_path`, `bone.box_path`, or a `bone.Trace` with `move_to`, `line_to`, `curve_to` and `close`.
+- A filling is `.Plain(color)`, `.Down(a, b)`, `.Across(a, b)`, `.Line { .. }` or `.Round { .. }`.
+- `c.clip(path) { mut c => .. }` shows what is inside only within the shape. `c.moved(bone.SketchMove { x, y, turn, scale, opacity }) { mut c => .. }` moves, turns and fades all of it as one.
+- `v.sketch_with(.., draw, more)` has a second block for gestures on the canvas.
+
+In your tests `t.size("page/chart", 320.0, 170.0)` tells how large the canvas is, and `t.drawn("page/chart")` lists what is on it.

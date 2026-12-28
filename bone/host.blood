@@ -20,6 +20,8 @@ priv struct Piece {
     /// The layer of its drawing, and whether that must be drawn again.
     ink: u64 = 0
     stale: bool = false
+    /// The layer of its canvas, see `sketch_phone.blood`.
+    sketch: u64 = 0
     frame: Frame = Frame {}
     content: Frame = Frame {}
     changed: bool = false
@@ -558,6 +560,7 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameK
     h.resized = false
     if resized { provide { PhoneRuler } { if HAS_RTL { h.layout.rtl_run(mut h.app.view.tree, h.env.width, h.env.height) } else { h.layout.run(h.app.view.tree, h.env.width, h.env.height) } } }
     if resized && h.app.view.learn(h.layout) { h.replies.word(EV_REDRAW) }
+    if HAS_SKETCH && resized { h.app.view.tree.sketch_sizes(h.layout, mut h.replies) }
     if HAS_OTA && resized && h.far.box != 0 { h.far.learn(h.app.view.tree, h.layout, mut h.replies) }
     for i in 0..n {
         let slot = h.app.view.tree.nodes[i].slot.to_u64()
