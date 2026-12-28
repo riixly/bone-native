@@ -96,7 +96,7 @@ def ota_words(info):
 def parts():
     """Which of the larger parts the app uses: those of which it calls something, or that its Info.plist asks for. The others stay out."""
     keys = {"pick": ["BoneCamera"], "frame": ["BoneVideo", "BoneWeb", "BoneMaps"], "person": ["BoneLocation", "BoneFace", "BoneDomain", "CFBundleURLTypes"],
-            "shop": ["BoneShop", "BonePush"], "sock": [], "files": [], "db": [], "netsend": [], "crash": [], "allow": [], "sign": ["BoneApple"], "money": [], "device_out": [], "notes_more": [], "photo": [], "device": []}
+            "shop": ["BoneShop", "BonePush"], "sock": [], "files": [], "db": [], "netsend": [], "crash": [], "allow": [], "sign": ["BoneApple"], "money": [], "device_out": [], "notes_more": [], "photo": [], "device": [], "device_place": []}
     info = plistlib.loads((source / "Info.plist").read_bytes()) if (source / "Info.plist").is_file() else {}
     # The app's own code, and that of packages beside it which it names.
     folders, code = [source], ""

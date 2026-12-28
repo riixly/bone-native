@@ -31,6 +31,7 @@ pub fn DroidHost.more_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module:
     if HAS_DEVICE_OUT && module == "out" { did = h.out_call(method, args) }
     if HAS_PHOTO && module == "photo" { did = h.photo_call(method, args) }
     if HAS_DEVICE && module == "device" { did = h.device_call(method, args) }
+    if HAS_DEVICE_PLACE && module == "address" { did = h.address_call(method, args) }
     if HAS_ALLOW && module == "allow" { did = h.allow_call(method, args) }
     if HAS_ADDON && module == "addon" { did = h.addon_call(token, method, args) }
     if HAS_SIGN && module == "sign" { did = h.sign_call(token, method, args) }
@@ -71,6 +72,7 @@ pub fn DroidHost.more_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
         } else {
             false
         }
+        19 => if HAS_DEVICE_PLACE { h.address_event(mut w, what, about) } else { false }
         18 => if HAS_DEVICE_OUT { h.out_event(mut w, what, about, args) } else { false }
         21 => if HAS_PIC { h.pic_event(what, args) } else { false }
         6 => h.net_event(mut w, what, about)
@@ -120,6 +122,7 @@ pub fn Droid.more_work(d: Droid, kind: u32, about: u64, args: u64) -> bool needs
         2 => if HAS_PERSON { d.person_work(kind, about, args) } else {  }
         3 => if HAS_SHOP { d.shop_work(kind, about, args) } else {  }
         4 => d.live_work(kind, about, args)
+        19 => if HAS_DEVICE_PLACE { d.address_work(kind, about) } else {  }
         21 => if HAS_PIC { d.pic_sweeps(about) } else {  }
         6 => d.net_work(kind, about)
         7 => if HAS_SOCK { d.sock_work(kind, about) } else {  }

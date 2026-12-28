@@ -35,6 +35,7 @@ pub fn Host.more_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, meth
     if HAS_DEVICE_OUT && module == "out" { did = h.out_call(method, args) }
     if HAS_PHOTO && module == "photo" { did = h.photo_call(method, args) }
     if HAS_DEVICE && module == "device" { did = h.device_call(method, args) }
+    if HAS_DEVICE_PLACE && module == "address" { did = h.address_call(method, args) }
     if HAS_ALLOW && module == "allow" { did = h.allow_call(method, args) }
     if HAS_ADDON && module == "addon" { did = h.addon_call(token, method, args) }
     if HAS_SIGN && module == "sign" { did = h.sign_call(token, method, args) }

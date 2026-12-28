@@ -19,6 +19,7 @@ What needs a permission or a library is switched on in `Info.plist`, so an app w
 | `BoneReview` | on the iPhone, Apple's question for a review | |
 | `BoneSave` | saving pictures and films to the phone's library | `NSPhotoLibraryAddUsageDescription` |
 | `BonePhotos` | reading the whole library | `NSPhotoLibraryUsageDescription` |
+| `BoneAddress` | on the iPhone, addresses and their places | |
 
 The long names are Apple's. Their text tells the person why you ask.
 
@@ -156,6 +157,19 @@ v.on_device({ move d => .Device(move d) })
 
 - `battery.level` goes from 0 to 1 and is below 0 when the phone does not know it. `plugged` and `saving` say whether it hangs on power and whether the person saves power. `cmds.battery_now()` asks once.
 - `facts` also has the app's version, its number and its id. There is nothing in it that tells one person from another.
+
+## Addresses
+
+```blood
+cmds.find_address("office", "Alexanderplatz 1, Berlin")
+cmds.address_at("here", 52.5219, 13.4132)
+```
+
+```blood
+v.on_address({ move a => .Address(move a) })
+```
+
+`.Found { id, list }` has the places with `lat`, `lon`, `street`, `number`, `postcode`, `city`, `state` and `country`; the list is empty when nobody knows the address. `.Failed` means no internet or too many questions. No permission is needed, but the text goes to Apple or Google. The iPhone needs `BoneAddress`. An Android phone without Google's services may say `.Missing`.
 
 ## Purchases
 
