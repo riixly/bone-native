@@ -1814,6 +1814,11 @@ fn kits(text: str) -> Vec<Class> {
 pub fn main() needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let to = std.os.args()
     let list = all(to)
-    for one in to { if one.starts_with("@") { for c in kits(std.sys.Fs.read_text(one[1..one.len()])?) { list.push(c.clone()) } } }
+    for i in 1..to.len() {
+        if !to[i].starts_with("@") { continue }
+        let path = to[i][1..to[i].len()].clone()
+        let text = std.sys.Fs.read_text(path)?
+        for c in kits(text) { list.push(c.clone()) }
+    }
     std.sys.Fs.write(to[0], write(list))?
 }
