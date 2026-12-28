@@ -23,6 +23,8 @@ None of this has run on a phone, a simulator or an emulator yet. It is only comp
 - **Apple's privacy file:** the build writes `PrivacyInfo.xcprivacy` from the calls that are left in the finished app, and from `BoneCollects` in `Info.plist` for the data that an app takes. Add-ons bring their own.
 - **Android builds on Windows,** in Git's own bash and without WSL or `zip`. Not yet run to the end by anybody. `bone doctor` finds the SDK, the NDK, a JDK, Clang and Blood in their usual places.
 - **Fixed:** every Android app was put through the steps for Google's libraries, also one without any.
+- **Names for automatic tests:** `v.test_name` and `v.test_name_of`, which screen readers do not say.
+- **Your own tests** can open links, leave the app and come back, set the clock and the time zone, enlarge the letters and read what a screen reader says.
 - **What is allowed:** `cmds.allow_look`, `allow_ask` and `open_settings` for the camera, the place and notifications.
 
 ## 0.1.0 - 27 December 2026

@@ -1,0 +1,42 @@
+/// Names of views for automatic tests on a phone, such as Apple's XCUITest and Android's UiAutomator. A screen reader never says them, and they do not
+/// change with the language as the words on the screen do.
+namespace bone
+
+/// Names the view that is open. On the iPhone it is the view's `accessibilityIdentifier`, on Android its resource name:
+///
+///     v.row("card", s) { mut v =>
+///         v.test_name("first card")
+///     }
+///
+///     app.descendants(matching: .any)["first card"]      // XCUITest
+///     device.findObject(By.res("first card"))            // UiAutomator
+///
+/// The names are in the finished app too, where anybody with the right tools can read them.
+pub fn View.test_name<Msg>(mut v: View<Msg>, name: str) { v.set_str(v.parent(), K_TEST_ID, name) }
+
+/// The same for something that you do not open, such as a button, a text or a field. `key` is its name in the same box, drawn just before:
+///
+///     v.button("add", "Add", .Add, s)
+///     v.test_name_of("add", "add button")
+pub fn View.test_name_of<Msg>(mut v: View<Msg>, key: str, name: str) {
+    let id = v.id(key)
+    // A text that can be marked has another name inside, see `View.paragraph`.
+    let marked = v.id("$key~select")
+    let box = v.parent().to_u64()
+    let i = v.tree.nodes.len()
+    while i > box + 1 {
+        i -= 1
+        if v.tree.nodes[i].id == id || v.tree.nodes[i].id == marked {
+            v.set_str(i.to_u32(), K_TEST_ID, name)
+            return
+        }
+    }
+}
+
+/// The view with this name, or `NONE`.
+pub fn Tree.find_named(t: Tree, name: str) -> u32 {
+    for i in 0..t.nodes.len() {
+        if t.attr(i.to_u32(), K_TEST_ID) != NONE && t.attr_str(i.to_u32(), K_TEST_ID) == name { return i.to_u32() }
+    }
+    NONE
+}

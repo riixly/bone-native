@@ -530,6 +530,7 @@ Package {
             "setAccessibilityCustomActions:"
             "setAccessibilityExpandedStatus:"
             "setAccessibilityHint:"
+            "setAccessibilityIdentifier:"
             "setAccessibilityLabel:"
             "setAccessibilityTraits:"
             "setAccessibilityValue:"

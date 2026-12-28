@@ -1,0 +1,146 @@
+/// More for your own tests: links, time away, the clock, large text, and what a screen reader says.
+namespace bone
+
+/// A link opens the app, or comes while it is open: `t.open_link("myapp://song/12?from=mail")`. The app hears it as from a phone, see `read_link`.
+pub fn Test.open_link<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, url: str) { t.news("link $url") }
+
+/// The person goes to another app for `ms` milliseconds and comes back. Meanwhile nothing runs, as on an iPhone: timers that were due then fire after
+/// the return, each once. `t.leave()` and `t.come_back()` are the two halves without the time between them.
+pub fn Test.away<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, ms: f32) {
+    t.leave()
+    t.now += ms.to_i64()
+    for i in 0..t.screen.alarms.len() { t.screen.alarms[i].ms = std.num.max(t.screen.alarms[i].ms - ms, 0.0) }
+    t.come_back()
+    t.wait(0.0)
+}
+
+/// Sets the phone's clock and its calendar: `t.set_clock(2026, 12, 24, 18, 30)` is Christmas Eve, half past six in the evening, where the person is.
+/// The page is drawn anew. Timers do not notice.
+pub fn Test.set_clock<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, year: i64, month: i64, day: i64, hour: i64 = 0, minute: i64 = 0) {
+    assert month >= 1 && month <= 12 && day >= 1 && day <= 31
+    t.now = (test_days(year, month, day) * 1440 + hour * 60 + minute - t.offset) * 60_000
+    t.redraw()
+}
+
+/// The person is somewhere else: `minutes` east of London in winter, so 60 for Paris in winter and -480 for Los Angeles. It is the same moment, and
+/// the clock shows another time.
+pub fn Test.time_zone<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, minutes: i64) {
+    t.offset = minutes
+    t.redraw()
+}
+
+/// The person has chosen larger letters in the phone's settings: 1.0 is usual, iPhones go up to 3.1 and Androids to 2.0.
+pub fn Test.large_text<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, scale: f32) {
+    let w = Wire {}
+    w.word(EV_ENV)
+    Env { font_scale: scale, ..t.app.env }.write(mut w)
+    t.feed(w)
+}
+
+pub fn Test.redraw<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>) {
+    let w = Wire {}
+    w.word(EV_REDRAW)
+    t.feed(w)
+}
+
+/// Days from 1970 to a date.
+priv fn test_days(year: i64, month: i64, day: i64) -> i64 {
+    // The year begins in March, so that February with its extra day comes last.
+    let y = if month <= 2 { year - 1 } else { year }
+    let era = (if y >= 0 { y } else { y - 399 }) / 400
+    let of_era = y - era * 400
+    let of_year = (153 * (month + (if month > 2 { -3 } else { 9 })) + 2) / 5 + day - 1
+    era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468
+}
+
+/// Where a screen reader stops on this page, in its order, and what it says there: `["Shopping, heading", "Milk, checkbox, on", "Add, button"]`.
+/// First the name, then what it is, how it stands, "not available" when it cannot be used, and the hint. "(no name)" is a button or field that says nothing: give it a `v.label`. The phone's own words are in its language and in
+/// another order; what counts here is that nothing is missing, silent or in the wrong place.
+pub fn Test.spoken<S: std.Storable, Msg: std.Clone + std.Storable>(t: Test<S, Msg>) -> Vec<str> { t.app.view.tree.spoken(t.app.env.platform) }
+
+/// The same rules as `Host.voice` and `DroidHost.voice`.
+pub fn Tree.spoken(t: Tree, p: Platform) -> Vec<str> {
+    let out: Vec<str> = []
+    let (top, count) = t.top_page()
+    // Of several pages only the last is heard. An iPhone then also leaves out what is beside them.
+    let from: u64 = if count > 1 && p is .Ios { top.to_u64() } else { 0 }
+    let to: u64 = if from == 0 { t.nodes.len() } else { t.nodes[from].end.to_u64() }
+    // Up to where everything belongs to a view that was read already.
+    let read: u64 = 0
+    let i = from
+    while i < to {
+        let node = i.to_u32()
+        let flags = t.nodes[i].flags
+        let end = t.nodes[i].end.to_u64()
+        let other = flags & F_SCREEN != 0 && node != top && !(i < top.to_u64() && top.to_u64() < end)
+        if other || flags & F_ASLEEP != 0 || t.nodes[i].style.opacity == 0.0 {
+            i = end
+            continue
+        }
+        if t.stops_at(i, i < read) {
+            let words = t.said_at(i)
+            // iOS and Android pass over what has nothing to say, unless it can be pressed.
+            if words.len() > 0 { out.push(words) }
+            read = std.num.max(read, end)
+            // An iPhone does not reach what lies inside of it. Android still does when that can be pressed.
+            if p is .Ios {
+                i = end
+                continue
+            }
+        }
+        i += 1
+    }
+    out
+}
+
+/// Whether a screen reader stops there. `inside`: a view around it was read already.
+priv fn Tree.stops_at(t: Tree, i: u64, inside: bool) -> bool {
+    let node = i.to_u32()
+    let view = t.nodes[i].view
+    if t.nodes[i].flags & (F_PRESS | F_FIELD | F_SWITCH | F_SLIDER | F_TELLS) != 0 { return true }
+    if inside { return false }
+    if view == V_TEXT { return true }
+    if view != V_VIEW && view != V_IMAGE { return false }
+    (t.attr_bits(node, K_ACCESSIBILITY_ROLE) != 0 || t.attr_true(node, K_ACCESSIBLE)) && !t.holds_touch(i)
+}
+
+priv fn Tree.said_at(t: Tree, i: u64) -> str {
+    let node = i.to_u32()
+    let flags = t.nodes[i].flags
+    let parts: Vec<str> = []
+    let name = t.attr_str(node, K_ACCESSIBILITY_LABEL)
+    if name.len() == 0 { name = t.words_in(i) }
+    if flags & F_FIELD != 0 {
+        // What is written in it, or what it asks for. Of a password nothing.
+        let text = if t.attr_true(node, K_SECURE_TEXT_ENTRY) { "" } else { t.attr_str(node, K_TEXT) }
+        if name.len() == 0 || text.len() > 0 { name = if text.len() > 0 && name.len() > 0 { "$name, $text" } else if text.len() > 0 { text } else { t.attr_str(node, K_PLACEHOLDER) } }
+    }
+    let nameless = name.len() == 0
+    parts.push(if nameless { "(no name)" } else { name })
+    let role = t.attr_bits(node, K_ACCESSIBILITY_ROLE)
+    let kind = if flags & F_FIELD != 0 { "field" } else if flags & F_SWITCH != 0 { "switch" } else if flags & F_SLIDER != 0 { "slider" } else { role_words(role) }
+    if kind.len() == 0 && nameless { return "" }
+    if kind.len() > 0 { parts.push(kind) }
+    if flags & F_SWITCH != 0 { parts.push(if t.attr_true(node, K_VALUE) || t.attr_true(node, K_ON) { "on" } else { "off" }) }
+    if t.attr(node, K_CHECKED) != NONE { parts.push(if t.attr_true(node, K_CHECKED) { "on" } else { "off" }) }
+    if t.attr_true(node, K_SELECTED) { parts.push("chosen") }
+    let said = t.said(node, true)
+    if said.len() > 0 { parts.push(said) }
+    if t.attr_true(node, K_DISABLED) || t.attr_false(node, K_ENABLED) || t.is_off(node) { parts.push("not available") }
+    let help = t.attr_str(node, K_ACCESSIBILITY_HINT)
+    if help.len() > 0 { parts.push(help) }
+    std.text.join(parts, ", ")
+}
+
+priv fn role_words(role: u32) -> str {
+    match role {
+        S_BUTTON => "button"
+        S_LINK => "link"
+        S_HEADER => "heading"
+        S_IMAGE => "picture"
+        S_SWITCH => "switch"
+        S_CHECKBOX => "checkbox"
+        S_PROGRESS => "progress"
+        _ => ""
+    }
+}
