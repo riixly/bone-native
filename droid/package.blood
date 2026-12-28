@@ -27,6 +27,7 @@ Package {
             "bone_droid_stop"
             "bone_guarded_droid"
             "bone_heard"
+            "bone_work_guarded"
             "dlopen"
         ]
     }

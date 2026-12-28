@@ -28,6 +28,7 @@ pub const HAS_DEVICE_TRACK: bool = false
 pub const HAS_LATER: bool = false
 pub const HAS_MIC: bool = false
 pub const HAS_AUDIO: bool = false
+pub const HAS_WORK: bool = false
 pub const HAS_ONLINE: bool = false
 pub const HAS_NET: bool = false
 pub const HAS_LOOKS: bool = false

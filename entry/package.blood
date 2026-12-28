@@ -52,6 +52,7 @@ Package {
             "bone_touch"
             "bone_type"
             "bone_words"
+            "bone_work_guarded"
         ]
     }
 }

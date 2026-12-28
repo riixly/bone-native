@@ -39,6 +39,8 @@ pub extern service Vm {
     fn crash_stop(why: u64) = "bone_crash_stop";
     fn crash_guarded(env: u64, at: u64, kind: u64, what: u64, args: u64) -> u64 = "bone_guarded_droid";
     fn crash_why() -> u64 = "blood_last_trap_msg";
+    // Heavy work of the app, see `heavy_droid.blood`: in the front door.
+    fn work_guarded(job: u64) -> u64 = "bone_work_guarded";
     fn crash_copy(text: u64) -> u64 = "strdup";
     // Our own functions in `looks_reader_droid.blood`.
     @c_symbol("bone_reader_describe") fn reader_on_describe() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;

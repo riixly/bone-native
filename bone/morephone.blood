@@ -52,6 +52,7 @@ pub fn Host.more_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, meth
     if HAS_HOLD && module == "hold" { did = h.hold_call(args) }
     if HAS_MENU && module == "menu" { did = h.menu_call(token, args) }
     if HAS_SIGN && module == "sign" { did = h.sign_call(token, method, args) }
+    if HAS_WORK && (module == "work" || module == "work_stop") { did = h.work_call(token, module, method, args) }
     if did == .Unknown { did = h.live_call(token, module, method, args) }
     did
 }
@@ -73,6 +74,7 @@ pub fn Host.more_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) -> bo
     if HAS_OTA && rest.starts_with("ota ") { h.ota_ship_news(mut w, rest[4..rest.len()]) }
     if HAS_SOCK && rest.starts_with("sock ") { h.sock_news(mut w, rest[5..rest.len()]) }
     if (HAS_FILES || HAS_DB || HAS_PHOTO) && rest.starts_with("off ") { h.off_news(mut w, rest[4..rest.len()]) }
+    if HAS_WORK && rest.starts_with("work ") { h.work_news(mut w, rest[5..rest.len()]) }
     if HAS_NETSEND && rest.starts_with("transfer ") { h.transfer_news(mut w, rest[9..rest.len()]) }
     if HAS_LATER && rest.starts_with("later ") { h.later_news(mut w, rest[6..rest.len()]) }
     if HAS_PLAYER && rest.starts_with("player ") { h.player_news(mut w, rest[7..rest.len()]) }

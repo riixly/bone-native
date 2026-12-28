@@ -127,6 +127,8 @@ pub struct DroidHost<S, Msg> {
     player: PlayerDesk = PlayerDesk {}
     record: RecordDesk = RecordDesk {}
     ota: OtaShip = OtaShip {}
+    /// Heavy work of the app beside the main thread.
+    work: WorkList = WorkList {}
     addon: AddonDesk = AddonDesk {}
     sign: SignDesk = SignDesk {}
     money: MoneyDroid = MoneyDroid {}
@@ -506,7 +508,10 @@ priv fn DroidHost.apply<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: D
             .Call { token, module, method, args } => h.call(token, module, method, args)
             .Back { on } => h.d.hear_back(on)
             .Measure { slot } => h.measure(slot)
-            .Cancel { token } => h.net_cancel(token)
+            .Cancel { token } => {
+                h.net_cancel(token)
+                if HAS_WORK { h.work_cancel(token) }
+            }
             .Animate { ms, bouncy } => {
                 h.come.ms = ms
                 h.come.bouncy = bouncy

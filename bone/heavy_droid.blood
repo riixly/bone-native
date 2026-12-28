@@ -1,0 +1,46 @@
+/// Heavy work of the app on Android: threads of the pool that also does requests. See `heavy.blood`. News of this part are 4300 to 4399.
+namespace bone
+
+priv const AT_WORK_SAID: u32 = 4300
+/// For a thread, so it ends in 90 to 99: see `for_thread`.
+priv const AT_WORK_DO: u32 = 4390
+
+/// The app asks for it, or no longer.
+pub fn DroidHost.work_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module: str, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
+    if module == "work_stop" {
+        h.work.stop(0, method)
+        return .Yes
+    }
+    h.work.add(token, method, args)
+    h.work_begin()
+    .Later
+}
+
+pub fn DroidHost.work_cancel<S, Msg>(mut h: DroidHost<S, Msg>, token: u32) { if token != 0 { h.work.stop(token, "") } }
+
+priv fn DroidHost.work_begin<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    loop {
+        let job = h.work.next()
+        if job == 0 { return }
+        h.d.net_do(AT_WORK_DO, job)
+    }
+}
+
+/// On a thread of the pool. It must not touch the app.
+pub fn Droid.work_thread(d: Droid, kind: u32, job: u64) needs { Vm, std.Unsafe } {
+    if kind != AT_WORK_DO { return }
+    d.frame()
+    let serial = std.hot.with_box_mut<WorkJob, u64>(job) { mut j => j.serial }
+    let said = Vm.work_guarded(job)
+    if said == 0 { said = work_failed(serial, work_why(Vm.crash_why())) }
+    d.later(AT_WORK_SAID, said, 0)
+    d.end_frame()
+}
+
+/// What `more_event` hears for this part. True when the app must hear of it.
+pub fn DroidHost.work_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, box: u64) -> bool needs { Vm, std.Unsafe } {
+    if what != AT_WORK_SAID { return false }
+    h.work.ends(mut w, std.hot.box_into_inner<WorkSaid>(box))
+    h.work_begin()
+    !w.words.is_empty()
+}
