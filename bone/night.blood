@@ -21,6 +21,11 @@ priv const RESET: u32 = 4
 priv const PLAY: u32 = 5
 priv const PAUSE: u32 = 6
 priv const TOGGLE: u32 = 7
+/// Only for the player of `player_phone.blood`: a file is over, another one, and a place in it, in tenths of a second.
+priv const FILE_OVER: u32 = 8
+priv const FILE_NEXT: u32 = 9
+priv const FILE_BACK: u32 = 10
+priv const FILE_SEEK: u32 = 1000
 
 pub struct Night {
     title: str = ""
@@ -122,6 +127,7 @@ pub fn Host.sound_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> b
 
 /// Plays, and takes `seconds` to be as loud as it should, or the usual third of one. False when the phone refuses.
 priv fn Host.sound_on<S, Msg>(mut h: Host<S, Msg>, seconds: f32) -> bool needs { Kit, std.Unsafe } {
+    if HAS_PLAYER { h.player_yield() }
     h.wire()
     h.sound.fresh()
     if !h.take_speaker() || !h.sound.start(seconds) {
@@ -139,7 +145,7 @@ priv fn Host.sound_on<S, Msg>(mut h: Host<S, Msg>, seconds: f32) -> bool needs {
 }
 
 /// Fades out. `QUIET` stops the unit a moment later. The phone keeps the app on its lock screen.
-priv fn Host.sound_off<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+pub fn Host.sound_off<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
     h.sound.playing = false
     h.night.cut = false
     h.sound.want(0.0)
@@ -156,7 +162,7 @@ priv fn Host.sound_halt<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
 }
 
 /// "Playback" goes on when the phone is locked or set to silent. 1 lets the sound of other apps go on too.
-priv fn Host.take_speaker<S, Msg>(h: Host<S, Msg>) -> bool needs { Kit } {
+pub fn Host.take_speaker<S, Msg>(h: Host<S, Msg>) -> bool needs { Kit } {
     if mute() { return true }
     let _ = Kit.set_category(session(), words("AVAudioSessionCategoryPlayback"), if h.night.beside { 1 } else { 0 }, 0)
     let ok = Kit.set_active(session(), true, 0)
@@ -239,6 +245,7 @@ priv fn Host.tell_sound<S, Msg>(h: Host<S, Msg>, mut w: Wire, was: bool) -> bool
 /// News from `heard_sound` and `heard_button`, on the main thread. True when the app must hear of it.
 pub fn Host.night_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, what: u32) -> bool needs { Kit, std.Unsafe } {
     // The timer may have ended a moment ago.
+    if HAS_PLAYER && h.player_night(mut w, what) { return !w.words.is_empty() }
     let was = h.sound.playing
     if h.end_night() && (what == CUT || what == LOST || what == RESET || what == PAUSE || what == TOGGLE) { return h.tell_sound(mut w, was) }
     if what == CUT && h.sound.playing {
@@ -288,6 +295,10 @@ pub fn Host.alarm_rang<S, Msg>(mut h: Host<S, Msg>, mut w: Wire) needs { Kit, st
 
 /// After a call or a foreign alarm. When the phone refuses, it tries for half a minute, and again when the app is opened.
 priv fn Host.come_back<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    if HAS_PLAYER && h.player.leads {
+        h.player_back()
+        return
+    }
     if !h.night.cut { return }
     if h.alarm_over() {
         // It rang while something else had the speaker.
@@ -305,6 +316,10 @@ priv fn Host.come_back<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
 
 /// The app is on the screen again. What should play, plays. True when the app must hear of it.
 pub fn Host.wake_sound<S, Msg>(mut h: Host<S, Msg>, mut w: Wire) -> bool needs { Kit, std.Unsafe } {
+    if HAS_PLAYER && h.player.leads {
+        h.player_wakes()
+        return false
+    }
     let was = h.sound.playing
     if h.end_night() { return h.tell_sound(mut w, was) }
     if was && !mute() {
@@ -323,7 +338,11 @@ pub fn Host.wake_sound<S, Msg>(mut h: Host<S, Msg>, mut w: Wire) -> bool needs {
 }
 
 /// The title on the lock screen. Without one from the app it is the app's own name.
-priv fn Host.show_sound<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+pub fn Host.show_sound<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    if HAS_PLAYER && h.player.leads {
+        h.player_show()
+        return
+    }
     if !h.night.wired { return }
     if !h.night.player {
         if h.night.buttons { Kit.end_now_playing(Kit.now_playing(Kit.class(c"MPNowPlayingInfoCenter")), 0) }
@@ -389,7 +408,7 @@ priv fn put_fact(d: Obj, name: std.ffi.CStr, value: Obj) needs { Kit, std.Unsafe
 }
 
 /// Before the first sound: tells iOS whom to call. An app that never plays does not show up anywhere.
-priv fn Host.wire<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+pub fn Host.wire<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
     if h.night.wired { return }
     h.night.wired = true
     let root = Obj { raw: h.root }
@@ -403,7 +422,7 @@ priv fn Host.wire<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
     Kit.listen(from, root, Kit.sel(c"boneHear:"), words("BoneSoundToggle"), 0)
 }
 
-priv fn Host.wire_buttons<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+pub fn Host.wire_buttons<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
     if h.night.buttons { return }
     h.night.buttons = true
     let root = Obj { raw: h.root }
@@ -453,6 +472,7 @@ priv fn meaning(note: Obj) -> u32 needs { Kit, std.Unsafe } {
         return if tip != 0 && Kit.recommendation(Obj { raw: tip }) == 1 { BACK } else { 0 }
     }
     if called(name, c"AVAudioSessionRouteChangeNotification") { return if number_in(info, c"AVAudioSessionRouteChangeReasonKey") == 2 { LOST } else { 0 } }
+    if HAS_PLAYER && called(name, c"AVPlayerItemDidPlayToEndTimeNotification") { return FILE_OVER }
     if called(name, c"AVAudioSessionMediaServicesWereResetNotification") { RESET } else { 0 }
 }
 
@@ -467,5 +487,10 @@ pub fn heard_sound(root: u64, note: u64) needs { Kit, std.Unsafe } { pass(root, 
 pub fn heard_button(root: u64, event: u64) needs { Kit } {
     let center = Kit.commands(Kit.class(c"MPRemoteCommandCenter"))
     let which = Kit.command_of(Obj { raw: event })
+    if HAS_PLAYER && HAS_AUDIO {
+        if which == Kit.play_next(center).raw { return pass(root, FILE_NEXT) }
+        if which == Kit.play_previous(center).raw { return pass(root, FILE_BACK) }
+        if which == Kit.play_place(center).raw { return pass(root, FILE_SEEK + (play_between(Kit.play_wish(Obj { raw: event }), 0.0, 100_000_000.0) * 10.0).to_u32()) }
+    }
     pass(root, if which == Kit.play_command(center).raw { PLAY } else if which == Kit.toggle_command(center).raw { TOGGLE } else { PAUSE })
 }

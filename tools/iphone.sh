@@ -30,6 +30,8 @@ if [ "$(plutil -extract BoneNotify raw "$app/Info.plist" 2>/dev/null)" = true ];
 frameworks+=($(python3 tools/features.py iphone "$app/Info.plist") $(python3 tools/addons.py frameworks))
 # iOS checks the signatures of updates. tools/names.py has seen whether the app asks for any.
 if grep -q 'HAS_OTA: bool = true' bone/parts.blood; then frameworks+=(-framework Security); fi
+# Sound files, for an app that plays some.
+if grep -q 'HAS_PLAYER: bool = true' bone/parts.blood; then frameworks+=(-framework AVFoundation -framework CoreMedia); fi
 # SQLite is in iOS itself.
 if grep -q 'HAS_DB: bool = true' bone/parts.blood; then frameworks+=(-lsqlite3); fi
 # Signing in through a web page, for an app that calls `sign_in`.
@@ -45,6 +47,8 @@ fi
 parts=build/$kind/parts; rm -rf $parts; mkdir -p $parts; extra=()
 # First, because the alarm adds to it.
 cp "$app/Info.plist" "$out/Info.plist"
+# What Apple wants to have in there for some of our keys, see tools/features.py.
+python3 tools/features.py plist "$app/Info.plist" "$out/Info.plist"
 # Updates from this computer, for trying them: iOS wants to know of an address without https.
 if [ -n "${BONE_UPDATE_LOCAL:-}" ]; then plutil -replace NSAppTransportSecurity -json '{"NSAllowsLocalNetworking":true}' "$out/Info.plist"; fi
 export KIND=$kind SDK=$sdk TRIPLE=$triple OUT="$PWD/$out" PARTS="$PWD/$parts" APP="$app"

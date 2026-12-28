@@ -95,6 +95,7 @@ pub struct DroidHost<S, Msg> {
     transfer: TransferDroid = TransferDroid {}
     later: LaterList = LaterList {}
     eye: NetEye = NetEye {}
+    player: PlayerDesk = PlayerDesk {}
     ota: OtaShip = OtaShip {}
     addon: AddonDesk = AddonDesk {}
     sign: SignDesk = SignDesk {}
@@ -192,6 +193,10 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
     let slot = (about & 0xFFFF_FFFF).to_u32()
     let w = Wire {}
     if what >= AT_SERVICE && what <= AT_BROKEN || what == AT_TIMER && (slot == QUIET || slot == WATCH) {
+        if HAS_PLAYER && h.player_night(mut w, what, about, args) {
+            h.send(move w, draw, on)
+            return
+        }
         let news = h.night_event(what, about, args)
         if news > 1 { return }
         say_sound(mut w, news == 1)
@@ -281,6 +286,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
     } else if what == AT_SLEEP {
         if h.away { return }
         h.away = true
+        if HAS_PLAYER { h.player_sleeps() }
         say_sight(mut w, true)
     } else if what == AT_ALARM {
         h.alarm_look(mut w)

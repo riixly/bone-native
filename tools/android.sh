@@ -47,6 +47,8 @@ code=$(python3 tools/addons.py code android "$app")
 alarm=; notes=
 if [[ "$wants" == *" alarm "* ]]; then alarm=alarm; fi
 if [[ "$wants" == *" notes "* ]]; then notes=notes; fi
+# So are sound files, which want more buttons on the lock screen.
+if grep -q 'HAS_PLAYER: bool = true' bone/parts.blood; then wants="${wants}player "; fi
 # Sharing a file is seen in the code: tools/names.py has written it down.
 if grep -q 'HAS_SHARE: bool = true' bone/parts.blood; then wants="${wants}share "; fi
 blood run tools/classes.blood -- "$out/$name/classes.dex" $wants

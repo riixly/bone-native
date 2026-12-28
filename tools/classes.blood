@@ -1,5 +1,5 @@
 /// Writes the Java classes that a bone app needs on Android, byte by byte, so there is no Java file and no Java compiler:
-/// blood run tools/classes.blood -- build/classes.dex [alarm] [notes] [face] [camera] [web] [push] [box] [share] [later] [online]
+/// blood run tools/classes.blood -- build/classes.dex [alarm] [notes] [face] [camera] [web] [push] [box] [share] [later] [online] [player]
 ///
 /// They are part of the app and not made when it starts, because Android itself must find them. A method without `code` is `native`,
 /// which means that it is written in Blood. In Java the first five would be:
@@ -146,6 +146,11 @@ fn all(wants: Vec<str>) -> Vec<Class> {
     if place_in(wants, "box") { list.push(box_class()) }
     if place_in(wants, "share") { list.push(share_class()) }
     if place_in(wants, "later") { list.push(later_class()) }
+    if place_in(wants, "player") {
+        list.push(teller("Buttons", "Landroid/media/session/MediaSession$$Callback;", [
+            told("onPause", "V", []), told("onPlay", "V", []), told("onStop", "V", []), told("onSkipToNext", "V", []), told("onSkipToPrevious", "V", []), told("onSeekTo", "V", ["J"])
+        ]))
+    }
     if place_in(wants, "online") {
         list.push(teller("Online", "Landroid/net/ConnectivityManager$$NetworkCallback;", [
             told("onCapabilitiesChanged", "V", ["Landroid/net/Network;", "Landroid/net/NetworkCapabilities;"])

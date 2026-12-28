@@ -2,12 +2,13 @@
 
     python tools/features.py android INFO.plist MANIFEST.xml   takes out of the manifest what the app does not ask for, and puts its links in
     python tools/features.py iphone INFO.plist                 prints the frameworks to link
+    python tools/features.py plist INFO.plist BUILT.plist      writes into the iPhone app's own Info.plist what Apple wants for some of our keys
     python tools/features.py classes INFO.plist                prints which Java classes tools/classes.blood should write
     python tools/features.py libs INFO.plist                   prints for what tools/libs.sh should fetch Google's libraries, or nothing
     python tools/features.py rights INFO.plist production     prints the entitlements with which the iPhone app must be signed, or nothing;
                                                               `development` is for apps that do not come from TestFlight or the App Store
 
-An app asks with a key that is true: BoneCamera, BoneLocation, BoneFace, BoneMaps, BoneVideo, BoneWeb, BoneShop, BonePush, BoneApple, BoneBackground, BoneOnline. Links that open the
+An app asks with a key that is true: BoneCamera, BoneLocation, BoneFace, BoneMaps, BoneVideo, BoneWeb, BoneShop, BonePush, BoneApple, BoneBackground, BoneOnline, BoneAudio. Links that open the
 app are its CFBundleURLTypes, as on every iPhone app, and BoneDomain for one of its web site."""
 import pathlib, plistlib, re, sys
 
@@ -25,6 +26,15 @@ phone, info = sys.argv[1], plistlib.loads(pathlib.Path(sys.argv[2]).read_bytes()
 if phone == "iphone":
     names = sorted({f for key, list_ in FRAMES.items() if info.get(key) for f in list_})
     print(" ".join(f"-framework {n}" for n in names))
+    sys.exit()
+
+if phone == "plist":
+    to = pathlib.Path(sys.argv[3])
+    built = plistlib.loads(to.read_bytes())
+    modes = built.get("UIBackgroundModes", [])
+    if info.get("BoneAudio") and "audio" not in modes:
+        built["UIBackgroundModes"] = modes + ["audio"]
+        to.write_bytes(plistlib.dumps(built))
     sys.exit()
 
 if phone == "rights":

@@ -1,0 +1,259 @@
+/// Playing sound files: from the app, from its folder or from the internet. What an app writes, the same for both phones. For sound that the app calculates
+/// there is `Sound`, see `sound.blood`.
+///
+///     cmds.play_files(bone.PlayList { tracks: [bone.Track { link: "asset:waves.mp3", title: "Waves", artist: "The sea" }] })
+///     cmds.player_do(.Pause)
+///     cmds.play_short("asset:hit.wav")
+///
+/// There is one player with one list. `View.on_player` hears what becomes of it, also when a call, a pulled out headphone or the lock screen changed it.
+/// It goes on without the app when the app's Info.plist has `BoneAudio`. Otherwise it rests while the app is out of sight.
+///
+/// The player and the app's own `Sound` do not play together: whoever begins last has the speaker and the lock screen.
+namespace bone
+
+/// One sound file. `link` is "asset:NAME" for one of the app, a name as in `files.blood`, or an address with https.
+pub struct Track {
+    pub link: str
+    /// What the lock screen says. Without a title the name of the app.
+    pub title: str = ""
+    pub artist: str = ""
+    /// Its picture there: "asset:NAME" or a name as in `files.blood`. One from the internet must be loaded into a file first.
+    pub picture: str = ""
+}
+
+@derive(Copy, Eq)
+pub enum PlayAgain { No, One, All }
+
+pub struct PlayList {
+    pub tracks: Vec<Track>
+    /// Which one is first, and at which second of it.
+    pub at: u64 = 0
+    pub from: f64 = 0.0
+    pub again: PlayAgain = .No
+    /// From 0 to 1, beside the phone's own volume.
+    pub loud: f64 = 1.0
+    /// From 0.5 to 2. The voices keep their height.
+    pub speed: f64 = 1.0
+    /// It is only made ready, and waits for `.Go`.
+    pub rests: bool = false
+}
+
+@derive(Copy)
+pub enum PlayerDo {
+    Go
+    Pause
+    Next
+    /// To the beginning of this one, or in its first three seconds to the one before.
+    Back
+    To { at: u64 }
+    Seek { seconds: f64 }
+    Loud { level: f64 }
+    Speed { times: f64 }
+    Again { what: PlayAgain }
+    /// Silence, and the list is gone.
+    End
+}
+
+@derive(Copy, Eq)
+pub enum PlayerWhy {
+    /// There is no such file.
+    NoFile
+    /// The address does not answer, or there is no internet.
+    Unreachable
+    /// The phone cannot play this.
+    Broken
+}
+
+/// `at` is the place in the list, `long` how many seconds it has, 0 when nobody knows (yet), as for a radio station.
+@derive(Copy)
+pub enum PlayerNews {
+    Playing { at: u64, seconds: f64, long: f64 }
+    /// The app, the person or the phone has stopped it.
+    Paused { at: u64, seconds: f64, long: f64 }
+    /// Twice a second while it plays.
+    Moves { at: u64, seconds: f64, long: f64 }
+    /// The last one is over.
+    Ended
+    /// It stops there. `.Next` goes on with the others.
+    Failed { at: u64, why: PlayerWhy }
+}
+
+/// Plays a list, in the place of the one that was there.
+pub fn Cmds.play_files<Msg>(mut c: Cmds<Msg>, list: PlayList) {
+    let w: Vec<str> = ["${list.at}", "${list.from}", list.again.word(), "${list.loud}", "${list.speed}", if list.rests { "1" } else { "0" }]
+    for t in list.tracks { for s in [t.link.clone(), t.title.clone(), t.artist.clone(), t.picture.clone()] { w.push(s.clone()) } }
+    let args = off_list(w)
+    c.call("player", "list", args)
+}
+
+pub fn Cmds.player_do<Msg>(mut c: Cmds<Msg>, what: PlayerDo) {
+    let w: Vec<str> = match what {
+        .Go => ["go", ""]
+        .Pause => ["pause", ""]
+        .Next => ["next", ""]
+        .Back => ["back", ""]
+        .To { at } => ["to", "$at"]
+        .Seek { seconds } => ["seek", "$seconds"]
+        .Loud { level } => ["loud", "$level"]
+        .Speed { times } => ["speed", "$times"]
+        .Again { what } => ["again", what.word()]
+        .End => ["end", ""]
+    }
+    let args = off_list(w)
+    c.call("player", "do", args)
+}
+
+/// A short sound, at once and beside all others: up to eight at the same time. It is kept in memory after the first time, so it should have only a few
+/// seconds. Only from the app or its folder. The first time it comes a moment later, because it must be read.
+pub fn Cmds.play_short<Msg>(mut c: Cmds<Msg>, link: str, loud: f64 = 1.0, speed: f64 = 1.0) {
+    let args = off_list([link.clone(), "$loud", "$speed"])
+    c.call("player", "short", args)
+}
+
+/// Hears of the player, from `draw`: `v.on_player({ n => .Player(n) })`.
+pub fn View.on_player<Msg>(mut v: View<Msg>, send: |PlayerNews| -> Msg) {
+    if v.probe.kind != P_NEWS || !(v.reply is .None) { return }
+    if read_player(v.probe.text) is .Some(n) { v.reply = .Some(send(n)) }
+}
+
+pub fn PlayAgain.word(a: PlayAgain) -> str {
+    match a {
+        .No => "no"
+        .One => "one"
+        .All => "all"
+    }
+}
+
+priv fn play_again(word: str) -> PlayAgain { if word == "one" { .One } else if word == "all" { .All } else { .No } }
+
+pub fn PlayerWhy.word(w: PlayerWhy) -> str {
+    match w {
+        .NoFile => "nofile"
+        .Unreachable => "unreachable"
+        .Broken => "broken"
+    }
+}
+
+priv fn player_says(what: str, at: u64, seconds: f64, long: f64) -> str { "player $what $at $seconds $long" }
+
+priv fn player_failed(at: u64, why: PlayerWhy) -> str { "player failed $at ${why.word()}" }
+
+/// The same from `View.on_news`: None for all other news.
+pub fn read_player(news: str) -> Option<PlayerNews> {
+    if !news.starts_with("player ") { return .None }
+    let t = std.text.split(news, " ")
+    if t[1] == "ended" { return .Some(.Ended) }
+    if t.len() < 4 { return .None }
+    let at = std.num.parse_u64(t[2]) ?? 0
+    if t[1] == "failed" { return .Some(.Failed { at, why: if t[3] == "nofile" { .NoFile } else if t[3] == "unreachable" { .Unreachable } else { .Broken } }) }
+    if t.len() != 5 { return .None }
+    let seconds = play_number(t[3])
+    let long = play_number(t[4])
+    if t[1] == "playing" { return .Some(.Playing { at, seconds, long }) }
+    if t[1] == "paused" { return .Some(.Paused { at, seconds, long }) }
+    if t[1] == "moves" { .Some(.Moves { at, seconds, long }) } else { .None }
+}
+
+priv fn play_number(text: str) -> f64 {
+    let n = list_numbers(text)
+    if n.len() == 1 { n[0] } else { 0.0 }
+}
+
+priv fn play_between(n: f64, least: f64, most: f64) -> f64 { std.num.max(std.num.min(n, most), least) }
+
+/// What the phone's part remembers.
+pub struct PlayerDesk {
+    list: Vec<Track> = []
+    at: u64 = 0
+    from: f64 = 0.0
+    again: PlayAgain = .No
+    loud: f64 = 1.0
+    speed: f64 = 1.0
+    /// It has the speaker and the lock screen, and not the app's own sound.
+    leads: bool = false
+    /// It should play.
+    wants: bool = false
+    /// Quiet for a call or an alarm, or because the app is out of sight. It goes on by itself.
+    held: bool = false
+    asleep: bool = false
+    /// What the app was told last.
+    told: bool = false
+    /// The phone has read enough of the file.
+    ready: bool = false
+    failed: bool = false
+    /// Why, when the app has not heard it yet.
+    tells: str = ""
+    /// The phone's player, and on the iPhone what it plays.
+    player: u64 = 0
+    item: u64 = 0
+    /// The number of the file that plays now, and of the clock that counts: older ones say nothing any more.
+    turn: u64 = 0
+    clock: u64 = 0
+    tries: u32 = 0
+    buttons: bool = false
+    art: u64 = 0
+    art_of: str = ""
+    /// What the lock screen said about the app's own sound.
+    title: str = ""
+    line: str = ""
+    /// Short sounds: on the iPhone a player for each, on Android the one that has them all.
+    shorts: Vec<PlayShort> = []
+    pool: u64 = 0
+}
+
+/// `ready` and what to do then are only for Android.
+priv struct PlayShort { link: str, player: u64, ready: bool = false, waits: u32 = 0, loud: f64 = 1.0, speed: f64 = 1.0 }
+
+priv const SHORTS_AT_ONCE: u64 = 8
+
+/// Takes a new list. False when it has nothing in it.
+pub fn PlayerDesk.take(mut p: PlayerDesk, args: str) -> bool {
+    let t = list_words(args)
+    if t.len() < 10 { return false }
+    let out: Vec<Track> = []
+    let i: u64 = 6
+    while i + 3 < t.len() {
+        out.push(Track { link: t[i].clone(), title: t[i + 1].clone(), artist: t[i + 2].clone(), picture: t[i + 3].clone() })
+        i += 4
+    }
+    p.list = move out
+    p.at = std.num.min(std.num.parse_u64(t[0]) ?? 0, p.list.len() - 1)
+    p.from = std.num.max(play_number(t[1]), 0.0)
+    p.again = play_again(t[2])
+    p.loud = play_between(play_number(t[3]), 0.0, 1.0)
+    p.speed = play_between(play_number(t[4]), 0.5, 2.0)
+    p.wants = t[5] != "1"
+    p.held = false
+    p.asleep = false
+    true
+}
+
+/// Goes to the next one, or to the one before. False when there is none.
+pub fn PlayerDesk.step(mut p: PlayerDesk, back: bool) -> bool {
+    if p.list.is_empty() { return false }
+    let last = p.list.len() - 1
+    if back {
+        if p.at == 0 && p.again != .All { return false }
+        p.at = if p.at == 0 { last } else { p.at - 1 }
+    } else {
+        if p.at == last && p.again != .All { return false }
+        p.at = if p.at == last { 0 } else { p.at + 1 }
+    }
+    p.from = 0.0
+    true
+}
+
+/// Why the one that plays now failed, as far as its link tells.
+pub fn PlayerDesk.guess(p: PlayerDesk) -> PlayerWhy { if p.at < p.list.len() && net_begins(p.list[p.at].link, "http") { .Unreachable } else { .Broken } }
+
+/// In a test: the phone tells of the player, such as `.Ended`.
+pub fn Test.player<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, n: PlayerNews) {
+    let text = match n {
+        .Playing { at, seconds, long } => player_says("playing", at, seconds, long)
+        .Paused { at, seconds, long } => player_says("paused", at, seconds, long)
+        .Moves { at, seconds, long } => player_says("moves", at, seconds, long)
+        .Ended => "player ended"
+        .Failed { at, why } => player_failed(at, why)
+    }
+    t.news(text)
+}

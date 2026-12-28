@@ -43,6 +43,7 @@ pub fn Host.phone_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, what: u32, a: u
         // iOS stops an app a moment after it leaves the screen. Requests on their way may finish first.
         if h.jobs > 0 { h.begin_stay() }
         h.shine_sleep()
+        if HAS_PLAYER { h.player_sleeps() }
         if !h.away { say_sight(mut w, true) }
         h.away = true
     } else if what == AT_REST {

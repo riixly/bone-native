@@ -99,6 +99,7 @@ pub struct Host<S, Msg> {
     transfer: TransferPhone = TransferPhone {}
     later: LaterList = LaterList {}
     eye: NetEye = NetEye {}
+    player: PlayerDesk = PlayerDesk {}
     may: AllowPhone = AllowPhone {}
     ota: OtaShip = OtaShip {}
     addon: AddonDesk = AddonDesk {}

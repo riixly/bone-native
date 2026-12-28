@@ -1,0 +1,395 @@
+/// Sound files on the iPhone, with one AVPlayer. Calls, headphones, the lock screen and the speaker are those of `night.blood`: as long as `leads` is true,
+/// what comes there is meant for the player. All of this runs on the main thread.
+namespace bone
+
+/// Where a link leads, or 0 when there is nothing. `near` is for what must be on the phone.
+priv fn player_url(link: str, near: bool) -> u64 needs { Kit } {
+    if link.starts_with("asset:") {
+        let path = Kit.play_asset(Kit.bundle(Kit.class(c"NSBundle")), words(link[6..link.len()]), 0)
+        return if path == 0 { 0 } else { Kit.file_url(Kit.class(c"NSURL"), Obj { raw: path }).raw }
+    }
+    if net_host(link).len() > 0 { return if near { 0 } else { Kit.url(Kit.class(c"NSURL"), words(link)) } }
+    let .Some(place) = files_place(link, false) else { return 0 }
+    let path = "${files_folder(place.0)}/${place.1}"
+    if files_look(path) is .None { 0 } else { Kit.file_url(Kit.class(c"NSURL"), words(path)).raw }
+}
+
+priv fn play_seconds(t: FrameTime) -> f64 { if t.flags & 1 == 0 || t.flags & 28 != 0 || t.scale <= 0 { 0.0 } else { t.value.to_f64() / t.scale.to_f64() } }
+
+priv fn play_time(seconds: f64) -> FrameTime { FrameTime { value: (seconds * 600.0).to_i64(), scale: 600, flags: 1, epoch: 0 } }
+
+pub fn Host.player_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> Did needs { Kit, std.Unsafe } {
+    if method == "short" { return h.player_short(list_words(args)) }
+    if method == "list" {
+        let wanted = h.player.wants
+        if !h.player.take(args) {
+            h.player.wants = wanted
+            return .No
+        }
+        h.player_lead()
+        h.player_load()
+        return .Yes
+    }
+    let t = list_words(args)
+    if t.len() != 2 || h.player.list.is_empty() { return .No }
+    let n = play_number(t[1])
+    match t[0] {
+        "go" => h.player_go()
+        "pause" => h.player_pause(false)
+        "next" => { if h.player.step(false) { h.player_load() } else { return .No } }
+        "back" => h.player_previous()
+        "to" => {
+            h.player.at = std.num.min(n.to_u64(), h.player.list.len() - 1)
+            h.player.from = 0.0
+            h.player_load()
+        }
+        "seek" => h.player_seek(n)
+        "loud" => {
+            h.player.loud = play_between(n, 0.0, 1.0)
+            if h.player.player != 0 { Kit.play_loud(Obj { raw: h.player.player }, h.player.loud.to_f32()) }
+        }
+        "speed" => {
+            h.player.speed = play_between(n, 0.5, 2.0)
+            // A rate above 0 would begin to play.
+            if h.player.wants && h.player.player != 0 { Kit.play_rate(Obj { raw: h.player.player }, h.player.speed.to_f32()) }
+            h.player_show()
+        }
+        "again" => { h.player.again = play_again(t[1]) }
+        _ => h.player_end()
+    }
+    .Yes
+}
+
+/// The speaker and the lock screen are for the player now.
+priv fn Host.player_lead<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    if h.player.leads { return }
+    if h.sound.playing {
+        h.sound_off()
+        say_sound(mut h.replies, false)
+    }
+    h.night.cut = false
+    h.player.leads = true
+}
+
+/// The app's own sound begins.
+pub fn Host.player_yield<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    if !h.player.leads { return }
+    h.player_pause(false)
+    h.player.leads = false
+    h.player_skips(false)
+}
+
+/// Gives back what plays.
+priv fn Host.player_drop<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    if h.player.item == 0 { return }
+    let end = constant(c"AVPlayerItemDidPlayToEndTimeNotification")
+    if end != 0 { Kit.play_unlisten(Kit.center(Kit.class(c"NSNotificationCenter")), Obj { raw: h.root }, Obj { raw: end }, h.player.item) }
+    Kit.release(Obj { raw: h.player.item })
+    h.player.item = 0
+}
+
+/// Makes the file at `at` ready, and plays it when it should.
+priv fn Host.player_load<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    h.wire()
+    h.player_drop()
+    h.player.turn += 1
+    h.player.ready = false
+    h.player.failed = false
+    h.player.told = false
+    let url = player_url(h.player.list[h.player.at].link, false)
+    if url == 0 {
+        if h.player.player != 0 { Kit.play_put(Obj { raw: h.player.player }, 0) }
+        h.player.wants = false
+        h.player.failed = true
+        h.player.tells = player_failed(h.player.at, .NoFile)
+        h.player_soon(0.0)
+        return
+    }
+    let item = Kit.hold(Kit.play_item(Kit.class(c"AVPlayerItem"), Obj { raw: url }))
+    h.player.item = item.raw
+    if h.player.player == 0 {
+        h.player.player = Kit.hold(Kit.play_new(Kit.class(c"AVPlayer"), item)).raw
+        // 1: it rests at the end.
+        Kit.play_at_end(Obj { raw: h.player.player }, 1)
+    } else {
+        Kit.play_put(Obj { raw: h.player.player }, item.raw)
+    }
+    Kit.play_loud(Obj { raw: h.player.player }, h.player.loud.to_f32())
+    let end = constant(c"AVPlayerItemDidPlayToEndTimeNotification")
+    if end != 0 { Kit.listen(Kit.center(Kit.class(c"NSNotificationCenter")), Obj { raw: h.root }, Kit.sel(c"boneHear:"), Obj { raw: end }, item.raw) }
+    if h.player.from > 0.0 { Kit.play_seek(Obj { raw: h.player.player }, play_time(h.player.from), play_time(0.0), play_time(0.0)) }
+    if h.player.wants { h.player_go() } else { h.player_soon(0.05) }
+}
+
+priv fn Host.player_go<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    h.player_lead()
+    h.player.wants = true
+    h.player.held = false
+    h.player.asleep = false
+    if h.player.failed || h.player.item == 0 {
+        h.player.failed = false
+        h.player_load()
+        return
+    }
+    let o = Obj { raw: h.player.player }
+    let long = play_seconds(Kit.play_long(Obj { raw: h.player.item }))
+    if long > 0.0 && play_seconds(Kit.play_now(o)) >= long - 0.1 { Kit.play_seek(o, play_time(0.0), play_time(0.0), play_time(0.0)) }
+    if h.take_speaker() {
+        h.player.tries = 0
+        Kit.play_rate(o, h.player.speed.to_f32())
+    } else {
+        // Such as during a call.
+        h.player.wants = false
+    }
+    h.player_show()
+    h.player_soon(0.05)
+}
+
+/// `held`: only for now.
+priv fn Host.player_pause<S, Msg>(mut h: Host<S, Msg>, held: bool) needs { Kit, std.Unsafe } {
+    h.player.wants = false
+    h.player.held = held
+    h.player.asleep = false
+    if h.player.player != 0 { Kit.play_rest(Obj { raw: h.player.player }) }
+    h.player_show()
+    h.player_soon(0.0)
+}
+
+priv fn Host.player_previous<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    let now = if h.player.player == 0 { 0.0 } else { play_seconds(Kit.play_now(Obj { raw: h.player.player })) }
+    if now < 3.0 && h.player.step(true) { h.player_load() } else { h.player_seek(0.0) }
+}
+
+priv fn Host.player_seek<S, Msg>(mut h: Host<S, Msg>, seconds: f64) needs { Kit, std.Unsafe } {
+    if h.player.item == 0 { return }
+    Kit.play_seek(Obj { raw: h.player.player }, play_time(std.num.max(seconds, 0.0)), play_time(0.0), play_time(0.0))
+    h.player_show()
+    h.player_soon(0.1)
+}
+
+priv fn Host.player_end<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    h.player_pause(false)
+    h.player_drop()
+    if h.player.player != 0 {
+        Kit.play_put(Obj { raw: h.player.player }, 0)
+        Kit.release(Obj { raw: h.player.player })
+        h.player.player = 0
+    }
+    h.player.list.clear()
+    h.player.told = false
+    h.player.leads = false
+    h.player_skips(false)
+    if HAS_AUDIO && h.player.buttons { Kit.end_now_playing(Kit.now_playing(Kit.class(c"MPNowPlayingInfoCenter")), 0) }
+    // The music of others may go on.
+    if !mute() { let _ = Kit.leave_speaker(session(), false, 1, 0) }
+}
+
+/// Looks after so many seconds. Only the newest clock counts, so there is never more than one.
+priv fn Host.player_soon<S, Msg>(mut h: Host<S, Msg>, seconds: f64) needs { Kit } {
+    h.player.clock += 1
+    Kit.net_later(Obj { raw: h.root }, Kit.sel(c"boneNews:"), words("\u{1}player ${h.player.clock}"), seconds)
+}
+
+/// What `more_news` hears for this part: the clock. All that the app hears of playing and resting is found here.
+pub fn Host.player_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) needs { Kit, std.Unsafe } {
+    if pick_number(text) != h.player.clock || h.player.list.is_empty() { return }
+    if h.player.tells.len() > 0 { say_news(mut w, std.mem.replace(mut h.player.tells, "")) }
+    let at = h.player.at
+    if h.player.item == 0 { return }
+    let o = Obj { raw: h.player.player }
+    let state = Kit.play_state(Obj { raw: h.player.item })
+    if state == 2 {
+        if !h.player.failed { say_news(mut w, player_failed(at, h.player.guess())) }
+        h.player.failed = true
+        h.player.wants = false
+        h.player.told = false
+        h.player_show()
+        return
+    }
+    let long = play_seconds(Kit.play_long(Obj { raw: h.player.item }))
+    let now = play_seconds(Kit.play_now(o))
+    if state == 1 && !h.player.ready {
+        h.player.ready = true
+        h.player_show()
+    }
+    // 0: it rests. 1: it waits for more of the file. 2: it plays.
+    let moves = Kit.play_moves(o)
+    if moves == 2 && !h.player.told {
+        h.player.told = true
+        say_news(mut w, player_says("playing", at, now, long))
+    } else if moves == 0 && h.player.told && !h.player.wants {
+        h.player.told = false
+        say_news(mut w, player_says("paused", at, now, long))
+    } else if moves == 2 {
+        say_news(mut w, player_says("moves", at, now, long))
+    } else if moves == 0 && h.player.wants && h.player.ready && !(long > 0.0 && now >= long - 0.3) {
+        // Somebody else has stopped it, and iOS did not say who.
+        Kit.play_rate(o, h.player.speed.to_f32())
+    }
+    if h.player.wants { h.player_soon(0.5) }
+}
+
+/// A file is over.
+priv fn Host.player_over<S, Msg>(mut h: Host<S, Msg>, mut w: Wire) needs { Kit, std.Unsafe } {
+    if h.player.item == 0 || !h.player.wants { return }
+    // It may be the end of the one before.
+    let long = play_seconds(Kit.play_long(Obj { raw: h.player.item }))
+    if long > 0.0 && play_seconds(Kit.play_now(Obj { raw: h.player.player })) < long - 1.0 { return }
+    if h.player.again == .One {
+        h.player_seek(0.0)
+        Kit.play_rate(Obj { raw: h.player.player }, h.player.speed.to_f32())
+    } else if h.player.step(false) {
+        h.player_load()
+    } else {
+        h.player.told = false
+        h.player_pause(false)
+        say_news(mut w, "player ended")
+    }
+}
+
+/// News of the phone about the speaker, and the buttons outside of the app. For the numbers see `night.blood`. True when they were for the player.
+pub fn Host.player_night<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, what: u32) -> bool needs { Kit, std.Unsafe } {
+    if !h.player.leads { return false }
+    if what >= FILE_SEEK {
+        h.player_seek((what - FILE_SEEK).to_f64() / 10.0)
+    } else if what == FILE_OVER {
+        h.player_over(mut w)
+    } else if what == CUT {
+        if h.player.wants {
+            h.player_pause(true)
+            // An alarm is short. Until iOS says that the speaker is free the app should not be put to sleep.
+            h.begin_stay()
+        }
+    } else if what == LOST {
+        // Without the headphones it would come out of the speaker.
+        h.player_pause(false)
+    } else if what == BACK {
+        h.player.tries = 0
+        h.player_back()
+    } else if what == RESET {
+        // Everything made with the old sound system is dead.
+        let from = if h.player.player == 0 { 0.0 } else { play_seconds(Kit.play_now(Obj { raw: h.player.player })) }
+        h.player_drop()
+        if h.player.player != 0 { Kit.release(Obj { raw: h.player.player }) }
+        h.player.player = 0
+        h.player.from = from
+        if !h.player.list.is_empty() { h.player_load() }
+    } else if what == FILE_NEXT {
+        if h.player.step(false) { h.player_load() }
+    } else if what == FILE_BACK {
+        h.player_previous()
+    } else if what == PLAY || what == TOGGLE && !h.player.wants {
+        if !h.player.list.is_empty() { h.player_go() }
+    } else {
+        h.player_pause(false)
+    }
+    true
+}
+
+/// After a call. When the phone refuses, it tries again for half a minute.
+pub fn Host.player_back<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    if !h.player.held { return }
+    let tries = h.player.tries + 1
+    h.player_go()
+    if h.player.wants {
+        if h.jobs == 0 { h.end_stay() }
+        return
+    }
+    h.player.held = true
+    h.player.tries = tries
+    if tries < TRIES { h.later(AGAIN, 1500.0) }
+}
+
+/// The app goes out of sight, or is back.
+pub fn Host.player_sleeps<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    if HAS_AUDIO || !h.player.leads || !h.player.wants { return }
+    h.player_pause(false)
+    h.player.asleep = true
+}
+
+pub fn Host.player_wakes<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    if !h.player.leads { return }
+    if h.player.asleep || h.player.held && !Kit.others_play(session()) { h.player_go() } else if h.player.wants { h.player_soon(0.05) }
+}
+
+/// The buttons for another file, only while the player leads.
+priv fn Host.player_skips<S, Msg>(mut h: Host<S, Msg>, on: bool) needs { Kit, std.Unsafe } {
+    if !HAS_AUDIO || !h.player.buttons && !on { return }
+    let center = Kit.commands(Kit.class(c"MPRemoteCommandCenter"))
+    let more = on && (h.player.list.len() > 1)
+    for command in [Kit.play_next(center), Kit.play_previous(center), Kit.play_place(center)] {
+        if !h.player.buttons { Kit.on_command(command, Obj { raw: h.root }, Kit.sel(c"boneRemote:")) }
+        Kit.set_enabled(command, if command.raw == Kit.play_place(center).raw { on } else { more })
+    }
+    h.player.buttons = true
+}
+
+/// The lock screen.
+pub fn Host.player_show<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    if !HAS_AUDIO || !h.player.leads || h.player.at >= h.player.list.len() { return }
+    h.wire_buttons()
+    h.player_skips(true)
+    let t = h.player.list[h.player.at]
+    if t.picture != h.player.art_of {
+        if h.player.art != 0 { Kit.release(Obj { raw: h.player.art }) }
+        h.player.art = player_art(t.picture)
+        h.player.art_of = t.picture.clone()
+    }
+    let d = Kit.make(Kit.class(c"NSMutableDictionary"))
+    let name = Kit.about_app(Kit.bundle(Kit.class(c"NSBundle")), words("CFBundleName"))
+    put_fact(d, c"MPMediaItemPropertyTitle", if t.title.len() > 0 || name == 0 { words(t.title) } else { Obj { raw: name } })
+    if t.artist.len() > 0 { put_fact(d, c"MPMediaItemPropertyArtist", words(t.artist)) }
+    let number = Kit.class(c"NSNumber")
+    let long = if h.player.item == 0 { 0.0 } else { play_seconds(Kit.play_long(Obj { raw: h.player.item })) }
+    if long > 0.0 {
+        put_fact(d, c"MPMediaItemPropertyPlaybackDuration", Kit.real(number, long))
+        put_fact(d, c"MPNowPlayingInfoPropertyElapsedPlaybackTime", Kit.real(number, play_seconds(Kit.play_now(Obj { raw: h.player.player }))))
+    } else if h.player.ready {
+        put_fact(d, c"MPNowPlayingInfoPropertyIsLiveStream", Kit.number(number, 1))
+    }
+    put_fact(d, c"MPNowPlayingInfoPropertyPlaybackRate", Kit.real(number, if h.player.wants { h.player.speed } else { 0.0 }))
+    if h.player.art != 0 { put_fact(d, c"MPMediaItemPropertyArtwork", Obj { raw: h.player.art }) }
+    Kit.set_now_playing(Kit.now_playing(Kit.class(c"MPNowPlayingInfoCenter")), d)
+    Kit.release(d)
+}
+
+/// The picture as iOS wants it for its player, held, or 0.
+priv fn player_art(link: str) -> u64 needs { Kit } {
+    let class = Kit.class_if(c"MPMediaItemArtwork")
+    let url = if link.len() == 0 || class == 0 { 0 } else { player_url(link, true) }
+    if url == 0 { return 0 }
+    let path = Kit.later_path(Obj { raw: url })
+    let image = if path == 0 { 0 } else { Kit.play_picture(Kit.class(c"UIImage"), Obj { raw: path }) }
+    if image == 0 { 0 } else { Kit.artwork(Kit.alloc(Obj { raw: class }), Obj { raw: image }).raw }
+}
+
+/// `t` is the link, how loud and how fast.
+priv fn Host.player_short<S, Msg>(mut h: Host<S, Msg>, t: Vec<str>) -> Did needs { Kit, std.Unsafe } {
+    if t.len() != 3 { return .No }
+    // The switch at the side counts, and the music of others goes on, unless the app has the speaker already.
+    if !mute() && !h.sound.playing && !h.player.wants { let _ = Kit.set_category(session(), words("AVAudioSessionCategoryAmbient"), 0, 0) }
+    let found: u64 = 0
+    for s in h.player.shorts { if found == 0 && s.link == t[0] && !Kit.play_busy(Obj { raw: s.player }) { found = s.player } }
+    if found == 0 {
+        let url = player_url(t[0], true)
+        if url == 0 { return .No }
+        found = Kit.play_short(Kit.alloc(Kit.class(c"AVAudioPlayer")), Obj { raw: url }, 0)
+        if found == 0 { return .No }
+        Kit.play_may_rate(Obj { raw: found }, true)
+        h.player.shorts.push(PlayShort { link: t[0].clone(), player: found })
+    }
+    let o = Obj { raw: found }
+    Kit.play_loud(o, play_between(play_number(t[1]), 0.0, 1.0).to_f32())
+    Kit.play_rate(o, play_between(play_number(t[2]), 0.5, 2.0).to_f32())
+    let ok = Kit.play_begin(o)
+    // Some are kept for the next time, the oldest that is silent goes first.
+    if h.player.shorts.len() > 24 {
+        let old: u64 = 0
+        for s in h.player.shorts { if old == 0 && s.player != found && !Kit.play_busy(Obj { raw: s.player }) { old = s.player } }
+        if old != 0 {
+            h.player.shorts.retain { s => s.player != old }
+            Kit.release(Obj { raw: old })
+        }
+    }
+    if ok { .Yes } else { .No }
+}

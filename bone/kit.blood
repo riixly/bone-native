@@ -426,6 +426,30 @@ pub extern service Kit {
     fn eye_paid(path: u64) -> bool = "nw_path_is_expensive";
     fn eye_saves(path: u64) -> bool = "nw_path_is_constrained";
     @c_symbol("bone_net_state") fn eye_on_change() -> std.ffi.CFn<fn(u64, u64) -> ()>;
+    // Sound files, see `player_phone.blood`. AVPlayer is in AVFoundation, which only an app that plays some has.
+    @objc("pathForResource:ofType:") fn play_asset(o: Obj, name: Obj, kind: u64) -> u64;
+    @objc("playerItemWithURL:") fn play_item(class: Obj, url: Obj) -> Obj;
+    @objc("playerWithPlayerItem:") fn play_new(class: Obj, item: Obj) -> Obj;
+    @objc("replaceCurrentItemWithPlayerItem:") fn play_put(o: Obj, item: u64);
+    @objc("setActionAtItemEnd:") fn play_at_end(o: Obj, how: i64);
+    @objc("setVolume:") fn play_loud(o: Obj, level: f32);
+    @objc("setRate:") fn play_rate(o: Obj, times: f32);
+    @objc("pause") fn play_rest(o: Obj);
+    @objc("status") fn play_state(o: Obj) -> i64;
+    @objc("timeControlStatus") fn play_moves(o: Obj) -> i64;
+    @objc("duration") fn play_long(o: Obj) -> FrameTime;
+    @objc("currentTime") fn play_now(o: Obj) -> FrameTime;
+    @objc("seekToTime:toleranceBefore:toleranceAfter:") fn play_seek(o: Obj, move to: FrameTime, move before: FrameTime, move after: FrameTime);
+    @objc("removeObserver:name:object:") fn play_unlisten(o: Obj, who: Obj, name: Obj, from: u64);
+    @objc("nextTrackCommand") fn play_next(center: Obj) -> Obj;
+    @objc("previousTrackCommand") fn play_previous(center: Obj) -> Obj;
+    @objc("changePlaybackPositionCommand") fn play_place(center: Obj) -> Obj;
+    @objc("positionTime") fn play_wish(event: Obj) -> f64;
+    @objc("imageWithContentsOfFile:") fn play_picture(class: Obj, path: Obj) -> u64;
+    @objc("initWithContentsOfURL:error:") fn play_short(o: Obj, url: Obj, error: u64) -> u64;
+    @objc("setEnableRate:") fn play_may_rate(o: Obj, on: bool);
+    @objc("isPlaying") fn play_busy(o: Obj) -> bool;
+    @objc("play") fn play_begin(o: Obj) -> bool;
     // Crash reports, see `crash.blood`. `crash_guarded` is in entry/entry.blood.
     fn crash_open() = "bone_crash_open";
     fn crash_stop(why: u64) = "bone_crash_stop";

@@ -22,6 +22,7 @@ None of this has run on a phone, a simulator or an emulator yet. It is only comp
 - **What is allowed:** `cmds.allow_look`, `allow_ask` and `open_settings` for the camera, the place and notifications.
 - **Transfers that go on without the app:** `background: true` in `bone.Transfer`, also only on Wi-Fi, with the rest of a broken download instead of all of it. It needs `BoneBackground` in `Info.plist`.
 - **Is there internet:** `v.on_net` hears whether, over Wi-Fi or mobile data, whether it costs something, and every change. It needs `BoneOnline` in `Info.plist`.
+- **Sound files:** `cmds.play_files` plays a list from the app, its files or the internet, with place, speed, volume and again, and `cmds.play_short` several short ones at once. With `BoneAudio` in `Info.plist` it goes on with the screen off, with picture and buttons on the lock screen.
 
 ## 0.1.0 - 27 December 2026
 

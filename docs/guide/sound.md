@@ -48,3 +48,46 @@ pub struct Sound {}
 pub fn Sound.new() -> Sound { Sound {} }
 pub fn Sound.step(mut s: Sound, knobs: [f32; 64]) -> (f32, f32) { (0.0, 0.0) }
 ```
+
+## Sound files
+
+A list of files, from the app's folder `assets`, from its own files or from the internet:
+
+```blood
+cmds.play_files(bone.PlayList { tracks: [
+    bone.Track { link: "asset:waves.mp3", title: "Waves", artist: "The sea", picture: "asset:waves.jpg" }
+    bone.Track { link: "https://example.com/rain.mp3", title: "Rain" }
+], again: .All })
+cmds.player_do(.Seek { seconds: 30.0 })
+```
+
+```blood
+v.on_player({ n => .Player(n) })
+```
+
+```blood
+.Player(n) => match n {
+    .Playing { at, .. } => s.said = "Plays number ${at + 1}"
+    .Moves { seconds, long, .. } => s.said = "${seconds.to_i64()} of ${long.to_i64()} seconds"
+    .Paused { .. } => s.said = "Rests"
+    .Ended => s.said = "Over"
+    .Failed { why, .. } => s.said = "It cannot be played: ${why.word()}"
+}
+```
+
+- `player_do` takes `.Go`, `.Pause`, `.Next`, `.Back`, `.To`, `.Seek`, `.Loud`, `.Speed`, `.Again` and `.End`. There is one player with one list.
+- Let your buttons follow the news and not the taps: a call, a pulled out headphone or the lock screen stops the player too. After a call it goes on by itself.
+- **With the screen off:** say `<key>BoneAudio</key><true/>` in `Info.plist`. Then it goes on without the app, and the lock screen shows title, artist, picture and buttons. Without the key it rests while the app is out of sight. Apple wants an app with this key to really play sound.
+- A picture for the lock screen must be in the app or in a file of it. Load one from the internet with `cmds.transfer` first.
+- A file from the internet needs https. For one that should also play without internet, load it into a file.
+- MP3, M4A (AAC) and WAV play on both phones, OGG only on Android.
+- Between two files, and before one that plays again, there may be a short silence.
+- The player and the app's own `Sound` do not play together. Whoever begins last goes on.
+
+## Short sounds
+
+```blood
+cmds.play_short("asset:hit.wav", 0.5)
+```
+
+Up to eight at the same time, beside everything else. The second number is how loud, a third one how fast. They are kept in memory, so use files of a few seconds. The very first time a sound comes a moment later. On the iPhone they are silent when the phone is, unless the app plays something longer.
