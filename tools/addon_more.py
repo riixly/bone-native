@@ -126,7 +126,8 @@ def expand(files, app):
             return [w for v in value for w in ([v.replace("__N__", str(i)) for i in range(len(list_))] if isinstance(v, str) and "__N__" in v else [numbered(v)])]
         return value
 
-    out = {}
+    out, plist = {}, pathlib.Path(app) / "Info.plist"
+    app_id = plistlib.loads(plist.read_bytes()).get("CFBundleIdentifier", "") if plist.is_file() else ""
     for name, data in files.items():
         end = pathlib.PurePosixPath(name).suffix
         if name == "addon.json" or end not in (".blood", ".swift", ".xml"):
@@ -134,6 +135,9 @@ def expand(files, app):
             continue
         text = data.decode("utf-8-sig").replace("\r\n", "\n")
         text = EACH.sub(lambda m: "".join(fill(m[1], one, i, end) for i, one in enumerate(list_)), text)
+        if is_res(name):
+            # Android puts it into the manifest by itself, but not into resources.
+            text = text.replace("${applicationId}", app_id)
         if "__N__" in name:
             for i, one in enumerate(list_):
                 out[name.replace("__N__", str(i))] = fill(text, one, i, end).encode()
@@ -163,6 +167,17 @@ def check_res(addon):
                 for given in re.findall(r'\bname="([^"]*)"', addon.files[name].decode("utf-8", "replace")):
                     if not given.startswith((addon.name + "_", "android:")):
                         raise wrong(f"{name}: the name {given!r} must begin with \"{addon.name}_\", so that it is nobody else's.")
+
+
+def on_main(name, text):
+    """An add-on with android/res/xml/NAME_shortcuts.xml: that is what the page of the app says about itself to assistants. Android reads one such file."""
+    if not (pathlib.Path("build/addons") / name / f"android/res/xml/{name}_shortcuts.xml").is_file():
+        return text
+    if "android.app.shortcuts" in text:
+        sys.exit(f"{name}: another add-on has shortcuts for Android already, and an app can have only one such list.")
+    line = f'<meta-data android:name="android.app.shortcuts" android:resource="@xml/{name}_shortcuts"/>'
+    at = text.index("</activity>", text.index('android:name="bone.Main"'))
+    return text[:at] + line + "\n    " + text[at:]
 
 
 def check_closed(addon, table):

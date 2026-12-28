@@ -862,6 +862,7 @@ def manifest(path):
             elif old[0] != line:
                 # Two want the same and one of them wants it whole, so it is whole.
                 text = text.replace(old[0], f'<uses-permission android:name="{name}"/>', 1)
+        text = addon_more.on_main(a["name"], text)  # kits2: what its shortcuts say to assistants
         file = OUT / a["name"] / "android/AndroidManifest.xml"
         if table["parts"]:
             for part in xml.fromstring(file.read_text("utf-8").replace("${applicationId}", app_id)):

@@ -71,7 +71,8 @@ pub fn Sound.step(mut s: Sound, knobs: [f32; 64]) -> (f32, f32) { (0.0, 0.0) }
 | `live_start`, `live_change`, `live_end` | a Live Activity, by a name of your own |
 | `on_news(mut v) { move n => .. }` | everything that comes back, in `draw` |
 
-Times are milliseconds, as `cmds.time()` has them. A `picture` is `"asset:cup.png"` or the path of a file.
+Times are milliseconds, as `cmds.time()` has them. For a `link` your app has its scheme in `CFBundleURLTypes`, and hears it as every link: see "Links" in
+`docs/guide/phone.md`. A `picture` is `"asset:cup.png"` or the path of a file.
 
 ## Permissions, and why
 

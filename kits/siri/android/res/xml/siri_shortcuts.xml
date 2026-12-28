@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- For assistants: this app can open a part of itself by name. The shortcuts themselves come from droid.blood. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <capability android:name="actions.intent.OPEN_APP_FEATURE">
+    <intent android:action="android.intent.action.VIEW" android:targetPackage="${applicationId}" android:targetClass="bone.Main">
+      <parameter android:name="feature" android:key="siri"/>
+    </intent>
+  </capability>
+</shortcuts>

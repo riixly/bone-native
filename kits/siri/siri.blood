@@ -1,0 +1,17 @@
+/// Shortcuts: what a person can ask Siri for, find in Spotlight, put on a button, or choose at the app's icon. They stand in the app's file siri.json, because
+/// the phone wants to know them before the app has ever run. README.md shows a whole app.
+///
+///     siri.listen(mut cmds)                                       // in `on`, once when the app opens
+///     siri.on_asked(mut v) { move id => .Shortcut(id) }           // in `draw`
+namespace siri
+
+/// From now on `on_asked` hears of shortcuts, and at once of the one that has opened the app. On Android it also puts them at the app's icon.
+pub fn listen<Msg>(mut c: bone.Cmds<Msg>) { c.ask_addon("siri.listen") }
+
+/// The person has used a shortcut: its `id` in siri.json. The app is in front, or about to be.
+pub fn on_asked<Msg>(mut v: bone.View<Msg>, send: |move str| -> Msg) { v.on_addon("siri.asked") { move r => send(asked_id(r.text)) } }
+
+priv fn asked_id(text: str) -> str {
+    let i = bone.addon_in(text)
+    i.str()
+}
