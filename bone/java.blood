@@ -63,16 +63,18 @@ pub const D_PULL: u64 = 25
 pub const D_ROLE_CLASS: u64 = 26
 priv const FOUND: u64 = 32
 /// Our other classes, and Java itself, for threads that it does not know.
-pub const D_KEYS: u64 = 3000
-pub const D_NEWS: u64 = 3001
-pub const D_VM: u64 = 3002
+pub const D_KEYS: u64 = 4000
+pub const D_NEWS: u64 = 4001
+pub const D_VM: u64 = 4002
 /// One helper of the screen reader for each kind of view: six roles, and for each no switch, off and on.
-pub const D_ROLES: u64 = 3003
+pub const D_ROLES: u64 = 4003
 /// The threads that fetch things from the internet.
-pub const D_POOL: u64 = 3040
+pub const D_POOL: u64 = 4040
 /// From here on the classes that are kept, each at the number of its method.
-pub const D_HOMES: u64 = 3072
-pub const D_WORDS: u64 = 6040
+pub const D_HOMES: u64 = 4072
+pub const D_WORDS: u64 = 8040
+/// The place of a method that has none: it is looked up at each call, see `java` in addondroid.blood.
+pub const UNNUMBERED: u64 = 0xFFFF_FFFF
 
 /// Android as one thread sees it: the table of this thread, and the app's memory.
 @derive(Copy)
@@ -115,6 +117,7 @@ pub fn Droid.knows(d: Droid, name: std.ffi.CStr) -> bool needs { Vm, std.Unsafe 
 /// The class `m.on`, for calls that name it. It is looked up once and then kept for good: all of them are Android's own or the app's, and neither
 /// ever goes away. One that was not found is not remembered, because a thread that Java did not start cannot find the app's.
 priv fn Droid.home(d: Droid, m: Java) -> u64 needs { Vm, std.Unsafe } {
+    if m.at == UNNUMBERED { return d.class(m.on) }
     let known = d.get(D_HOMES + m.at)
     if known != 0 { return known }
     let class = d.class(m.on)
@@ -126,6 +129,12 @@ priv fn Droid.home(d: Droid, m: Java) -> u64 needs { Vm, std.Unsafe } {
 }
 
 priv fn Droid.id(d: Droid, m: Java, still: bool) -> u64 needs { Vm, std.Unsafe } {
+    if m.at == UNNUMBERED {
+        let class = d.class(m.on)
+        if class == 0 { return 0 }
+        let id = Vm.member(d.f(if still { 113 } else { 33 }), d.env, class, m.name, m.sig)
+        return if d.calm() { id } else { 0 }
+    }
     let known = d.get(FOUND + m.at)
     if known != 0 { return known }
     // An older Android may lack the whole class.

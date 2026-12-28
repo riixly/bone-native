@@ -1,0 +1,15 @@
+{
+  "note": "Written by `bone add`. Keep it in your project: a build stops when an add-on is not what it was.",
+  "addons": {
+    "battery": {
+      "version": "1.0.0",
+      "from": "here",
+      "sha256": "e6d57f9239f6e22161156b7982ccd1de3bc755dfa2a2b4ef2716f41b74ebeb45"
+    },
+    "brightness": {
+      "version": "1.0.0",
+      "from": "here",
+      "sha256": "c961b1d80e1723ae1397f48c04c6bea8f5e8be7ac4c44d50a56bdd95efc91978"
+    }
+  }
+}

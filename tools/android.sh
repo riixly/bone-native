@@ -16,6 +16,8 @@ tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
 platform=$(ls -d "$ANDROID_HOME"/platforms/android-* | sort -V | tail -1)
 out=build/android
 python3 tools/names.py "$app"
+# What the app's add-ons need, before anything takes long. See tools/addons.py.
+python3 tools/addons.py check android "$app/Info.plist"
 blood pkg lock
 rm -rf "$out/$name"
 abis=${BONE_ABIS:-arm64-v8a}
@@ -38,6 +40,8 @@ done
 if ! command -v clang >/dev/null; then export BLOOD_CC=${BLOOD_CC:-$(ls "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin/clang{,.exe} 2>/dev/null | head -1)}; fi
 wants=" $(python3 tools/features.py classes "$app/Info.plist") "
 libs=$(python3 tools/features.py libs "$app/Info.plist")
+# Which add-ons bring Java, Kotlin or libraries. The app's own class BoneAddon in its folder android is called "own". Only then is there a Java compiler.
+code=$(python3 tools/addons.py code android "$app")
 alarm=; notes=
 if [[ "$wants" == *" alarm "* ]]; then alarm=alarm; fi
 if [[ "$wants" == *" notes "* ]]; then notes=notes; fi
@@ -54,6 +58,7 @@ else
   without alarm
 fi
 python3 tools/features.py android "$app/Info.plist" "$out/$name/AndroidManifest.xml"
+python3 tools/addons.py manifest "$out/$name/AndroidManifest.xml"
 # Updates from this computer, for trying them: Android wants to know of an address without https.
 if [ -n "${BONE_UPDATE_LOCAL:-}" ]; then
   sed -i.old 's/<application /<application android:usesCleartextTraffic="true" /' "$out/$name/AndroidManifest.xml"; rm "$out/$name/AndroidManifest.xml.old"
@@ -67,18 +72,19 @@ if [ -f "$app/icon-192.png" ]; then
 fi
 if [ -d "$out/$name.res" ]; then
   "$tools/aapt2" compile --dir "$out/$name.res" -o "$out/$name.res.zip"; rm -r "$out/$name.res"
-  if [ -n "$libs" ]; then extra+=(-R "$out/$name.res.zip"); else extra+=("$out/$name.res.zip"); fi
+  if [ -n "$libs$code" ]; then extra+=(-R "$out/$name.res.zip"); else extra+=("$out/$name.res.zip"); fi
 fi
 # Of two resources with one name the last counts, so those of the app come after those of the libraries. aapt2 tells which classes the manifest names, and the number of each resource.
-if [ -n "$libs" ]; then
+if [ -n "$libs$code" ]; then
   bash tools/libs.sh open "$libs" "$out/$name.libs" "$out/$name/AndroidManifest.xml" "$app"
-  below=(); for flat in "$out/$name.libs/flat"/*.zip; do below+=(-R "$flat"); done
-  extra=("${below[@]}" ${extra[@]+"${extra[@]}"} --auto-add-overlay --output-text-symbols "$out/$name.libs/R.txt" --proguard "$out/$name.libs/manifest.pro")
+  if [ -n "$code" ]; then python3 tools/addons.py compile android "$out/$name.libs" "$platform/android.jar" "$tools" "$app"; fi
+  below=(); for flat in "$out/$name.libs/flat"/*.zip; do if [ -f "$flat" ]; then below+=(-R "$flat"); fi; done
+  extra=(${below[@]+"${below[@]}"} ${extra[@]+"${extra[@]}"} --auto-add-overlay --output-text-symbols "$out/$name.libs/R.txt" --proguard "$out/$name.libs/manifest.pro")
 fi
 "$tools/aapt2" link ${extra[@]+"${extra[@]}"} -I "$platform/android.jar" --manifest "$out/$name/AndroidManifest.xml" -o "$out/$name.raw"
-if [ -n "$libs" ]; then bash tools/libs.sh dex "$out/$name.libs" "$out/$name"; fi
+if [ -n "$libs$code" ]; then bash tools/libs.sh dex "$out/$name.libs" "$out/$name"; fi
 (cd "$out/$name" && zip -q0r "../$name.raw" . -x AndroidManifest.xml)
-if [ -n "$libs" ]; then rm -r "$out/$name.libs"; fi
+if [ -n "$libs$code" ]; then rm -r "$out/$name.libs"; fi
 "$tools/zipalign" -f -P 16 4 "$out/$name.raw" "$out/$name.apk"
 key=${BONE_KEY:-$out/debug.keystore}
 [ -f "$key" ] || keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias bone -dname CN=debug -keyalg RSA -validity 10000 2>/dev/null

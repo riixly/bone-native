@@ -1,0 +1,73 @@
+/// Add-ons on the iPhone. A question goes to the add-on in a turn of its own on the main thread (`boneAddon:`, see entry/addons.blood, which
+/// tools/addons.py writes), and the answer comes back as a text for the page, from whatever thread.
+///
+/// An add-on in Blood has `Addon.phone`. One with a part in Objective-C or Swift has a class that is asked instead:
+///
+///     @objc(BatteryAddon) final class BatteryAddon: NSObject {
+///         /// False when it does not know `what`. Otherwise it calls `answer` once, now or later, on any thread.
+///         @objc(ask:args:answer:) static func ask(_ what: String, args: String, answer: @escaping (Bool, String) -> Void) -> Bool
+///     }
+///
+/// It sends news with `NotificationCenter.default.post(name: .init("BoneNews"), object: "addon battery.changed [0.8]")`, on any thread.
+namespace bone
+
+pub extern service AddonKit {
+    @objc("ask:args:answer:") fn native(class: Obj, what: Obj, args: Obj, answer: u64) -> bool;
+    @c_symbol("bone_addon_done") fn on_done() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+}
+
+/// An object of Objective-C from its address, for the calls of an add-on. Zero is none, and may not be asked anything.
+pub fn obj(raw: u64) -> Obj { Obj { raw } }
+
+/// Answers a question that got `.Later`. On any thread, once.
+pub fn addon_answer(id: u32, ok: bool, text: str) needs { Kit } { tell_page("\u{1}addon ${addon_words(id, ok, text)}") }
+
+/// News for `View.on_addon`, on any thread. `name` begins with that of the add-on: "brightness.changed".
+pub fn addon_say(name: str, text: str) needs { Kit } { tell_page("addon $name ${addon_plain(text)}") }
+
+pub fn Host.addon_call<S, Msg>(mut h: Host<S, Msg>, token: u32, name: str, args: str) -> Did needs { Kit } {
+    let .Some(text) = h.addon.ask(token, name, args) else { return .No }
+    again_later(h.root, c"boneAddon:", words(text).raw)
+    .Later
+}
+
+/// An answer: `text` is what `addon_words` wrote.
+pub fn Host.addon_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) { h.addon.answered(mut w, text) }
+
+/// News, also from Objective-C and Swift: a name and a text.
+pub fn addon_tell(mut w: Wire, text: str) {
+    let (name, rest) = addon_cut(text)
+    say_addon(mut w, name, true, rest)
+}
+
+/// For the front door: the question in a text of `Host.addon_call`.
+pub fn addon_asked(text: u64) -> Option<AddonAsk> needs { Kit } { if text == 0 { .None } else { addon_read(Kit.utf8(Obj { raw: text }) ?? "") } }
+
+/// What the add-on said to it at once.
+pub fn addon_said(a: AddonAsk, said: AddonSaid) needs { Kit } { if addon_said_words(a, said) is .Some(text) { tell_page("\u{1}addon $text") } }
+
+/// The state of all add-ons of the app hangs on its class, because a window may go and come.
+pub fn addon_box() -> u64 needs { Kit } { Kit.tied(Kit.class(c"BoneApp"), Kit.sel(c"boneAddons")) }
+
+pub fn set_addon_box(box: u64) needs { Kit } { Kit.tie(Kit.class(c"BoneApp"), Kit.sel(c"boneAddons"), box, 0) }
+
+/// Asks a class that is not Blood. An add-on may also call this for a part of its own.
+pub fn addon_native(class: std.ffi.CStr, a: AddonAsk) -> AddonSaid needs { Kit, AddonKit, std.Unsafe } {
+    let there = Kit.class_if(class)
+    if there == 0 { return .No("The iPhone's part of the add-on \"${a.addon}\" was not built into this app.") }
+    let block = answer_block(page_now(), AddonKit.on_done().raw(), a.id, 0)
+    let knows = AddonKit.native(Obj { raw: there }, words(a.what), words(a.args), block)
+    Kit.drop_block(block)
+    if knows { .Later } else { .Unknown }
+}
+
+/// The block that Objective-C and Swift call with their answer, on any thread.
+@c_fn("bone_addon_done")
+pub fn addon_done(block: u64, ok: u64, text: u64) {
+    provide { std.Unsafe } { provide { Kit } {
+        let pool = Kit.pool()
+        let id = std.ffi.MutPtr.from_raw<u64>(block + 40).read()
+        addon_answer((id & 0xFFFF_FFFF).to_u32(), ok & 255 != 0, if text == 0 { "" } else { Kit.utf8(Obj { raw: text }) ?? "" })
+        Kit.end_pool(pool)
+    } }
+}

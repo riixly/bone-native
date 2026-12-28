@@ -74,6 +74,7 @@ pub struct DroidHost<S, Msg> {
     net: NetLine = NetLine {}
     sock: SockList = SockList {}
     ota: OtaShip = OtaShip {}
+    addon: AddonDesk = AddonDesk {}
 }
 
 /// News that only Android has.

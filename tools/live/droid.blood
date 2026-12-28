@@ -2,7 +2,7 @@
 namespace bone
 
 /// The desk of this part in the app's memory.
-pub const D_LIVE: u64 = 3071
+pub const D_LIVE: u64 = 4071
 
 /// News for the main thread: a visit, play again, take the message away, and the app has a new page.
 pub const AT_LIVE_VISIT: u32 = 490

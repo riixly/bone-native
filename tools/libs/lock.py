@@ -3,13 +3,25 @@
     python tools/libs/lock.py STORE      reads the shops of Google and of Maven, downloads into STORE, writes tools/libs/lock.txt
 
 Only whoever wants newer versions runs this: change WANTED, run it, look at the difference in lock.txt. A build never does; it takes what lock.txt
-says and refuses a file with another checksum. Nothing of what is downloaded is run here."""
-import concurrent.futures, hashlib, pathlib, re, sys, urllib.error, urllib.request
+says and refuses a file with another checksum. Nothing of what is downloaded is run here.
+
+    python tools/libs/lock.py STORE ADDON      the same for an add-on that you make (`bone addon-libs`): from android.libraries in its addon.json, into its
+                                               file libraries.lock"""
+import concurrent.futures, hashlib, json, pathlib, re, sys, urllib.error, urllib.request
 import xml.etree.ElementTree as xml
 
 WANTED = {"shop": "com.android.billingclient:billing:9.2.1", "push": "com.google.firebase:firebase-messaging:26.0.3"}
 GOOGLE, CENTRAL = "https://dl.google.com/dl/android/maven2", "https://repo1.maven.org/maven2"
 here, store = pathlib.Path(__file__).resolve().parent, pathlib.Path(sys.argv[1]).resolve()
+ADDON = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else None
+if ADDON:
+    WANTED = {f"addon{i}": text for i, text in enumerate(json.loads((ADDON / "addon.json").read_text("utf-8-sig")).get("android", {}).get("libraries", []))}
+    for text in WANTED.values():
+        if not re.fullmatch(r"[\w.-]+:[\w.-]+:[\w.+-]+", text):
+            sys.exit(f"{text} is not of the form group:name:version")
+    if not WANTED:
+        (ADDON / "libraries.lock").unlink(missing_ok=True)
+        sys.exit("addon.json names no android.libraries, so there is no libraries.lock.")
 NS = {"m": "http://maven.apache.org/POM/4.0.0"}
 known = {}
 
@@ -104,6 +116,12 @@ versions = {k: v for k, v in versions.items() if not (k[1].endswith("-jvm") and 
 users = {feature: closure(root[:2], versions) for feature, root in roots.items()}
 with concurrent.futures.ThreadPoolExecutor(8) as pool:
     files = dict(pool.map(fetch, versions.items()))
+if ADDON:
+    lines = [" ".join(files[key]) for key in sorted(files) if any(key in who for who in users.values())]
+    head = "# The SHA-256 of each library from Maven that this add-on needs, and where it is. Written by `bone addon-libs`."
+    (ADDON / "libraries.lock").write_bytes(("\n".join([head, *lines]) + "\n").encode())
+    print(len(lines), "libraries in", ADDON / "libraries.lock")
+    sys.exit()
 lines = ["# Which app needs it, the SHA-256 of the file, and where it is. Written by tools/libs/lock.py."]
 for key in sorted(files):
     who = ",".join(f for f in WANTED if key in users[f])

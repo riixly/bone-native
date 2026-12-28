@@ -1,0 +1,8 @@
+{
+  "name": "brightness",
+  "version": "1.0.0",
+  "about": "Reads and sets how bright the screen is.",
+  "license": "MIT",
+  "iphone": { "min": "17.4" },
+  "android": { "min": 28 }
+}

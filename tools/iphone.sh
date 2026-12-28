@@ -8,6 +8,8 @@ cd "$(dirname "$0")/.."
 kind=${1:-sim}
 name=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
 python3 tools/names.py "$app"
+# What the app's add-ons need, before anything takes long. See tools/addons.py.
+python3 tools/addons.py check iphone "$app/Info.plist"
 blood pkg lock >/dev/null
 if [ "$kind" = sim ]; then sdk=iphonesimulator; target=ios-sim-arm64; triple=arm64-apple-ios17.4-simulator
 else sdk=iphoneos; target=ios-arm64; triple=arm64-apple-ios17.4; fi
@@ -25,7 +27,7 @@ frameworks=(-framework UIKit -framework Foundation -framework QuartzCore -framew
   -framework AudioToolbox -framework AVFAudio -framework MediaPlayer -lobjc)
 # Only an app that shows notifications says BoneNotify in its Info.plist.
 if [ "$(plutil -extract BoneNotify raw "$app/Info.plist" 2>/dev/null)" = true ]; then frameworks+=(-framework UserNotifications); fi
-frameworks+=($(python3 tools/features.py iphone "$app/Info.plist"))
+frameworks+=($(python3 tools/features.py iphone "$app/Info.plist") $(python3 tools/addons.py frameworks))
 # iOS checks the signatures of updates. tools/names.py has seen whether the app asks for any.
 if grep -q 'HAS_OTA: bool = true' bone/parts.blood; then frameworks+=(-framework Security); fi
 if [ -n "$library" ]; then
@@ -44,6 +46,8 @@ if [ -n "${BONE_UPDATE_LOCAL:-}" ]; then plutil -replace NSAppTransportSecurity 
 export KIND=$kind SDK=$sdk TRIPLE=$triple OUT="$PWD/$out" PARTS="$PWD/$parts" APP="$app"
 if [ "$(plutil -extract BoneAlarm raw "$app/Info.plist" 2>/dev/null)" = true ] && ! grep -qs AlarmManager "$app"/ios/*.swift; then bash tools/ios/alarm.sh; fi
 if [ -f "$app/ios/build.sh" ]; then bash "$app/ios/build.sh"; fi
+# The Objective-C and Swift of the add-ons, for an app that has such.
+python3 tools/addons.py compile iphone
 if ls $parts/*.o >/dev/null 2>&1; then
   extra=($parts/*.o -L"$(xcrun --sdk $sdk --show-sdk-path)/usr/lib/swift" -L"$(dirname "$(xcrun -f swiftc)")/../lib/swift/$sdk")
 fi

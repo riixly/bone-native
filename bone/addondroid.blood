@@ -1,0 +1,205 @@
+/// Add-ons on Android. A question goes to the add-on in a turn of its own on the main thread (see droid/addons.blood, which tools/addons.py
+/// writes), and the answer comes back the same way, from whatever thread.
+///
+/// An add-on in Blood has `Addon.droid`. One with a part in Java or Kotlin has a class that is asked instead:
+///
+///     public final class BatteryAddon {
+///         /** Once, before the first question. May be left out. News: say.accept("battery.changed", "[0.8]"), on any thread. */
+///         public static void start(Activity page, BiConsumer<String, String> say)
+///         /** False when it does not know `what`. Otherwise it calls answer.accept(true, "[0.8]") once, now or later, on any thread. */
+///         public static boolean ask(Activity page, String what, String args, BiConsumer<Boolean, String> answer)
+///     }
+///
+/// Its news are 3500 to 3599; those from 3590 come on threads of their own. Its Java methods have the places 3500 to 3599.
+namespace bone
+
+/// The state of the app's add-ons.
+pub const D_ADDON: u64 = 29
+
+/// A question, with its text; an answer, with its text; what a listener of an add-on heard.
+pub const AT_ADDON_ASK: u32 = 3500
+pub const AT_ADDON_BACK: u32 = 3501
+pub const AT_ADDON_HEARD: u32 = 3502
+/// Java or Kotlin answers, or has news. These may come on any thread.
+pub const AT_ADDON_DONE: u32 = 3503
+pub const AT_ADDON_SAYS: u32 = 3504
+/// News for the app, and those of the app's own class `BoneAddon`.
+pub const AT_ADDON_NEWS: u32 = 3505
+pub const AT_ADDON_OWN: u32 = 3506
+pub const AT_ADDON_OWN_NEWS: u32 = 3507
+/// On a thread of its own.
+pub const AT_ADDON_WORK: u32 = 3590
+
+/// Requests to other pages and to the person: from here on, a thousand for each add-on.
+priv const ADDON_REQUESTS: u32 = 3_500_000
+
+priv const ADDON_GO: Java = Java { at: 3500, on: c"android/app/Activity", name: c"startActivityForResult", sig: c"(Landroid/content/Intent;I)V" }
+
+/// A Java method for an add-on: `bone.java(c"android/view/Window", c"getAttributes", c"()Landroid/view/WindowManager$$LayoutParams;")`. Unlike the
+/// framework's own it has no number, so it is looked up at each call. That takes some microseconds.
+pub fn java(on: std.ffi.CStr, name: std.ffi.CStr, sig: std.ffi.CStr) -> Java { Java { at: UNNUMBERED, on, name, sig } }
+
+/// Android for one add-on. `d` makes the calls, see java.blood; `me` tells the add-ons apart.
+@derive(Copy)
+pub struct AddonDroid { pub d: Droid, pub me: u32 }
+
+/// Something that an add-on waited for, on the main thread. The objects in it live until `droid_heard` returns: keep one with `d.hold`.
+pub struct AddonHeard {
+    /// The number that the add-on chose for the listener or the request.
+    pub what: u32
+    /// The method that Android called, such as "onSensorChanged". "result" for another page that answered, "allowed" when the person was asked.
+    pub name: str
+    /// What the listener was given, a Java list: `d.item(args, 0)`. After "result" it is the other page's `Intent`, or 0.
+    pub args: u64 = 0
+    /// After "result": -1 is yes, 0 is no.
+    pub code: i32 = 0
+}
+
+/// The app's page: an `Activity`.
+pub fn AddonDroid.page(a: AddonDroid) -> u64 needs { std.Unsafe } { a.d.get(D_ACTIVITY) }
+
+/// Which Android it is: 28 is Android 9, 36 is Android 16.
+pub fn AddonDroid.sdk(a: AddonDroid) -> u64 needs { std.Unsafe } { a.d.get(D_SDK) }
+
+/// Answers a question that got `.Later`. On any thread, once.
+pub fn AddonDroid.answer(a: AddonDroid, id: u32, ok: bool, text: str) needs { Vm, std.Unsafe } { a.d.addon_post(AT_ADDON_BACK, addon_words(id, ok, text)) }
+
+/// News for `View.on_addon`, on any thread. `name` begins with that of the add-on: "brightness.changed".
+pub fn AddonDroid.say(a: AddonDroid, name: str, text: str) needs { Vm, std.Unsafe } { a.d.addon_post(AT_ADDON_NEWS, "$name $text") }
+
+/// An object for any Java interface with listeners, such as c"android/hardware/SensorEventListener". Every call of it comes to `Addon.droid_heard` with
+/// the number `what`. It must hear on the main thread: give Android the main `Looper` or `Handler` where it asks for one. What Android calls
+/// while a function of the add-on still runs is not heard.
+pub fn AddonDroid.listener(a: AddonDroid, face: std.ffi.CStr, what: u32) -> u64 needs { Vm, std.Unsafe } { a.d.listener(face, AT_ADDON_HEARD, addon_mark(a.me, what)) }
+
+/// Calls `Addon.droid_work` with this number on another thread, for what takes long. It has no state there; `answer` and `say` work.
+pub fn AddonDroid.thread(a: AddonDroid, what: u64) needs { Vm, std.Unsafe } { a.d.net_do(AT_ADDON_WORK, addon_mark(a.me, (what & 0xFFFF_FFFF).to_u32())) }
+
+/// Whether the person allows this, such as "android.permission.CAMERA".
+pub fn AddonDroid.may(a: AddonDroid, permission: str) -> bool needs { Vm, std.Unsafe } { a.d.may(permission) }
+
+/// Asks the person. `Addon.droid_heard` then hears "allowed" with the number `what`, below 1000: look with `may`. The permission must be in addon.json.
+pub fn AddonDroid.ask_person(a: AddonDroid, permissions: Vec<str>, what: u32) needs { Vm, std.Unsafe } {
+    let list: Vec<u64> = []
+    for p in permissions { list.push(a.d.words(p)) }
+    a.d.run(a.page(), ASK_PERSON, [a.d.list(c"java/lang/String", list), ji(addon_request(a.me, what))])
+}
+
+/// Opens another page. `Addon.droid_heard` hears "result" with the number `what`, below 1000.
+pub fn AddonDroid.open(a: AddonDroid, intent: u64, what: u32) needs { Vm, std.Unsafe } { a.d.run(a.page(), ADDON_GO, [intent, ji(addon_request(a.me, what))]) }
+
+priv fn addon_request(me: u32, what: u32) -> i32 { (ADDON_REQUESTS + me * 1000 + what % 1000).to_i32() }
+
+priv fn addon_mark(me: u32, what: u32) -> u64 { me.to_u64() << 32 | what.to_u64() }
+
+/// Sends a text to the main thread. Java holds it until then.
+priv fn Droid.addon_post(d: Droid, kind: u32, text: str) needs { Vm, std.Unsafe } {
+    let words = d.words(text)
+    d.later(kind, d.hold(words), 0)
+}
+
+/// Takes such a text.
+priv fn Droid.addon_text(d: Droid, about: u64) -> str needs { Vm, std.Unsafe } {
+    let text = d.str(about)
+    d.let_go(about)
+    text
+}
+
+pub fn DroidHost.addon_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, name: str, args: str) -> Did needs { Vm, std.Unsafe } {
+    let .Some(text) = h.addon.ask(token, name, args) else { return .No }
+    h.d.addon_post(AT_ADDON_ASK, text)
+    .Later
+}
+
+/// An answer, or news.
+pub fn DroidHost.addon_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, about: u64) -> bool needs { Vm, std.Unsafe } {
+    if what == AT_ADDON_BACK {
+        h.addon.answered(mut w, h.d.addon_text(about))
+    } else if what == AT_ADDON_NEWS {
+        let (name, text) = addon_cut(h.d.addon_text(about))
+        say_addon(mut w, name, true, text)
+    } else if what == AT_ADDON_OWN_NEWS {
+        say_news(mut w, h.d.addon_text(about))
+    }
+    !w.words.is_empty()
+}
+
+/// For the front door: the question in a text of `DroidHost.addon_call`.
+pub fn Droid.addon_asked(d: Droid, about: u64) -> Option<AddonAsk> needs { Vm, std.Unsafe } { addon_read(d.addon_text(about)) }
+
+/// What the add-on said to it at once.
+pub fn Droid.addon_said(d: Droid, a: AddonAsk, said: AddonSaid) needs { Vm, std.Unsafe } { if addon_said_words(a, said) is .Some(text) { d.addon_post(AT_ADDON_BACK, text) } }
+
+/// Whether news of this kind are for the add-ons themselves. The others are for the app.
+pub fn addon_kind(kind: u32) -> bool { kind / 100 == 35 && kind != AT_ADDON_BACK && kind != AT_ADDON_NEWS && kind != AT_ADDON_OWN_NEWS }
+
+/// Java or Kotlin answered or has news, on any thread. True when it was that.
+pub fn Droid.addon_told(d: Droid, kind: u32, about: u64, name: str, args: u64) -> bool needs { Vm, std.Unsafe } {
+    if kind != AT_ADDON_DONE && kind != AT_ADDON_SAYS && kind != AT_ADDON_OWN { return false }
+    if name != "accept" { return true }
+    let first = d.item(args, 0)
+    if kind == AT_ADDON_OWN {
+        d.addon_post(AT_ADDON_OWN_NEWS, d.str(first))
+    } else if kind == AT_ADDON_DONE {
+        d.addon_post(AT_ADDON_BACK, addon_words(about.to_u32(), d.yes(first, TRUTH, [0]), d.str(d.item(args, 1))))
+    } else {
+        d.addon_post(AT_ADDON_NEWS, "${d.str(first)} ${d.str(d.item(args, 1))}")
+    }
+    true
+}
+
+/// For which add-on a request was, and its number. `about` as in `AT_RESULT`. Nothing when it belongs to somebody else.
+pub fn addon_requested(about: u64) -> Option<(u32, u32)> {
+    let request = (about >> 32).to_u32()
+    if request < ADDON_REQUESTS { return .None }
+    let rest = request - ADDON_REQUESTS
+    .Some((rest / 1000, rest % 1000))
+}
+
+/// A class of the app itself, or 0. Android's own way to look for one does not find those from every thread.
+priv fn Droid.addon_class(d: Droid, name: str) -> u64 needs { Vm, std.Unsafe } {
+    let fault: u64 = 0
+    d.attempt(d.get(D_LOADER), LOAD, JAVA_OBJECT, [d.words(name)], mut fault)
+}
+
+/// A method that belongs to such a class, or 0.
+priv fn Droid.addon_method(d: Droid, class: u64, name: std.ffi.CStr, sig: std.ffi.CStr) -> u64 needs { Vm, std.Unsafe } {
+    let id = Vm.member(person_f(d, 113), d.env, class, name, sig)
+    if Vm.word1(person_f(d, 228), d.env, 0) & 255 == 0 { return id }
+    Vm.none0(person_f(d, 17), d.env)
+    0
+}
+
+/// Asks a class in Java or Kotlin. `first`: it was not asked before. An add-on may also call this for a part of its own.
+pub fn AddonDroid.native(a: AddonDroid, class: str, q: AddonAsk, first: bool) -> AddonSaid needs { Vm, std.Unsafe } {
+    let d = a.d
+    let there = d.addon_class(class)
+    let ask = if there == 0 { 0 } else { d.addon_method(there, c"ask", c"(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;Ljava/util/function/BiConsumer;)Z") }
+    if ask == 0 { return .No("Android's part of the add-on \"${q.addon}\" is not in this app: there is no $class with a fitting `ask`.") }
+    let start = if first { d.addon_method(there, c"start", c"(Landroid/app/Activity;Ljava/util/function/BiConsumer;)V") } else { 0 }
+    if start != 0 {
+        Vm.call_none(person_f(d, 143), d.env, there, start, [a.page(), d.listener(c"java/util/function/BiConsumer", AT_ADDON_SAYS, 0)])
+        let _ = d.calm()
+    }
+    let answer = d.listener(c"java/util/function/BiConsumer", AT_ADDON_DONE, q.id.to_u64())
+    let knows = Vm.call_word(person_f(d, 119), d.env, there, ask, [a.page(), d.words(q.what), d.words(q.args), answer])
+    // An error in Java is written into the phone's log.
+    if !d.calm() { return .No("Android's part of the add-on \"${q.addon}\" stopped with an error at \"${q.what}\". The phone's log has it.") }
+    if knows & 255 != 0 { .Later } else { .Unknown }
+}
+
+/// The twin of `BoneAddon` on the iPhone, see `addon_call` in wake.blood: calls of a module that Bone Native does not know go to the app's own
+/// class `BoneAddon`, in Java or Kotlin in its folder `android`:
+///
+///     public static boolean call(Activity page, String module, String method, String args, Consumer<String> say)
+///
+/// It answers with `say`, on any thread, and `v.on_news` hears that. At the start its module "app" is called with "ready". False without one, or when it
+/// does not know the module.
+pub fn Droid.addon_own(d: Droid, module: str, method: str, args: str) -> bool needs { Vm, std.Unsafe } {
+    let there = d.addon_class("BoneAddon")
+    let call = if there == 0 { 0 } else { d.addon_method(there, c"call", c"(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/function/Consumer;)Z") }
+    if call == 0 { return false }
+    let say = d.listener(c"java/util/function/Consumer", AT_ADDON_OWN, 0)
+    let knows = Vm.call_word(person_f(d, 119), d.env, there, call, [d.get(D_ACTIVITY), d.words(module), d.words(method), d.words(args), say])
+    d.calm() && knows & 255 != 0
+}

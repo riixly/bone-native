@@ -84,6 +84,7 @@ pub struct Host<S, Msg> {
     net: NetLine = NetLine {}
     sock: SockList = SockList {}
     ota: OtaShip = OtaShip {}
+    addon: AddonDesk = AddonDesk {}
 }
 
 pub const AT_LAYOUT: u32 = 1
