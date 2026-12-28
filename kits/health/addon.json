@@ -1,0 +1,67 @@
+{
+  "name": "health",
+  "version": "1.0.0",
+  "about": "Steps, sleep, pulse, weight and training: reads and writes them in Apple Health and Android's Health Connect.",
+  "license": "MIT",
+  "iphone": {
+    "min": "17.4",
+    "keys": {
+      "NSHealthShareUsageDescription": "What the person reads: for what the app reads health data.",
+      "NSHealthUpdateUsageDescription": {
+        "why": "The same for writing.",
+        "optional": true
+      }
+    },
+    "frameworks": [
+      "HealthKit"
+    ],
+    "rights": {
+      "com.apple.developer.healthkit": true
+    }
+  },
+  "android": {
+    "min": 28,
+    "permissions": {
+      "android.permission.health.READ_STEPS": {
+        "why": "Reads the steps.",
+        "with": "HealthReadSteps"
+      },
+      "android.permission.health.WRITE_STEPS": {
+        "why": "Writes down the steps.",
+        "with": "HealthWriteSteps"
+      },
+      "android.permission.health.READ_SLEEP": {
+        "why": "Reads the sleep.",
+        "with": "HealthReadSleep"
+      },
+      "android.permission.health.WRITE_SLEEP": {
+        "why": "Writes down the sleep.",
+        "with": "HealthWriteSleep"
+      },
+      "android.permission.health.READ_HEART_RATE": {
+        "why": "Reads the pulse.",
+        "with": "HealthReadPulse"
+      },
+      "android.permission.health.WRITE_HEART_RATE": {
+        "why": "Writes down the pulse.",
+        "with": "HealthWritePulse"
+      },
+      "android.permission.health.READ_WEIGHT": {
+        "why": "Reads the weight.",
+        "with": "HealthReadWeight"
+      },
+      "android.permission.health.WRITE_WEIGHT": {
+        "why": "Writes down the weight.",
+        "with": "HealthWriteWeight"
+      },
+      "android.permission.health.READ_EXERCISE": {
+        "why": "Reads the training.",
+        "with": "HealthReadTraining"
+      },
+      "android.permission.health.WRITE_EXERCISE": {
+        "why": "Writes down the training.",
+        "with": "HealthWriteTraining"
+      }
+    }
+  }
+}

@@ -353,7 +353,7 @@ class Addon:
             if part.tag not in ("application", "queries"):
                 raise Wrong(f"android/AndroidManifest.xml: <{part.tag}> does not belong there. Permissions are in addon.json, with their reasons.")
             for one in part if part.tag == "application" else [part]:
-                if one.tag not in ("activity", "service", "receiver", "provider", "meta-data", "queries"):
+                if one.tag not in ("activity", "activity-alias", "service", "receiver", "provider", "meta-data", "queries"):
                     raise Wrong(f"android/AndroidManifest.xml: <{one.tag}> does not belong there.")
                 out.append([one.tag, one.get(f"{{{ANDROID}}}name", ""), one.get(f"{{{ANDROID}}}exported") == "true"])
         return out

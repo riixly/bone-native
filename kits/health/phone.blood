@@ -1,0 +1,230 @@
+/// Health data on the iPhone, through HealthKit in Blood. Apple Health answers on threads of its own, and what it brings is read there and sent on at once.
+namespace health
+
+pub extern service Store {
+    @objc("isHealthDataAvailable") fn there(class: bone.Obj) -> bool;
+    @objc("quantityTypeForIdentifier:") fn quantity_kind(class: bone.Obj, name: bone.Obj) -> bone.Obj;
+    @objc("categoryTypeForIdentifier:") fn category_kind(class: bone.Obj, name: bone.Obj) -> bone.Obj;
+    @objc("workoutType") fn workout_kind(class: bone.Obj) -> bone.Obj;
+    @objc("setWithArray:") fn set(class: bone.Obj, list: bone.Obj) -> bone.Obj;
+    @objc("requestAuthorizationToShareTypes:readTypes:completion:") fn ask(o: bone.Obj, writes: bone.Obj, reads: bone.Obj, block: u64);
+    @objc("predicateForSamplesWithStartDate:endDate:options:") fn between(class: bone.Obj, from: bone.Obj, to: bone.Obj, how: u64) -> bone.Obj;
+    @objc("sortDescriptorWithKey:ascending:") fn order(class: bone.Obj, key: bone.Obj, up: bool) -> bone.Obj;
+    @objc("initWithSampleType:predicate:limit:sortDescriptors:resultsHandler:") fn query(o: bone.Obj, kind: bone.Obj, which: bone.Obj, most: u64, order: bone.Obj, block: u64) -> bone.Obj;
+    @objc("initWithQuantityType:quantitySamplePredicate:options:anchorDate:intervalComponents:") fn sums(o: bone.Obj, kind: bone.Obj, which: bone.Obj, how: u64, from: bone.Obj, step: bone.Obj) -> bone.Obj;
+    @objc("setInitialResultsHandler:") fn sums_to(o: bone.Obj, block: u64);
+    @objc("statistics") fn all_sums(o: bone.Obj) -> bone.Obj;
+    @objc("sumQuantity") fn sum(o: bone.Obj) -> u64;
+    @objc("setDay:") fn set_day(o: bone.Obj, n: i64);
+    @objc("executeQuery:") fn go(o: bone.Obj, query: bone.Obj);
+    @objc("startDate") fn from(o: bone.Obj) -> bone.Obj;
+    @objc("endDate") fn to(o: bone.Obj) -> bone.Obj;
+    @objc("quantity") fn quantity(o: bone.Obj) -> bone.Obj;
+    @objc("unitFromString:") fn unit(class: bone.Obj, name: bone.Obj) -> bone.Obj;
+    @objc("doubleValueForUnit:") fn value_in(o: bone.Obj, unit: bone.Obj) -> f64;
+    @objc("value") fn category(o: bone.Obj) -> i64;
+    @objc("workoutActivityType") fn workout(o: bone.Obj) -> u64;
+    @objc("dateWithTimeIntervalSince1970:") fn date(class: bone.Obj, seconds: f64) -> bone.Obj;
+    @objc("quantityWithUnit:doubleValue:") fn amount(class: bone.Obj, unit: bone.Obj, value: f64) -> bone.Obj;
+    @objc("quantitySampleWithType:quantity:startDate:endDate:") fn quantity_sample(class: bone.Obj, kind: bone.Obj, amount: bone.Obj, from: bone.Obj, to: bone.Obj) -> bone.Obj;
+    @objc("categorySampleWithType:value:startDate:endDate:") fn category_sample(class: bone.Obj, kind: bone.Obj, value: i64, from: bone.Obj, to: bone.Obj) -> bone.Obj;
+    @objc("workoutWithActivityType:startDate:endDate:") fn workout_sample(class: bone.Obj, kind: u64, from: bone.Obj, to: bone.Obj) -> bone.Obj;
+    @objc("saveObject:withCompletion:") fn save(o: bone.Obj, sample: bone.Obj, block: u64);
+    @objc("localizedDescription") fn why(o: bone.Obj) -> u64;
+
+    @c_symbol("health_asked") fn on_asked() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("health_read") fn on_read() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("health_sums") fn on_sums() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("health_wrote") fn on_wrote() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+}
+
+pub struct Addon {
+    /// The one `HKHealthStore`.
+    store: u64 = 0
+
+    // Android's.
+    manager: u64 = 0
+    /// The question that waits for the person, or 0.
+    asks: u32 = 0
+    waits: Vec<Wait> = []
+    last: u32 = 0
+    explains: bool = false
+}
+
+/// A question to Health Connect: its number there, the app's, and what it is about.
+pub struct Wait { number: u32, ask: u32, kind: Kind, reads: bool }
+
+pub fn Addon.phone(mut it: Addon, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Kit, Store, std.Unsafe } {
+    let class = bone.Kit.class_if(c"HKHealthStore")
+    let there = class != 0 && Store.there(bone.obj(class))
+    if ask.what == "look" { return .Yes(yes_text(there)) }
+    if !there { return .No("This device has no health data.") }
+    // iOS ends an app that has not said why.
+    if !bone.addon_key("NSHealthShareUsageDescription") { return .No("NSHealthShareUsageDescription is missing in your Info.plist.") }
+    if it.store == 0 { it.store = bone.Kit.make(bone.obj(class)).address() }
+    let i = bone.addon_in(ask.args)
+    if ask.what == "ask" {
+        let reads = kinds_of(i.strs())
+        let writes = kinds_of(i.strs())
+        if reads.is_empty() && writes.is_empty() { return .No("Say what the app wants to read or write.") }
+        if !writes.is_empty() && !bone.addon_key("NSHealthUpdateUsageDescription") { return .No("NSHealthUpdateUsageDescription is missing in your Info.plist.") }
+        let block = bone.addon_block(Store.on_asked().raw(), ask.id.to_u64())
+        Store.ask(bone.obj(it.store), types(writes), types(reads), block)
+        bone.Kit.drop_block(block)
+        return .Later
+    }
+    if ask.what == "read" {
+        let .Some(kind) = kind_of(i.str()) else { return .Unknown }
+        let from = i.whole()
+        let to = i.whole()
+        let most = i.count()
+        if to <= from { return .No("It ends before it begins.") }
+        // 0: also what only partly lies in it.
+        let which = Store.between(bone.Kit.class(c"HKQuery"), date_of(from), date_of(to), 0)
+        let value = kind_number(kind) << 32 | ask.id.to_u64()
+        if kind == .Steps {
+            let step = bone.Kit.make(bone.Kit.class(c"NSDateComponents"))
+            Store.set_day(step, 1)
+            // 16: the sum, in which the steps of a watch and a phone are there once.
+            let q = Store.sums(bone.Kit.alloc(bone.Kit.class(c"HKStatisticsCollectionQuery")), type_of(kind), which, 16, date_of(from), step)
+            let block = bone.addon_block(Store.on_sums().raw(), value)
+            Store.sums_to(q, block)
+            bone.Kit.drop_block(block)
+            Store.go(bone.obj(it.store), q)
+            bone.Kit.release(q)
+            bone.Kit.release(step)
+            return .Later
+        }
+        let order = bone.Kit.array(bone.Kit.class(c"NSArray"), [Store.order(bone.Kit.class(c"NSSortDescriptor"), bone.words("startDate"), false)], 1)
+        let block = bone.addon_block(Store.on_read().raw(), value)
+        let q = Store.query(bone.Kit.alloc(bone.Kit.class(c"HKSampleQuery")), type_of(kind), which, most, order, block)
+        bone.Kit.drop_block(block)
+        Store.go(bone.obj(it.store), q)
+        bone.Kit.release(q)
+        return .Later
+    }
+    if ask.what != "write" { return .Unknown }
+    let s = take(mut i)
+    let wrong = sample_wrong(s)
+    if wrong.len() > 0 { return .No(wrong) }
+    if !bone.addon_key("NSHealthUpdateUsageDescription") { return .No("NSHealthUpdateUsageDescription is missing in your Info.plist.") }
+    let made = if s.kind == .Sleep {
+        Store.category_sample(bone.Kit.class(c"HKCategorySample"), type_of(s.kind), apple_of(sleeps(), s.detail, 1), date_of(s.from), date_of(s.to))
+    } else if s.kind == .Training {
+        Store.workout_sample(bone.Kit.class(c"HKWorkout"), apple_of(trainings(), s.detail, 3000).to_u64(), date_of(s.from), date_of(s.to))
+    } else {
+        Store.quantity_sample(bone.Kit.class(c"HKQuantitySample"), type_of(s.kind), Store.amount(bone.Kit.class(c"HKQuantity"), unit_of(s.kind), s.value), date_of(s.from), date_of(s.to))
+    }
+    let block = bone.addon_block(Store.on_wrote().raw(), kind_number(s.kind) << 32 | ask.id.to_u64())
+    Store.save(bone.obj(it.store), made, block)
+    bone.Kit.drop_block(block)
+    .Later
+}
+
+priv fn kind_number(k: Kind) -> u64 {
+    match k {
+        .Steps => 0
+        .Sleep => 1
+        .Pulse => 2
+        .Weight => 3
+        .Training => 4
+    }
+}
+
+priv fn kind_at(n: u64) -> Kind { if n == 0 { .Steps } else if n == 1 { .Sleep } else if n == 2 { .Pulse } else if n == 3 { .Weight } else { .Training } }
+
+priv fn apple_of(list: Vec<Name>, word: str, or: i64) -> i64 {
+    for n in list { if n.word == word { return n.apple } }
+    or
+}
+
+priv fn type_of(k: Kind) -> bone.Obj needs { bone.Kit, Store } {
+    match k {
+        .Steps => Store.quantity_kind(bone.Kit.class(c"HKQuantityType"), bone.words("HKQuantityTypeIdentifierStepCount"))
+        .Sleep => Store.category_kind(bone.Kit.class(c"HKCategoryType"), bone.words("HKCategoryTypeIdentifierSleepAnalysis"))
+        .Pulse => Store.quantity_kind(bone.Kit.class(c"HKQuantityType"), bone.words("HKQuantityTypeIdentifierHeartRate"))
+        .Weight => Store.quantity_kind(bone.Kit.class(c"HKQuantityType"), bone.words("HKQuantityTypeIdentifierBodyMass"))
+        .Training => Store.workout_kind(bone.Kit.class(c"HKObjectType"))
+    }
+}
+
+priv fn types(list: Vec<Kind>) -> bone.Obj needs { bone.Kit, Store } {
+    let all: Vec<bone.Obj> = []
+    for k in list { all.push(type_of(k)) }
+    Store.set(bone.Kit.class(c"NSSet"), bone.Kit.array(bone.Kit.class(c"NSArray"), all, all.len()))
+}
+
+priv fn unit_of(k: Kind) -> bone.Obj needs { bone.Kit, Store } { Store.unit(bone.Kit.class(c"HKUnit"), bone.words(if k == .Pulse { "count/min" } else if k == .Weight { "kg" } else { "count" })) }
+
+priv fn date_of(ms: i64) -> bone.Obj needs { bone.Kit, Store } { Store.date(bone.Kit.class(c"NSDate"), ms.to_f64() / 1000.0) }
+
+priv fn ms_of(date: bone.Obj) -> i64 needs { bone.Kit } { (bone.Kit.pic_time(date) * 1000.0).to_i64() }
+
+priv fn why_text(error: u64) -> str needs { bone.Kit, Store } {
+    let text = if error == 0 { "" } else { bone.addon_text(Store.why(bone.obj(error))) }
+    if text == "" { "Apple Health does not say why." } else { text }
+}
+
+@c_fn("health_asked")
+pub fn hear_asked(block: u64, good: u64, error: u64) {
+    provide { std.Unsafe } { provide { bone.Kit, Store } {
+        let ok = good & 255 != 0
+        bone.addon_answer(bone.addon_block_value(block).to_u32(), ok, if ok { "[]" } else { why_text(error) })
+    } }
+}
+
+@c_fn("health_sums")
+pub fn hear_sums(block: u64, query: u64, sums: u64, error: u64) {
+    provide { std.Unsafe } { provide { bone.Kit, Store } {
+        let ask = (bone.addon_block_value(block) & 0xFFFF_FFFF).to_u32()
+        if sums == 0 { return bone.addon_answer(ask, false, why_text(error)) }
+        let list = Store.all_sums(bone.obj(sums))
+        let out: Vec<Sample> = []
+        for n in 0..bone.Kit.count(list) {
+            let day = bone.Kit.item(list, n)
+            let sum = Store.sum(day)
+            if sum != 0 { out.push(Sample { kind: .Steps, value: Store.value_in(bone.obj(sum), unit_of(.Steps)), from: ms_of(Store.from(day)), to: ms_of(Store.to(day)) }) }
+        }
+        bone.addon_answer(ask, true, read_text(.Steps, out))
+    } }
+}
+
+@c_fn("health_read")
+pub fn hear_read(block: u64, query: u64, found: u64, error: u64) {
+    provide { std.Unsafe } { provide { bone.Kit, Store } {
+        let value = bone.addon_block_value(block)
+        let ask = (value & 0xFFFF_FFFF).to_u32()
+        let kind = kind_at(value >> 32)
+        if found == 0 { return bone.addon_answer(ask, false, why_text(error)) }
+        let list = bone.obj(found)
+        let out: Vec<Sample> = []
+        let n = bone.Kit.count(list)
+        // The newest is first in it.
+        while n > 0 {
+            n -= 1
+            let one = bone.Kit.item(list, n)
+            let s = Sample { kind, from: ms_of(Store.from(one)), to: ms_of(Store.to(one)) }
+            if kind == .Sleep { s.detail = word_at(sleeps(), Store.category(one), "asleep") } else if kind == .Training {
+                // 20: the other kind of strength.
+                let which = Store.workout(one).to_i64()
+                s.detail = word_at(trainings(), if which == 20 { 50 } else { which }, "other")
+            } else { s.value = Store.value_in(Store.quantity(one), unit_of(kind)) }
+            out.push(move s)
+        }
+        bone.addon_answer(ask, true, read_text(kind, out))
+    } }
+}
+
+priv fn word_at(list: Vec<Name>, apple: i64, or: str) -> str {
+    for n in list { if n.apple == apple { return n.word.clone() } }
+    or.clone()
+}
+
+@c_fn("health_wrote")
+pub fn hear_wrote(block: u64, good: u64, error: u64) {
+    provide { std.Unsafe } { provide { bone.Kit, Store } {
+        let value = bone.addon_block_value(block)
+        let ok = good & 255 != 0
+        bone.addon_answer((value & 0xFFFF_FFFF).to_u32(), ok, if ok { kind_text(kind_at(value >> 32)) } else { why_text(error) })
+    } }
+}

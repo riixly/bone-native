@@ -1,0 +1,197 @@
+/// Steps, sleep, pulse, weight and training, where the phone keeps them for all apps: Apple Health, and Health Connect on Android 14 and later.
+///
+///     health.ask(mut cmds, [.Steps, .Sleep], [.Weight])                                  // in `on`: reads the first, writes the second
+///     health.read(mut cmds, .Steps, midnight, cmds.time())
+///     health.on_news(mut v) { move n => .Health(n) }                                     // in `draw`
+namespace health
+
+@derive(Copy, Eq)
+pub enum Kind {
+    /// `value` is how many.
+    Steps
+    /// `detail` is "asleep", "light", "deep", "rem", "awake" or "in bed".
+    Sleep
+    /// `value` is beats in a minute.
+    Pulse
+    /// `value` is kilograms.
+    Weight
+    /// `detail` is "running", "walking", "cycling", "swimming", "strength", "yoga", "hiking" or "other".
+    Training
+}
+
+pub struct Sample {
+    kind: Kind
+    value: f64 = 0.0
+    detail: str = ""
+    /// In milliseconds, as `cmds.time()` has them. What has no length has the same twice.
+    from: i64
+    to: i64
+}
+
+pub enum News {
+    /// Whether this phone has such a place.
+    Ready(bool)
+    /// The person has answered `ask`. An iPhone never says what: reading then simply finds nothing.
+    Asked
+    /// The oldest first. Steps are sums of a whole day each, see `read`.
+    Read { kind: Kind, samples: Vec<Sample> }
+    Wrote(Kind)
+    /// Android: the person wants to read why your app wants health data, and what it does with them. Show your page about it.
+    Explain
+    Failed { what: str, why: str }
+}
+
+pub fn look<Msg>(mut c: bone.Cmds<Msg>) { c.ask_addon("health.look") }
+
+/// Asks the person for each kind by itself. Ask only for what you use, at the moment when it is clear for what.
+pub fn ask<Msg>(mut c: bone.Cmds<Msg>, reads: Vec<Kind>, writes: Vec<Kind>) {
+    let o = bone.addon_out()
+    o.strs(words_of(reads))
+    o.strs(words_of(writes))
+    c.ask_addon("health.ask", o.done())
+}
+
+/// What lies between two moments, the newest `most` of it. Steps come as one sum for each 24 hours from `from` on, so begin at midnight: a watch and a phone count
+/// the same steps, and only the phone's own sum has them once.
+pub fn read<Msg>(mut c: bone.Cmds<Msg>, kind: Kind, from: i64, to: i64, most: i64 = 500) {
+    let o = bone.addon_out()
+    o.str(word_of(kind))
+    o.whole(from)
+    o.whole(to)
+    o.whole(if most < 1 { 1 } else if most > 5000 { 5000 } else { most })
+    c.ask_addon("health.read", o.done())
+}
+
+pub fn write<Msg>(mut c: bone.Cmds<Msg>, s: Sample) {
+    let o = bone.addon_out()
+    put(mut o, s)
+    c.ask_addon("health.write", o.done())
+}
+
+/// Hears all of it, in `draw`.
+pub fn on_news<Msg>(mut v: bone.View<Msg>, send: |move News| -> Msg) {
+    v.on_addon("health.look") { move r => send(ready_news(r.text)) }
+    v.on_addon("health.ask") { move r => send(if r.ok { .Asked } else { failed("ask", r) }) }
+    v.on_addon("health.read") { move r => send(if r.ok { read_news(r.text) } else { failed("read", r) }) }
+    v.on_addon("health.write") { move r => send(if r.ok { .Wrote(kind_in(r.text)) } else { failed("write", r) }) }
+    v.on_addon("health.explain") { move _ => send(.Explain) }
+}
+
+priv fn failed(what: str, r: bone.AddonReply) -> News { .Failed { what: what.clone(), why: r.why.clone() } }
+
+priv fn ready_news(text: str) -> News {
+    let i = bone.addon_in(text)
+    .Ready(i.yes())
+}
+
+priv fn kind_in(text: str) -> Kind {
+    let i = bone.addon_in(text)
+    kind_of(i.str()) ?? .Steps
+}
+
+pub fn word_of(k: Kind) -> str {
+    match k {
+        .Steps => "steps"
+        .Sleep => "sleep"
+        .Pulse => "pulse"
+        .Weight => "weight"
+        .Training => "training"
+    }
+}
+
+pub fn kind_of(word: str) -> Option<Kind> {
+    for k in [Kind.Steps, Kind.Sleep, Kind.Pulse, Kind.Weight, Kind.Training] { if word_of(k) == word { return .Some(k) } }
+    .None
+}
+
+priv fn words_of(list: Vec<Kind>) -> Vec<str> {
+    let out: Vec<str> = []
+    for k in list { out.push(word_of(k)) }
+    out
+}
+
+pub fn kinds_of(words: Vec<str>) -> Vec<Kind> {
+    let out: Vec<Kind> = []
+    for w in words { if kind_of(w) is .Some(k) { out.push(k) } }
+    out
+}
+
+pub fn put(mut o: bone.AddonOut, s: Sample) {
+    o.str(word_of(s.kind))
+    o.num(s.value)
+    o.str(s.detail)
+    o.whole(s.from)
+    o.whole(s.to)
+}
+
+pub fn take(mut i: bone.AddonIn) -> Sample {
+    let kind = kind_of(i.str()) ?? .Steps
+    let value = i.num()
+    let detail = i.str()
+    let from = i.whole()
+    Sample { kind, value, detail, from, to: i.whole() }
+}
+
+/// The answer to `read`, for both phones and for tests.
+pub fn read_text(kind: Kind, samples: Vec<Sample>) -> str {
+    let o = bone.addon_out()
+    o.str(word_of(kind))
+    o.whole(samples.len().to_i64())
+    for s in samples { put(mut o, s) }
+    o.done()
+}
+
+priv fn read_news(text: str) -> News {
+    let i = bone.addon_in(text)
+    let kind = kind_of(i.str()) ?? .Steps
+    let samples: Vec<Sample> = []
+    for _ in 0..i.count() { samples.push(take(mut i)) }
+    .Read { kind, samples }
+}
+
+pub fn kind_text(k: Kind) -> str {
+    let o = bone.addon_out()
+    o.str(word_of(k))
+    o.done()
+}
+
+pub fn yes_text(yes: bool) -> str {
+    let o = bone.addon_out()
+    o.yes(yes)
+    o.done()
+}
+
+/// "" when the sample can be written.
+pub fn sample_wrong(s: Sample) -> str {
+    if s.from <= 0 || s.to < s.from { return "The sample ends before it begins." }
+    if s.kind != .Pulse && s.kind != .Weight && s.to == s.from { return "The sample needs a beginning and an end." }
+    if (s.kind == .Steps || s.kind == .Pulse || s.kind == .Weight) && !(s.value > 0.0) { return "The sample has no value." }
+    ""
+}
+
+/// The words in `detail` with each phone's own number or name for them.
+pub struct Name { word: str, apple: i64, android: str }
+
+pub fn sleeps() -> Vec<Name> {
+    [
+        Name { word: "asleep", apple: 1, android: "STAGE_TYPE_SLEEPING" }
+        Name { word: "light", apple: 3, android: "STAGE_TYPE_SLEEPING_LIGHT" }
+        Name { word: "deep", apple: 4, android: "STAGE_TYPE_SLEEPING_DEEP" }
+        Name { word: "rem", apple: 5, android: "STAGE_TYPE_SLEEPING_REM" }
+        Name { word: "awake", apple: 2, android: "STAGE_TYPE_AWAKE" }
+        Name { word: "in bed", apple: 0, android: "STAGE_TYPE_AWAKE_IN_BED" }
+    ]
+}
+
+pub fn trainings() -> Vec<Name> {
+    [
+        Name { word: "running", apple: 37, android: "EXERCISE_SESSION_TYPE_RUNNING" }
+        Name { word: "walking", apple: 52, android: "EXERCISE_SESSION_TYPE_WALKING" }
+        Name { word: "cycling", apple: 13, android: "EXERCISE_SESSION_TYPE_BIKING" }
+        Name { word: "swimming", apple: 46, android: "EXERCISE_SESSION_TYPE_SWIMMING_POOL" }
+        Name { word: "strength", apple: 50, android: "EXERCISE_SESSION_TYPE_STRENGTH_TRAINING" }
+        Name { word: "yoga", apple: 57, android: "EXERCISE_SESSION_TYPE_YOGA" }
+        Name { word: "hiking", apple: 24, android: "EXERCISE_SESSION_TYPE_HIKING" }
+        Name { word: "other", apple: 3000, android: "EXERCISE_SESSION_TYPE_OTHER_WORKOUT" }
+    ]
+}
