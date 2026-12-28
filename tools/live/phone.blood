@@ -47,7 +47,7 @@ priv fn live_memory_phone() -> u64 needs { LivePhone } {
     if LivePhone.about(LivePhone.me(), 22, mut out, mut count) == 0 { out[18] } else { 0 }
 }
 
-/// Calls `boneLive:` on the main thread. `what` is 0 for a visit, 1 to play again, 2 for the message about the start.
+/// Calls `boneLive:` on the main thread. `what` is 0 for a visit, 1 to play again, 2 for the message about the start, 3 when the app has stopped.
 pub fn live_call(desk: u64, what: u64) needs { Kit } {
     let pool = Kit.pool()
     Kit.on_main(Obj { raw: page_now() }, Kit.sel(c"boneLive:"), Kit.big_number(Kit.class(c"NSNumber"), desk + what), false)

@@ -190,12 +190,13 @@ priv fn Sounder.start(mut s: Sounder, seconds: f32) -> bool needs { Kit, std.Uns
     s.open() && Kit.start(s.unit) == 0
 }
 
-priv fn Sounder.close(mut s: Sounder) needs { Kit } {
+priv fn Sounder.close(mut s: Sounder) needs { Kit, std.Unsafe } {
     if s.unit != 0 { let _ = Kit.end_part(s.unit) }
+    if HAS_INSIDE { set_shared_unit(s.shared, 0) }
     s.unit = 0
 }
 
-priv fn Sounder.open(mut s: Sounder) -> bool needs { Kit } {
+priv fn Sounder.open(mut s: Sounder) -> bool needs { Kit, std.Unsafe } {
     // "auou", "rioc", "appl": the phone's own output.
     let part = Kit.find_part(0, AudioPart { kind: 0x6175_6F75, sub: 0x7269_6F63, maker: 0x6170_706C, flags: 0, mask: 0 })
     let unit: u64 = 0
@@ -209,6 +210,7 @@ priv fn Sounder.open(mut s: Sounder) -> bool needs { Kit } {
     // The last one: 4096 frames at once, which iOS asks for while the phone is locked.
     let ok = Kit.set_format(unit, 8, 1, 0, format, 40) == 0 && Kit.set_call(unit, 23, 1, 0, AudioCall { call: s.call, context: s.shared }, 16) == 0
         && Kit.set_most_frames(unit, 14, 0, 0, [4096u32], 4) == 0 && Kit.ready(unit) == 0
+    if ok && HAS_INSIDE { set_shared_unit(s.shared, unit) }
     if !ok { s.close() }
     ok
 }

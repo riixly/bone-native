@@ -65,14 +65,17 @@ pub fn Droid.inside_finish(d: Droid) needs { Vm, std.Unsafe } { d.run(d.get(D_AC
 pub fn DroidHost.inside_call<S, Msg>(h: DroidHost<S, Msg>, args: str) -> Did needs { Vm, std.Unsafe } {
     let t = list_words(args)
     if t.len() != 1 { return .No }
-    let d = h.d
+    if h.d.inside_tells(t[0]) { .Yes } else { .No }
+}
+
+/// Tells the other app a text. False in an app of its own, which has nobody around it.
+pub fn Droid.inside_tells(d: Droid, text: str) -> bool needs { Vm, std.Unsafe } {
     let class = d.load("bone.Screen")
-    // An app of its own has nobody around it.
-    if class == 0 { return .No }
+    if class == 0 { return false }
     let tell = Vm.member(d.f(113), d.env, class, c"hear", c"(Ljava/lang/String;)V")
-    if d.calm() && tell != 0 { Vm.call_none(d.f(143), d.env, class, tell, [d.words(t[0])]) }
+    if d.calm() && tell != 0 { Vm.call_none(d.f(143), d.env, class, tell, [d.words(text)]) }
     let _ = d.calm()
-    .Yes
+    true
 }
 
 pub fn DroidHost.inside_event<S, Msg>(h: DroidHost<S, Msg>, mut w: Wire, about: u64) -> bool needs { Vm, std.Unsafe } {

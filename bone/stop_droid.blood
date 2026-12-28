@@ -1,0 +1,82 @@
+/// An app that has stopped, on Android. See `stop.blood`. The news of this file are 4700 to 4703, its Java methods 3930 and 3931.
+namespace bone
+
+/// Something beside the main thread has stopped. `what` is a copy of the reason.
+pub const AT_STOPPED: u32 = 4700
+// For `bone_guarded_droid`, as `AT_BEGIN`: the beginning in the place of an older app, and what the app keeps for the next start.
+pub const AT_ANEW: u32 = 4702
+pub const AT_GIVES: u32 = 4703
+
+/// Where a screen inside another app writes down what holds on to the phone while its sound plays: five words, see `inside_holds`.
+priv const D_HELD: u64 = 4097
+
+priv const LOG_BAD: Java = Java { at: 3930, on: c"android/util/Log", name: c"e", sig: c"(Ljava/lang/String;Ljava/lang/String;)I" }
+priv const STOP_SERVICE: Java = Java { at: 3931, on: c"android/content/Context", name: c"stopService", sig: c"(Landroid/content/Intent;)Z" }
+
+/// Into the phone's log, as a fault: `adb logcat -s bone`.
+pub fn Droid.log_bad(d: Droid, text: str) needs { Vm, std.Unsafe } {
+    // What stopped may have left an exception of Java behind, and with one of those nothing else can be called.
+    let _ = d.calm()
+    d.frame()
+    let _ = d.still_int(LOG_BAD, [d.words("bone"), d.words(text)])
+    d.end_frame()
+}
+
+/// Whether the page is a screen of another app. An app that only could be one has no class `bone.Screen`.
+pub fn Droid.inside_here(d: Droid) -> bool needs { Vm, std.Unsafe } { HAS_INSIDE && d.get(D_INSIDE) != 0 && d.load("bone.Screen") != 0 }
+
+/// When the first sound plays.
+pub fn DroidHost.inside_holds<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let d = h.d
+    if d.get(D_HELD) == 0 { d.set(D_HELD, Vm.room(5, 8)) }
+    let at = std.ffi.MutPtr.from_raw<u64>(d.get(D_HELD))
+    let words: [u64; 5] = [h.night.awake, h.night.ask, h.night.session, h.night.ctx, h.sound.shared]
+    for i in 0u64..5u64 { at.write_at(i, words[i]) }
+}
+
+/// The app is gone without an `inside_end`. What it held is given back: the speaker, and the lock that keeps the phone awake.
+pub fn Droid.inside_lost(d: Droid) needs { Audio, Vm, std.Unsafe } {
+    d.frame()
+    let at = d.get(D_HELD)
+    if at != 0 {
+        let held = std.ffi.MutPtr.from_raw<u64>(at)
+        let shared = held.read_at(4)
+        let sound = Sounder { shared, unit: shared_unit(shared) }
+        sound.close_droid()
+        let ctx = held.read_at(3)
+        d.run(held.read_at(0), ASLEEP, [0])
+        let _ = d.int(d.obj(ctx, SERVICE, [d.words("audio")]), FOCUS_BACK, [held.read_at(1)])
+        d.run(held.read_at(2), SESSION_ON, [0])
+        let _ = d.yes(ctx, STOP_SERVICE, [d.obj(d.make(NEW_INTENT, [d.words("bone.night")]), INTENT_TO, [ctx, d.words("bone.Night")])])
+        for i in 0u64..4u64 { d.let_go(held.read_at(i)) }
+        d.set(D_HELD, 0)
+        Vm.give_back(at)
+    }
+    // Its timers, and the back gesture.
+    if d.get(D_HANDLER) != 0 { d.run(d.get(D_HANDLER), INSIDE_FORGET, [0]) }
+    if d.get(D_BACK) != 0 { d.hear_back(false) }
+    d.set(D_INSIDE, 0)
+    d.end_frame()
+}
+
+/// The other app hears why, and then the screen closes.
+pub fn Droid.inside_ends_with(d: Droid, why: str) needs { Vm, std.Unsafe } {
+    d.frame()
+    let _ = d.inside_tells("$HOST_ENDED$why")
+    d.inside_finish()
+    d.end_frame()
+}
+
+/// Sends news to the main thread from one that Java may not know. `at` is the app's memory.
+pub fn post_from_outside(at: u64, kind: u32, what: u64, ms: i64) needs { Vm, std.Unsafe } {
+    let vm = Droid { env: 0, at }.get(D_VM)
+    let table = std.ffi.MutPtr.from_raw<u64>(vm).read()
+    let env: u64 = 0
+    let known = Vm.join(std.ffi.MutPtr.from_raw<u64>(table + 48).read(), vm, mut env, 0x10006) == 0
+    if !known && Vm.join(std.ffi.MutPtr.from_raw<u64>(table + 32).read(), vm, mut env, 0) != 0 { return }
+    let d = Droid { env, at }
+    d.frame()
+    d.later(kind, what, ms)
+    d.end_frame()
+    if !known { let _ = Vm.word0(std.ffi.MutPtr.from_raw<u64>(table + 40).read(), vm) }
+}

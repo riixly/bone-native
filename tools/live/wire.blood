@@ -33,7 +33,12 @@ pub const L_BACK: u64 = 15
 pub const L_ASKED: u64 = 16
 /// How much memory the app had in use at the last visit, in bytes.
 pub const L_MEMORY: u64 = 17
-priv const L_WORDS: u64 = 18
+/// Why the app has stopped, until new code runs.
+pub const L_ENDED: u64 = 18
+priv const L_WORDS: u64 = 19
+
+/// What stands over an app that has stopped.
+pub fn live_ended_text(why: str) -> str { "The app has stopped. Mend it and save: then it goes on from before the last step.\n\n$why" }
 
 /// Kinds of messages. `LIVE_FRESH` is new code too, but the app begins anew.
 pub const LIVE_TEXT: u64 = 1

@@ -16,7 +16,7 @@ priv fn aaudio(name: std.ffi.CStr) -> u64 needs { Audio } { Audio.find_in(Audio.
 
 /// `s.unit` is the stream. It is asked for 32-bit floats, left and right, 48,000 times a second. Android calls `broken` with `at`
 /// when the speaker goes away, for example with the headphones.
-priv fn Sounder.open_droid(mut s: Sounder, broken: u64, at: u64) -> bool needs { Audio } {
+priv fn Sounder.open_droid(mut s: Sounder, broken: u64, at: u64) -> bool needs { Audio, std.Unsafe } {
     if s.shared == 0 || Audio.open_lib(c"libaaudio.so", 2) == 0 { return false }
     let b: u64 = 0
     let stream: u64 = 0
@@ -32,6 +32,7 @@ priv fn Sounder.open_droid(mut s: Sounder, broken: u64, at: u64) -> bool needs {
     let _ = Audio.tell(aaudio(c"AAudioStreamBuilder_delete"), b)
     if !ok { return false }
     s.unit = stream
+    if HAS_INSIDE { set_shared_unit(s.shared, stream) }
     if Audio.tell(aaudio(c"AAudioStream_requestStart"), stream) == 0 { return true }
     s.close_droid()
     false
@@ -52,7 +53,8 @@ pub fn Sounder.start_droid(mut s: Sounder, broken: u64, at: u64) -> bool needs {
 }
 
 /// The phone's audio is really off after this.
-pub fn Sounder.close_droid(mut s: Sounder) needs { Audio } {
+pub fn Sounder.close_droid(mut s: Sounder) needs { Audio, std.Unsafe } {
+    if HAS_INSIDE { set_shared_unit(s.shared, 0) }
     if s.unit != 0 { let _ = Audio.tell(aaudio(c"AAudioStream_close"), s.unit) }
     s.unit = 0
 }

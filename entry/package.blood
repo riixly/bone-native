@@ -54,6 +54,8 @@ Package {
             "bone_slide"
             "bone_snap"
             "bone_sound"
+            "bone_sound_guarded"
+            "bone_stopped"
             "bone_submit"
             "bone_tab"
             "bone_tapped"

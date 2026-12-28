@@ -41,6 +41,7 @@ pub extern service Vm {
     fn crash_stop(why: u64) = "bone_crash_stop";
     fn crash_guarded(env: u64, at: u64, kind: u64, what: u64, args: u64) -> u64 = "bone_guarded_droid";
     fn crash_why() -> u64 = "blood_last_trap_msg";
+    fn sound_guarded(shared: u64, frames: i32, out: u64) -> u64 = "bone_sound_guarded_droid";
     // Heavy work of the app, see `heavy_droid.blood`: in the front door.
     fn work_guarded(job: u64) -> u64 = "bone_work_guarded";
     // Code of the app without a page, see `away.blood`.

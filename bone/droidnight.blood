@@ -349,6 +349,7 @@ pub fn DroidHost.night_open<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Un
     h.night.ask = d.hold(d.obj(ask, ASK_DONE, [0]))
     h.night.awake = d.hold(d.obj(h.service(c"power"), NEW_AWAKE, [ji(1), d.words("bone:sound")]))
     d.run(h.night.awake, AWAKE_ONCE, [0])
+    if HAS_INSIDE { h.inside_holds() }
     let filter = d.make(NEW_FILTER, [0])
     for action in [BECOMES_NOISY, NEWS_PLAY, NEWS_PAUSE] { d.run(filter, FILTER_ADD, [d.words(action)]) }
     if HAS_PLAYER { for action in [NEWS_NEXT, NEWS_BACK] { d.run(filter, FILTER_ADD, [d.words(action)]) } }
@@ -425,18 +426,7 @@ priv fn DroidHost.night_button<S, Msg>(h: DroidHost<S, Msg>, n: u64, sign: i32, 
 
 /// Android tells that a stream ended, on a thread that Java does not know yet. The main thread builds a new one a moment later, so
 /// that the news of pulled out headphones comes first.
-pub fn broken(at: u64) needs { Vm, std.Unsafe } {
-    let vm = Droid { env: 0, at }.get(D_VM)
-    let table = std.ffi.MutPtr.from_raw<u64>(vm).read()
-    let env: u64 = 0
-    let known = Vm.join(std.ffi.MutPtr.from_raw<u64>(table + 48).read(), vm, mut env, 0x10006) == 0
-    if !known && Vm.join(std.ffi.MutPtr.from_raw<u64>(table + 32).read(), vm, mut env, 0) != 0 { return }
-    let d = Droid { env, at }
-    d.frame()
-    d.later(AT_BROKEN, 0, 300)
-    d.end_frame()
-    if !known { let _ = Vm.word0(std.ffi.MutPtr.from_raw<u64>(table + 40).read(), vm) }
-}
+pub fn broken(at: u64) needs { Vm, std.Unsafe } { post_from_outside(at, AT_BROKEN, 0, 300) }
 
 /// Android shows the app in a new page, though its process never ended: it was closed while the sound played, or the language
 /// changed. All views are made again, and the app goes on as it was.

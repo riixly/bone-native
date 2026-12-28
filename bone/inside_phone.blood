@@ -9,6 +9,7 @@ pub fn inside_open(root: u64, words: u64, hears: u64) -> u64 needs { Kit } {
     // 1 holds it, 3 makes a copy, which a block needs.
     Kit.tie(page, Kit.sel(c"boneFirst"), words, 1)
     Kit.tie(page, Kit.sel(c"boneHears"), hears, 3)
+    Kit.tie(page, Kit.sel(c"boneInside"), 1, 0)
     Kit.tie(Kit.class(c"BoneApp"), Kit.sel(c"bonePage"), root, 1)
     let shows = if HAS_HOLD { hold_controller() } else { Kit.make(Kit.class(c"UIViewController")) }
     Kit.set_view(shows, page)
@@ -53,6 +54,10 @@ pub fn inside_told(root: u64, text: u64) needs { Kit, Blocks, std.Unsafe } {
     if page_now() != root { return }
     let hears = Kit.tied(Obj { raw: root }, Kit.sel(c"boneHears"))
     if hears != 0 { Blocks.one(std.ffi.MutPtr.from_raw<u64>(hears + 16).read(), hears, text) }
+    // It has stopped, and the other app has not closed it when it heard so.
+    if owner(root) != 0 || page_now() != root || !(Kit.utf8(Obj { raw: text }) ?? "").starts_with(HOST_ENDED) { return }
+    inside_leaves(root)
+    inside_close(root)
 }
 
 /// The last thing for the app of a page: what would go on without it ends.
