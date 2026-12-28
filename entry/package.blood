@@ -8,6 +8,7 @@ Package {
     ffi: Ffi {
         symbols: [
             "bone_addon"
+            "bone_addon_work"
             "bone_allowed"
             "bone_answer"
             "bone_answered"

@@ -8,7 +8,14 @@
 ///         @objc(ask:args:answer:) static func ask(_ what: String, args: String, answer: @escaping (Bool, String) -> Void) -> Bool
 ///     }
 ///
-/// It sends news with `NotificationCenter.default.post(name: .init("BoneNews"), object: "addon battery.changed [0.8]")`, on any thread.
+/// An add-on in Blood may also have these:
+///
+///     pub fn Addon.phone_heard(mut it: Addon, heard: bone.AddonPhoneHeard) needs { bone.Kit }   what its own functions sent with `addon_tell_phone`
+///     pub fn Addon.phone_work(what: u64) needs { bone.Kit }                                      another thread, after `addon_thread`. Without what it remembers
+///     pub fn Addon.phone_job(what: u32, text: str) needs { bone.Kit }                            the same with a text, after `addon_job`
+///     pub fn Addon.phone_sight(mut it: Addon, seen: bool) needs { bone.Kit }                     the app went out of sight, or is back
+///
+/// A class in Swift sends news with `NotificationCenter.default.post(name: .init("BoneNews"), object: "addon battery.changed [0.8]")`, on any thread.
 namespace bone
 
 pub extern service AddonKit {
@@ -24,6 +31,115 @@ pub fn addon_answer(id: u32, ok: bool, text: str) needs { Kit } { tell_page("\u{
 
 /// News for `View.on_addon`, on any thread. `name` begins with that of the add-on: "brightness.changed".
 pub fn addon_say(name: str, text: str) needs { Kit } { tell_page("addon $name ${addon_plain(text)}") }
+
+/// What `Addon.phone_heard` hears.
+pub struct AddonPhoneHeard {
+    /// Whatever the add-on chose.
+    pub what: u32
+    /// An object of Objective-C or a box of its own, or 0. Whoever sent it has kept it (`Kit.hold`), and whoever hears it lets it go (`Kit.release`).
+    pub object: u64 = 0
+    pub text: str = ""
+}
+
+/// Tells the add-on `name` something, from any thread: `Addon.phone_heard` hears it on the main thread, in a turn of its own. This is the way from a
+/// delegate or a block back to what the add-on remembers. False when there is no page, and then nobody hears it.
+pub fn addon_tell_phone(name: str, what: u32, object: u64 = 0, text: str = "") -> bool needs { Kit } {
+    let page = page_now()
+    if page != 0 { again_later(page, c"boneAddon:", words("\u{1}heard $name $what $object ${addon_plain(text)}").raw) }
+    page != 0
+}
+
+/// Calls `Addon.phone_work` of the add-on `name` with this number on another thread, for what takes long. It has no state there; `addon_answer`,
+/// `addon_say` and `addon_tell_phone` work. More than a number goes into a `std.hot.box_new_shared`.
+pub fn addon_thread(name: str, what: u64) needs { Kit } {
+    let page = page_now()
+    if page != 0 { Kit.detach(Kit.class(c"NSThread"), Kit.sel(c"boneAddonWork:"), Obj { raw: page }, words("$name $what")) }
+}
+
+/// The same with a text: calls `Addon.phone_job(what: u32, text: str)`. An add-on has one of the two.
+pub fn addon_job(name: str, what: u32, text: str) needs { Kit } {
+    let page = page_now()
+    if page != 0 { Kit.detach(Kit.class(c"NSThread"), Kit.sel(c"boneAddonWork:"), Obj { raw: page }, words("$name $what ${addon_plain(text)}")) }
+}
+
+/// A block of Objective-C for a call that wants one. `call` is a `@c_fn` of the add-on, which gets the block first and then what the block is given;
+/// `value` is anything it wants to know, see `addon_block_value`. Drop it with `Kit.drop_block` once iOS has it.
+pub fn addon_block(call: u64, value: u64) -> u64 needs { Kit, std.Unsafe } { answer_block(page_now(), call, (value & 0xFFFF_FFFF).to_u32(), value >> 32) }
+
+pub fn addon_block_value(block: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(block + 40).read() }
+
+/// One object of a class of the add-on's own, for a delegate or a listener. It is made at the first call and lives as long as the app, because iOS mostly
+/// does not hold what it tells. The name of the class begins with that of the add-on.
+pub fn addon_ear(class: std.ffi.CStr, promises: Vec<std.ffi.CStr>, methods: Vec<Method>) -> Obj needs { Kit } {
+    let home = Kit.class(c"BoneApp")
+    let there = Kit.tied(home, Kit.sel(class))
+    if there != 0 { return Obj { raw: there } }
+    let c = Kit.new_class(Kit.class(c"NSObject"), class, 0)
+    for m in methods { let _ = Kit.add_method(c, Kit.sel(m.name), m.call, m.types) }
+    for p in promises { adopt(c, p) }
+    Kit.end_class(c)
+    let made = Kit.make(c)
+    Kit.tie(home, Kit.sel(class), made.raw, 1)
+    Kit.release(made)
+    made
+}
+
+/// A constant of iOS that is an object, such as c"CNContactGivenNameKey", or 0 when its framework is not in the app.
+pub fn addon_constant(name: std.ffi.CStr) -> u64 needs { Kit, std.Unsafe } {
+    let at = Kit.symbol(-2, name)
+    if at == 0 { 0 } else { std.ffi.MutPtr.from_raw<u64>(at).read() }
+}
+
+/// The text of an object of iOS that may be none.
+pub fn addon_text(o: u64) -> str needs { Kit } { if o == 0 { "" } else { Kit.utf8(Obj { raw: o }) ?? "" } }
+
+/// Whether the app's Info.plist has this key, such as "NSContactsUsageDescription". iOS ends an app that asks the person without it, so look first.
+pub fn addon_key(name: str) -> bool needs { Kit } { allow_key(name) }
+
+/// Shows a page of the phone, a `UIViewController`, above whatever is there. On an iPad it comes out of the middle when it needs a place. False when
+/// the app is not on the screen.
+pub fn addon_present(page: Obj) -> bool needs { Kit } {
+    let root = page_now()
+    let window = if root == 0 { 0 } else { Kit.window(Obj { raw: root }) }
+    let top = if window == 0 { 0 } else { Kit.root_of(Obj { raw: window }) }
+    if top == 0 { return false }
+    for _ in 0..20 {
+        let above = Kit.presented(Obj { raw: top })
+        if above == 0 { break }
+        top = above
+    }
+    let bubble = if is_pad(Obj { raw: root }) { Kit.popover(page) } else { 0 }
+    if bubble != 0 {
+        let r = Kit.bounds(Obj { raw: root })
+        Kit.set_source(Obj { raw: bubble }, Obj { raw: root })
+        Kit.set_source_rect(Obj { raw: bubble }, Four { a: r.c / 2.0, b: r.d / 2.0, c: 1.0, d: 1.0 })
+        Kit.set_arrows(Obj { raw: bubble }, 0)
+    }
+    Kit.present(Obj { raw: top }, page, true, 0)
+    true
+}
+
+/// The app goes out of sight or is back, for `Addon.phone_sight`. At once: the main thread calls itself.
+pub fn addon_sight(root: u64, seen: bool) needs { Kit } { Kit.on_main(Obj { raw: root }, Kit.sel(c"boneAddon:"), words(if seen { "\u{1}sight 1" } else { "\u{1}sight 0" }), true) }
+
+/// For the front door: what is for the add-ons and no question of the app. The first is the name of the add-on, or "" for all of them.
+pub fn addon_inside(text: u64) -> Option<(str, bool, AddonPhoneHeard)> needs { Kit } {
+    let s = if text == 0 { "" } else { Kit.utf8(Obj { raw: text }) ?? "" }
+    if s.len() == 0 || s.byte(0) != 1 { return .None }
+    let (kind, rest) = addon_cut(s[1..s.len()])
+    if kind == "sight" { return .Some(("", rest == "1", AddonPhoneHeard { what: 0 })) }
+    let (name, after) = addon_cut(rest)
+    let (what, more) = addon_cut(after)
+    let (object, said) = addon_cut(more)
+    .Some((name, false, AddonPhoneHeard { what: (std.num.parse_u64(what) ?? 0).to_u32(), object: std.num.parse_u64(object) ?? 0, text: said }))
+}
+
+/// For the front door: which add-on wants this thread, its number, and its text.
+pub fn addon_worker(text: u64) -> (str, u64, str) needs { Kit } {
+    let (name, rest) = addon_cut(addon_text(text))
+    let (what, said) = addon_cut(rest)
+    (name, std.num.parse_u64(what) ?? 0, said)
+}
 
 pub fn Host.addon_call<S, Msg>(mut h: Host<S, Msg>, token: u32, name: str, args: str) -> Did needs { Kit } {
     let .Some(text) = h.addon.ask(token, name, args) else { return .No }

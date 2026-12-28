@@ -41,6 +41,9 @@ else:
     # Wherever the app says bone is, from here it is two folders up. So is what else it names in this folder.
     package = root / app / "package.blood"
     text = re.sub(r'name: "(\w+)", source: \.Path \{ path: "([^"]*)', from_here, package.read_text("utf-8"))
+    # So the app can call the functions of its add-ons, such as `contacts.pick(mut cmds)`.
+    more = addons.deps([a for a in extras if not re.search(rf'name: "{a.name}", source', text)], pathlib.PurePath(os.path.relpath(root, root / app)).as_posix() + "/")
+    text = re.sub(r"\bdeps:\s*\[", lambda found: found[0] + ("\n" + more if more else ""), text, count=1)
     package.write_bytes(text.encode())
 
 
@@ -209,7 +212,7 @@ more = '        Dep { name: "ota", source: .Path { path: "../ota" }, allow_ffi: 
 more += "" if inside else addons.deps(extras, "../")
 write("bone/package.blood", 
     'Package {\n    name: "bone"\n    version: "' + VERSION + '"\n' + ffi("bone") + "}\n")
-first = ('"ota", ' if engine else "") + ("" if inside else "".join(f'"build/addons/{a.name}", ' for a in extras if a.code))
+first = ('"ota", ' if engine else "") + "".join(f'"build/addons/{a.name}", ' for a in extras if a.code)
 write("workspace.blood", f'Workspace {{ members: ["bone", {first}"entry", "droid", "{app}"] }}\n')
 # One front door for each phone.
 for door in ("entry", "droid"):
