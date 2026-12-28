@@ -316,6 +316,14 @@ pub extern service Kit {
     @objc("setLeftViewMode:") fn set_left_mode(o: Obj, mode: i64);
     @objc("setRightView:") fn set_right(o: Obj, v: Obj);
     @objc("setRightViewMode:") fn set_right_mode(o: Obj, mode: i64);
+    /// The box of the letters in a text view, and what is empty at its sides.
+    @objc("textContainer") fn letter_box(o: Obj) -> Obj;
+    @objc("setLineFragmentPadding:") fn set_letter_gap(o: Obj, wide: f64);
+    @objc("setMaximumNumberOfLines:") fn set_most_lines(o: Obj, n: i64);
+    @objc("setScrollEnabled:") fn set_rolls(o: Obj, on: bool);
+    /// What the phone may fill in, one of its own texts or nothing.
+    @objc("setTextContentType:") fn set_purpose(o: Obj, kind: u64);
+    @objc("setClearButtonMode:") fn set_clear(o: Obj, when: i64);
     @objc("setTextContainerInset:") fn set_insides(o: Obj, move r: Four);
     @objc("becomeFirstResponder") fn focus(o: Obj) -> bool;
     @objc("resignFirstResponder") fn blur(o: Obj) -> bool;

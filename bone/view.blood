@@ -333,7 +333,8 @@ pub fn View.space<Msg>(mut v: View<Msg>, key: str, s: Style) { let _ = v.leaf(ke
 pub fn View.text<Msg>(mut v: View<Msg>, key: str, text: str, s: Style) { v.lines(key, text, 0, s) }
 
 priv fn View.paragraph<Msg>(mut v: View<Msg>, key: str, s: Style) -> u32 {
-    let i = v.begin(key, V_TEXT, v.inked(s))
+    // A text that can be marked is another view on the iPhone, so it needs a name of its own when that changes.
+    let i = v.begin(if s.selectable { "$key~select" } else { key.clone() }, V_TEXT, v.inked(s))
     if v.env.platform is .Ios { v.set_bool(i, K_ACCESSIBLE, true) }
     i
 }

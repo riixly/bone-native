@@ -139,6 +139,8 @@ pub struct Style {
     pub line: Line = .None
     pub tabular: bool = false
     pub text_align: TextAlign = .Auto
+    /// The person can hold a finger on the text to mark a part of it and copy it. Not for a text inside something that can be pressed: it keeps the finger.
+    pub selectable: bool = false
     pub dir: Dir = .Auto
     pub wrap: bool = false
     pub align: Align = .Auto

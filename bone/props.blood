@@ -244,6 +244,10 @@ priv fn diff_type(mut w: Wire, mut n: u32, a: Style, b: Style, p: Platform) {
     put_name(mut w, mut n, K_TEXT_ALIGN, text_align_name(a.text_align), text_align_name(b.text_align))
     put_name(mut w, mut n, K_TEXT_DECORATION_LINE, line_name(a.line), line_name(b.line))
     put_name(mut w, mut n, K_FONT_STYLE, if a.italic { S_ITALIC } else { NO_NAME }, if b.italic { S_ITALIC } else { NO_NAME })
+    if a.selectable != b.selectable {
+        n += 1
+        if b.selectable { w.prop_bool(K_SELECTABLE, true) } else { w.prop_null(K_SELECTABLE) }
+    }
     if a.tabular != b.tabular {
         n += 1
         if b.tabular {

@@ -1,0 +1,97 @@
+/// Tells Android what a field is for, and draws the cross that empties one, which Android's own field has not.
+namespace bone
+
+/// A finger on a field that has a cross.
+pub const AT_CLEAR: u32 = 63
+
+priv const FILL_HINTS: Java = Java { at: 3002, on: c"android/view/View", name: c"setAutofillHints", sig: c"([Ljava/lang/String;)V" }
+priv const FILL_WANTED: Java = Java { at: 3003, on: c"android/view/View", name: c"setImportantForAutofill", sig: c"(I)V" }
+priv const FIELD_SIDES: Java = Java { at: 3004, on: c"android/widget/TextView", name: c"setCompoundDrawablesWithIntrinsicBounds", sig: c"(Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;)V" }
+
+/// How large the cross is with the room around it.
+priv const CROSS: f32 = 24.0
+
+pub fn Droid.fill(d: Droid, o: u64, purpose: u32) needs { Vm, std.Unsafe } {
+    // Android's own words, and those of its library, which the password managers know as well.
+    let names: Vec<str> = match purpose {
+        1 => ["username"]
+        2 => ["emailAddress"]
+        3 => ["password"]
+        4 => ["newPassword"]
+        5 => ["smsOTPCode"]
+        6 => ["personName", "name"]
+        7 => ["personGivenName"]
+        8 => ["personFamilyName"]
+        9 => ["phoneNumber", "phone"]
+        10 => ["birthDateFull"]
+        12 => ["postalAddress"]
+        13 => ["streetAddress"]
+        14 => ["addressLocality"]
+        15 => ["addressRegion"]
+        16 => ["postalCode"]
+        17 => ["addressCountry"]
+        18 => ["creditCardNumber"]
+        19 => ["personName", "name"]
+        20 => ["creditCardExpirationDate"]
+        21 => ["creditCardSecurityCode"]
+        _ => []
+    }
+    let list: Vec<u64> = []
+    for n in names { list.push(d.words(n)) }
+    d.run(o, FILL_HINTS, [if list.is_empty() { 0 } else { d.list(c"java/lang/String", list) }])
+    // 0 lets Android guess, as without all this.
+    d.run(o, FILL_WANTED, [ji(if list.is_empty() { 0 } else { 1 })])
+}
+
+/// Shows the cross while something is in the field.
+pub fn DroidHost.dress_cross<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, filled: bool) needs { Vm, std.Unsafe } {
+    let i = h.nodes[slot]
+    if i == NONE { return }
+    let t = h.app.view.tree
+    let on = t.attr_true(i, K_CLEAR_BUTTON_MODE) && t.attr_true(i, K_EDITABLE) && filled
+    let ink = t.attr_bits(i, K_PLACEHOLDER_TEXT_COLOR)
+    let color = if on { if ink == 0 { 0xFF80_8080u32 } else { ink } } else { 0u32 }
+    if color == h.parts[slot].cross { return }
+    let d = h.d
+    let o = h.parts[slot].obj
+    if color != 0 && !h.parts[slot].crosses {
+        h.parts[slot].crosses = true
+        d.run(o, ON_TOUCH, [d.listener(c"android/view/View$$OnTouchListener", AT_CLEAR, slot)])
+    }
+    h.parts[slot].cross = color
+    let cross = if color == 0 { 0 } else {
+        let k = CROSS / 24.0
+        let path = Trace {}
+        for line in [(7.5f64, 7.5f64, 16.5f64, 16.5f64), (16.5f64, 7.5f64, 7.5f64, 16.5f64)] {
+            path.move_to(line.0, line.1)
+            path.line_to(line.2, line.3)
+        }
+        path.fit(k.to_f64(), k.to_f64(), 0.0, 0.0)
+        d.small_picture([InkShape { path: move path, stroke: Color { argb: color }, width: 2.0, cap: 1 }], CROSS, h.env.scale)
+    }
+    let left = HAS_RTL && t.nodes[i.to_u64()].flags & F_RTL != 0
+    d.run(o, FIELD_SIDES, [if left { cross } else { 0 }, 0, if left { 0 } else { cross }, 0])
+}
+
+/// A finger on such a field. On the cross it is ours, anywhere else Android goes on as always.
+pub fn DroidHost.cross_touch<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, slot: u32, e: u64) needs { Vm, std.Unsafe } {
+    let at = slot.to_u64()
+    if h.nodes[at] == NONE || h.parts[at].cross == 0 { return }
+    let d = h.d
+    let act = d.int(e, ACTION, [0])
+    if act == 0 {
+        let i = h.nodes[at].to_u64()
+        let x = d.float(e, X_IN, [0]) / h.env.scale
+        let (left, _, right, _) = h.app.view.tree.nodes[i].style.insides()
+        let turned = HAS_RTL && h.app.view.tree.nodes[i].flags & F_RTL != 0
+        h.parts[at].on_cross = if turned { x < left + CROSS } else { x > h.layout.frames[i].w - right - CROSS }
+    }
+    if !h.parts[at].on_cross { return }
+    d.set(D_PULL, 1)
+    if act == 1 || act == 3 { h.parts[at].on_cross = false }
+    if act != 1 { return }
+    d.run(h.parts[at].obj, SET_TEXT, [d.words("")])
+    // What the field says itself while the app is busy is not heard.
+    view_says(mut w, slot, "")
+    h.dress_cross(at, false)
+}

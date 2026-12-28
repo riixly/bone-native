@@ -1,0 +1,32 @@
+/// Tells the iPhone what a field is for.
+namespace bone
+
+pub fn fill_phone(o: Obj, purpose: u32) needs { Kit, std.Unsafe } {
+    let name = match purpose {
+        1 => c"UITextContentTypeUsername"
+        2 => c"UITextContentTypeEmailAddress"
+        3 => c"UITextContentTypePassword"
+        4 => c"UITextContentTypeNewPassword"
+        5 => c"UITextContentTypeOneTimeCode"
+        6 => c"UITextContentTypeName"
+        7 => c"UITextContentTypeGivenName"
+        8 => c"UITextContentTypeFamilyName"
+        9 => c"UITextContentTypeTelephoneNumber"
+        10 => c"UITextContentTypeBirthdate"
+        11 => c"UITextContentTypeOrganizationName"
+        12 => c"UITextContentTypeFullStreetAddress"
+        13 => c"UITextContentTypeStreetAddressLine1"
+        14 => c"UITextContentTypeAddressCity"
+        15 => c"UITextContentTypeAddressState"
+        16 => c"UITextContentTypePostalCode"
+        17 => c"UITextContentTypeCountryName"
+        18 => c"UITextContentTypeCreditCardNumber"
+        19 => c"UITextContentTypeCreditCardName"
+        20 => c"UITextContentTypeCreditCardExpiration"
+        21 => c"UITextContentTypeCreditCardSecurityCode"
+        _ => c""
+    }
+    // The place of the phone's own text. An iOS that is too old for it has none.
+    let at = if purpose == 0 || purpose > 21 { 0 } else { Kit.symbol(-2, name) }
+    Kit.set_purpose(o, if at == 0 { 0 } else { std.ffi.MutPtr.from_raw<u64>(at).read() })
+}

@@ -23,6 +23,10 @@ pub struct Field {
     pub keep_focus: bool = false
     pub max_length: u32 = 0
     pub tint: Color = Color { argb: 0 }
+    /// What it is for, so that the phone can fill it in. It does not choose the keyboard, nor hide the letters of a password.
+    pub purpose: Purpose = .None
+    /// A cross that empties the field, while something is in it. An iPhone shows it only while the person types. Not with `multiline`.
+    pub clear_button: bool = false
 }
 
 pub fn View.field<Msg>(mut v: View<Msg>, key: str, value: str, f: Field, s: Style, send: |move str| -> Msg) {
@@ -61,6 +65,8 @@ pub fn View.field<Msg>(mut v: View<Msg>, key: str, value: str, f: Field, s: Styl
     v.set_bool(i, K_AUTO_CORRECT, f.autocorrect)
     v.set_bool(i, K_SECURE_TEXT_ENTRY, f.secure)
     v.set_bool(i, K_MULTILINE, f.multiline)
+    if f.purpose != .None { v.set_num(i, K_TEXT_CONTENT_TYPE, f.purpose.number().to_f32()) }
+    if f.clear_button && !f.multiline { v.set_bool(i, K_CLEAR_BUTTON_MODE, true) }
     v.set_bool(i, K_EDITABLE, f.editable && !v.tree.is_off(i))
     if f.autofocus { v.set_bool(i, K_AUTO_FOCUS, true) }
     if f.max_length > 0 { v.set_num(i, K_MAX_LENGTH, f.max_length.to_f32()) }
