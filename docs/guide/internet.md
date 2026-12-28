@@ -150,10 +150,28 @@ v.on_refresh({ move r => .Fresh(r) })
 
 - It needs `<key>BoneRefresh</key><true/>` in `Info.plist`. Say it at each start, that does no harm. `cmds.refresh_stop("news")` ends it.
 - **There is no promise that it runs, or when.** `hours` is the least time between two. The phone looks at the battery, the internet and how often the person opens the app. So ask for what is new when the app opens too.
-- **Only the file is loaded. The code of your app does not run for it** when the phone has ended the app. It hears of the new file at its next start, once, also when it was loaded several times.
+- **`draw` and `on` do not run for it** when the phone has ended the app. A function `away` may, see below. The app itself hears of the new file at its next start, once, also when it was loaded several times.
 - There are about 20 seconds for all of them together on the iPhone, so load small things.
 - iPhone: nothing runs after the person has swiped the app away, until it is opened again, nor when background refresh is off in the settings.
 - Android: it goes on after the phone was switched off, and ends with a forced stop. Some makers of phones stop it earlier.
+
+To do something with the file while the app is closed, give the app a function beside `draw` and `on`:
+
+```blood
+pub fn away(mut a: bone.Away) {
+    let seen = a.saved("seen")
+    if a.text != seen { a.notify("news", "News", "There is something new", 0.0) }
+    a.save("seen", a.text)
+}
+```
+
+- `a.text` is the file that was loaded, `a.name` the name of the refresh. `a.saved` reads what `cmds.save` kept. There is no state.
+- `a.save`, `a.notify` and `a.notify_cancel` are done when it has returned. After a fault of Blood in it nothing is done.
+- It runs once more from the beginning for each round of names that `a.saved` had to fetch, so ask for them at its start.
+- It is not called while the app is still in memory: `v.on_refresh` says it then. The app also hears `on_refresh` at its next start.
+- A notification shows only when the person has allowed them in the app before, and needs `BoneNotify`.
+- Keep it short, it shares the 20 seconds.
+- In a test: `let a = bone.Away.of("news", "[1]", [("seen", "0")])`, then `away(mut a)`, then `a.saved("seen")` and `a.notified("news")`.
 
 ## Cookies
 
