@@ -14,6 +14,7 @@ from doctor import VERSION
 from style import write as write_style
 from words import book
 from icons import Start
+from numbers_twice import clashes
 source = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else root / "examples/rain"
 if not (source / "package.blood").is_file():
     sys.exit(f"{source} has no package.blood")
@@ -268,6 +269,9 @@ def parts():
 inside = os.environ.get("BONE_OTA_INSIDE") == "1"
 module = os.environ.get("BONE_LIVE_MODULE") == "1"
 write_style()
+wrong = clashes(root)
+if wrong:
+    sys.exit("\n".join(["Bone Native itself: a number is used twice, or is not clear. `python tools/numbers_twice.py free` says which are free.", *wrong]))
 engine = parts() and not inside
 if engine:
     subprocess.run([sys.executable, root / "tools/ota/fetch.py"], check=True)
