@@ -14,6 +14,7 @@ BoneMail, BoneReview, BoneSave, BonePhotos, BoneAddress, BoneScreenshots, BoneTr
 app are its CFBundleURLTypes, as on every iPhone app, and BoneDomain for one of its web site."""
 import base64, os, pathlib, plistlib, re, sys
 
+import addon_more
 import addons
 
 SECTIONS = {"BoneCamera": "camera", "BoneLocation": "location", "BoneFace": "face", "BoneShop": "shop", "BonePush": "push", "BoneBackground": "later", "BoneOnline": "online", "BoneMic": "mic", "BoneRefresh": "refresh", "BoneSave": "save", "BonePhotos": "photos", "BoneScreenshots": "screenshots"}
@@ -93,6 +94,7 @@ if phone == "rights":
     # What the add-ons ask for, see tools/addons.py. Two may want the same list, such as the groups of apps.
     for addon in addons.brought():
         for key, value in (addon["iphone"] or {}).get("rights", {}).items():
+            value = addon_more.with_id(value, info["CFBundleIdentifier"])  # kits2: "group.$(id)"
             old = rights.get(key)
             if old is not None and old != value and not (isinstance(old, list) and isinstance(value, list)):
                 sys.exit(f"{addon['name']} wants the entitlement {key} as {value}, but this app has it as {old}.")

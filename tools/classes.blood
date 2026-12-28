@@ -1786,6 +1786,23 @@ fn Dex.known(mut d: Dex, k: str) {
     d.word(v[1] - 1000)
 }
 
+/// A receiver of an add-on that works without the app, such as "away/Fence" (kits2). Android may start the process only for this, so it loads the Blood of the app
+/// itself, and Java finds `heard` there by its name: see tools/addon_more.py.
+fn closed_class(name: str) -> Class {
+    let me = "L$name;"
+    Class {
+        name: me.clone(), above: "Landroid/content/BroadcastReceiver;"
+        methods: [
+            begin("Receiver")
+            Method {
+                name: "onReceive", gives: "V", takes: types(["Context", "Intent"]), room: 1
+                code: "text v0 app\nstatic v0 : System.loadLibrary(String) void\nvirtual p0 p1 p2 : $me.heard(Context, Intent) void\nreturn"
+            }
+            Method { name: "heard", gives: "V", takes: types(["Context", "Intent"]) }
+        ]
+    }
+}
+
 /// The tellers of the add-ons, from the file that tools/addons.py writes. Each line is a method: the class, the one above it, the name, what it gives, and
 /// what it takes. The lines of a class follow each other.
 fn kits(text: str) -> Vec<Class> {
@@ -1815,5 +1832,6 @@ pub fn main() needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Mal
     let to = std.os.args()
     let list = all(to)
     for one in to { if one.starts_with("@") { for c in kits(std.sys.Fs.read_text(one[1..one.len()])?) { list.push(c.clone()) } } }
+    for one in to { if one.starts_with("closed:") { list.push(closed_class(one[7..one.len()])) } }
     std.sys.Fs.write(to[0], write(list))?
 }

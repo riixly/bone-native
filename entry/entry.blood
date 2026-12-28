@@ -43,6 +43,7 @@ extern service Calls {
     @c_symbol("bone_allowed") fn on_allowed() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_tapped") fn on_tapped() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
     @c_symbol("bone_sign") fn on_sign() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_addon_start") fn on_addon_start() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;  // kits2
     @c_symbol("bone_addon") fn on_addon() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_addon_work") fn on_addon_work() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_arrives") fn on_arrives() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
@@ -359,4 +360,7 @@ fn box_methods() -> Vec<bone.Method> needs { Calls } {
 }
 
 /// The whole program. `bone_main` in door.blood calls it.
-fn begin_app(argc: i32, argv: u64) -> i32 needs { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, Calls } { bone.begin(argc, argv, scene_method(), touch_methods(), page_methods(), box_methods()) }
+fn begin_app(argc: i32, argv: u64) -> i32 needs { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, Calls } {
+    if bone.HAS_ADDON { bone.addons_at_start(Calls.on_addon_start().raw()) }  // kits2
+    bone.begin(argc, argv, scene_method(), touch_methods(), page_methods(), box_methods())
+}

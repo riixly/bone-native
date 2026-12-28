@@ -1,0 +1,101 @@
+/// Add-ons on Android that Android calls while the app is closed: `"closed": ["Fence"]` in addon.json, and
+///
+///     pub fn Addon.droid_closed(a: bone.AddonDroid, what: str, intent: u64) needs { bone.Vm, std.Unsafe }
+///
+/// Android makes the receiver and begins the process of the app for it if need be, with no page. Then there is no app to tell: `say` reaches nobody, so
+/// whatever is learned is written down (`note`), for the app to ask later. `a.app_runs()` says which of both it is. It is over after some seconds, and
+/// `a.page()` is only a `Context`: nothing that needs a page works.
+///
+/// And an intent that comes to the open page: `Addon.droid_intent(mut it: Addon, a, intent: u64)`. One that has opened the page is `a.first_intent()`.
+namespace bone
+
+priv const MORE_NOTE: Java = Java { at: UNNUMBERED, on: c"java/lang/System", name: c"getProperty", sig: c"(Ljava/lang/String;)Ljava/lang/String;" }
+priv const MORE_SET_NOTE: Java = Java { at: UNNUMBERED, on: c"java/lang/System", name: c"setProperty", sig: c"(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" }
+priv const MORE_INTENT: Java = Java { at: UNNUMBERED, on: c"android/app/Activity", name: c"getIntent", sig: c"()Landroid/content/Intent;" }
+priv const MORE_FLAGS: Java = Java { at: UNNUMBERED, on: c"android/content/Intent", name: c"getFlags", sig: c"()I" }
+priv const MORE_EXTRA: Java = Java { at: UNNUMBERED, on: c"android/content/Intent", name: c"getStringExtra", sig: c"(Ljava/lang/String;)Ljava/lang/String;" }
+priv const MORE_ACTION: Java = Java { at: UNNUMBERED, on: c"android/content/Intent", name: c"getAction", sig: c"()Ljava/lang/String;" }
+priv const MORE_CLASS: Java = Java { at: UNNUMBERED, on: c"android/content/Intent", name: c"setClassName", sig: c"(Landroid/content/Context;Ljava/lang/String;)Landroid/content/Intent;" }
+priv const MORE_CAST: Java = Java { at: UNNUMBERED, on: c"android/app/PendingIntent", name: c"getBroadcast", sig: c"(Landroid/content/Context;ILandroid/content/Intent;I)Landroid/app/PendingIntent;" }
+priv const MORE_PAGE: Java = Java { at: UNNUMBERED, on: c"android/app/PendingIntent", name: c"getActivity", sig: c"(Landroid/content/Context;ILandroid/content/Intent;I)Landroid/app/PendingIntent;" }
+
+/// Where the memory is that a receiver works with: that of the app when it runs, or a small one of the process, made for the first of them. `heard` is the
+/// function behind `bone.Bone`. For the front door.
+pub fn addon_memory(env: u64, context: u64, heard: u64) -> u64 needs { Vm, std.Unsafe } {
+    let app = app_of(env)
+    if app != 0 { return app }
+    let d = Droid { env, at: Vm.room(D_WORDS, 8) }
+    d.set(D_ENV, env)
+    d.set(D_ACTIVITY, context)
+    d.frame()
+    let old = pick_number(d.str(d.still(MORE_NOTE, [d.words("bone.addons")])))
+    if old != 0 {
+        d.end_frame()
+        Vm.give_back(d.at)
+        return old
+    }
+    d.set(D_ACTIVITY, d.hold(d.whole()))
+    d.set(D_SDK, pick_number(d.str(d.constant(c"android/os/Build$$VERSION", c"SDK", c"Ljava/lang/String;"))))
+    d.set(D_HANDLER, d.hold(d.make(NEW_HANDLER, [d.still(MAIN_LOOPER, [0])])))
+    let good = d.learn_ears(heard)
+    if good { let _ = d.still(MORE_SET_NOTE, [d.words("bone.addons"), d.words("${d.at}")]) }
+    d.end_frame()
+    // Without its classes the app cannot hear. This happens to nobody whose app was built as it should.
+    if good { d.at } else { 0 }
+}
+
+/// Whether the app itself is there, open or out of sight. When not, this is a receiver that Android has begun alone.
+pub fn AddonDroid.app_runs(a: AddonDroid) -> bool needs { std.Unsafe } { a.d.get(D_APP) != 0 }
+
+/// The app as Android knows it, for what must outlive the page.
+pub fn AddonDroid.whole(a: AddonDroid) -> u64 needs { Vm, std.Unsafe } { a.d.whole() }
+
+/// The intent that has opened the page, or 0 when it is an old one from the list of recent apps.
+pub fn AddonDroid.first_intent(a: AddonDroid) -> u64 needs { Vm, std.Unsafe } {
+    let intent = a.d.obj(a.page(), MORE_INTENT, [0])
+    if intent != 0 && a.d.int(intent, MORE_FLAGS, [0]) & 0x10_0000 == 0 { intent } else { 0 }
+}
+
+pub fn AddonDroid.intent_text(a: AddonDroid, intent: u64, name: str) -> str needs { Vm, std.Unsafe } { a.d.str(a.d.obj(intent, MORE_EXTRA, [a.d.words(name)])) }
+
+pub fn AddonDroid.intent_action(a: AddonDroid, intent: u64) -> str needs { Vm, std.Unsafe } { a.d.str(a.d.obj(intent, MORE_ACTION, [0])) }
+
+/// An intent for a class of this app by its full name, such as "bone.Main" or "away.Fence".
+pub fn AddonDroid.intent_to(a: AddonDroid, action: str, class: str) -> u64 needs { Vm, std.Unsafe } {
+    let d = a.d
+    d.obj(d.make(NEW_INTENT, [d.words(action)]), MORE_CLASS, [d.whole(), d.words(class)])
+}
+
+/// What Android or another app may do for this one later: call a receiver, or open the page. `open`: whoever has it may add to the intent, which Android itself
+/// must do for places and the like. Two with the same number, action and class are one, and the later one counts.
+pub fn AddonDroid.later_call(a: AddonDroid, number: i32, intent: u64, open: bool) -> u64 needs { Vm, std.Unsafe } { a.d.still(MORE_CAST, [a.d.whole(), ji(number), intent, ji(pending_flags(a, open))]) }
+
+pub fn AddonDroid.later_page(a: AddonDroid, number: i32, intent: u64) -> u64 needs { Vm, std.Unsafe } { a.d.still(MORE_PAGE, [a.d.whole(), ji(number), intent, ji(pending_flags(a, false))]) }
+
+/// 0x0800_0000 updates one that is there. From Android 12 on one must say whether it may be changed; before that all may.
+priv fn pending_flags(a: AddonDroid, open: bool) -> i32 needs { std.Unsafe } { 0x0800_0000 + if !open { 0x0400_0000 } else if a.sdk() >= 31 { 0x0200_0000 } else { 0 } }
+
+/// A small text that stays, also when the app is closed. Each add-on has its own names. "" when there is none.
+pub fn AddonDroid.note(a: AddonDroid, box: str, name: str) -> str needs { Vm, std.Unsafe } { a.d.str(a.d.obj(more_notes(a, box), PREF_GET, [a.d.words(name), 0])) }
+
+/// Keeps it. "" takes it away.
+pub fn AddonDroid.set_note(a: AddonDroid, box: str, name: str, text: str) needs { Vm, std.Unsafe } {
+    let edit = a.d.obj(more_notes(a, box), PREF_EDIT, [0])
+    let _ = a.d.obj(edit, PREF_PUT, [a.d.words(name), if text.len() == 0 { 0 } else { a.d.words(text) }])
+    a.d.run(edit, PREF_SAVE, [0])
+}
+
+priv fn more_notes(a: AddonDroid, box: str) -> u64 needs { Vm, std.Unsafe } { a.d.obj(a.d.whole(), PREFS, [a.d.words("bone.addon.$box"), 0]) }
+
+/// The number of a resource that the add-on brings in android/res, or 0.
+pub fn AddonDroid.resource(a: AddonDroid, kind: str, name: str) -> i32 needs { Vm, std.Unsafe } {
+    let d = a.d
+    let find = java(c"android/content/res/Resources", c"getIdentifier", c"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)I")
+    d.int(d.obj(d.whole(), CONTEXT_RES, [0]), find, [d.words(name), d.words(kind), d.words(d.package())])
+}
+
+/// Seconds since 1970.
+pub fn AddonDroid.now(a: AddonDroid) -> i64 needs { Vm, std.Unsafe } { (a.d.still_long(CLOCK, [0]) / 1000).to_i64() }
+
+/// Shows a notification or takes it away. Both are Android's own service.
+pub fn AddonDroid.notices(a: AddonDroid) -> u64 needs { Vm, std.Unsafe } { a.d.system("notification") }

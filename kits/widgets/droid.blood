@@ -1,0 +1,307 @@
+/// Widgets on Android, drawn by the home screen from `RemoteViews`, and a notification in the place of a Live Activity.
+///
+/// The last plan of each widget is kept as the text that the app sent (`a.note`). Android calls `widgets.Home0` and so on when a widget is placed, gets another
+/// size, or after a restart, and we call it by an alarm when the next card is due. Then the plan is read and drawn, with or without the app.
+namespace widgets
+
+pub struct Addon {
+    /// The question that waits for the person, who is asked about notifications.
+    waits: Vec<bone.AddonAsk> = []
+    asked: bool = false
+}
+
+priv const NOTES: str = "android.permission.POST_NOTIFICATIONS"
+priv const CHANNEL: str = "widgets.live"
+priv const VIEWS: std.ffi.CStr = c"android/widget/RemoteViews"
+priv const BUILDER: std.ffi.CStr = c"android/app/Notification$$Builder"
+
+pub fn Addon.droid(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Vm, std.Unsafe } {
+    let i = bone.addon_in(ask.args)
+    if ask.what == "show" {
+        let id = i.str()
+        let place = place_of(id)
+        if place < 0 { return .No("There is no widget \"$id\" in widgets.json.") }
+        a.set_note("widgets", id, ask.args)
+        draw_widget(a, place)
+        return .Yes(only(id))
+    }
+    if ask.what == "placed" {
+        let o = bone.addon_out()
+        o.whole(HOW_MANY.to_i64())
+        for n in 0..HOW_MANY {
+            o.str(id_of(n))
+            o.whole(widgets_at(a, n).len().to_i64())
+        }
+        return .Yes(o.done())
+    }
+    if ask.what == "live_start" || ask.what == "live_change" {
+        let key = i.str()
+        if !a.d.yes(a.notices(), bone.java(c"android/app/NotificationManager", c"areNotificationsEnabled", c"()Z"), [0]) {
+            if a.sdk() < 33 { return .No("The person has switched off the notifications of this app.") }
+            if !a.declares(NOTES) { return .No("NSSupportsLiveActivities is missing in your Info.plist. On Android it brings the permission for the notification.") }
+            if a.may(NOTES) || it.asked { return .No("The person does not want notifications of this app.") }
+            it.waits.push(bone.AddonAsk { id: ask.id, addon: ask.addon.clone(), what: ask.what.clone(), args: ask.args.clone() })
+            if it.waits.len() == 1 { a.ask_person([NOTES], 1) }
+            return .Later
+        }
+        if ask.what == "live_change" && a.note("live", key).len() == 0 { return .No("There is no Live Activity \"$key\".") }
+        show_live(a, key, read_card(mut i), 0)
+        return .Yes(only(key))
+    }
+    if ask.what == "live_end" {
+        let key = i.str()
+        let card = read_card(mut i)
+        let stays = i.whole()
+        if a.note("live", key).len() > 0 {
+            if stays > 0 { show_live(a, key, card, stays) } else { drop_live(a, key) }
+        }
+        a.set_note("live", key, "")
+        return .Yes(only(key))
+    }
+    .Unknown
+}
+
+/// The person has answered about notifications.
+pub fn Addon.droid_heard(mut it: Addon, a: bone.AddonDroid, heard: bone.AddonHeard) -> u64 needs { bone.Vm, std.Unsafe } {
+    if heard.name != "allowed" { return 0 }
+    // An empty list: another question was on the screen, and nobody has seen this one.
+    if a.d.count_items(heard.args) > 0 { it.asked = true }
+    for ask in std.mem.take(mut it.waits) {
+        if !a.may(NOTES) {
+            a.answer(ask.id, false, "The person does not want notifications of this app.")
+            continue
+        }
+        let i = bone.addon_in(ask.args)
+        let key = i.str()
+        show_live(a, key, read_card(mut i), 0)
+        a.answer(ask.id, true, only(key))
+    }
+    0
+}
+
+/// Android calls, perhaps without the app: `what` is "Home0" and so on, or "Live" when somebody has wiped the notification away.
+pub fn Addon.droid_closed(a: bone.AddonDroid, what: str, intent: u64) needs { bone.Vm, std.Unsafe } {
+    if what == "Live" {
+        let key = a.intent_text(intent, "key")
+        if key.len() == 0 || a.note("live", key).len() == 0 { return }
+        a.set_note("live", key, "")
+        if a.app_runs() { a.say("widgets.live_gone", only(key)) }
+        return
+    }
+    if what.len() < 5 { return }
+    let place = bone.list_numbers(what[4..what.len()])
+    if place.len() == 1 { draw_widget(a, place[0].to_i32()) }
+}
+
+priv fn only(s: str) -> str {
+    let o = bone.addon_out()
+    o.str(s)
+    o.done()
+}
+
+// ---------------------------------------------------------------- widgets
+
+priv fn manager(a: bone.AddonDroid) -> u64 needs { bone.Vm, std.Unsafe } {
+    a.d.still(bone.java(c"android/appwidget/AppWidgetManager", c"getInstance", c"(Landroid/content/Context;)Landroid/appwidget/AppWidgetManager;"), [a.whole()])
+}
+
+/// Android's numbers of the widgets of one kind that are on a screen.
+priv fn widgets_at(a: bone.AddonDroid, place: i32) -> Vec<i32> needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let class = d.make(bone.java(c"android/content/ComponentName", c"<init>", c"(Landroid/content/Context;Ljava/lang/String;)V"), [a.whole(), d.words("widgets.Home$place")])
+    let list = d.obj(manager(a), bone.java(c"android/appwidget/AppWidgetManager", c"getAppWidgetIds", c"(Landroid/content/ComponentName;)[I"), [class])
+    let n = d.count_items(list)
+    let out = Vec.filled<i32>(n, 0)
+    if n > 0 { bone.Vm.ints_part(d.f(203), d.env, list, 0, n.to_i32(), mut out) }
+    out
+}
+
+/// Draws the card that is due on all widgets of this kind, and comes back when the next one is.
+priv fn draw_widget(a: bone.AddonDroid, place: i32) needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let all = widgets_at(a, place)
+    let plan = a.note("widgets", id_of(place))
+    if all.is_empty() || plan.len() == 0 { return }
+    let i = bone.addon_in(plan)
+    let _ = i.str()
+    let now = a.now()
+    let card = Card {}
+    let next: i64 = 0
+    for n in 0..i.count() {
+        let one = read_card(mut i)
+        if n > 0 && one.from > now {
+            next = sooner(next, one.from)
+            continue
+        }
+        if n == 0 || one.from >= card.from { card = one }
+    }
+    // When the countdown is over it must not go on below zero.
+    if card.until > now { next = sooner(next, card.until) }
+    let picture = bitmap(a, card.picture, 360)
+    for id in all {
+        d.frame()
+        let facts = d.obj(manager(a), bone.java(c"android/appwidget/AppWidgetManager", c"getAppWidgetOptions", c"(I)Landroid/os/Bundle;"), [bone.ji(id)])
+        let high = d.int(facts, bone.java(c"android/os/BaseBundle", c"getInt", c"(Ljava/lang/String;)I"), [d.words("appWidgetMinHeight")])
+        let views = card_views(a, card, if high > 0 && high < 100 { "widgets_low" } else { "widgets_card" }, picture, now, place)
+        d.run(manager(a), bone.java(c"android/appwidget/AppWidgetManager", c"updateAppWidget", c"(ILandroid/widget/RemoteViews;)V"), [bone.ji(id), views])
+        d.end_frame()
+    }
+    if next == 0 { return }
+    // 1: by the clock, and without waking the phone. Nobody looks at a phone that sleeps.
+    let later = a.later_call(place, a.intent_to("widgets.turn", "widgets.Home$place"), false)
+    d.run(d.system("alarm"), bone.java(c"android/app/AlarmManager", c"set", c"(IJLandroid/app/PendingIntent;)V"), [bone.ji(1), (next * 1000 + 200).to_u64(), later])
+}
+
+priv fn sooner(a: i64, b: i64) -> i64 { if a == 0 || b < a { b } else { a } }
+
+priv fn card_views(a: bone.AddonDroid, c: Card, layout: str, picture: u64, now: i64, place: i32) -> u64 needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    // One with colors of its own has another number for the same layout. So its colors never stay on one without, which follows light and dark by itself.
+    let own = c.ink.argb != 0 || c.soft.argb != 0 || c.tint.argb != 0 || c.paper.argb != 0
+    let v = d.make(bone.java(VIEWS, c"<init>", c"(Ljava/lang/String;I)V"), [d.words(d.package()), bone.ji(a.resource("layout", if own { "${layout}_own" } else { layout.clone() }))])
+    if v == 0 { return 0 }
+    let ink = given(a, c.ink, "widgets_ink")
+    let soft = given(a, c.soft, "widgets_soft")
+    // The home screen may keep the views of the card before, so everything is said each time.
+    set_text(a, v, "widgets_title", c.title)
+    set_text(a, v, "widgets_line", c.line)
+    set_text(a, v, "widgets_number", c.number)
+    if own { for name in ["widgets_title", "widgets_number", "widgets_until"] { paint(a, v, name, ink) } }
+    if own { paint(a, v, "widgets_line", soft) }
+    show_view(a, v, "widgets_picture", picture != 0)
+    if picture != 0 {
+        d.run(v, bone.java(VIEWS, c"setImageViewBitmap", c"(ILandroid/graphics/Bitmap;)V"), [view(a, "widgets_picture"), picture])
+    }
+    show_view(a, v, "widgets_until", c.until > now)
+    if c.until > now {
+        let clock = d.still_long(bone.java(c"android/os/SystemClock", c"elapsedRealtime", c"()J"), [0]) + (c.until * 1000).to_u64() - d.still_long(bone.CLOCK, [0])
+        d.run(v, bone.java(VIEWS, c"setChronometer", c"(IJLjava/lang/String;Z)V"), [view(a, "widgets_until"), clock, 0, 1])
+        d.run(v, bone.java(VIEWS, c"setChronometerCountDown", c"(IZ)V"), [view(a, "widgets_until"), 1])
+    }
+    let bar = bar_at(c, now)
+    show_view(a, v, "widgets_bar", bar >= 0.0)
+    if bar >= 0.0 {
+        d.run(v, bone.java(VIEWS, c"setProgressBar", c"(IIIZ)V"), [view(a, "widgets_bar"), bone.ji(1000), bone.ji((bar * 1000.0).to_i32()), 0])
+        if own && a.sdk() >= 31 {
+            let tint = d.still(bone.ONE_COLOR, [(if c.tint.argb != 0 { c.tint.argb } else { soft.argb }).to_u64()])
+            d.run(v, bone.java(VIEWS, c"setColorStateList", c"(ILjava/lang/String;Landroid/content/res/ColorStateList;)V"), [view(a, "widgets_bar"), d.words("setProgressTintList"), tint])
+        }
+    }
+    if own { d.run(v, bone.java(VIEWS, c"setInt", c"(ILjava/lang/String;I)V"), [view(a, "widgets_paper"), d.words("setColorFilter"), given(a, c.paper, "widgets_paper_color").argb.to_u64()]) }
+    d.run(v, bone.java(VIEWS, c"setOnClickPendingIntent", c"(ILandroid/app/PendingIntent;)V"), [view(a, "widgets_whole"), opens(a, c.link, place)])
+    v
+}
+
+/// How full the bar is, or below 0 for none. One that would move by itself stands still here at what it is now.
+priv fn bar_at(c: Card, now: i64) -> f64 {
+    let at = if c.progress >= 0.0 { c.progress } else if c.since > 0 && c.until > c.since { (now - c.since).to_f64() / (c.until - c.since).to_f64() } else { return -1.0 }
+    if at < 0.0 { 0.0 } else if at > 1.0 { 1.0 } else { at }
+}
+
+priv fn view(a: bone.AddonDroid, name: str) -> u64 needs { bone.Vm, std.Unsafe } { bone.ji(a.resource("id", name)) }
+
+/// 0 is there, 8 is gone.
+priv fn show_view(a: bone.AddonDroid, v: u64, name: str, there: bool) needs { bone.Vm, std.Unsafe } { a.d.run(v, bone.java(VIEWS, c"setViewVisibility", c"(II)V"), [view(a, name), bone.ji(if there { 0 } else { 8 })]) }
+
+priv fn paint(a: bone.AddonDroid, v: u64, name: str, color: bone.Color) needs { bone.Vm, std.Unsafe } { a.d.run(v, bone.java(VIEWS, c"setTextColor", c"(II)V"), [view(a, name), color.argb.to_u64()]) }
+
+/// The color of the card, or that of the phone for now.
+priv fn given(a: bone.AddonDroid, color: bone.Color, name: str) -> bone.Color needs { bone.Vm, std.Unsafe } {
+    if color.argb != 0 { return color }
+    bone.Color { argb: a.d.int(a.whole(), bone.java(c"android/content/Context", c"getColor", c"(I)I"), [bone.ji(a.resource("color", name))]).to_u32() }
+}
+
+priv fn set_text(a: bone.AddonDroid, v: u64, name: str, text: str) needs { bone.Vm, std.Unsafe } {
+    show_view(a, v, name, text.len() > 0)
+    a.d.run(v, bone.java(VIEWS, c"setTextViewText", c"(ILjava/lang/CharSequence;)V"), [view(a, name), a.d.words(text)])
+}
+
+/// What a tap does: it opens the app, with the link if there is one.
+priv fn opens(a: bone.AddonDroid, link: str, number: i32) -> u64 needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let intent = a.intent_to(if link.len() > 0 { "android.intent.action.VIEW" } else { "android.intent.action.MAIN" }, "bone.Main")
+    if link.len() > 0 { let _ = d.obj(intent, bone.INTENT_DATA, [d.still(bone.URI, [d.words(link)])]) }
+    // In a task of its own, as from the home screen.
+    let _ = d.obj(intent, bone.java(c"android/content/Intent", c"addFlags", c"(I)Landroid/content/Intent;"), [bone.ji(0x1000_0000)])
+    a.later_page(number, intent)
+}
+
+/// A picture of the app or a file, not wider or higher than `most`, because all of it travels to another process. 0 for none.
+priv fn bitmap(a: bone.AddonDroid, picture: str, most: i32) -> u64 needs { bone.Vm, std.Unsafe } {
+    if picture.len() == 0 { return 0 }
+    let d = a.d
+    let fault: u64 = 0
+    let b = if picture.starts_with("asset:") {
+        let from = d.attempt(d.obj(a.whole(), bone.ASSETS, [0]), bone.ASSET, bone.JAVA_OBJECT, [d.words(picture[6..picture.len()])], mut fault)
+        if from == 0 { return 0 }
+        let out = d.still(bone.DECODE, [from])
+        d.run(from, bone.java(c"java/io/InputStream", c"close", c"()V"), [0])
+        out
+    } else { d.still(bone.java(c"android/graphics/BitmapFactory", c"decodeFile", c"(Ljava/lang/String;)Landroid/graphics/Bitmap;"), [d.words(picture)]) }
+    if b == 0 { return 0 }
+    let wide = d.int(b, bone.java(c"android/graphics/Bitmap", c"getWidth", c"()I"), [0])
+    let high = d.int(b, bone.java(c"android/graphics/Bitmap", c"getHeight", c"()I"), [0])
+    let long = std.num.max(wide, high)
+    if long <= most { return b }
+    let small = bone.java(c"android/graphics/Bitmap", c"createScaledBitmap", c"(Landroid/graphics/Bitmap;IIZ)Landroid/graphics/Bitmap;")
+    d.still(small, [b, bone.ji(std.num.max(wide * most / long, 1)), bone.ji(std.num.max(high * most / long, 1)), 1])
+}
+
+// ---------------------------------------------------------------- the notification
+
+/// `stays`: it is over, and goes after so many seconds.
+priv fn show_live(a: bone.AddonDroid, key: str, c: Card, stays: i64) needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let now = a.now()
+    // 2: it makes no sound. Android keeps a channel that is there.
+    let label = d.obj(d.obj(a.whole(), bone.java(c"android/content/Context", c"getApplicationInfo", c"()Landroid/content/pm/ApplicationInfo;"), [0]),
+        bone.java(c"android/content/pm/PackageItemInfo", c"loadLabel", c"(Landroid/content/pm/PackageManager;)Ljava/lang/CharSequence;"),
+        [d.obj(a.whole(), bone.java(c"android/content/Context", c"getPackageManager", c"()Landroid/content/pm/PackageManager;"), [0])])
+    let channel = d.make(bone.java(c"android/app/NotificationChannel", c"<init>", c"(Ljava/lang/String;Ljava/lang/CharSequence;I)V"), [d.words(CHANNEL), label, bone.ji(2)])
+    d.run(a.notices(), bone.java(c"android/app/NotificationManager", c"createNotificationChannel", c"(Landroid/app/NotificationChannel;)V"), [channel])
+    let b = d.make(bone.java(BUILDER, c"<init>", c"(Landroid/content/Context;Ljava/lang/String;)V"), [a.whole(), d.words(CHANNEL)])
+    build(a, b, c"setSmallIcon", c"(I)Landroid/app/Notification$$Builder;", [bone.ji(a.resource("drawable", "widgets_live"))])
+    build(a, b, c"setContentTitle", c"(Ljava/lang/CharSequence;)Landroid/app/Notification$$Builder;", [if c.title.len() > 0 { d.words(c.title) } else { label }])
+    let line = if c.number.len() > 0 && c.line.len() > 0 { "${c.number}  ${c.line}" } else { "${c.number}${c.line}" }
+    if line.len() > 0 { build(a, b, c"setContentText", c"(Ljava/lang/CharSequence;)Landroid/app/Notification$$Builder;", [d.words(line)]) }
+    build(a, b, c"setOngoing", c"(Z)Landroid/app/Notification$$Builder;", [bone.jb(stays == 0)])
+    build(a, b, c"setOnlyAlertOnce", c"(Z)Landroid/app/Notification$$Builder;", [1])
+    // 1: also what is written on it may be seen on the lock screen. The app chose to show it there.
+    build(a, b, c"setVisibility", c"(I)Landroid/app/Notification$$Builder;", [bone.ji(1)])
+    if c.until > now {
+        build(a, b, c"setWhen", c"(J)Landroid/app/Notification$$Builder;", [(c.until * 1000).to_u64()])
+        build(a, b, c"setShowWhen", c"(Z)Landroid/app/Notification$$Builder;", [1])
+        build(a, b, c"setUsesChronometer", c"(Z)Landroid/app/Notification$$Builder;", [1])
+        build(a, b, c"setChronometerCountDown", c"(Z)Landroid/app/Notification$$Builder;", [1])
+    } else { build(a, b, c"setShowWhen", c"(Z)Landroid/app/Notification$$Builder;", [0]) }
+    let bar = bar_at(c, now)
+    if bar >= 0.0 { build(a, b, c"setProgress", c"(IIZ)Landroid/app/Notification$$Builder;", [bone.ji(1000), bone.ji((bar * 1000.0).to_i32()), 0]) }
+    if c.tint.argb != 0 { build(a, b, c"setColor", c"(I)Landroid/app/Notification$$Builder;", [c.tint.argb.to_u64()]) }
+    let picture = bitmap(a, c.picture, 256)
+    if picture != 0 { build(a, b, c"setLargeIcon", c"(Landroid/graphics/Bitmap;)Landroid/app/Notification$$Builder;", [picture]) }
+    build(a, b, c"setContentIntent", c"(Landroid/app/PendingIntent;)Landroid/app/Notification$$Builder;", [opens(a, c.link, live_number(key))])
+    if stays > 0 { build(a, b, c"setTimeoutAfter", c"(J)Landroid/app/Notification$$Builder;", [(stays * 1000).to_u64()]) } else {
+        let wiped = a.intent_to("widgets.wiped", "widgets.Live")
+        let _ = d.obj(wiped, bone.INTENT_EXTRA, [d.words("key"), d.words(key)])
+        build(a, b, c"setDeleteIntent", c"(Landroid/app/PendingIntent;)Landroid/app/Notification$$Builder;", [a.later_call(live_number(key), wiped, false)])
+        if a.sdk() >= 36 {
+            // It asks to be one of Android's Live Updates. Whether it is one, Android and the person decide.
+            let facts = d.obj(b, bone.java(BUILDER, c"getExtras", c"()Landroid/os/Bundle;"), [0])
+            d.run(facts, bone.java(c"android/os/BaseBundle", c"putBoolean", c"(Ljava/lang/String;Z)V"), [d.words("android.requestPromotedOngoing"), 1])
+            if c.number.len() > 0 { build(a, b, c"setShortCriticalText", c"(Ljava/lang/String;)Landroid/app/Notification$$Builder;", [d.words(c.number)]) }
+        }
+    }
+    let notice = d.obj(b, bone.java(BUILDER, c"build", c"()Landroid/app/Notification;"), [0])
+    if notice == 0 { return }
+    d.run(a.notices(), bone.java(c"android/app/NotificationManager", c"notify", c"(Ljava/lang/String;ILandroid/app/Notification;)V"), [d.words("widgets.$key"), bone.ji(1), notice])
+    a.set_note("live", key, "1")
+}
+
+priv fn build(a: bone.AddonDroid, b: u64, name: std.ffi.CStr, sig: std.ffi.CStr, args: [u64]) needs { bone.Vm, std.Unsafe } { let _ = a.d.obj(b, bone.java(BUILDER, name, sig), args) }
+
+priv fn drop_live(a: bone.AddonDroid, key: str) needs { bone.Vm, std.Unsafe } {
+    a.d.run(a.notices(), bone.java(c"android/app/NotificationManager", c"cancel", c"(Ljava/lang/String;I)V"), [a.d.words("widgets.$key"), bone.ji(1)])
+}
+
+/// A number for Android from the key, so that two of them do not share what a tap does. The widgets have those below 100.
+priv fn live_number(key: str) -> i32 { (100 + std.hash.fnv1a(key) % 1_000_000).to_i32() }

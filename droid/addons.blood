@@ -85,3 +85,6 @@ fn addons_result(d: bone.Droid, kind: u32, about: u64, args: u64) -> bool needs 
     }
     true
 }
+
+/// Something outside has called the open page, such as a shortcut.
+fn addons_intent(d: bone.Droid, intent: u64) needs { bone.Vm, std.Unsafe } { }

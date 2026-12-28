@@ -16,6 +16,7 @@ Nothing of an add-on is ever run here: it is read, copied and compiled. There is
 import hashlib, io, json, os, pathlib, plistlib, re, shutil, subprocess, sys, tempfile, urllib.error, urllib.request, zipfile
 import xml.etree.ElementTree as xml
 
+import addon_more
 import privacy
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -181,7 +182,7 @@ class Addon:
             said = json.loads(text_of(files, "addon.json"))
         except ValueError as error:
             raise Wrong(f"addon.json cannot be read: {error}")
-        only("the file", said, ("name", "version", "about", "license", "iphone", "android"))
+        only("the file", said, ("name", "version", "about", "license", "iphone", "android", "each"))  # kits2: each
         self.files = files
         self.name = check_type("name", said.get("name"), str, "the name of the add-on")
         if not re.fullmatch(r"[a-z][a-z0-9_]{1,30}", self.name) or self.name in TAKEN or DEVICES.match(self.name):
@@ -235,7 +236,7 @@ class Addon:
             if name.startswith(folder + "/"):
                 if name.endswith(kinds):
                     out.append(name)
-                elif name[len(folder) + 1:] not in more:
+                elif name[len(folder) + 1:] not in more and not addon_more.is_res(name):  # kits2
                     raise Wrong(f"{name}: in {folder} there may only be {', '.join('*' + k for k in kinds)}{' and ' + ', '.join(more) if more else ''}. No script of an add-on is ever run.")
         return out
 
@@ -267,7 +268,7 @@ class Addon:
                 for kind, (purposes, linked, tracking) in sorted(facts.data.items())] + [f"the address {host}, used for tracking" for host in facts.hosts]
 
     def for_android(self, table):
-        only("android", table, ("min", "permissions", "libraries", "class", "tellers"))
+        only("android", table, ("min", "permissions", "libraries", "class", "tellers", "closed"))  # kits2: closed
         out = {"min": check_type("android.min", table.get("min", 28), int, "a number such as 28, which is Android 9"), "class": table.get("class")}
         out["permissions"] = reasons("android.permissions", table.get("permissions", {}), r"[A-Za-z]\w*(\.\w+)+", PERMISSION_MORE)
         for key, said in out["permissions"].items():
@@ -279,6 +280,8 @@ class Addon:
         out["files"] = self.libraries(out["libraries"])
         out["parts"] = self.manifest()
         out["keep"] = self.keep()
+        addon_more.check_res(self)  # kits2
+        out["closed"] = addon_more.check_closed(self, table)  # kits2
         return self.native("android", out, r"([A-Za-z_]\w*\.)*[A-Za-z_]\w*", "droid")
 
     def tellers(self, table):
@@ -398,6 +401,7 @@ class Addon:
                 out.append(f"    code that is not Blood: {' and '.join(langs)}, {sum(len(self.files[n]) for n in table['sources']) / 1000:.1f} KB")
         lines = self.code.count("\n") + 1 if self.code else 0
         out.append(f"Blood: {lines} lines" + (f", which call {len(self.symbols)} functions of the iPhone" if self.symbols else "") if lines else "Blood: none")
+        out += addon_more.brings(self)  # kits2
         return out
 
     def summary(self):
@@ -458,7 +462,7 @@ def installed(app):
         if digest(files) != lock[item.name]["sha256"]:
             raise Wrong(f"The add-on {item.name} is not what it was when you added it, so nothing was built. When the change is yours, `bone add {item}` looks at it again. "
                         "Otherwise add it anew from where it came: " + str(lock[item.name].get("from")))
-        addon = Addon(files)
+        addon = Addon(addon_more.expand(files, app))  # kits2: parts that are there once for each entry of a list in the app
         if addon.name != item.name:
             raise Wrong(f"The folder {item} has the add-on {addon.name}. Both must have one name.")
         out.append(addon)
@@ -514,8 +518,9 @@ def prepare(source):
     (OUT / "brings.json").write_text(json.dumps(whole), "utf-8")
     # For tools/classes.blood.
     (OUT / "tellers.txt").write_bytes("".join(line + "\n" for a in addons if a.android for line in a.android["tellers"]).encode())
-    write_door(ROOT / "entry/addons.blood", door_iphone(addons))
-    write_door(ROOT / "droid/addons.blood", door_android(addons))
+    (OUT / "closed.txt").write_bytes(" ".join(addon_more.classes(whole)).encode())  # kits2
+    write_door(ROOT / "entry/addons.blood", door_iphone(addons) + addon_more.door_iphone(addons))  # kits2
+    write_door(ROOT / "droid/addons.blood", door_android(addons) + addon_more.door_android(addons))  # kits2
     return addons
 
 
@@ -787,13 +792,16 @@ def compile_iphone():
         # The app starts only where all of its add-ons do.
         target = re.sub(r"ios[\d.]+", "ios" + max(re.search(r"ios([\d.]+)", triple)[1], table["min"], key=number), triple)
         at = OUT / a["name"]
-        swift = [str(at / n) for n in table["sources"] if n.endswith(".swift")]
-        for i, name in enumerate(n for n in table["sources"] if n.endswith((".m", ".c"))):
+        ours, other = addon_more.split_swift(table["sources"])  # kits2: the extension is a program of its own
+        swift = [str((at / n).resolve()) for n in ours if n.endswith(".swift")]
+        for i, name in enumerate(n for n in ours if n.endswith((".m", ".c"))):
             more = ["-fobjc-arc", "-fmodules"] if name.endswith(".m") else []
             subprocess.run(["xcrun", "--sdk", sdk, "clang", "-target", target, "-isysroot", root, "-Os", *more, "-I", str(at / "ios"), "-c", str(at / name), "-o", str(parts / f"addon-{a['name']}-{i}.o")], check=True)
         if swift:
-            subprocess.run(["xcrun", "swiftc", "-sdk", root, "-target", target, "-swift-version", "5", "-Osize", "-wmo", "-parse-as-library", "-module-name", f"Addon_{a['name']}",
-                            "-c", *swift, "-o", str(parts / f"addon-{a['name']}.o")], check=True)
+            # kits2: with its actions for Siri and the like, if it has any
+            addon_more.compile_swift(f"Addon_{a['name']}", swift, target, root, ["-c", "-o", str(parts / f"addon-{a['name']}.o")], os.environ["OUT"], pathlib.Path(os.environ["APP"]) / "Info.plist")
+        if other:
+            addon_more.extension(a, [str((at / n).resolve()) for n in other], target, root)  # kits2
 
 
 def compile_android(out, android, tools, app):

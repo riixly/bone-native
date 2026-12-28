@@ -49,3 +49,7 @@ pub fn hear_addon(this: u64, cmd: u64, text: u64) {
         std.hot.box_put<Addons>(box, move it)
     } }
 }
+
+/// iOS has begun the app, perhaps without a page. See bone/addonmore_phone.blood.
+@c_fn("bone_addon_start")
+pub fn start_addons(this: u64, cmd: u64, note: u64) { }
