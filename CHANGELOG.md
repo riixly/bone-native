@@ -5,6 +5,7 @@
 None of this has run on a phone, a simulator or an emulator yet. It is only compiled.
 
 - **Languages:** a text file for each in the folder `words`, with values by name and the plurals that each language has. The app begins in the person's own language, and remembers another choice. Mistakes in the files are found when building.
+- **A theme:** `v.theme` gives the whole app its colors for light and dark, corners, distances and kinds of text. The ready-made parts use it. `v.push_button` is a button in its look.
 - **Icons:** one `icon.png` is enough for both phones, and Android cuts it into its own shape. Own layers, icons in one color, and dark and tinted ones for the iPhone are possible.
 - **Start screen:** a background for light and dark, and a logo, with keys in `Info.plist`.
 - **A guide** in `docs/guide`, which begins with a first app, and an `AGENTS.md` for coding agents in each new app.

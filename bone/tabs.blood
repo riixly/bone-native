@@ -93,9 +93,9 @@ priv fn View.tabs_seen<Msg>(mut v: View<Msg>, id: Id, on: u64) -> u64 {
 
 priv fn View.tab_bar<Msg>(mut v: View<Msg>, on: u64, list: Vec<Tab>, look: TabLook, row: f32, high: f32, send: |u64| -> Msg) {
     let android = v.env.platform is .Android
-    let tint = if look.tint.argb != 0 { look.tint } else if android { v.ink() } else if v.env.dark { rgb(0x0A84FF) } else { rgb(0x007AFF) }
+    let tint = if look.tint.argb != 0 { look.tint } else if v.accent_is_own() || !android { v.accent() } else { v.ink() }
     let plain = if look.color.argb != 0 { look.color } else if android { v.ink().fade(0.7) } else if v.env.dark { rgb(0x98989D) } else { rgb(0x7A7A80) }
-    let back = if look.background.argb != 0 { look.background } else if android { if v.env.dark { rgb(0x1E1E20) } else { rgb(0xF3F3F6) } } else if v.env.dark { rgb(0x161618) } else { rgb(0xF9F9FB) }
+    let back = if look.background.argb != 0 { look.background } else if HAS_THEME && v.suited { v.colors().raised } else if android { if v.env.dark { rgb(0x1E1E20) } else { rgb(0xF3F3F6) } } else if v.env.dark { rgb(0x161618) } else { rgb(0xF9F9FB) }
     let line = if look.line.argb != 0 { look.line } else if android { CLEAR } else { v.ink().fade(0.16) }
     let bar = v.wrap("~bar", V_VIEW, Style { height: high, padding_bottom: v.env.bottom, padding_left: v.env.left, padding_right: v.env.right, background: back })
     v.tree.nodes[bar.to_u64()].flags |= F_TAB_BAR
@@ -207,7 +207,7 @@ pub struct SegmentLook {
 /// A small row of choices with a mark that slides to the chosen one, such as Day, Week, Month. `chosen` counts from 0. It is 34 points high
 /// and as wide as there is room, unless the style says otherwise.
 pub fn View.segments<Msg>(mut v: View<Msg>, key: str, names: Vec<str>, chosen: u64, look: SegmentLook, s: Style, send: |u64| -> Msg) {
-    let back = if look.background.argb != 0 { look.background } else if v.env.dark { rgb(0x2A2A2D) } else { rgb(0xE9E9EC) }
+    let back = if look.background.argb != 0 { look.background } else { v.colors().fill }
     let mark = if look.mark.argb != 0 { look.mark } else if v.env.dark { rgb(0x636368) } else { WHITE }
     let color = if look.color.argb != 0 { look.color } else { v.ink() }
     let color_on = if look.color_on.argb != 0 { look.color_on } else { color }

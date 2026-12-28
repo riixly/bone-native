@@ -70,11 +70,12 @@ pub fn View.field<Msg>(mut v: View<Msg>, key: str, value: str, f: Field, s: Styl
     v.set_bool(i, K_EDITABLE, f.editable && !v.tree.is_off(i))
     if f.autofocus { v.set_bool(i, K_AUTO_FOCUS, true) }
     if f.max_length > 0 { v.set_num(i, K_MAX_LENGTH, f.max_length.to_f32()) }
-    if f.tint.argb != 0 {
-        v.set_color(i, K_SELECTION_COLOR, f.tint)
+    let tint = v.accent_for(f.tint)
+    if tint.argb != 0 {
+        v.set_color(i, K_SELECTION_COLOR, tint)
         if android {
-            v.set_color(i, K_CURSOR_COLOR, f.tint)
-            v.set_color(i, K_SELECTION_HANDLE_COLOR, f.tint)
+            v.set_color(i, K_CURSOR_COLOR, tint)
+            v.set_color(i, K_SELECTION_HANDLE_COLOR, tint)
         }
     }
     v.set_name(i, K_SUBMIT_BEHAVIOR, if f.multiline { S_NEWLINE } else if f.keep_focus { S_SUBMIT } else { S_BLUR_AND_SUBMIT })
@@ -105,6 +106,7 @@ pub fn View.focused<Msg>(v: View<Msg>, key: str) -> bool { v.id(key) == v.focus 
 pub fn View.switch<Msg>(mut v: View<Msg>, key: str, on: bool, tint: Color, send: |bool| -> Msg) {
     let id = v.id(key)
     let android = v.env.platform is .Android
+    let tint = v.accent_for(tint)
     let i = v.leaf(key, if android { V_SWITCH_ANDROID } else { V_SWITCH }, Style {})
     v.needs |= N_SWITCH
     v.tree.nodes[i.to_u64()].flags |= F_SWITCH
@@ -132,6 +134,7 @@ pub fn View.switch<Msg>(mut v: View<Msg>, key: str, on: bool, tint: Color, send:
 /// The phone's own slider, from 0 to 1.
 pub fn View.slider<Msg>(mut v: View<Msg>, key: str, value: f32, tint: Color, s: Style, send: |f32| -> Msg) {
     let id = v.id(key)
+    let tint = v.accent_for(tint)
     let i = v.leaf(key, V_SLIDER, s)
     v.tree.nodes[i.to_u64()].flags |= F_SLIDER
     v.set_num(i, K_VALUE, value)

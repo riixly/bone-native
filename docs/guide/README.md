@@ -7,6 +7,7 @@ How to make iPhone and Android apps with Bone Native. Begin with the first lesso
 **The screen**
 
 - [Layout](layout.md): columns, rows, sizes, space
+- [One look for the whole app](theme.md): colors, corners, distances, kinds of text
 - [Text](text.md): styles, mixed styles, own fonts
 - [Buttons and fields](buttons-and-fields.md): pressing, typing, switches, sliders, dates
 - [Lists](lists.md): long lists, rows that are swiped aside or put in order

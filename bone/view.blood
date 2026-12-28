@@ -126,6 +126,9 @@ pub struct View<Msg> {
     sight_on: u32 = NONE
     /// What the app wrote for `keep_state`.
     kept: str = ""
+    /// The look of the app, see theme.blood, and whether it gave one.
+    suit: Theme = Theme {}
+    suited: bool = false
 }
 
 pub fn View.new<Msg>() -> View<Msg> { View<Msg> { tree: Tree { text: std.bytes.Bytes.new() } } }
@@ -148,6 +151,7 @@ pub fn View.start<Msg>(mut v: View<Msg>, env: Env) {
     v.pull = Pull {}
     v.bar = .Auto
     v.top_bar = .None
+    v.suited = false
     v.turn += 1
     v.tree.nodes.push(Node { id: ROOT, scope: ROOT, view: V_ROOT, parent: NONE, style: Style { height_pct: 100.0, background: v.paper() } })
     v.open.push(0)
@@ -155,10 +159,10 @@ pub fn View.start<Msg>(mut v: View<Msg>, env: Env) {
 
 pub fn View.finish<Msg>(mut v: View<Msg>) { v.close() }
 
-pub fn View.ink<Msg>(v: View<Msg>) -> Color { if v.env.dark { WHITE } else { BLACK } }
+pub fn View.ink<Msg>(v: View<Msg>) -> Color { if HAS_THEME && v.suited { v.colors().ink } else if v.env.dark { WHITE } else { BLACK } }
 
 pub fn View.paper<Msg>(v: View<Msg>) -> Color {
-    if !v.env.dark { WHITE } else if v.env.platform is .Android { rgb(0x111111) } else { BLACK }
+    if HAS_THEME && v.suited { v.colors().paper } else if !v.env.dark { WHITE } else if v.env.platform is .Android { rgb(0x111111) } else { BLACK }
 }
 
 pub fn View.inked<Msg>(v: View<Msg>, s: Style) -> Style { if s.color.argb != 0 { s } else { Style { color: v.ink(), ..s } } }

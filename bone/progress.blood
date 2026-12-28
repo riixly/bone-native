@@ -21,7 +21,7 @@ pub struct Progress {
 /// A bar, as wide as its place or `width` in the style. A new value glides there.
 pub fn View.progress<Msg>(mut v: View<Msg>, key: str, p: Progress, s: Style) {
     let overflow: Overflow = .Hidden
-    let (color, track) = p.colors(v.env.dark)
+    let (color, track) = p.colors(v.accent())
     let _ = v.begin(key, V_VIEW, Style { height: if s.height == UNSET { p.width } else { s.height }, radius: if s.radius == UNSET { p.width / 2.0 } else { s.radius }, background: track, overflow, ..s })
     v.tell_progress(p)
     if p.value == MOVING {
@@ -39,7 +39,7 @@ pub fn View.progress<Msg>(mut v: View<Msg>, key: str, p: Progress, s: Style) {
 
 /// A ring that is `size` wide and high. It fills from the top, as a clock goes.
 pub fn View.progress_ring<Msg>(mut v: View<Msg>, key: str, size: f32, p: Progress) {
-    let (color, track) = p.colors(v.env.dark)
+    let (color, track) = p.colors(v.accent())
     let _ = v.begin(key, V_VIEW, Style { width: size, height: size })
     v.tell_progress(p)
     let moves = p.value == MOVING
@@ -73,8 +73,8 @@ priv fn ring_path(size: f32, r: f32, part: f32) -> str {
     "M${mid} ${mid - r}A$r $r 0 $far 1 $x $y"
 }
 
-priv fn Progress.colors(p: Progress, dark: bool) -> (Color, Color) {
-    let color = if p.color.argb != 0 { p.color } else if dark { rgb(0x0A84FF) } else { rgb(0x007AFF) }
+priv fn Progress.colors(p: Progress, accent: Color) -> (Color, Color) {
+    let color = if p.color.argb != 0 { p.color } else { accent }
     (color, if p.track.argb != 0 { p.track } else { color.fade(0.2) })
 }
 

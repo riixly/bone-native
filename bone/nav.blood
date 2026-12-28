@@ -42,7 +42,7 @@ pub fn View.screen<Msg>(mut v: View<Msg>, key: str, s: Screen, body: |mut View<M
     let android = v.env.platform is .Android
     let sheet = s.presentation is .Sheet
     let beside = if sheet && v.env.height > PHONE_LOW && v.env.width > SHEET_MOST { (v.env.width - SHEET_MOST) / 2.0 } else { 0.0 }
-    let fill = if s.background.argb != 0 { s.background } else if sheet && v.env.dark { rgb(0x1C1C1E) } else { v.paper() }
+    let fill = if s.background.argb != 0 { s.background } else if sheet { v.colors().raised } else { v.paper() }
     let id = v.id(key)
     // The first page is there from the beginning. The others arrive: from the side, or from below.
     let first = v.parent().to_u64() + 1 == v.tree.nodes.len()
@@ -60,7 +60,7 @@ pub fn View.screen<Msg>(mut v: View<Msg>, key: str, s: Screen, body: |mut View<M
         // The dark part around the sheet closes it.
         v.space("~shade", Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, height: if beside > 0.0 { v.env.height } else { v.env.height - high } })
         let _ = v.wrap("~page", V_VIEW, Style {
-            position: .Absolute, left: beside, right: beside, bottom: 0.0, height: high, background: fill, radius: 28.0, overflow: .Hidden
+            position: .Absolute, left: beside, right: beside, bottom: 0.0, height: high, background: fill, radius: v.corner(.Large), overflow: .Hidden
             move_y: away * high, padding_top: 24.0
         })
     } else {
@@ -109,7 +109,7 @@ priv fn View.header<Msg>(mut v: View<Msg>, s: Screen, parts: Parts, bar: Color, 
     let row = if android { 56.0 } else { 44.0 }
     let turned = HAS_RTL && v.is_rtl()
     let ink = if s.title_color.argb != 0 { s.title_color } else { v.ink() }
-    let tint = if s.tint.argb != 0 { s.tint } else if android { v.ink() } else { rgb(0x007AFF) }
+    let tint = if s.tint.argb != 0 { s.tint } else if v.accent_is_own() { v.accent() } else if android { v.ink() } else { rgb(0x007AFF) }
     let _ = v.wrap("~header", V_VIEW, Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, height: high, padding_top: v.env.top, background: bar })
     let _ = v.wrap("~bar", V_VIEW, Style { height: row, dir: .Row, align: .Center, padding_left: 8.0 + v.env.left, padding_right: 8.0 + v.env.right })
     // An iPhone has the title in the middle, between two sides of one width. Android has it at the left.

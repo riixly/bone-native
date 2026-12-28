@@ -128,6 +128,8 @@ def parts():
                        # Room around a view for fingers, views that let them through, the cross in a field, who fills it in, and texts to select.
                        ("AREA", r"\bpress_area:"), ("TOUCHES", r"\.touches\("), ("CLEAR", r"\bclear_button:"),
                        ("FILL", r"\bpurpose:"), ("SELECT", r"\bselectable:"),
+                       # The look of the whole app, see bone/theme.blood.
+                       ("THEME", r"\.theme\("),
                        ("RTL", r"\.(?:rtl|is_rtl)\b|\b(?:padding|margin)_(?:start|end):")):
         out.append(f"pub const HAS_{name}: bool = " + ("true" if re.search(sign, code) or signs and name == "NET" else "false"))
     # Pictures from an address. Those of the app itself, `asset:`, need none of it when the code says so in the same place.
