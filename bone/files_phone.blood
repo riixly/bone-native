@@ -1,0 +1,212 @@
+/// Files on the iPhone. `files_work` runs on the thread of its queue, see `off_phone.blood`.
+namespace bone
+
+/// Nothing here is read by its address: iOS gives the app another folder with each update.
+priv fn files_folder(room: FileRoom) -> str needs { Kit } {
+    let home = Kit.utf8(Kit.pic_home()) ?? ""
+    match room {
+        .Own => "$home/Library/Application Support/bone_files"
+        .Temp => "$home/Library/Caches/bone_temp"
+        .Picked => "$home/Documents/picked"
+        .Parts => "$home/Library/Caches/bone_parts"
+        .Shares => "$home/Library/Caches/bone_shares"
+    }
+}
+
+priv fn files_manager() -> Obj needs { Kit } { Kit.pic_files(Kit.class(c"NSFileManager")) }
+
+/// The folder that a file is in.
+priv fn files_above(path: str) -> str {
+    let end = path.len()
+    while end > 0 && path.byte(end - 1) != '/' { end -= 1 }
+    path[0..std.num.max(end, 1) - 1].clone()
+}
+
+priv fn files_make_folder(path: str) needs { Kit } { let _ = Kit.pic_folder(files_manager(), words(path), true, 0, 0) }
+
+/// Room for the address of an NSError.
+priv fn files_cell() -> u64 needs { Kit } { Kit.memory(1, 8) }
+
+/// Why the last call failed. The room is given back.
+priv fn files_fault(cell: u64) -> FileWhy needs { Kit, std.Unsafe } {
+    let e = std.ffi.MutPtr.from_raw<u64>(cell).read()
+    Kit.give_back(cell)
+    if e == 0 { return .Broken }
+    match Kit.net_code(Obj { raw: e }) {
+        4 => .Missing
+        260 => .Missing
+        640 => .Full
+        258 => .Name
+        514 => .Name
+        _ => .Broken
+    }
+}
+
+/// How large it is and whether it is a folder, or None when there is nothing.
+priv fn files_look(path: str) -> Option<(u64, bool)> needs { Kit } {
+    let facts = Kit.pic_facts(files_manager(), words(path), 0)
+    if facts == 0 { return .None }
+    let kind = Kit.files_kind(Obj { raw: facts })
+    let is_folder = kind != 0 && Kit.same(Obj { raw: kind }, words("NSFileTypeDirectory"))
+    .Some((if is_folder { 0 } else { Kit.pic_bytes(Obj { raw: facts }) }, is_folder))
+}
+
+/// All bytes of an NSData.
+priv fn files_bytes_of(data: u64) -> Vec<u8> needs { Kit } {
+    let n = if data == 0 { 0 } else { Kit.pic_long(Obj { raw: data }) }
+    let out = Vec.filled<u8>(n, 0u8)
+    if n > 0 { Kit.files_take(Obj { raw: data }, mut out, n) }
+    out
+}
+
+/// Opens a file as C does. 0 when it cannot.
+priv fn files_open(path: str, how: std.ffi.CStr) -> u64 needs { Kit } { provide { std.mem.Arena } { Kit.files_open(std.ffi.CStr.from_str(path) catch { std.Malformed { .. } => return 0 }, how) } }
+
+/// Copies under another name first. A copy on the iPhone's disk shares its bytes with the old one, so it costs next to nothing.
+priv fn files_copy(from: str, part: str) -> Option<FileWhy> needs { Kit, PickKit, std.Unsafe } {
+    let _ = Kit.pic_drop(files_manager(), words(part), 0)
+    let cell = files_cell()
+    if PickKit.copy_file(files_manager(), words(from), words(part), cell) {
+        Kit.give_back(cell)
+        return .None
+    }
+    .Some(files_fault(cell))
+}
+
+/// One piece of work, and the news for the app.
+pub fn files_work(j: OffJob) -> str needs { Kit, PickKit, std.Unsafe } {
+    let t = list_words(j.args)
+    let what = j.method.clone()
+    if t.is_empty() { return files_failed(what, "", .Name) }
+    // What an earlier run left half done.
+    let parts = files_folder(.Parts)
+    if j.serial == 1 { let _ = Kit.pic_drop(files_manager(), words(parts), 0) }
+    files_make_folder(parts)
+    let part = "$parts/${j.serial}"
+    let .Some(place) = files_place(t[0], what == "list") else { return files_failed(what, t[0], .Name) }
+    let path = if place.1.len() == 0 { files_folder(place.0) } else { "${files_folder(place.0)}/${place.1}" }
+    if what == "read" && t.len() == 2 {
+        let .Some(it) = files_look(path) else { return files_failed(what, t[0], .Missing) }
+        if it.1 { return files_failed(what, t[0], .Broken) }
+        if it.0 > FILES_MOST { return files_failed(what, t[0], .TooLarge) }
+        let cell = files_cell()
+        let data = Kit.files_read(Kit.class(c"NSData"), words(path), 0, cell)
+        if data == 0 { return files_failed(what, t[0], files_fault(cell)) }
+        Kit.give_back(cell)
+        return files_read_says(t[0], files_bytes_of(data), t[1] == "t")
+    }
+    if what == "list" {
+        if place.1.len() == 0 { files_make_folder(path) }
+        let list = Kit.pic_list(files_manager(), words(path), 0)
+        if list == 0 { return files_failed(what, t[0], .Missing) }
+        let out: Vec<FileInfo> = []
+        for i in 0..Kit.count(Obj { raw: list }) {
+            let name = Kit.utf8(Kit.item(Obj { raw: list }, i)) ?? ""
+            if files_look("$path/$name") is .Some(it) { out.push(FileInfo { name, bytes: it.0.to_i64(), is_folder: it.1 }) }
+        }
+        return files_list_says(t[0], move out)
+    }
+    if what == "look" {
+        let .Some(it) = files_look(path) else { return files_failed(what, t[0], .Missing) }
+        return files_info_says(t[0], it.0, it.1)
+    }
+    if what == "delete" {
+        let cell = files_cell()
+        if !Kit.pic_drop(files_manager(), words(path), cell) { return files_failed(what, t[0], files_fault(cell)) }
+        Kit.give_back(cell)
+        return files_done(what, t[0])
+    }
+    if what == "write" && t.len() == 3 {
+        let bytes = files_given(t[1], t[2])
+        if bytes.len() > FILES_MOST { return files_failed(what, t[0], .TooLarge) }
+        files_make_folder(files_above(path))
+        let cell = files_cell()
+        // 1: iOS writes it under another name first.
+        if !Kit.files_write(ota_bytes_of(bytes), words(path), 1, cell) { return files_failed(what, t[0], files_fault(cell)) }
+        Kit.give_back(cell)
+        return files_done(what, t[0])
+    }
+    if what == "add" && t.len() == 3 {
+        let bytes = files_given(t[1], t[2])
+        files_make_folder(files_above(path))
+        if files_look(path) is .Some(it) {
+            if it.1 { return files_failed(what, t[0], .Broken) }
+            if files_copy(path, part) is .Some(why) { return files_failed(what, t[0], why) }
+        }
+        let f = files_open(part, c"ab")
+        let ok = f != 0
+        if ok && bytes.len() > 0 { ok = Kit.files_put(bytes, 1, bytes.len(), f) == bytes.len() }
+        // The last bytes are written only now.
+        if f != 0 && Kit.files_close(f) != 0 { ok = false }
+        if !ok {
+            let _ = Kit.pic_drop(files_manager(), words(part), 0)
+            return files_failed(what, t[0], if f == 0 { .Broken } else { .Full })
+        }
+        if !ota_same_name(words(part), words(path)) { return files_failed(what, t[0], .Broken) }
+        return files_done(what, t[0])
+    }
+    if what == "share" && t.len() == 2 {
+        let folder = files_folder(.Shares)
+        let .Some(it) = files_look(path) else { return files_failed(what, t[0], .Missing) }
+        if it.1 { return files_failed(what, t[0], .Broken) }
+        // The one of last time was read long ago.
+        let _ = Kit.pic_drop(files_manager(), words(folder), 0)
+        files_make_folder(folder)
+        let to = "$folder/${pick_tidy(t[1], false)}"
+        if files_copy(path, to) is .Some(why) { return files_failed(what, t[0], why) }
+        return "$FILES_SHARES${off_list([t[0].clone(), to])}"
+    }
+    if (what == "rename" || what == "copy") && t.len() == 2 {
+        let .Some(there) = files_place(t[1], false) else { return files_failed(what, t[1], .Name) }
+        let to = "${files_folder(there.0)}/${there.1}"
+        let .Some(it) = files_look(path) else { return files_failed(what, t[0], .Missing) }
+        if it.1 && what == "copy" { return files_failed(what, t[0], .Broken) }
+        if to == path { return files_done(what, t[1]) }
+        files_make_folder(files_above(to))
+        let from = path.clone()
+        if what == "copy" {
+            if files_copy(path, part) is .Some(why) { return files_failed(what, t[0], why) }
+            from = part.clone()
+        }
+        if !ota_same_name(words(from), words(to)) {
+            let _ = Kit.pic_drop(files_manager(), words(part), 0)
+            return files_failed(what, t[1], .Broken)
+        }
+        return files_done(what, t[1])
+    }
+    files_failed(what, t[0], .Broken)
+}
+
+pub fn Host.files_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> Did needs { Kit } {
+    off_send(mut h.files, OFF_FILES, method, args)
+    .Yes
+}
+
+/// The copy is there: opens the sheet.
+pub fn Host.files_share<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) needs { Kit } {
+    let t = list_words(text)
+    if t.len() != 2 { return }
+    let top = h.files_top()
+    if top == 0 {
+        say_news(mut w, files_failed("share", t[0], .Broken))
+        return
+    }
+    let items = Kit.array(Kit.class(c"NSArray"), [Kit.file_url(Kit.class(c"NSURL"), words(t[1]))], 1)
+    let sheet = Kit.share_of(Kit.alloc(Kit.class(c"UIActivityViewController")), items, 0)
+    h.point_at(sheet)
+    Kit.present(Obj { raw: top }, sheet, true, 0)
+    Kit.release(sheet)
+    say_news(mut w, files_done("share", t[0]))
+}
+
+/// The page on top, or 0.
+priv fn Host.files_top<S, Msg>(h: Host<S, Msg>) -> u64 needs { Kit } {
+    let window = Kit.window(Obj { raw: h.root })
+    let c = if window == 0 { 0 } else { Kit.root_of(Obj { raw: window }) }
+    while c != 0 {
+        let next = Kit.presented(Obj { raw: c })
+        if next == 0 { break }
+        c = next
+    }
+    c
+}

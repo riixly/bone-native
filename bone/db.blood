@@ -1,0 +1,400 @@
+/// A database of the app's own: what an app writes, the same for both phones. It is SQLite, the one that both phones have in them, so the app does not
+/// grow by one.
+///
+///     const NOTES: [str; 2] = ["create table note (id integer primary key, text text not null)", "alter table note add column at integer not null default 0"]
+///
+///     cmds.db_open("notes", [NOTES[0].clone(), NOTES[1].clone()])
+///     cmds.db_run("notes", "add", "insert into note (text, at) values (?, ?)", [.Text(text), .Whole(cmds.time())])
+///     cmds.db_query("notes", "all", "select id, text from note where at > ? order by at", [.Whole(0)])
+///
+/// The work is done off the main thread, one piece after the other, and the answers come in that order to `View.on_db`. So nobody has to wait for
+/// `DbNews.Opened`. `tag` is any word by which the app knows the answer again.
+///
+/// Values stand for the `?` of a statement and are never put into its text. So nothing that a person types can change what a statement does.
+namespace bone
+
+/// One value of a row.
+@derive(Eq)
+pub enum DbValue {
+    /// `null`.
+    Nothing
+    Whole { n: i64 }
+    Real { n: f64 }
+    Text { text: str }
+    Bytes { bytes: Vec<u8> }
+}
+
+/// Several rows. The columns have the names that the statement gives them.
+pub struct DbRows { pub columns: Vec<str> = [], pub cells: Vec<DbValue> = [] }
+
+/// How many rows there are.
+pub fn DbRows.len(r: DbRows) -> u64 { if r.columns.is_empty() { 0 } else { r.cells.len() / r.columns.len() } }
+
+pub fn DbRows.is_empty(r: DbRows) -> bool { r.len() == 0 }
+
+/// A value, or `Nothing` when there is no such row or column.
+pub fn DbRows.at(r: DbRows, row: u64, column: str) -> DbValue {
+    if row < r.len() { for i in 0..r.columns.len() { if r.columns[i] == column { return r.cells[row * r.columns.len() + i].clone() } } }
+    .Nothing
+}
+
+/// The value as a text, "" when it is none.
+pub fn DbRows.text(r: DbRows, row: u64, column: str) -> str { if r.at(row, column) is .Text(text) { text } else { "" } }
+
+/// The value as a whole number, 0 when it is none.
+pub fn DbRows.whole(r: DbRows, row: u64, column: str) -> i64 { if r.at(row, column) is .Whole(n) { n } else { 0 } }
+
+/// The value as a number, 0 when it is none.
+pub fn DbRows.real(r: DbRows, row: u64, column: str) -> f64 {
+    match r.at(row, column) {
+        .Real(n) => n
+        .Whole(n) => n.to_f64()
+        _ => 0.0
+    }
+}
+
+/// The value as bytes, none when it is something else.
+pub fn DbRows.bytes(r: DbRows, row: u64, column: str) -> Vec<u8> { if r.at(row, column) is .Bytes(bytes) { bytes } else { [] } }
+
+/// Why it did not work.
+@derive(Copy, Eq)
+pub enum DbWhy {
+    /// `Cmds.db_open` did not come first, or it failed.
+    NotOpen
+    /// A name has letters, digits, "-" and "_", at most 64 of them.
+    Name
+    /// A newer version of the app wrote this database: it had more steps.
+    Newer
+    /// The statement is wrong. `text` says what SQLite makes of it.
+    Wrong
+    /// A rule of a table does not allow it: `unique`, `not null`, `check` or a foreign key.
+    Rule
+    /// The phone has no room left.
+    Full
+    /// Somebody else holds it.
+    Busy
+    /// The file is damaged. It stays as it is: `Cmds.db_delete` begins a new one.
+    Damaged
+    /// A row is too long. Android reads rows of up to about 2 MB.
+    TooLarge
+    /// Any other reason.
+    Broken
+}
+
+/// What came of it.
+pub enum DbNews {
+    /// It is open, and all steps are done. `version` is their number.
+    Opened { name: str, version: i64 }
+    /// From `Cmds.db_run` and `Cmds.db_all`: how many rows changed, and the number of the row that was put in last.
+    Did { name: str, tag: str, changed: i64, last: i64 }
+    /// From `Cmds.db_query`.
+    Rows { name: str, tag: str, rows: DbRows }
+    /// From `Cmds.db_close` and `Cmds.db_delete`.
+    Closed { name: str }
+    /// Nothing of it was done. `tag` is "" when it was the opening, closing or deleting. `text` is for the one who writes the app.
+    Failed { name: str, tag: str, why: DbWhy, text: str }
+}
+
+/// One statement of `Cmds.db_all`.
+pub struct DbDo { pub sql: str, pub values: Vec<DbValue> = [] }
+
+/// Hears of the database, from `draw`: `v.on_db({ move a => .Db(a) })`.
+pub fn View.on_db<Msg>(mut v: View<Msg>, send: |move DbNews| -> Msg) {
+    if v.probe.kind != P_NEWS || !(v.reply is .None) { return }
+    if read_db(v.probe.text) is .Some(a) { v.reply = .Some(send(move a)) }
+}
+
+/// Opens a database, or makes it. `steps` lead from an empty one to the present tables, and each phone does only those that it has not done yet: so never
+/// change one that people have, and add another at the end. A step may hold several statements. It is done as a whole or not at all, and when one fails, those
+/// before it stay. `DbNews.Opened` follows. Foreign keys are watched, but not during the steps.
+pub fn Cmds.db_open<Msg>(mut c: Cmds<Msg>, name: str, steps: Vec<str>) {
+    let t: Vec<str> = [name.clone()]
+    for s in steps { t.push(s.clone()) }
+    let args = off_list(t)
+    c.call("db", "open", args)
+}
+
+/// Changes something. `DbNews.Did` follows.
+pub fn Cmds.db_run<Msg>(mut c: Cmds<Msg>, name: str, tag: str, sql: str, values: Vec<DbValue>) {
+    let t: Vec<str> = [name.clone(), tag.clone()]
+    db_put(mut t, sql, values)
+    let args = off_list(t)
+    c.call("db", "run", args)
+}
+
+/// Several changes as one: all of them, or none when one fails. `DbNews.Did` follows once.
+pub fn Cmds.db_all<Msg>(mut c: Cmds<Msg>, name: str, tag: str, list: Vec<DbDo>) {
+    let t: Vec<str> = [name.clone(), tag.clone()]
+    for one in list { db_put(mut t, one.sql, one.values) }
+    let args = off_list(t)
+    c.call("db", "run", args)
+}
+
+/// Asks for rows. `DbNews.Rows` follows with all of them at once, so a long table wants a `limit`.
+pub fn Cmds.db_query<Msg>(mut c: Cmds<Msg>, name: str, tag: str, sql: str, values: Vec<DbValue>) {
+    let t: Vec<str> = [name.clone(), tag.clone()]
+    db_put(mut t, sql, values)
+    let args = off_list(t)
+    c.call("db", "query", args)
+}
+
+/// Closes it. An app need not do that before it ends.
+pub fn Cmds.db_close<Msg>(mut c: Cmds<Msg>, name: str) {
+    let args = off_list([name.clone()])
+    c.call("db", "close", args)
+}
+
+/// Closes it and deletes all that is in it.
+pub fn Cmds.db_delete<Msg>(mut c: Cmds<Msg>, name: str) {
+    let args = off_list([name.clone()])
+    c.call("db", "delete", args)
+}
+
+// ---------------------------------------------------------------- the words that travel
+
+/// The statement, how many values it has, and the values.
+priv fn db_put(mut t: Vec<str>, sql: str, values: Vec<DbValue>) {
+    t.push(sql.clone())
+    t.push("${values.len()}")
+    for v in values { t.push(v.word()) }
+}
+
+/// One sign for the kind, then the value. A real number travels as its bits, so that it stays the same to the last one.
+priv fn DbValue.word(v: DbValue) -> str {
+    match v {
+        .Nothing => "n"
+        .Whole(n) => "i$n"
+        .Real(n) => "r${std.f64.to_bits(n)}"
+        .Text(text) => "t$text"
+        .Bytes(bytes) => "b${off_letters(bytes)}"
+    }
+}
+
+priv fn db_value(word: str) -> DbValue {
+    if word.len() == 0 { return .Nothing }
+    let rest = word[1..word.len()].clone()
+    let c = word.byte(0)
+    if c == 'i' { return .Whole { n: std.num.parse_i64(rest) ?? 0 } }
+    if c == 'r' { return .Real { n: std.f64.from_bits(std.num.parse_u64(rest) ?? 0) } }
+    if c == 't' { return .Text { text: rest } }
+    if c == 'b' { return .Bytes { bytes: off_bytes(rest) } }
+    .Nothing
+}
+
+/// The statements of a call, from place `from` on.
+priv fn db_list(t: Vec<str>, from: u64) -> Vec<DbDo> {
+    let out: Vec<DbDo> = []
+    let i = from
+    while i + 1 < t.len() {
+        let n = std.num.parse_u64(t[i + 1]) ?? 0
+        let one = DbDo { sql: t[i].clone() }
+        i += 2
+        let end = std.num.min(i + std.num.min(n, t.len()), t.len())
+        while i < end {
+            one.values.push(db_value(t[i]))
+            i += 1
+        }
+        out.push(move one)
+    }
+    out
+}
+
+pub fn DbWhy.word(w: DbWhy) -> str {
+    match w {
+        .NotOpen => "notopen"
+        .Name => "name"
+        .Newer => "newer"
+        .Wrong => "wrong"
+        .Rule => "rule"
+        .Full => "full"
+        .Busy => "busy"
+        .Damaged => "damaged"
+        .TooLarge => "large"
+        .Broken => "broken"
+    }
+}
+
+priv fn db_why(word: str) -> DbWhy {
+    for w in [DbWhy.NotOpen, DbWhy.Name, DbWhy.Newer, DbWhy.Wrong, DbWhy.Rule, DbWhy.Full, DbWhy.Busy, DbWhy.Damaged, DbWhy.TooLarge] { if w.word() == word { return w } }
+    .Broken
+}
+
+/// SQLite's own numbers. Those beyond 255 say more about one of the first.
+priv fn db_why_code(code: i64) -> DbWhy {
+    match code & 255 {
+        1 => .Wrong
+        5 => .Busy
+        6 => .Busy
+        11 => .Damaged
+        13 => .Full
+        18 => .TooLarge
+        19 => .Rule
+        20 => .Rule
+        25 => .Wrong
+        26 => .Damaged
+        _ => .Broken
+    }
+}
+
+/// The same from `View.on_news`: None for all other news.
+pub fn read_db(news: str) -> Option<DbNews> {
+    if !news.starts_with("db ") { return .None }
+    let (word, rest) = pick_split(news[3..news.len()])
+    let t = list_words(rest)
+    if t.is_empty() { return .None }
+    let name = t[0].clone()
+    if word == "opened" && t.len() == 2 { return .Some(.Opened { name, version: std.num.parse_i64(t[1]) ?? 0 }) }
+    if word == "closed" { return .Some(.Closed { name }) }
+    if word == "did" && t.len() == 4 { return .Some(.Did { name, tag: t[1].clone(), changed: std.num.parse_i64(t[2]) ?? 0, last: std.num.parse_i64(t[3]) ?? 0 }) }
+    if word == "failed" && t.len() == 4 { return .Some(.Failed { name, tag: t[1].clone(), why: db_why(t[2]), text: t[3].clone() }) }
+    if word != "rows" || t.len() < 3 { return .None }
+    let wide = std.num.parse_u64(t[2]) ?? 0
+    let rows = DbRows {}
+    for i in 3..t.len() { if i < 3 + wide { rows.columns.push(t[i].clone()) } else { rows.cells.push(db_value(t[i])) } }
+    .Some(.Rows { name, tag: t[1].clone(), rows })
+}
+
+/// Why a piece of work failed, on the thread that does it.
+priv struct DbOops { why: DbWhy, text: str }
+
+priv fn db_opened(name: str, version: i64) -> str { "db opened ${off_list([name.clone(), "$version"])}" }
+priv fn db_closed(name: str) -> str { "db closed ${off_list([name.clone()])}" }
+priv fn db_did(name: str, tag: str, changed: i64, last: i64) -> str { "db did ${off_list([name.clone(), tag.clone(), "$changed", "$last"])}" }
+priv fn db_failed(name: str, tag: str, e: DbOops) -> str { "db failed ${off_list([name.clone(), tag.clone(), e.why.word(), e.text.clone()])}" }
+priv fn db_rows(name: str, tag: str, rows: DbRows) -> str {
+    let t: Vec<str> = [name.clone(), tag.clone(), "${rows.columns.len()}"]
+    for c in rows.columns { t.push(c.clone()) }
+    for v in rows.cells { t.push(v.word()) }
+    "db rows ${off_list(t)}"
+}
+
+// ---------------------------------------------------------------- for the thread that does the work
+
+/// The databases that are open: the name, and SQLite's or Java's address.
+pub struct DbShelf { open: Vec<(str, u64)> = [] }
+
+pub fn DbShelf.find(s: DbShelf, name: str) -> u64 {
+    for o in s.open { if o.0 == name { return o.1 } }
+    0
+}
+
+/// A name that makes a file on both phones.
+priv fn db_name_ok(name: str) -> bool {
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if !(net_small(c) >= 'a' && net_small(c) <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_') { return false }
+    }
+    name.len() > 0 && name.len() <= 64
+}
+
+/// One statement, cut out of a text: how many `?` it has, its first word, and whether it says that it changes rows.
+priv struct DbCut { sql: str, holes: u64 = 0, first: str = "", changes: bool = false }
+
+/// Cuts a text into its statements. Android does only the first one and says nothing of the others. A `;` inside of quotes, of a remark or of a trigger is no end.
+priv fn db_cut(sql: str) -> Vec<DbCut> {
+    let out: Vec<DbCut> = []
+    let now = DbCut { sql: "" }
+    let (from, i, count): (u64, u64, u64) = (0, 0, 0)
+    let trigger = false
+    // Of a trigger: 1 after a `;`, 2 after the `end` that follows it.
+    let ends: u32 = 0
+    while i < sql.len() {
+        let c = sql.byte(i)
+        if c == '\'' || c == '"' || c == '`' || c == '[' {
+            let close: u8 = if c == '[' { ']' } else { c }
+            i += 1
+            while i < sql.len() && sql.byte(i) != close { i += 1 }
+            i += 1
+            ends = 0
+        } else if c == '-' && i + 1 < sql.len() && sql.byte(i + 1) == '-' {
+            while i < sql.len() && sql.byte(i) != '\n' { i += 1 }
+        } else if c == '/' && i + 1 < sql.len() && sql.byte(i + 1) == '*' {
+            i += 2
+            while i < sql.len() && !(sql.byte(i) == '/' && sql.byte(i - 1) == '*') { i += 1 }
+            i += 1
+        } else if net_small(c) >= 'a' && net_small(c) <= 'z' || c == '_' || c >= 128 {
+            let word = std.bytes.Bytes.new()
+            while i < sql.len() {
+                let l = net_small(sql.byte(i))
+                if !(l >= 'a' && l <= 'z' || l >= '0' && l <= '9' || l == '_' || l == '$' || l >= 128) { break }
+                word.push_byte(l)
+                i += 1
+            }
+            let it = word.into_str_lossy()
+            count += 1
+            if count == 1 { now.first = it.clone() }
+            // "create trigger", or with "temp" or "temporary" between them.
+            if (count == 2 || count == 3) && it == "trigger" && now.first == "create" { trigger = true }
+            if it == "insert" || it == "update" || it == "delete" { now.changes = true }
+            ends = if it == "end" && ends == 1 { 2 } else { 0 }
+        } else if c == ';' && (!trigger || ends == 2) {
+            now.sql = sql[from..i].clone()
+            if now.first.len() > 0 { out.push(std.mem.replace(mut now, DbCut { sql: "" })) } else { now = DbCut { sql: "" } }
+            i += 1
+            from = i
+            count = 0
+            trigger = false
+            ends = 0
+        } else {
+            if c == '?' { now.holes += 1 }
+            if c == ';' { ends = 1 } else if c > 32 { ends = 0 }
+            i += 1
+        }
+    }
+    now.sql = sql[std.num.min(from, sql.len())..sql.len()].clone()
+    if now.first.len() > 0 { out.push(move now) }
+    out
+}
+
+/// What the app may not do with one statement, so that both phones refuse the same. "" when it may.
+priv fn db_refuse(sql: str, values: u64, reads: bool) -> str {
+    let all = db_cut(sql)
+    if all.len() != 1 { return "one statement at a time, and this has ${all.len()}" }
+    let first = all[0].first.clone()
+    if all[0].holes != values { return "it has ${all[0].holes} places for a value (?), and $values values came" }
+    for w in ["begin", "commit", "end", "rollback", "savepoint", "release", "attach", "detach", "vacuum"] { if first == w { return "\"$w\" is not for an app: `db_all` makes several changes as one" } }
+    let asks = first == "select" || first == "values" || first == "pragma" || first == "explain" || first == "with" && !all[0].changes
+    if reads && !asks { return "`db_query` only reads: this is for `db_run`" }
+    if !reads && asks { return "this gives rows: it is for `db_query`" }
+    ""
+}
+
+/// Whether it counts what it changed. SQLite otherwise gives the number of the statement before.
+priv fn db_counts(sql: str) -> bool {
+    for one in db_cut(sql) { if one.first == "create" { return false }; if one.changes || one.first == "replace" { return true } }
+    false
+}
+
+// ---------------------------------------------------------------- in a test
+
+/// Answers the oldest call for a database, a `db_open`, `db_close` or `db_delete`: it worked.
+pub fn Test.db_opens<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>) {
+    let c = t.oldest("db")
+    assert c.method != "run" && c.method != "query"
+    let n = list_words(c.args)
+    t.news(if c.method == "open" { db_opened(n[0], n.len().to_i64() - 1) } else { db_closed(n[0]) })
+}
+
+/// Answers the oldest call, a `db_run` or `db_all`.
+pub fn Test.db_did<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, changed: i64, last: i64) {
+    let c = t.oldest("db")
+    assert c.method == "run"
+    let n = list_words(c.args)
+    t.news(db_did(n[0], n[1], changed, last))
+}
+
+/// Answers the oldest call, a `db_query`. The values stand row by row.
+pub fn Test.db_gives<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, columns: Vec<str>, cells: Vec<DbValue>) {
+    let c = t.oldest("db")
+    assert c.method == "query"
+    assert columns.len() > 0 && cells.len() % columns.len() == 0
+    let n = list_words(c.args)
+    t.news(db_rows(n[0], n[1], DbRows { columns: columns.clone(), cells: cells.clone() }))
+}
+
+/// Answers the oldest call for a database: it did not work.
+pub fn Test.db_fails<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, why: DbWhy) {
+    let c = t.oldest("db")
+    let n = list_words(c.args)
+    t.news(db_failed(n[0], if c.method == "run" || c.method == "query" { n[1].clone() } else { "" }, DbOops { why, text: "" }))
+}

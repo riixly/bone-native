@@ -61,6 +61,9 @@
       </intent-filter>
     </receiver>
     <!-- end of alarm -->
+    <!-- share: only for apps that call `cmds.share_file` -->
+    <provider android:name="bone.Share" android:authorities="{id}.share" android:exported="false" android:grantUriPermissions="true"/>
+    <!-- end of share -->
     <!-- notes: only for apps with BoneNotify -->
     <activity android:name="bone.Tap" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@android:style/Theme.NoDisplay"/>
     <receiver android:name="bone.Notes" android:exported="false">

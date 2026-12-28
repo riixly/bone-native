@@ -1,0 +1,98 @@
+/// What the person allows the app: what an app writes, the same for both phones. The parts that need something ask for it themselves when they are used
+/// (`Cmds.where_now`, `Cmds.notify`, the camera). This is for an app that wants to know before, or to ask at a better moment.
+///
+/// Choosing photos and files needs no permission on either phone, so there is nothing to ask for. Bone Native has no part that uses the microphone.
+namespace bone
+
+@derive(Copy, Eq)
+pub enum Allow {
+    /// `BoneCamera` in the app's Info.plist.
+    Camera
+    /// `BoneLocation`.
+    Location
+    /// `BoneNotify` or `BonePush`.
+    Notifications
+}
+
+@derive(Copy, Eq)
+pub enum MayI {
+    Yes
+    /// Only a rough place, or notifications that come without a sound.
+    Partly
+    /// The person was not asked yet, or may be asked once more.
+    Ask
+    /// Only the phone's settings can change it: `Cmds.open_settings`.
+    No
+    /// The app's Info.plist does not have what it needs. See `Allow`, and on the iPhone also the reason that Apple wants to have there.
+    Missing
+}
+
+pub struct Allowed { pub what: Allow, pub may: MayI }
+
+/// Tells whether something is allowed, and asks nobody. `View.on_allow` hears it.
+///
+/// Android does not tell an app that was never allowed something from one that was refused for good. So this says `Ask` until `allow_ask` has asked once.
+pub fn Cmds.allow_look<Msg>(mut c: Cmds<Msg>, what: Allow) {
+    let args = off_list([what.word()])
+    c.call("allow", "look", args)
+}
+
+/// Asks the person, when the phone still lets an app do that. `View.on_allow` hears what is allowed then, also when nobody was asked.
+pub fn Cmds.allow_ask<Msg>(mut c: Cmds<Msg>, what: Allow) {
+    let args = off_list([what.word()])
+    c.call("allow", "ask", args)
+}
+
+/// Opens the page of this app in the phone's settings. Nothing is said when the person has changed something there: `allow_look` again when the app
+/// is back in front.
+pub fn Cmds.open_settings<Msg>(mut c: Cmds<Msg>) { c.call("allow", "settings", "[]") }
+
+/// Hears what is allowed, from `draw`: `v.on_allow({ move a => .May(a) })`.
+pub fn View.on_allow<Msg>(mut v: View<Msg>, send: |move Allowed| -> Msg) {
+    if v.probe.kind != P_NEWS || !(v.reply is .None) { return }
+    if read_allow(v.probe.text) is .Some(a) { v.reply = .Some(send(move a)) }
+}
+
+pub fn Allow.word(a: Allow) -> str {
+    match a {
+        .Camera => "camera"
+        .Location => "location"
+        .Notifications => "notifications"
+    }
+}
+
+priv fn allow_of(word: str) -> Option<Allow> {
+    for a in [Allow.Camera, Allow.Location, Allow.Notifications] { if a.word() == word { return .Some(a) } }
+    .None
+}
+
+pub fn MayI.word(m: MayI) -> str {
+    match m {
+        .Yes => "yes"
+        .Partly => "partly"
+        .Ask => "ask"
+        .No => "no"
+        .Missing => "missing"
+    }
+}
+
+priv fn allow_says(what: Allow, may: MayI) -> str { "allow ${what.word()} ${may.word()}" }
+
+/// The same from `View.on_news`: None for all other news.
+pub fn read_allow(news: str) -> Option<Allowed> {
+    let t = std.text.split(news, " ")
+    if t.len() != 3 || t[0] != "allow" { return .None }
+    let .Some(what) = allow_of(t[1]) else { return .None }
+    for may in [MayI.Yes, MayI.Partly, MayI.Ask, MayI.No, MayI.Missing] { if may.word() == t[2] { return .Some(Allowed { what, may }) } }
+    .None
+}
+
+/// In a test: answers the oldest `allow_look` or `allow_ask`.
+pub fn Test.allow<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, may: MayI) {
+    let c = t.oldest("allow")
+    let .Some(what) = allow_of(if c.method == "settings" { "" } else { list_words(c.args)[0].clone() }) else {
+        assert c.method != "settings"
+        return
+    }
+    t.news(allow_says(what, may))
+}

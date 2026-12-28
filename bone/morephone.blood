@@ -28,6 +28,10 @@ pub fn Host.more_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, meth
     if HAS_BLIP && module == "blip" { did = h.blip_call(args) }
     if HAS_OTA && module == "ota" { did = h.ota_ship_call(token, method, args) }
     if HAS_SOCK && module == "sock" { did = h.sock_call(method, args) }
+    if HAS_FILES && module == "files" { did = h.files_call(method, args) }
+    if HAS_DB && module == "db" { did = h.db_call(method, args) }
+    if HAS_NETSEND && module == "transfer" { did = h.transfer_call(method, args) }
+    if HAS_ALLOW && module == "allow" { did = h.allow_call(method, args) }
     if did == .Unknown { did = h.live_call(token, module, method, args) }
     did
 }
@@ -44,6 +48,9 @@ pub fn Host.more_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) -> bo
     if rest.starts_with("net ") { h.net_news(mut w, rest[4..rest.len()]) }
     if HAS_OTA && rest.starts_with("ota ") { h.ota_ship_news(mut w, rest[4..rest.len()]) }
     if HAS_SOCK && rest.starts_with("sock ") { h.sock_news(mut w, rest[5..rest.len()]) }
+    if (HAS_FILES || HAS_DB) && rest.starts_with("off ") { h.off_news(mut w, rest[4..rest.len()]) }
+    if HAS_NETSEND && rest.starts_with("transfer ") { h.transfer_news(mut w, rest[9..rest.len()]) }
+    if HAS_ALLOW && rest.starts_with("allow ") { h.allow_news(rest[6..rest.len()]) }
     if rest.starts_with("live ") { h.live_news(mut w, rest[5..rest.len()]) }
     true
 }

@@ -79,6 +79,7 @@ fn begin(d: bone.Droid, sdk: u64) -> bool needs { bone.Vm, Calls, std.Unsafe } {
     let host = bone.DroidHost.new<app.State, app.Msg>(app.State {}, d, shared, Calls.sound().raw(), Calls.broken().raw())
     if bone.HAS_OTA { while host.far.fresh.len() < bone.OTA_FRESH { host.far.fresh.push(app.State {}) } }
     d.set(bone.D_APP, std.hot.box_new<App>(App { host: move host }))
+    if bone.HAS_CRASH { bone.Vm.crash_open(d.env, d.at) }
     true
 }
 
@@ -103,6 +104,22 @@ fn teach(d: bone.Droid) -> bool needs { bone.Vm, Calls, std.Unsafe } {
 
 /// Hands news to the app. While it is busy with the last news, more of it is dropped, as on the iPhone.
 fn tell(d: bone.Droid, kind: u32, what: u64, args: u64) needs { bone.Vm, bone.Audio, bone.Ruler, std.Unsafe } {
+    if !bone.HAS_CRASH {
+        pass(d, kind, what, args)
+        return
+    }
+    // A stop in here gives 0 and leaves the app half done, so it is written down and the app ends.
+    if bone.Vm.crash_guarded(d.env, d.at, kind.to_u64(), what, args) == 0 { bone.Vm.crash_stop(bone.Vm.crash_copy(bone.Vm.crash_why())) }
+}
+
+@c_fn("bone_guarded_droid")
+pub fn guarded(env: u64, at: u64, kind: u64, what: u64, args: u64) -> u64 {
+    if !bone.HAS_CRASH { return 0 }
+    provide { std.Unsafe } { provide { bone.Vm, bone.Audio } { provide { bone.DroidRuler } { pass(bone.Droid { env, at }, kind.to_u32(), what, args) } } }
+    1
+}
+
+fn pass(d: bone.Droid, kind: u32, what: u64, args: u64) needs { bone.Vm, bone.Audio, bone.Ruler, std.Unsafe } {
     d.frame()
     let box = d.get(bone.D_APP)
     if std.hot.try_box_take<App>(box) is .Some(it) {
@@ -236,6 +253,8 @@ pub fn heard(env: u64, this: u64, proxy: u64, method: u64, args: u64) -> u64 {
             return 0
         }
         if live_heard(d, e.kind, args) { return 0 }
+        // On the thread of the database, which waits for the answer.
+        if bone.HAS_DB && e.kind == bone.AT_DB_CURSOR { return d.db_cursor(e.what, args) }
         if d.more_work(e.kind, e.what, args) { return 0 }
         let given = if e.kind >= 100 { d.more_answer(e.kind, name, args) } else { 0 }
         if name != "onStartTrackingTouch" && name != "onStopTrackingTouch" && name != "beforeTextChanged" && name != "onTextChanged" {

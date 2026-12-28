@@ -1,0 +1,274 @@
+/// What ended the app the last time, when it was a fault: what an app writes, and what both phones share.
+///
+///     v.on_crash({ move c => .Crashed(c) })
+///
+/// That line in `draw` is all: it also switches the reports on, and an app without it has none of this. The report is kept on the phone, and the app
+/// hears of it once, soon after the next start. Nothing is sent by itself: an app that wants to know asks the person and sends it, such as with
+/// `View.fetch`. It says where the program was and never what was in it, so no text that the person typed is in there.
+///
+/// With it an app also ends when Blood stops it on a fault of its own code. Without it such an app stays on the screen and hears nothing any more.
+///
+/// It does not know of apps that the phone ended, for want of memory or because they did not answer: those are no faults that a program can see.
+///
+/// How it works: at the start there is a file, open under a number that never changes. A signal may come at any moment, also while memory is being
+/// handed out, so what hears it only writes a few numbers into that file and then lets go on what was there before, such as the phone's own report.
+namespace bone
+
+@derive(Copy, Eq)
+pub enum CrashKind {
+    /// Blood stopped it, such as for a place behind the end of a list.
+    Stop
+    /// The processor or a library of the phone did.
+    Signal
+    /// An exception of the phone's own code that nobody caught.
+    Exception
+}
+
+pub struct Crash {
+    pub kind: CrashKind = .Stop
+    /// Such as "bounds_check", "SIGSEGV" or "java.lang.IllegalStateException".
+    pub name: str = ""
+    /// Where it was, for the one who writes the app.
+    pub text: str = ""
+    /// In milliseconds since 1970, as `Cmds.time`.
+    pub time: i64 = 0
+    /// The version of the app that it happened to, such as "1.2 (34)". It may be older than the present one.
+    pub app: str = ""
+    /// Such as "Android 16" or "iOS 26.1".
+    pub system: str = ""
+    /// Such as "Google Pixel 9" or "iPhone17,1".
+    pub phone: str = ""
+}
+
+/// All of it as one text, to show or to send.
+pub fn Crash.words(c: Crash) -> str { "${c.name}\n${c.text}\n${c.app}, ${c.system}, ${c.phone}, ${c.time}" }
+
+/// Hears of the last crash, from `draw`.
+pub fn View.on_crash<Msg>(mut v: View<Msg>, send: |move Crash| -> Msg) {
+    if v.probe.kind != P_NEWS || !(v.reply is .None) { return }
+    if read_crash(v.probe.text) is .Some(c) { v.reply = .Some(send(move c)) }
+}
+
+/// The same from `View.on_news`: None for all other news.
+pub fn read_crash(news: str) -> Option<Crash> {
+    if !news.starts_with("crash ") { return .None }
+    let t = list_words(news[6..news.len()])
+    if t.len() != 7 { return .None }
+    let kind: CrashKind = if t[0] == "stop" { .Stop } else if t[0] == "signal" { .Signal } else { .Exception }
+    .Some(Crash { kind, name: t[1].clone(), text: t[2].clone(), time: std.num.parse_i64(t[3]) ?? 0, app: t[4].clone(), system: t[5].clone(), phone: t[6].clone() })
+}
+
+priv fn crash_news(c: Crash) -> str {
+    let kind = match c.kind {
+        .Stop => "stop"
+        .Signal => "signal"
+        .Exception => "exception"
+    }
+    "crash ${off_list([kind.clone(), c.name.clone(), c.text.clone(), "${c.time}", c.app.clone(), c.system.clone(), c.phone.clone()])}"
+}
+
+/// In a test: the app was ended by this the last time.
+pub fn Test.crashed<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, c: Crash) { t.news(crash_news(c)) }
+
+// ---------------------------------------------------------------- the file
+
+/// Where things are in it. The first part is written at the start: where the program is in memory, who heard of signals and exceptions before, each signal
+/// in 32 bytes, and the versions. The report itself is six numbers and a text.
+priv const CRASH_BASE: i64 = 0
+priv const CRASH_THROWN_OLD: i64 = 8
+priv const CRASH_SIGNALS: i64 = 32
+priv const CRASH_REPORT: i64 = 1024
+priv const CRASH_TEXT: i64 = 1088
+priv const CRASH_TEXT_MOST: u64 = 2900
+priv const CRASH_ABOUT: i64 = 4096
+priv const CRASH_ALL: u64 = 8192
+
+/// The number of the open file. Low ones are handed out by the phone, and an iPhone app has no more than 256.
+priv const CRASH_FILE: i32 = 250
+
+/// A wrong instruction, a stop of the program, a call of `abort`, a wrong number, and two kinds of wrong addresses: 7 on Android, 10 on the iPhone.
+priv const CRASH_HEARS: [i32; 7] = [4, 5, 6, 8, 7, 10, 11]
+
+pub extern service CrashKit {
+    fn open(path: std.ffi.CStr, how: std.ffi.CStr) -> u64 = "fopen";
+    fn number(file: u64) -> i32 = "fileno";
+    fn double(from: i32, to: i32) -> i32 = "dup2";
+    fn close(file: u64) -> i32 = "fclose";
+    fn read_at(fd: i32, @ptr mut to: [u64], n: u64, at: i64) -> i64 = "pread";
+    fn write_at(fd: i32, @ptr from: [u64], n: u64, at: i64) -> i64 = "pwrite";
+    fn read_bytes(fd: i32, @ptr mut to: [u8], n: u64, at: i64) -> i64 = "pread";
+    fn write_bytes(fd: i32, @ptr from: [u8], n: u64, at: i64) -> i64 = "pwrite";
+    fn hear(signal: i32, @ptr how: [u64], old: u64) -> i32 = "sigaction";
+    fn hears(signal: i32, how: u64, @ptr mut old: [u64]) -> i32 = "sigaction";
+    fn again(signal: i32) -> i32 = "raise";
+    fn end() = "abort";
+    fn now(at: u64) -> i64 = "time";
+    fn take(@ptr mut to: [u64], from: u64, n: u64) -> u64 = "memcpy";
+    fn take_bytes(@ptr mut to: [u8], from: u64, n: u64) -> u64 = "memcpy";
+    fn long(text: u64) -> u64 = "strlen";
+    fn free(at: u64) = "free";
+    fn whose(at: u64, @ptr mut about: [u64]) -> i32 = "dladdr";
+}
+
+/// What a signal does on either phone. It may ask for no memory and take no lock. `size` is how long `struct sigaction` is there; `at` and `back` are the
+/// addresses where the program was and where it would have gone back to.
+priv fn crash_hear(signal: i32, size: u64, at: u64, back: u64, sent: bool) needs { CrashKit } {
+    let seen: [u64; 1] = [0]
+    let _ = CrashKit.read_at(CRASH_FILE, mut seen, 8, CRASH_REPORT)
+    // The first one counts: a stop of Blood ends with `abort`, and so with a signal.
+    if seen[0] == 0 {
+        let report: [u64; 6] = [2, signal.to_u64(), CrashKit.now(0).to_u64(), at, back, 0]
+        let _ = CrashKit.write_at(CRASH_FILE, report, 48, CRASH_REPORT)
+    }
+    // Zeros, when nothing can be read, are the usual end of a program on both phones.
+    let old: [u64; 4] = [0, 0, 0, 0]
+    let _ = CrashKit.read_at(CRASH_FILE, mut old, size, CRASH_SIGNALS + signal.to_i64() * 32)
+    let _ = CrashKit.hear(signal, old, 0)
+    // After this the program does the same wrong step once more, and whoever was there before hears of it. One that was sent has to be sent again.
+    if sent { let _ = CrashKit.again(signal) }
+}
+
+/// Puts a report with a text into the file, unless there is one.
+priv fn crash_put(kind: u64, text: str) needs { CrashKit } {
+    let seen: [u64; 1] = [0]
+    let _ = CrashKit.read_at(CRASH_FILE, mut seen, 8, CRASH_REPORT)
+    if seen[0] != 0 { return }
+    let all = std.bytes.of_str(text)
+    let n = std.num.min(all.len(), CRASH_TEXT_MOST)
+    let _ = CrashKit.write_bytes(CRASH_FILE, all, n, CRASH_TEXT)
+    let report: [u64; 6] = [kind, 0, CrashKit.now(0).to_u64(), 0, 0, n]
+    let _ = CrashKit.write_at(CRASH_FILE, report, 48, CRASH_REPORT)
+}
+
+/// Blood has stopped the app. `why` is a copy of what it says, which this gives back.
+@c_fn("bone_crash_stop")
+pub fn crash_stop(why: u64) {
+    provide { std.Unsafe } { provide { CrashKit } {
+        let n = if why == 0 { 0 } else { std.num.min(CrashKit.long(why), CRASH_TEXT_MOST) }
+        let bytes = Vec.filled<u8>(n, 0u8)
+        if n > 0 { let _ = CrashKit.take_bytes(mut bytes, why, n) }
+        if why != 0 { CrashKit.free(why) }
+        crash_put(1, std.bytes.Bytes.from_vec(move bytes).into_str_lossy())
+        // So the phone makes a report of its own as well, which its store shows.
+        CrashKit.end()
+    } }
+}
+
+/// Reads what the last run left at `path`, and begins a new file there. `about` is the app, the system and the phone, as they are now; `me` any function of
+/// this program. Gives the news for the app, or "".
+priv fn crash_begin(path: str, about: Vec<str>, me: u64) -> str needs { CrashKit } {
+    let news = ""
+    provide { std.mem.Arena } {
+        let name = std.ffi.CStr.from_str(path) catch { std.Malformed { .. } => return "" }
+        let old = CrashKit.open(name, c"rb")
+        if old != 0 {
+            news = crash_read(CrashKit.number(old))
+            let _ = CrashKit.close(old)
+        }
+        let f = CrashKit.open(name, c"wb+")
+        if f == 0 { return news }
+        let ok = CrashKit.double(CrashKit.number(f), CRASH_FILE) == CRASH_FILE
+        let _ = CrashKit.close(f)
+        if !ok { return news }
+    }
+    let where: [u64; 4] = [0, 0, 0, 0]
+    let _ = CrashKit.whose(me, mut where)
+    let base: [u64; 1] = [where[1]]
+    let _ = CrashKit.write_at(CRASH_FILE, base, 8, CRASH_BASE)
+    let now = off_list(about)
+    if now.len() + 8 <= CRASH_ALL - CRASH_ABOUT.to_u64() {
+        let long: [u64; 1] = [now.len()]
+        let _ = CrashKit.write_at(CRASH_FILE, long, 8, CRASH_ABOUT)
+        let _ = CrashKit.write_bytes(CRASH_FILE, std.bytes.of_str(now), now.len(), CRASH_ABOUT + 8)
+    }
+    news
+}
+
+/// Whether our function hears the signals already, such as when iOS makes a second scene. Kept as its own forerunner it would call itself for ever.
+priv fn crash_listens(me: u64) -> bool needs { CrashKit } {
+    let now: [u64; 4] = [0, 0, 0, 0]
+    // The function is the first word on the iPhone, and the second on Android.
+    CrashKit.hears(11, 0, mut now) == 0 && (now[0] == me || now[1] == me)
+}
+
+/// Hears the signals from now on. `how` is a `struct sigaction` for our function.
+priv fn crash_listen(how: [u64; 4], size: u64, bus: i32) needs { CrashKit } {
+    for i in 0..CRASH_HEARS.len() {
+        let signal = CRASH_HEARS[i]
+        if (signal == 7 || signal == 10) && signal != bus { continue }
+        let old: [u64; 4] = [0, 0, 0, 0]
+        if CrashKit.hears(signal, 0, mut old) != 0 { continue }
+        // First who was there, or a signal in between would find nobody.
+        let _ = CrashKit.write_at(CRASH_FILE, old, size, CRASH_SIGNALS + signal.to_i64() * 32)
+        let _ = CrashKit.hear(signal, how, 0)
+    }
+}
+
+/// The news for the app from what is in the file. "" when the last run ended well.
+priv fn crash_read(fd: i32) -> str needs { CrashKit } {
+    let r: [u64; 6] = [0, 0, 0, 0, 0, 0]
+    if CrashKit.read_at(fd, mut r, 48, CRASH_REPORT) != 48 || r[0] == 0 || r[0] > 3 { return "" }
+    let c = Crash { kind: if r[0] == 1 { .Stop } else if r[0] == 2 { .Signal } else { .Exception }, time: std.num.min(r[2], 100_000_000_000).to_i64() * 1000 }
+    let base: [u64; 1] = [0]
+    let _ = CrashKit.read_at(fd, mut base, 8, CRASH_BASE)
+    if c.kind == .Signal {
+        c.name = crash_signal(r[1])
+        c.text = "${crash_place(r[3], base[0])}${crash_place(r[4], base[0])}"
+    } else {
+        let text = crash_piece(fd, CRASH_TEXT, std.num.min(r[5], CRASH_TEXT_MOST))
+        if c.kind == .Stop {
+            // Such as "trap: bounds_check in app.on (expr 12)".
+            let t = std.text.split(text, " ")
+            let i: u64 = 0
+            while i < t.len() && !t[i].ends_with("trap:") { i += 1 }
+            c.name = if i + 1 < t.len() { t[i + 1].clone() } else { "stop" }
+            c.text = text
+        } else {
+            let end: u64 = 0
+            while end < text.len() && text.byte(end) != '\n' { end += 1 }
+            c.name = text[0..end].clone()
+            if end < text.len() { c.text = text[end + 1..text.len()].clone() }
+        }
+    }
+    let long: [u64; 1] = [0]
+    let _ = CrashKit.read_at(fd, mut long, 8, CRASH_ABOUT)
+    let about = if long[0] <= CRASH_ALL { list_words(crash_piece(fd, CRASH_ABOUT + 8, long[0])) } else { [] }
+    if about.len() == 3 {
+        c.app = about[0].clone()
+        c.system = about[1].clone()
+        c.phone = about[2].clone()
+    }
+    crash_news(c)
+}
+
+priv fn crash_piece(fd: i32, at: i64, n: u64) -> str needs { CrashKit } {
+    let bytes = Vec.filled<u8>(n, 0u8)
+    if n > 0 && CrashKit.read_bytes(fd, mut bytes, n, at) != n.to_i64() { return "" }
+    std.bytes.Bytes.from_vec(move bytes).into_str_lossy()
+}
+
+/// A place in the program, counted from its beginning: that is the same in each run. One in the phone's own code says nothing.
+priv fn crash_place(at: u64, base: u64) -> str {
+    if base == 0 || at < base || at - base > 0x1000_0000 { return "" }
+    let n = at - base
+    let out = ""
+    while n > 0 || out.len() == 0 {
+        let d = n % 16
+        out = "${"0123456789abcdef"[d..d + 1]}$out"
+        n /= 16
+    }
+    "app+0x$out\n"
+}
+
+priv fn crash_signal(n: u64) -> str {
+    match n {
+        4 => "SIGILL"
+        5 => "SIGTRAP"
+        6 => "SIGABRT"
+        8 => "SIGFPE"
+        7 => "SIGBUS"
+        10 => "SIGBUS"
+        11 => "SIGSEGV"
+        _ => "signal $n"
+    }
+}

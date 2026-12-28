@@ -28,6 +28,8 @@ if [ "$(plutil -extract BoneNotify raw "$app/Info.plist" 2>/dev/null)" = true ];
 frameworks+=($(python3 tools/features.py iphone "$app/Info.plist"))
 # iOS checks the signatures of updates. tools/names.py has seen whether the app asks for any.
 if grep -q 'HAS_OTA: bool = true' bone/parts.blood; then frameworks+=(-framework Security); fi
+# SQLite is in iOS itself.
+if grep -q 'HAS_DB: bool = true' bone/parts.blood; then frameworks+=(-lsqlite3); fi
 if [ -n "$library" ]; then
   xcrun --sdk $sdk clang -target $triple -isysroot "$(xcrun --sdk $sdk --show-sdk-path)" -dynamiclib build/$kind/libapp.a -o "$library" \
     -Wl,-u,_bone_live_take -install_name "@rpath/$(basename "$library")" "${frameworks[@]}"

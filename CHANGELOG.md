@@ -9,6 +9,11 @@ None of this has run on a phone, a simulator or an emulator yet. It is only comp
 - **Start screen:** a background for light and dark, and a logo, with keys in `Info.plist`.
 - **A guide** in `docs/guide`, which begins with a first app, and an `AGENTS.md` for coding agents in each new app.
 - **Fixed:** `bone new` stopped with the Python 3.9 that Apple ships.
+- **A database:** `cmds.db_open`, `db_run`, `db_all`, `db_query`. It is the SQLite that both phones have in them. Tables change from version to version in steps, values are never put into the text of a statement, and several changes can be one.
+- **Files:** write, read, add to, list, rename, copy, delete and share files of the app's own, off the main thread. A half-written file never stays.
+- **Sending and loading:** `cmds.transfer` sends files, forms and bytes and loads into a file, with progress both ways, and can be stopped. The size of a file does not matter to the phone's memory.
+- **Crash reports:** with `v.on_crash` an app hears at its next start what ended it. Nothing is sent by itself, and no text that the person typed is in it.
+- **What is allowed:** `cmds.allow_look`, `allow_ask` and `open_settings` for the camera, the place and notifications.
 
 ## 0.1.0 - 27 December 2026
 

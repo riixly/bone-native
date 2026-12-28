@@ -366,6 +366,46 @@ pub extern service Kit {
     fn ota_key(point: Obj, facts: Obj, error: u64) -> u64 = "SecKeyCreateWithData";
     fn ota_verify(key: Obj, how: Obj, text: Obj, sign: Obj, error: u64) -> u8 = "SecKeyVerifySignature";
     @c_symbol("bone_ota_came") fn ota_on_came() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    // Work off the main thread, and files: see `off_phone.blood` and `files_phone.blood`.
+    fn off_queue(name: std.ffi.CStr, how: u64) -> u64 = "dispatch_queue_create";
+    fn off_go(queue: u64, about: u64, call: u64) = "dispatch_async_f";
+    @c_symbol("bone_off_work") fn off_on_work() -> std.ffi.CFn<fn(u64) -> ()>;
+    @objc("fileType") fn files_kind(facts: Obj) -> u64;
+    @objc("getBytes:length:") fn files_take(data: Obj, @ptr mut out: [u8], n: u64);
+    @objc("dataWithContentsOfFile:options:error:") fn files_read(class: Obj, path: Obj, how: u64, error: u64) -> u64;
+    @objc("writeToFile:options:error:") fn files_write(data: Obj, path: Obj, how: u64, error: u64) -> bool;
+    fn files_open(path: std.ffi.CStr, how: std.ffi.CStr) -> u64 = "fopen";
+    fn files_put(@ptr bytes: [u8], size: u64, n: u64, file: u64) -> u64 = "fwrite";
+    fn files_close(file: u64) -> i32 = "fclose";
+    // Sending and loading files, see `netsend_phone.blood`.
+    @objc("setURLCache:") fn transfer_cache(manner: Obj, none: u64);
+    @objc("sessionWithConfiguration:delegate:delegateQueue:") fn transfer_session(class: Obj, manner: Obj, who: Obj, queue: u64) -> Obj;
+    @objc("uploadTaskWithRequest:fromFile:") fn transfer_upload(o: Obj, request: Obj, url: Obj) -> Obj;
+    @objc("dataTaskWithRequest:") fn transfer_task(o: Obj, request: Obj) -> Obj;
+    @objc("response") fn transfer_answer(task: Obj) -> u64;
+    @objc("expectedContentLength") fn transfer_long(answer: Obj) -> i64;
+    @objc("allHeaderFields") fn transfer_headers(answer: Obj) -> Obj;
+    @objc("allKeys") fn transfer_names(o: Obj) -> Obj;
+    @objc("appendData:") fn transfer_append(o: Obj, data: Obj);
+    fn transfer_read(to: u64, size: u64, n: u64, file: u64) -> u64 = "fread";
+    fn transfer_write(from: u64, size: u64, n: u64, file: u64) -> u64 = "fwrite";
+    fn transfer_bad(file: u64) -> i32 = "ferror";
+    @c_symbol("bone_transfer_ready") fn transfer_on_ready() -> std.ffi.CFn<fn(u64) -> ()>;
+    @c_symbol("bone_transfer_sent") fn transfer_on_sent() -> std.ffi.CFn<fn(u64, u64, u64, u64, i64, i64, i64) -> ()>;
+    @c_symbol("bone_transfer_came") fn transfer_on_came() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_transfer_end") fn transfer_on_end() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
+    // Crash reports, see `crash.blood`. `crash_guarded` is in entry/entry.blood.
+    fn crash_open() = "bone_crash_open";
+    fn crash_stop(why: u64) = "bone_crash_stop";
+    fn crash_guarded(page: u64, what: u64, a: u64, b: u64) -> u64 = "bone_guarded";
+    fn crash_why() -> u64 = "blood_last_trap_msg";
+    fn crash_copy(text: u64) -> u64 = "strdup";
+    // What the person allows, see `allow_phone.blood`.
+    fn allow_look(what: u64, ask: u64, near: u64, block: u64) -> u64 = "bone_allow_look";
+    @c_symbol("bone_allow_camera") fn allow_on_camera() -> std.ffi.CFn<fn(u64, u64) -> ()>;
+    @c_symbol("bone_allow_place") fn allow_on_place() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_allow_asked") fn allow_on_asked() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_allow_notes") fn allow_on_notes() -> std.ffi.CFn<fn(u64, u64) -> ()>;
     // Lines that stay open, see `sock_phone.blood`.
     @objc("defaultSessionConfiguration") fn sock_manner(class: Obj) -> Obj;
     @objc("mainQueue") fn sock_queue(class: Obj) -> Obj;

@@ -57,6 +57,20 @@ fn tell(this: u64, what: u32, a: u64, b: u64) needs { bone.Kit, bone.PickKit, bo
 fn reach(this: u64, what: u32, a: u64, b: u64) -> bool needs { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, std.Unsafe } {
     let page = bone.page_of(this)
     if page == 0 { return true }
+    if !bone.HAS_CRASH { return heard(page, what, a, b) }
+    // A stop in here gives 0 and leaves the app half done, so it is written down and the app ends.
+    let did = bone.Kit.crash_guarded(page, what.to_u64(), a, b)
+    if did == 0 { bone.Kit.crash_stop(bone.Kit.crash_copy(bone.Kit.crash_why())) }
+    did == 1
+}
+
+@c_fn("bone_guarded")
+pub fn guarded(page: u64, what: u64, a: u64, b: u64) -> u64 {
+    if !bone.HAS_CRASH { return 0 }
+    provide { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, std.Unsafe } { if heard(page, what.to_u32(), a, b) { 1 } else { 2 } }
+}
+
+fn heard(page: u64, what: u32, a: u64, b: u64) -> bool needs { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, std.Unsafe } {
     let box = bone.owner(page)
     let .Some(it) = std.hot.try_box_take<App>(box) else { return false }
     it.host.event(what, a, b, app.draw, app.on)
@@ -83,6 +97,7 @@ pub fn on_scene(this: u64, cmd: u64, scene: u64, session: u64, options: u64) {
         bone.listen_wake(root)
         bone.listen_notes(root)
         bone.open_window(scene, root)
+        if bone.HAS_CRASH { bone.Kit.crash_open() }
         // A link that started the app is known only here.
         if bone.HAS_PERSON { bone.person_opened(options) }
     }

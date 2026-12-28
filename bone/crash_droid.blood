@@ -1,0 +1,103 @@
+/// Crash reports on Android. See `crash.blood`. News of this part are 2700 to 2799, its Java methods have the places 3300 to 3319.
+namespace bone
+
+/// The app may hear of the last crash.
+pub const AT_CRASH_SAID: u32 = 2740
+/// A Java exception that nobody caught, on its own thread, so it ends in 90 to 99: see `for_thread`.
+pub const AT_CRASH_JAVA: u32 = 2790
+
+priv const CRASH_OLD: Java = Java { at: 3300, on: c"java/lang/Thread", name: c"getDefaultUncaughtExceptionHandler", sig: c"()Ljava/lang/Thread$$UncaughtExceptionHandler;" }
+priv const CRASH_SET: Java = Java { at: 3301, on: c"java/lang/Thread", name: c"setDefaultUncaughtExceptionHandler", sig: c"(Ljava/lang/Thread$$UncaughtExceptionHandler;)V" }
+priv const CRASH_TELL: Java = Java { at: 3302, on: c"java/lang/Thread$$UncaughtExceptionHandler", name: c"uncaughtException", sig: c"(Ljava/lang/Thread;Ljava/lang/Throwable;)V" }
+priv const CRASH_CAUSE: Java = Java { at: 3303, on: c"java/lang/Throwable", name: c"getCause", sig: c"()Ljava/lang/Throwable;" }
+priv const CRASH_PLACES: Java = Java { at: 3304, on: c"java/lang/Throwable", name: c"getStackTrace", sig: c"()[Ljava/lang/StackTraceElement;" }
+priv const CRASH_PLACE: Java = Java { at: 3305, on: c"java/lang/StackTraceElement", name: c"toString", sig: c"()Ljava/lang/String;" }
+priv const CRASH_CLASS: Java = Java { at: 3306, on: c"java/lang/Object", name: c"getClass", sig: c"()Ljava/lang/Class;" }
+priv const CRASH_NAME: Java = Java { at: 3307, on: c"java/lang/Class", name: c"getName", sig: c"()Ljava/lang/String;" }
+priv const CRASH_PACKAGES: Java = Java { at: 3308, on: c"android/content/Context", name: c"getPackageManager", sig: c"()Landroid/content/pm/PackageManager;" }
+priv const CRASH_PACKAGE: Java = Java { at: 3309, on: c"android/content/pm/PackageManager", name: c"getPackageInfo", sig: c"(Ljava/lang/String;I)Landroid/content/pm/PackageInfo;" }
+priv const CRASH_NUMBER: Java = Java { at: 3310, on: c"android/content/pm/PackageInfo", name: c"getLongVersionCode", sig: c"()J" }
+priv const CRASH_HOME: Java = Java { at: 3311, on: c"android/content/Context", name: c"getFilesDir", sig: c"()Ljava/io/File;" }
+
+pub extern service CrashDroid { @c_symbol("bone_crash_droid") fn on_signal() -> std.ffi.CFn<fn(i32, u64, u64) -> ()>; }
+
+/// A signal, on any thread and at any moment. Java has looked first whether it is one of its own.
+@c_fn("bone_crash_droid", signal_safe: true)
+pub fn crash_droid(signal: i32, info: u64, context: u64) needs { CrashKit } {
+    let code: [u64; 2] = [0, 0]
+    if info != 0 { let _ = CrashKit.take(mut code, info, 16) }
+    // In `ucontext_t` for this processor the registers begin at 184. The way back is the 31st, the place comes after the stack's.
+    let at: [u64; 3] = [0, 0, 0]
+    if context != 0 { let _ = CrashKit.take(mut at, context + 424, 24) }
+    // Those that the processor makes have a number above 0.
+    let why = code[1] & 0xFFFF_FFFF
+    crash_hear(signal, 32, at[2], at[0], why == 0 || why >= 0x8000_0000)
+}
+
+/// Before the first page is there, on the main thread.
+@c_fn("bone_crash_open_droid")
+pub fn crash_open_droid(env: u64, at: u64) {
+    provide { std.Unsafe } { provide { Vm, CrashKit, CrashDroid } {
+        let ours = CrashDroid.on_signal().raw()
+        if crash_listens(ours) { return }
+        let d = Droid { env, at }
+        d.frame()
+        let me = d.get(D_ACTIVITY)
+        let info = d.obj(d.obj(me, CRASH_PACKAGES, [0]), CRASH_PACKAGE, [d.words(d.package()), 0])
+        let version = d.str(d.held(info, c"android/content/pm/PackageInfo", c"versionName", c"Ljava/lang/String;"))
+        let system = d.str(d.constant(c"android/os/Build$$VERSION", c"RELEASE", c"Ljava/lang/String;"))
+        let maker = d.str(d.constant(c"android/os/Build", c"MANUFACTURER", c"Ljava/lang/String;"))
+        let model = d.str(d.constant(c"android/os/Build", c"MODEL", c"Ljava/lang/String;"))
+        let about: Vec<str> = ["$version (${d.long(info, CRASH_NUMBER, [0])})", "Android $system", "$maker $model"]
+        let news = crash_begin("${d.str(d.obj(me, CRASH_HOME, [0]))}/bone_crash", about, ours)
+        // `struct sigaction`: the flags SA_SIGINFO and SA_ONSTACK, the function, and which signals wait meanwhile. Android gives each thread a stack for this.
+        crash_listen([0x0800_0004, ours, 0, 0], 32, 7)
+        let old = d.still(CRASH_OLD, [0])
+        d.still_run(CRASH_SET, [d.listener(c"java/lang/Thread$$UncaughtExceptionHandler", AT_CRASH_JAVA, if old == 0 { 0 } else { d.hold(old) })])
+        if news.len() > 0 { d.later(AT_CRASH_SAID, std.hot.box_new_shared<str>(move news), 0) }
+        d.end_frame()
+    } }
+}
+
+/// `old` is who would have heard of it without us: Android's own, which then ends the app. The exception's words stay out, for they may hold what the
+/// person typed.
+@c_fn("bone_crash_java")
+pub fn crash_java(env: u64, at: u64, old: u64, args: u64) {
+    provide { std.Unsafe } { provide { Vm, CrashKit } {
+        let d = Droid { env, at }
+        d.frame()
+        let error = d.item(args, 1)
+        // The first cause says most.
+        for _ in 0..16 {
+            let cause = d.obj(error, CRASH_CAUSE, [0])
+            if cause == 0 { break }
+            error = cause
+        }
+        let text = d.str(d.obj(d.obj(error, CRASH_CLASS, [0]), CRASH_NAME, [0]))
+        let places = d.obj(error, CRASH_PLACES, [0])
+        for i in 0..std.num.min(d.count_bytes(places), 16) {
+            let one = d.item(places, i)
+            let words = d.obj(one, CRASH_PLACE, [0])
+            text = "$text\n${d.str(words)}"
+            d.drop_local(words)
+            d.drop_local(one)
+        }
+        crash_put(3, text)
+        d.end_frame()
+    } }
+}
+
+/// On the thread of the exception.
+pub fn Droid.crash_work(d: Droid, kind: u32, old: u64, args: u64) needs { Vm, std.Unsafe } {
+    if kind != AT_CRASH_JAVA { return }
+    // Whatever happens in there, Android must hear of it.
+    Vm.crash_java(d.env, d.at, old, args)
+    d.run(old, CRASH_TELL, [d.item(args, 0), d.item(args, 1)])
+}
+
+/// What `more_event` hears for this part. True when the app must hear of it.
+pub fn DroidHost.crash_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, box: u64) -> bool {
+    if what != AT_CRASH_SAID { return false }
+    say_news(mut w, std.hot.box_into_inner<str>(box))
+    true
+}

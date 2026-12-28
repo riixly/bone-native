@@ -24,6 +24,10 @@ pub fn DroidHost.more_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module:
     if HAS_BLIP && module == "blip" { did = h.blip_call(args) }
     if HAS_OTA && module == "ota" { did = h.ota_ship_call(token, method, args) }
     if HAS_SOCK && module == "sock" { did = h.sock_call(method, args) }
+    if HAS_FILES && module == "files" { did = h.files_call(method, args) }
+    if HAS_DB && module == "db" { did = h.db_call(method, args) }
+    if HAS_NETSEND && module == "transfer" { did = h.transfer_call(method, args) }
+    if HAS_ALLOW && module == "allow" { did = h.allow_call(method, args) }
     if did == .Unknown { did = h.live_call(token, module, method, args) }
     did
 }
@@ -42,6 +46,7 @@ pub fn DroidHost.more_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
         if HAS_FRAME && request / 100 == 500 / 100 { h.frame_result(mut w, what, request, code, args) }
         if HAS_PERSON && request / 100 == 200 / 100 { h.person_result(mut w, what, request, code, args) }
         if HAS_SHOP && request / 100 == 300 / 100 { h.shop_result(mut w, what, request, code, args) }
+        if HAS_ALLOW && what == AT_ANSWERED && request / 100 == 28 { h.allow_result(mut w, request, args) }
         if request / 100 == 400 / 100 { h.live_result(mut w, what, request, code, args) }
         return !w.words.is_empty()
     }
@@ -55,6 +60,9 @@ pub fn DroidHost.more_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
         6 => h.net_event(mut w, what, about)
         7 => if HAS_SOCK { h.sock_event(mut w, what, about) } else { false }
         23 => if HAS_OTA { h.ota_ship_event(mut w, what, about) } else { false }
+        24 => if HAS_FILES || HAS_DB { h.off_event(mut w, what, about) } else { false }
+        26 => if HAS_NETSEND { h.transfer_event(mut w, what, about) } else { false }
+        27 => if HAS_CRASH { h.crash_event(mut w, what, about) } else { false }
         _ => false
     }
 }
@@ -95,6 +103,9 @@ pub fn Droid.more_work(d: Droid, kind: u32, about: u64, args: u64) -> bool needs
         6 => d.net_work(kind, about)
         7 => if HAS_SOCK { d.sock_work(kind, about) } else {  }
         23 => if HAS_OTA { d.ota_ship_work(kind, about) } else {  }
+        24 => if HAS_FILES || HAS_DB { d.off_work(kind, about) } else {  }
+        26 => if HAS_NETSEND { d.transfer_work(kind, about) } else {  }
+        27 => if HAS_CRASH { d.crash_work(kind, about, args) } else {  }
         _ => {}
     }
     true
