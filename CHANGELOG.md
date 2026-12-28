@@ -4,6 +4,20 @@
 
 None of this has run on a phone, a simulator or an emulator yet. It is only compiled.
 
+- **The phone's own bars:** `system: true` lets an iPhone draw a page's header, the tabs and sheets, with glass from iOS 26 on. Android takes the colors that the person chose. `v.glass` is glass for a button of your own.
+- **Pictures that fly:** `v.fly` takes a picture or box to its place on the next page and back, also under the finger on an iPhone.
+- **Views of others:** `v.own_view` puts a view that an add-on made into the layout, in Blood or in Swift and Java.
+- **Phones that fold:** `v.side_by_side` keeps clear of the fold, `v.at_fold` uses both halves, `v.phone_fold` says where it is.
+- **A screen inside another app:** `bone library` makes an `.xcframework` or an `.aar` of an app, for one that is written in Swift or Kotlin.
+- **Drawing:** `v.sketch` is a canvas for charts and signatures, `v.shade` runs a small shader.
+- **Movements that the phone does alone:** `v.glide`, and views tied to a finger or the keyboard.
+- **Keys, mouse, pencil:** shortcuts, a pencil with pressure and tilt, hovering, wheel and right click.
+- **Films:** subtitles from WebVTT, and a small window above other apps.
+- **Between apps:** the menu on the app's icon, things shared by other apps, dragging from app to app.
+- **Maps:** areas, circles, own pictures, joined pins, fitting all pins, news of the part that is seen.
+- **Kits:** contacts, calendar, motion, speech, widgets with Live Activities, Bluetooth low energy, areas while the app is closed, NFC tags, shortcuts for Siri, health data, and a proof for your server that the app is genuine. They are add-ons that we make ourselves, in `kits`. An app without them carries nothing of them.
+- **For developers:** `bone dev --browser` shows your app in a phone frame in the browser. `bone play` shows a code with which Bone Player runs your app without installing it. `bone build` says how long it took and what is large in the app.
+- **Fixed:** updates of apps outside the framework's folder now have the fingerprint of their app, and the numbers of a screen reader's helpers on Android no longer lie where other parts keep theirs.
 - **Languages:** a text file for each in the folder `words`, with values by name and the plurals that each language has. The app begins in the person's own language, and remembers another choice. Mistakes in the files are found when building.
 - **A theme:** `v.theme` gives the whole app its colors for light and dark, corners, distances and kinds of text. The ready-made parts use it. `v.push_button` is a button in its look.
 - **Menus:** `v.menu` on a button and `v.hold_menu` on a long press show the phone's own menus, with icons, ticks, groups, menus inside, red lines and lines that are off. `cmds.action_sheet` asks from below.

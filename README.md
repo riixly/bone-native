@@ -150,13 +150,20 @@ These are in the code and compile for both phones, up to the last step, which ne
 - **Data and internet:** a database, own files, sending files with progress, transfers that go on in the background, a refresh now and then, cookies, own server keys, hashes and encryption, signing in.
 - **The phone:** sound files, recording, saving and cutting photos, mail, messages, printing, battery, addresses, screenshots, planned notifications with buttons and answers.
 - **For everyone:** several languages, dates, numbers and money as the person writes them, more words and actions for screen readers.
-- **For developers:** add-ons, app bundles (`.aab`) for Google Play, Apple's privacy file, an inspector, recorded tests, Android builds on Windows, crash reports, new code on a real iPhone, help with new Blood versions.
+- **For developers:** add-ons, app bundles (`.aab`) for Google Play, Apple's privacy file, an inspector, recorded tests, Android builds on Windows, crash reports, new code on a real iPhone, help with new Blood versions, a preview in the browser,
+  Bone Player, which runs an app without installing it, and an app as one screen of an app in Swift or Kotlin.
+- **Bars and movement:** the iPhone's own bars and tabs with glass from iOS 26 on, pictures that fly from page to page, movements that the phone does alone, phones that fold.
+- **Drawing and input:** a canvas, small shaders, keyboard shortcuts, mouse and pencil, dragging from app to app, the menu on the app's icon, films in a small window with subtitles, maps with areas and joined pins.
+- **Less work for the phone:** views used again, parts of a page that are not drawn anew, heavy work beside the screen. Not measured yet.
+
+**Kits** are add-ons that we make ourselves, for what only some apps need: [contacts, calendar, motion, speech, widgets, Bluetooth, NFC, health, places while the app is closed, Siri, and proof that an app is genuine](kits/README.md). Same state: only compiled.
+The kits for widgets and Siri have a small part in Swift, because Apple offers those to Swift alone.
 
 ## Not yet
 
 - Everything marked "not yet" above.
-- Bluetooth, motion sensors, contacts and calendars, home screen widgets, location while the app is closed.
-- Web and desktop.
+- A real Android phone, VoiceOver used by a person, real purchases and push messages.
+- Web, desktop, watches and TVs: Bone Native is for phones and tablets.
 
 If you need any of this today, take React Native.
 
