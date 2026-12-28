@@ -6,6 +6,7 @@
     bone test [APP]               its tests, without a phone. What follows goes to `blood test`, for example -k "a tap"
     bone build ios [APP]          for the simulator, or with --phone for a real iPhone
     bone build android [APP]      an .apk. --abis arm64-v8a,x86_64 says for which processors
+    bone build android --bundle   an .aab for Google Play, signed with your key: BONE_KEY names its file, BONE_KEY_PASS is its password
     bone update ...               updates of an app without a store. See: bone update --help
     bone add FOLDER [APP]         an add-on for the app: shows what it brings, and asks. Also: github:owner/repo@tag, and --yes for scripts
     bone remove NAME [APP]        takes it away
@@ -82,8 +83,14 @@ def build(words):
         words = [] if words == ["--phone"] else words
         need(doctor.iphone()[1] + doctor.code()[1], "An iPhone app")
     else:
+        if "--bundle" in words:
+            words.remove("--bundle")
+            env["BONE_BUNDLE"] = "1"
         if len(words) == 2 and words[0] == "--abis":
             env["BONE_ABIS"], words = words[1], []
+        if env.get("BONE_KEY"):
+            # From where you are, because the build runs in another folder.
+            env["BONE_KEY"] = pathlib.Path(env["BONE_KEY"]).resolve().as_posix()
         script = ["tools/android.sh", app.as_posix()]
         need(doctor.android()[1] + doctor.code()[1], "An Android app")
     if words:

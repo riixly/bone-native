@@ -7,6 +7,7 @@ bone doctor                    # what this computer lacks
 bone dev                       # shows every change at once
 bone test                      # the tests, without a phone
 bone build android             # an .apk
+bone build android --bundle    # an .aab for Google Play, signed with your key
 bone build ios                 # on a Mac: for the simulator
 bone build ios --phone         # on a Mac: for a real iPhone
 ```
@@ -36,15 +37,27 @@ This builds the app, signs it and sends it to TestFlight. In App Store Connect y
 
 ## Google Play
 
-Make a key of your own once, keep it in a safe place, and name it when you build:
+Google Play takes new apps as a bundle, an `.aab`. Make a key of your own once and keep it in a safe place, for every later version needs the same one:
 
 ```sh
-BONE_KEY=my.keystore BONE_KEY_PASS=.. bone build android
+keytool -genkeypair -keystore my.keystore -alias mine -keyalg RSA -keysize 4096 -validity 10000
 ```
 
-Without these the build signs with a test key, which no store takes.
+Then name it when you build. `read -s` asks for the password without showing it:
 
-No app made with Bone Native has been through Google Play yet, and one thing is missing for it: the build makes an `.apk`, while Google Play asks for an `.aab` with new apps.
+```sh
+read -s BONE_KEY_PASS; export BONE_KEY_PASS
+BONE_KEY=my.keystore bone build android --bundle
+```
+
+The file is `build/android/NAME.aab` in Bone Native's folder, with the same content as the `.apk`. You upload it yourself in the Play Console: the build sends nothing and makes no key. When the file has several keys, `BONE_KEY_ALIAS` says which.
+
+- It needs a whole JDK, not only a Java that runs programs, for its `jarsigner`.
+- Google's `bundletool` puts the bundle together. The first time it is fetched, 32 MB, and checked against a fixed checksum.
+- All languages stay in the app, so that a person can choose another one than the phone's.
+- A bundle cannot be installed. To try the app on a phone, build the `.apk`: the same command without `--bundle`. Without `BONE_KEY` that one is signed with a test key, which no store takes.
+
+No app made with Bone Native has been through Google Play yet.
 
 The version comes from `Info.plist`, as on the iPhone. Raise `CFBundleVersion` each time: Android takes an update only when that number is higher. `1.2.3` counts as 1002003, so stay with one way of writing it.
 

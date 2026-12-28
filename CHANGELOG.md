@@ -19,6 +19,7 @@ None of this has run on a phone, a simulator or an emulator yet. It is only comp
 - **Screen readers:** hints, values, off, open and closed.
 - **Leaving and coming back:** `v.on_leave` and `v.on_return`.
 - **Fixed:** every Android app had version 0.1 and the number 1. Now both come from `Info.plist`, so that Android takes an update.
+- **Google Play:** `bone build android --bundle` makes a signed `.aab` with the same content as the `.apk`. The password of a key is no longer in the list of running programs, and a wrong path in `BONE_KEY` stops the build.
 - **What is allowed:** `cmds.allow_look`, `allow_ask` and `open_settings` for the camera, the place and notifications.
 
 ## 0.1.0 - 27 December 2026

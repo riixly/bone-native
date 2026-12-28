@@ -6,15 +6,23 @@
 # What else an app may ask for in this way is in tools/features.py. With BoneShop or BonePush, tools/libs.sh adds Google's own libraries.
 # BONE_ABIS says for which processors: arm64-v8a, x86_64 or both. Without it arm64-v8a alone, so that the app does not grow. x86_64 is for
 # emulators, which then need not translate. It needs a Blood that has the target android-x64, and 0.0.23 has not.
-# Needs the Android SDK and NDK (ANDROID_HOME, ANDROID_NDK_HOME), Java for the signing tool, and Blood. The result is build/android/NAME.apk.
+# BONE_BUNDLE=1 makes the .aab for Google Play in place of the .apk, with the same content. It needs your own key: see tools/bundle.py.
+# Needs the Android SDK and NDK (ANDROID_HOME, ANDROID_NDK_HOME), Java for the signing tool, and Blood. The result is build/android/NAME.apk or NAME.aab.
 set -euo pipefail
 app=$(cd "${1:-$(dirname "$0")/../examples/rain}" && pwd)   # from where you are, so it may be anywhere
+# So may the key.
+if [ -n "${BONE_KEY:-}" ]; then
+  if [ ! -f "$BONE_KEY" ]; then echo "BONE_KEY: there is no file $BONE_KEY" >&2; exit 1; fi
+  export BONE_KEY="$(cd "$(dirname "$BONE_KEY")" && pwd)/$(basename "$BONE_KEY")"
+fi
 cd "$(dirname "$0")/.."
 short=$(basename "$app")
 name="$(echo "${short:0:1}" | tr a-z A-Z)${short:1}"
 tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
 platform=$(ls -d "$ANDROID_HOME"/platforms/android-* | sort -V | tail -1)
 out=build/android
+bundle=${BONE_BUNDLE:-}
+if [ -n "$bundle" ]; then python3 tools/bundle.py ready; fi
 python3 tools/names.py "$app"
 # What the app's add-ons need, before anything takes long. See tools/addons.py.
 python3 tools/addons.py check android "$app/Info.plist"
@@ -99,15 +107,27 @@ if [ -n "$libs$code" ]; then
   below=(); for flat in "$out/$name.libs/flat"/*.zip; do if [ -f "$flat" ]; then below+=(-R "$flat"); fi; done
   extra=(${below[@]+"${below[@]}"} ${extra[@]+"${extra[@]}"} --auto-add-overlay --output-text-symbols "$out/$name.libs/R.txt" --proguard "$out/$name.libs/manifest.pro")
 fi
+# A bundle wants the resources in another form. Google's own tool makes the usual one of it.
+if [ -n "$bundle" ]; then extra+=(--proto-format); fi
 "$tools/aapt2" link ${extra[@]+"${extra[@]}"} -I "$platform/android.jar" --manifest "$out/$name/AndroidManifest.xml" -o "$out/$name.raw"
 if [ -n "$libs$code" ]; then bash tools/libs.sh dex "$out/$name.libs" "$out/$name"; fi
-(cd "$out/$name" && zip -q0r "../$name.raw" . -x AndroidManifest.xml)
 if [ -n "$libs$code" ]; then rm -r "$out/$name.libs"; fi
+if [ -n "$bundle" ]; then
+  python3 tools/bundle.py make "$out/$name.raw" "$out/$name" "$out/$name.aab"
+  rm "$out/$name.raw"
+  python3 -I tools/pages.py "$out/$name.aab" || { rm "$out/$name.aab"; exit 1; }
+  ls -l "$out/$name.aab"
+  exit 0
+fi
+python3 tools/bundle.py add "$out/$name" "$out/$name.raw"
 "$tools/zipalign" -f -P 16 4 "$out/$name.raw" "$out/$name.apk"
+# Without a key of yours it is signed with one for trying, which no store takes.
 key=${BONE_KEY:-$out/debug.keystore}
 [ -f "$key" ] || keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias bone -dname CN=debug -keyalg RSA -validity 10000 2>/dev/null
 signer=$tools/apksigner; [ -f "$signer" ] || signer=$signer.bat   # as it is called on Windows
-"$signer" sign --ks "$key" --ks-pass "pass:${BONE_KEY_PASS:-android}" "$out/$name.apk"
+# The password goes by its name, or everybody could read it in the list of running programs.
+export BONE_KEY_PASS=${BONE_KEY_PASS:-android}
+"$signer" sign --ks "$key" --ks-pass env:BONE_KEY_PASS ${BONE_KEY_ALIAS:+--ks-key-alias "$BONE_KEY_ALIAS"} "$out/$name.apk"
 rm "$out/$name.raw"
 # Newer phones have memory pages of 16 KB. An app whose libraries do not fit them is no good, so the build ends here.
 python3 -I tools/pages.py "$out/$name.apk" || { rm "$out/$name.apk"; exit 1; }

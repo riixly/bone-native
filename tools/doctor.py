@@ -119,8 +119,7 @@ def android():
     one(number >= 11, f"Java {number} in {where}", "Java 11 or later, for Google's signing tool" + (f". The one in {where} is Java {number}" if number else ""))
     one(bash(), "bash", "Git for Windows: its bash runs the build" if WINDOWS else "bash")
     # On Windows the build runs in Git's bash, which looks on the same PATH.
-    for name in ("python3", "zip"):
-        one(shutil.which(name), name, f"{name} on the PATH")
+    one(shutil.which("python3"), "python3", "python3 on the PATH")
     return have, lack
 
 
