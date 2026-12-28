@@ -47,9 +47,22 @@ pub fn View.feed_by<Msg, K: RowId>(mut v: View<Msg>, key: str, count: u64, guess
     v.feed_rows(key, count, guess, s, Feeding { keyed: true, marks: move marks }, { i => id(i).row_name() }, body)
 }
 
+/// A chat: `View.feed_by` that opens at its end. While the person is at the end, new rows glide in, and it stays at the end when the last row grows
+/// or the keyboard opens. While they read further up, nothing moves. Older rows may come in above at any time.
+///
+///     v.chat("talk", s.lines.len(), 60.0, bone.Style { flex: 1.0, gap: 8.0 }, { i => s.lines[i].id }) { mut v, i => v.text("words", s.lines[i].text, bone.BODY) }
+///     if s.more { v.on_near_top(.Older) }
+///
+/// After one's own message call `cmds.scroll_to_end`, which goes there from anywhere.
+pub fn View.chat<Msg, K: RowId>(mut v: View<Msg>, key: str, count: u64, guess: f32, s: Style, id: |u64| -> K, body: |mut View<Msg>, u64| -> ()) {
+    let marks = v.row_marks(count, id)
+    v.feed_rows(key, count, guess, s, Feeding { keyed: true, chat: true, marks: move marks }, { i => id(i).row_name() }, body)
+}
+
 /// How a list with rows of any height is meant.
 pub struct Feeding {
     keyed: bool = false
+    chat: bool = false
     marks: Vec<u64> = []
 }
 
@@ -155,6 +168,14 @@ pub fn View.ready_rows<Msg>(mut v: View<Msg>, id: Id, count: u64, row: f32, lead
 priv fn View.ready_feed<Msg>(mut v: View<Msg>, id: Id, count: u64, guess: f32, gap: f32, lead: f32, tail: f32, move how: Feeding) -> u64 {
     let at = v.scroll_of(id)
     if v.probe.kind != P_NONE && v.scrolls[at].feed { return at }
+    if how.chat {
+        if !v.scrolls[at].feed {
+            v.scrolls[at].follow = true
+            v.scrolls[at].aim = NO_ROW - 1
+        }
+        v.scrolls[at].chat = true
+        v.scrolls[at].glide_new = !v.env.reduce_motion
+    }
     if how.keyed { v.scrolls[at].rekey(move how.marks) }
     v.scrolls[at].calms(v.now)
     v.scrolls[at].ready(count, guess, gap, lead, tail)

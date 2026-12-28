@@ -88,6 +88,13 @@ pub struct Scroll {
     glide_new: bool = false
     had: u64 = 0
     high_was: f32 = 0.0
+    /// How wide all of it is, as the phone says.
+    broad: f32 = 0.0
+    /// What the app has heard of it, and the timer that finds out when it lies still.
+    told_top: Option<u64> = .None
+    told_end: Option<u64> = .None
+    quiet: u32 = 0
+    still: bool = false
 }
 
 pub struct Task {
@@ -156,6 +163,9 @@ pub struct View<Msg> {
     kept: str = ""
     /// In a test all rows around the screen are there at once.
     eager: bool = false
+    /// The page that scrolls that was drawn last, and what the app wants to hear of these.
+    just: u32 = NONE
+    hears: Vec<Hear> = []
 }
 
 pub fn View.new<Msg>() -> View<Msg> { View<Msg> { tree: Tree { text: std.bytes.Bytes.new() } } }
@@ -171,6 +181,8 @@ pub fn View.start<Msg>(mut v: View<Msg>, env: Env) {
     v.moving = false
     v.under_bar = NONE
     v.slides = false
+    v.just = NONE
+    v.hears.clear()
     v.sound_on = NONE
     v.sound_off = NONE
     v.sight_off = NONE
@@ -268,6 +280,7 @@ pub fn View.begin<Msg>(mut v: View<Msg>, key: str, view: u32, s: Style) -> u32 {
 pub fn View.close<Msg>(mut v: View<Msg>) {
     let i = (v.open.pop() catch { _ => 0 }).to_u64()
     v.tree.nodes[i].end = v.tree.nodes.len().to_u32()
+    if v.tree.nodes[i].flags & F_SCROLL != 0 { v.just = i.to_u32() }
     if v.tree.nodes[i].flags & F_PRESS != 0 {
         if v.tree.is_off(i.to_u32()) { v.switch_off(i) }
         v.press_style(i)

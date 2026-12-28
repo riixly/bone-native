@@ -21,6 +21,7 @@ pub const HAS_TOUCHES: bool = false
 pub const HAS_CLEAR: bool = false
 pub const HAS_FILL: bool = false
 pub const HAS_SELECT: bool = false
+pub const HAS_HEARS: bool = false
 pub const HAS_RTL: bool = false
 pub const HAS_PIC: bool = false
 pub const HAS_SHARE: bool = false

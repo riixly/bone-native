@@ -311,7 +311,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         view_moved(mut w, E_SCROLL, slot, [
             (d.int(o, SCROLL_X, [0]).to_f32() / k).to_f64(), (d.int(o, SCROLL_Y, [0]).to_f32() / k).to_f64()
             (d.int(o, WIDTH, [0]).to_f32() / k).to_f64(), (d.int(o, HEIGHT, [0]).to_f32() / k).to_f64()
-            (d.int(d.obj(o, CHILD_AT, [0]), HEIGHT, [0]).to_f32() / k).to_f64()
+            (d.int(d.obj(o, CHILD_AT, [0]), HEIGHT, [0]).to_f32() / k).to_f64(), (d.int(d.obj(o, CHILD_AT, [0]), WIDTH, [0]).to_f32() / k).to_f64()
         ])
     } else if what == AT_TYPE {
         let text = d.str(d.item(args, 0))

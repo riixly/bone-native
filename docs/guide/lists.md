@@ -39,6 +39,19 @@ v.list_by("mail", s.mails.len(), 56.0, bone.Style { flex: 1.0 }, { i => s.mails[
 
 The key is a number or a text, and no two rows have the same. A text is given with `.clone()`. What is typed in a row, how far it is swiped aside and its views then stay with the thing and not with the place. `feed_by` does the same for rows of any height, and what is read stays where it is when rows come in above. `sort_list_by` is for a list in the person's own order. In a test such a row is called by its key: `page/mail/17`.
 
+## A chat
+
+`v.chat` is `feed_by` for a talk. It opens at its end. While the person is at the end, new rows glide in, and the page stays there when the last row grows or the keyboard opens. While they read further up, nothing moves. Older rows may come in above at any time.
+
+```blood
+v.chat("talk", s.lines.len(), 60.0, bone.Style { flex: 1.0, gap: 8.0 }, { i => s.lines[i].id }) { mut v, i =>
+    v.text("words", s.lines[i].text, bone.BODY)
+}
+if s.more { v.on_near_top(.Older) }
+```
+
+`on_near_top` stands right after the list and sends one message when less than a screen is left above. It sends the next one only when other rows are there. `on_near_end` does the same for the end, to load what comes next in any list. After one's own message, `cmds.scroll_to_end("page/talk")` goes to the end from anywhere.
+
 ## Swiped aside
 
 ```blood

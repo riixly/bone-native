@@ -191,6 +191,7 @@ pub fn Runtime.step<S: std.Storable, Msg: std.Clone + std.Storable>(
         }
     }
     r.grip_settle(draw, on)
+    if HAS_HEARS && !r.view.hears.is_empty() { r.list_tells(draw, on) }
     if r.dirty && r.started { r.render(draw) }
 }
 
@@ -305,7 +306,7 @@ priv fn Runtime.timer<S: std.Storable, Msg: std.Clone + std.Storable>(
         if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
         return
     }
-    if r.list_timer(token) { return }
+    if r.list_timer(token) || HAS_HEARS && r.list_quiet(token) { return }
     for i in 0..r.timers.len() {
         if r.timers[i].token == token {
             let msg = r.timers[i].msg.clone()
@@ -469,6 +470,7 @@ priv fn Runtime.scrolled<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: 
                 r.view.scrolls[i].height = e.n[3]
             }
             if e.n[4] != UNSET { r.view.scrolls[i].long = e.n[4] }
+            if e.n[5] != UNSET { r.view.scrolls[i].broad = e.n[5] }
             let over = e.n[1] < 0.0
             if r.view.scrolls[i].page && over != r.view.scrolls[i].over { r.dirty = true }
             r.view.scrolls[i].over = over

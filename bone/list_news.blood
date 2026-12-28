@@ -1,0 +1,116 @@
+/// What a list, or any page that scrolls, tells the app. Each of these stands right after the list, on the same level, and is about it:
+///
+///     v.chat("talk", s.lines.len(), 60.0, bone.Style { flex: 1.0 }, { i => s.lines[i].id }) { mut v, i => ... }
+///     v.on_near_top(.Older)
+namespace bone
+
+/// An event for one of these.
+pub const P_SCROLL: u32 = 31
+pub const HEAR_TOP: u32 = 1
+pub const HEAR_END: u32 = 2
+pub const HEAR_SPOT: u32 = 3
+pub const HEAR_ROWS: u32 = 4
+pub const HEAR_PAGE: u32 = 5
+
+/// A page that moved is lying still when nothing more is heard of it for so long, in milliseconds.
+priv const STILL: i64 = 120
+
+/// What the app wants to hear of a list.
+@derive(Copy)
+pub struct Hear { id: Id, kind: u32, msg: u32 = NONE, every: f32 = 0.0 }
+
+/// Where a page is scrolled, in points.
+@derive(Copy, Eq, Show)
+pub struct ScrollPlace {
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    /// The part that is seen.
+    pub width: f32 = 0.0
+    pub height: f32 = 0.0
+    /// How long all of it is, in the direction in which it scrolls. 0 while the phone has not said it.
+    pub long: f32 = 0.0
+}
+
+/// The list that was drawn last, for what stands after it.
+pub fn View.hears<Msg>(mut v: View<Msg>, kind: u32, msg: u32, every: f32) -> bool {
+    if v.just == NONE { return false }
+    let id = v.tree.nodes[v.just.to_u64()].id
+    v.hears.push(Hear { id, kind, msg, every })
+    v.probing(id, P_SCROLL) && v.probe.status == kind && v.reply is .None
+}
+
+/// One message when less than a screen is left above, to load what is older. It comes again only when other rows are there, or when the person went
+/// away from the top and came back. When there is nothing more to load, leave this out.
+pub fn View.on_near_top<Msg>(mut v: View<Msg>, move msg: Msg) {
+    let msg = v.keep(move msg)
+    let _ = v.hears(HEAR_TOP, msg, 0.0)
+}
+
+/// The same for the end, to load what comes next.
+pub fn View.on_near_end<Msg>(mut v: View<Msg>, move msg: Msg) {
+    let msg = v.keep(move msg)
+    let _ = v.hears(HEAR_END, msg, 0.0)
+}
+
+/// How long all of it is, as far as anybody knows.
+pub fn Scroll.whole(s: Scroll) -> f32 { if s.full > 0.0 { s.full } else if s.across { s.broad } else { s.long } }
+
+/// The first row that is seen, and the one after the last.
+pub fn Scroll.seen(s: Scroll) -> (u64, u64) {
+    if s.count == 0 { return (0, 0) }
+    let end = s.at() + s.room() - 0.5
+    if s.feed { return (s.row_under(s.y + 0.5), s.row_under(end) + 1) }
+    (std.num.min(s.line_at(s.at() + 0.5), s.count - 1), std.num.min(s.line_at(end) + 1, s.count))
+}
+
+/// Stands for the rows of a list, so that the same news is not told twice for the same rows.
+priv fn Scroll.edge_key(s: Scroll, end: bool) -> u64 {
+    if s.marks.is_empty() { return if s.row > 0.0 { s.count } else { s.whole().to_bits().to_u64() } }
+    s.marks[if end { s.marks.len() - 1 } else { 0 }]
+}
+
+/// Tells the app what has changed since it last heard. After all news of one moment, before the drawing.
+pub fn Runtime.list_tells<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut r: Runtime<S, Msg>, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) {
+    for k in 0..r.view.hears.len() {
+        let w = r.view.hears[k]
+        let i: u64 = 0
+        while i < r.view.scrolls.len() && r.view.scrolls[i].id != w.id { i += 1 }
+        // A page that is about to be sent somewhere else says nothing yet, and neither does an empty list.
+        if i == r.view.scrolls.len() || r.view.scrolls[i].aim != NO_ROW || r.view.scrolls[i].due { continue }
+        if r.view.scrolls[i].row > 0.0 && r.view.scrolls[i].count == 0 { continue }
+        if w.kind == HEAR_TOP || w.kind == HEAR_END { r.list_edge(i, w, on) }
+    }
+    for i in 0..r.view.scrolls.len() { r.view.scrolls[i].still = false }
+}
+
+priv fn Runtime.list_edge<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, i: u64, w: Hear, on: fn(mut S, move Msg, mut Cmds<Msg>) -> ()) {
+    let end = w.kind == HEAR_END
+    let whole = r.view.scrolls[i].whole()
+    if whole <= 0.0 { return }
+    let left = if end { whole - r.view.scrolls[i].at() - r.view.scrolls[i].room() } else { r.view.scrolls[i].at() }
+    let key = r.view.scrolls[i].edge_key(end)
+    let near = left < r.view.scrolls[i].room()
+    let told = if end { r.view.scrolls[i].told_end } else { r.view.scrolls[i].told_top }
+    let now: Option<u64> = if near { .Some(key) } else { .None }
+    if end { r.view.scrolls[i].told_end = now } else { r.view.scrolls[i].told_top = now }
+    if near && told != .Some(key) { r.dispatch(r.view.msgs[w.msg.to_u64()].clone(), on) }
+}
+
+/// A list moved and somebody listens: when it lies still, they hear the last of it.
+pub fn Runtime.list_listens<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, i: u64) {
+    if r.view.hears.is_empty() || r.view.scrolls[i].quiet != 0 { return }
+    r.view.scrolls[i].quiet = r.set_timer(STILL.to_f32() + 30.0)
+}
+
+/// Whether the timer was one of these.
+pub fn Runtime.list_quiet<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, token: u32) -> bool {
+    for i in 0..r.view.scrolls.len() {
+        if r.view.scrolls[i].quiet != token { continue }
+        r.view.scrolls[i].quiet = 0
+        if r.now - r.view.scrolls[i].moved_at < STILL { r.list_listens(i) } else { r.view.scrolls[i].still = true }
+        return true
+    }
+    false
+}

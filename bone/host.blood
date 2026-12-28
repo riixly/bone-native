@@ -201,7 +201,7 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         let p = Kit.offset(o)
         let r = Kit.bounds(o)
         let long = Kit.content(o)
-        view_moved(mut w, if what == AT_SCROLL { E_SCROLL } else { E_SCROLL_BEGIN_DRAG }, slot_of(o), [p.x, p.y, r.c, r.d, long.y])
+        view_moved(mut w, if what == AT_SCROLL { E_SCROLL } else { E_SCROLL_BEGIN_DRAG }, slot_of(o), [p.x, p.y, r.c, r.d, long.y, long.x])
     } else if what == AT_TYPE {
         view_says(mut w, slot_of(Obj { raw: a }), Kit.utf8(Obj { raw: Kit.text(Obj { raw: a }) }) ?? "")
     } else if what == AT_ENTER || what == AT_LEAVE || what == AT_SUBMIT {

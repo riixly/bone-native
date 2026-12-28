@@ -58,7 +58,7 @@ pub fn Scroll.calms(mut s: Scroll, now: i64) { if now - s.moved_at > PACE_OLD { 
 priv fn Scroll.span(s: Scroll) -> (f32, f32) { if s.to == UNSET { (s.at(), s.at()) } else { (std.num.min(s.at(), s.to), std.num.max(s.at(), s.to)) } }
 
 /// The row at a place, when all have one height.
-priv fn Scroll.line_at(s: Scroll, y: f32) -> u64 {
+pub fn Scroll.line_at(s: Scroll, y: f32) -> u64 {
     let d = y - s.lead
     if d > 0.0 && s.row > 0.0 { (d / s.row).to_u64() } else { 0 }
 }
