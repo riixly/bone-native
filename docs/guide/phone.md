@@ -173,6 +173,8 @@ v.col("in", bone.Style { height: 70.0 }) { mut v =>
 A long press begins to drag. `v.drags` takes a text, a link or a `file` of the app. `v.on_drop` gets the same as `v.on_shared`, on both phones with all four kinds. On Android `v.drags` takes the
 place of `v.on_long_press` and `v.hold_menu` on the same view.
 
+In your tests: `t.icon_menu("new")`, `t.shared(bone.Shared { text: "Hi" })` and `t.drop_on("page/in", bone.Shared { text: "Hi" })`.
+
 ## Web pages and maps
 
 ```blood
