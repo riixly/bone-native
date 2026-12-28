@@ -9,8 +9,8 @@ namespace bone
 pub const AT_AREA: u32 = 62
 
 /// The kept class `bone.Box`, and how one is made. 1 in the first when the app has none.
-priv const D_BOX: u64 = 4044
-priv const D_BOX_NEW: u64 = 4045
+priv const D_BOX: u64 = 4064
+priv const D_BOX_NEW: u64 = 4065
 
 /// An ordinary box. In an app that calls `View.touches` it can also let fingers through.
 pub fn Droid.new_box(d: Droid) -> u64 needs { Vm, std.Unsafe } {

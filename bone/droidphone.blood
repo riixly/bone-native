@@ -210,6 +210,9 @@ pub fn DroidHost.voice<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u
     if state != 0 && was >> 16 & 3 != 0 { d.run(o, TELL_READER, [ji(2048)]) }
 }
 
+/// The helpers for what can not be pressed now: 21, as many as there are from `D_ROLES` on.
+priv const D_ROLES_OFF: u64 = 4090
+
 priv fn role_place(role: u32) -> u64 {
     match role {
         S_BUTTON => 0
@@ -225,10 +228,11 @@ priv fn role_place(role: u32) -> u64 {
 /// The object that tells a screen reader what a view is. There is one for each role, for each of on and off, and all once more for what
 /// can not be pressed now. `kind` is the role, then whether it is on, whether it can not be pressed, and whether its long press has a name.
 priv fn Droid.role_helper(d: Droid, kind: u32) -> u64 needs { Vm, std.Unsafe } {
-    let place = role_place(kind & 0xFFFF) * 3 + (kind >> 16 & 3).to_u64() + (kind >> 19 & 1).to_u64() * 21
-    if place == 15 && kind >> 20 == 0 || d.get(D_ROLE_CLASS) == 0 { return 0 }
-    if d.get(D_ROLES + place) == 0 { d.set(D_ROLES + place, d.hold(d.ear(d.get(D_ROLE_CLASS), 0, (kind & 0xF_FFFF).to_u64()))) }
-    d.get(D_ROLES + place)
+    let place = role_place(kind & 0xFFFF) * 3 + (kind >> 16 & 3).to_u64()
+    if place == 15 && kind >> 19 == 0 || d.get(D_ROLE_CLASS) == 0 { return 0 }
+    let at = place + (if kind >> 19 & 1 != 0 { D_ROLES_OFF } else { D_ROLES })
+    if d.get(at) == 0 { d.set(at, d.hold(d.ear(d.get(D_ROLE_CLASS), 0, (kind & 0xF_FFFF).to_u64()))) }
+    d.get(at)
 }
 
 /// Android asks what a view is. It must not touch the app, and need not.
