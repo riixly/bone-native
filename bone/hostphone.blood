@@ -128,6 +128,7 @@ pub fn Host.voice<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, view: u32) needs 
     let role = t.attr_bits(node, K_ACCESSIBILITY_ROLE)
     let press = t.nodes[i].flags & F_PRESS != 0
     let traits = voice_traits(role, press)
+    if t.attr_true(node, K_DISABLED) { traits |= 0x100 }
     if role == S_SWITCH || role == S_CHECKBOX {
         let toggle = Kit.symbol(-2, c"UIAccessibilityTraitToggleButton")
         if toggle != 0 { traits |= std.ffi.MutPtr.from_raw<u64>(toggle).read() }
@@ -141,9 +142,26 @@ pub fn Host.voice<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, view: u32) needs 
     if !stops { return }
     if t.attr_true(node, K_SELECTED) { traits |= 8 }
     Kit.set_traits(o, traits)
-    // As the phone's own switch says it.
-    if t.attr(node, K_CHECKED) != NONE { Kit.set_said(o, words(if t.attr_true(node, K_CHECKED) { "1" } else { "0" }).raw) }
     let slot = t.nodes[i].slot.to_u64()
+    // Only iOS 18 and later have a place for open and closed. Before it is said as a part of the value.
+    let opens = t.attr(node, K_EXPANDED) != NONE
+    let place = (opens || h.pieces[slot].opens) && Kit.knows_how(o, Kit.sel(c"setAccessibilityExpandedStatus:"))
+    let said = t.said(node, !place)
+    // As the phone's own switch says it.
+    if t.attr(node, K_CHECKED) != NONE { said = if t.attr_true(node, K_CHECKED) { "1" } else { "0" } }
+    if said.len() > 0 || h.pieces[slot].said {
+        h.pieces[slot].said = said.len() > 0
+        Kit.set_said(o, if said.len() > 0 { words(said).raw } else { 0 })
+    }
+    let help = t.attr_str(node, K_ACCESSIBILITY_HINT)
+    if help.len() > 0 || h.pieces[slot].helps {
+        h.pieces[slot].helps = help.len() > 0
+        Kit.set_help(o, if help.len() > 0 { words(help).raw } else { 0 })
+    }
+    if place {
+        h.pieces[slot].opens = opens
+        Kit.set_opened(o, if !opens { 0 } else if t.attr_true(node, K_EXPANDED) { 1 } else { 2 })
+    }
     let hold = view == V_VIEW && t.nodes[i].long_press != NONE
     if hold || h.pieces[slot].holds {
         h.pieces[slot].holds = hold
@@ -161,7 +179,7 @@ pub fn Host.voice<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, view: u32) needs 
 /// The numbers of UIKit: a button, a link, a picture, a heading.
 pub fn voice_traits(role: u32, press: bool) -> u64 {
     if role == S_LINK { return 2 }
-    let plain: u64 = if role == S_IMAGE { 4 } else if role == S_HEADER { 0x10000 } else { 0 }
+    let plain: u64 = if role == S_IMAGE { 4 } else if role == S_HEADER { 0x10000 } else if role == S_PROGRESS { 0x200 } else { 0 }
     if press || role == S_BUTTON { plain | 1 } else { plain }
 }
 

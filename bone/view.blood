@@ -238,7 +238,10 @@ pub fn View.begin<Msg>(mut v: View<Msg>, key: str, view: u32, s: Style) -> u32 {
 pub fn View.close<Msg>(mut v: View<Msg>) {
     let i = (v.open.pop() catch { _ => 0 }).to_u64()
     v.tree.nodes[i].end = v.tree.nodes.len().to_u32()
-    if v.tree.nodes[i].flags & F_PRESS != 0 { v.press_style(i) }
+    if v.tree.nodes[i].flags & F_PRESS != 0 {
+        if v.tree.is_off(i.to_u32()) { v.switch_off(i) }
+        v.press_style(i)
+    }
     if v.tree.nodes[i].flags & (F_LABEL | F_PRESS) == F_LABEL && v.tree.nodes[i].view == V_VIEW && !v.fills_scroll(i) && !v.holds_controls(i) { v.set_bool(i.to_u32(), K_ACCESSIBLE, true) }
 }
 
@@ -255,7 +258,7 @@ priv fn View.holds_controls<Msg>(v: View<Msg>, i: u64) -> bool {
 }
 
 priv fn View.press_style<Msg>(mut v: View<Msg>, i: u64) {
-    let held = v.tree.nodes[i].id == v.pressed
+    let held = v.tree.nodes[i].id == v.pressed && v.tree.nodes[i].flags & F_OFF == 0
     let s = v.tree.nodes[i].style
     if held && s.press_opacity != UNSET { v.tree.nodes[i].style.opacity = s.press_opacity }
     if held && s.press_background.argb != 0 { v.tree.nodes[i].style.background = s.press_background }
@@ -470,7 +473,7 @@ pub fn View.selected<Msg>(mut v: View<Msg>, on: bool) { v.set_bool(v.parent(), K
 pub fn View.hold_label<Msg>(mut v: View<Msg>, text: str) { v.set_str(v.parent(), K_HOLD_LABEL, text) }
 
 @derive(Copy, Eq)
-pub enum Role { Button, Link, Header, Image, Switch, Checkbox }
+pub enum Role { Button, Link, Header, Image, Switch, Checkbox, Progress }
 
 pub fn View.role<Msg>(mut v: View<Msg>, role: Role) {
     let i = v.parent()
@@ -481,6 +484,7 @@ pub fn View.role<Msg>(mut v: View<Msg>, role: Role) {
         .Image => S_IMAGE
         .Switch => S_SWITCH
         .Checkbox => S_CHECKBOX
+        .Progress => S_PROGRESS
     }
     let at = v.role_at(i.to_u64())
     if at == NONE { v.set_name(i, K_ACCESSIBILITY_ROLE, name) } else { v.tree.attrs[at.to_u64()].bits = name }

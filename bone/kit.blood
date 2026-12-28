@@ -446,6 +446,11 @@ pub extern service Kit {
     @objc("request") fn note_asked(o: Obj) -> Obj;
     @objc("identifier") fn note_id(o: Obj) -> Obj;
     @objc("setAccessibilityValue:") fn set_said(o: Obj, s: u64);
+    @objc("setAccessibilityHint:") fn set_help(o: Obj, s: u64);
+    /// Whether this iOS has such a call. `Env.os` does not say it on an iPhone.
+    @objc("respondsToSelector:") fn knows_how(o: Obj, sel: Sel) -> bool;
+    /// From iOS 18 on: 0 nothing to open, 1 open, 2 closed.
+    @objc("setAccessibilityExpandedStatus:") fn set_opened(o: Obj, how: i64);
     @objc("setAccessibilityCustomActions:") fn set_acts(o: Obj, list: Obj);
     @objc("initWithName:target:selector:") fn act(o: Obj, name: Obj, target: Obj, sel: Sel) -> Obj;
 

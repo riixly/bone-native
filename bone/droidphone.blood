@@ -172,7 +172,20 @@ pub fn DroidHost.voice<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u
     let own = view != V_VIEW && view != V_TEXT && view != V_IMAGE
     let role = if own { 0 } else { t.attr_bits(node, K_ACCESSIBILITY_ROLE) }
     let stops = press || !own && view != V_TEXT && (role != 0 || t.attr_true(node, K_ACCESSIBLE)) && !t.holds_touch(i)
-    if name.len() > 0 { d.run(o, SET_LABEL, [d.words(name)]) } else if stops { d.run(o, SET_LABEL, [d.words(t.words_in(i))]) }
+    let said = t.said(node, true)
+    let place = d.get(D_SDK) >= 30
+    if name.len() > 0 || stops {
+        // Android reads its own hints only in fields, so ours goes behind the name.
+        let all = if name.len() > 0 { name.clone() } else { t.words_in(i) }
+        let help = t.attr_str(node, K_ACCESSIBILITY_HINT)
+        if !place && said.len() > 0 { all.push(", $said") }
+        if help.len() > 0 { all.push(", $help") }
+        d.run(o, SET_LABEL, [d.words(all)])
+    }
+    if place && (said.len() > 0 || h.parts[slot].said) {
+        h.parts[slot].said = said.len() > 0
+        d.run(o, SET_STATE, [if said.len() > 0 { d.words(said) } else { 0 }])
+    }
     if own { return }
     d.run(o, SET_STOP, [jb(stops)])
     if t.attr(node, K_SELECTED) != NONE { d.run(o, SET_SELECTED, [jb(t.attr_true(node, K_SELECTED))]) }
@@ -187,14 +200,14 @@ pub fn DroidHost.voice<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u
         d.run(o, SET_NOTE, [if label.len() > 0 { d.words(label) } else { 0 }])
     }
     let state: u32 = if t.attr(node, K_CHECKED) == NONE { 0 } else if t.attr_true(node, K_CHECKED) { 2 } else { 1 }
-    let kind = role | state << 16 | (if label.len() > 0 { 1u32 << 20 } else { 0u32 })
+    let kind = role | state << 16 | (if t.attr_true(node, K_DISABLED) { 1u32 << 19 } else { 0u32 }) | (if label.len() > 0 { 1u32 << 20 } else { 0u32 })
     let was = h.parts[slot].role
     if kind == was { return }
     h.parts[slot].role = kind
     d.run(o, SET_HEADING, [jb(role == S_HEADER)])
     d.run(o, SET_DELEGATE, [d.role_helper(kind)])
     // It was off and is on now: a screen reader looks again.
-    if state != 0 && was >> 16 & 15 != 0 { d.run(o, TELL_READER, [ji(2048)]) }
+    if state != 0 && was >> 16 & 3 != 0 { d.run(o, TELL_READER, [ji(2048)]) }
 }
 
 priv fn role_place(role: u32) -> u64 {
@@ -204,14 +217,15 @@ priv fn role_place(role: u32) -> u64 {
         S_IMAGE => 2
         S_SWITCH => 3
         S_CHECKBOX => 4
+        S_PROGRESS => 6
         _ => 5
     }
 }
 
-/// The object that tells a screen reader what a view is. There is one for each role, and for each of on and off. `kind` is the role,
-/// then whether it is on, then whether its long press has a name.
+/// The object that tells a screen reader what a view is. There is one for each role, for each of on and off, and all once more for what
+/// can not be pressed now. `kind` is the role, then whether it is on, whether it can not be pressed, and whether its long press has a name.
 priv fn Droid.role_helper(d: Droid, kind: u32) -> u64 needs { Vm, std.Unsafe } {
-    let place = role_place(kind & 0xFFFF) * 3 + (kind >> 16 & 15).to_u64()
+    let place = role_place(kind & 0xFFFF) * 3 + (kind >> 16 & 3).to_u64() + (kind >> 19 & 1).to_u64() * 21
     if place == 15 && kind >> 20 == 0 || d.get(D_ROLE_CLASS) == 0 { return 0 }
     if d.get(D_ROLES + place) == 0 { d.set(D_ROLES + place, d.hold(d.ear(d.get(D_ROLE_CLASS), 0, (kind & 0xF_FFFF).to_u64()))) }
     d.get(D_ROLES + place)
@@ -223,12 +237,14 @@ pub fn describe(env: u64, this: u64, view: u64, info: u64) needs { Vm, std.Unsaf
     let d = Droid { env, at: e.at }
     d.run_above(this, DESCRIBE, [view, info])
     let role = e.what.to_u32() & 0xFFFF
-    let state = e.what.to_u32() >> 16
+    let state = e.what.to_u32() >> 16 & 3
+    if e.what.to_u32() >> 19 & 1 != 0 { d.run(info, INFO_ENABLED, [0]) }
     let class = match role_place(role) {
         0 => "android.widget.Button"
         2 => "android.widget.ImageView"
         3 => "android.widget.Switch"
         4 => "android.widget.CheckBox"
+        6 => "android.widget.ProgressBar"
         _ => ""
     }
     if class.len() > 0 { d.run(info, INFO_CLASS, [d.words(class)]) }

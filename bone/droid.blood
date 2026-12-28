@@ -31,6 +31,8 @@ priv struct Part {
     hidden: bool = false
     above: f32 = 0.0
     /// Whether it hears of fingers beside its children, and whether they go through it.
+    /// A screen reader was told how it stands.
+    said: bool = false
     spares: bool = false
     through: bool = false
     /// Who paints the letters of a text with looks.
@@ -688,6 +690,12 @@ priv fn DroidHost.dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) nee
         h.dress_text(o, i, s)
         // Measuring leaves the letters in a box of their own width. `dress_all` gives them the whole again.
         h.parts[slot].frame = Frame { w: -1.0 }
+    }
+    if view == V_SLIDER || view == V_SWITCH_ANDROID || is_wheel(view) {
+        let on = !h.app.view.tree.attr_false(node, K_ENABLED)
+        d.run(o, ENABLED, [jb(on)])
+        // The parts of a wheel do not follow by themselves.
+        if is_wheel(view) { for part in 0..d.int(o, COUNT, [0]) { d.run(d.obj(o, CHILD_AT, [ji(part)]), ENABLED, [jb(on)]) } }
     }
     if view == V_SLIDER {
         let v = (h.app.view.tree.attr_num(node, K_VALUE) * 10000.0).round().to_i32()

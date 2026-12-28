@@ -29,6 +29,10 @@ priv struct Piece {
     /// What is written on it about fingers, and whether they go through it.
     reach: u64 = 0
     shut: bool = false
+    /// Whether a screen reader was told a hint, a value, or whether it is open.
+    helps: bool = false
+    said: bool = false
+    opens: bool = false
     /// The two labels of a text with looks: what lies behind, and the letters.
     behind: u64 = 0
     letters: u64 = 0
@@ -588,6 +592,7 @@ priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit, 
     h.voice(o, i, view)
     h.dress_moves(o, i, slot)
     if view == V_TEXT { h.dress_text(o, i, slot, s) }
+    if view == V_SLIDER || view == V_SWITCH || is_wheel(view) { Kit.set_enabled(o, !h.app.view.tree.attr_false(node, K_ENABLED)) }
     if view == V_SLIDER {
         let v = h.app.view.tree.attr_num(node, K_VALUE)
         if (Kit.value(o) - v).abs() > 0.0005 { Kit.set_value(o, v) }
