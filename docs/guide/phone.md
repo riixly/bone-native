@@ -17,6 +17,8 @@ What needs a permission or a library is switched on in `Info.plist`, so an app w
 | `BoneShop` | purchases | your products in the stores |
 | `BoneMail` | on the iPhone, mails and messages inside the app | |
 | `BoneReview` | on the iPhone, Apple's question for a review | |
+| `BoneSave` | saving pictures and films to the phone's library | `NSPhotoLibraryAddUsageDescription` |
+| `BonePhotos` | reading the whole library | `NSPhotoLibraryUsageDescription` |
 
 The long names are Apple's. Their text tells the person why you ask.
 
@@ -41,6 +43,34 @@ cmds.take_photo()
 ```
 
 `v.image` shows a link like that. `v.camera` is the live picture of the camera.
+
+## Cutting, turning and saving photos
+
+```blood
+cmds.photo_edit(bone.PhotoEdit { file: "file:picked/1.jpg", most: 1600, turn: 90, cut: bone.PhotoCut { x: 0.1, y: 0.1, width: 0.8, height: 0.8 } })
+cmds.save_photo("file:picked/1.jpg")
+```
+
+```blood
+v.on_photo({ move p => .Photo(move p) })
+```
+
+```blood
+.Photo(p) => {
+    match move p {
+        .Edited { file, to, wide, high } => s.photo = to
+        .Saved { file } => s.said = "Saved."
+        .Denied => s.said = "Not allowed."
+        _ => {}
+    }
+}
+```
+
+- A photo is put upright first, then cut, turned and mirrored. `most` is the longest side in dots. `form: .Png` keeps what can be seen through, `quality` is for JPEG.
+- The work is done off the main thread. The new file has nothing in it of what the camera noted. With `keep_place` the place stays in a JPEG.
+- Without `to` the result is in a file that the phone may delete later.
+- `save_photo` and `save_film` need `BoneSave`. The iPhone asks for a permission that only lets the app add. Android asks nobody from Android 10 on.
+- `cmds.photo_list(0, 60)` and `cmds.photo_get(id, 400)` read the library itself. They need `BonePhotos` and the permission for it, for which both stores want a good reason. `pick_photos` needs neither.
 
 ## Where the phone is
 

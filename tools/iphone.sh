@@ -31,6 +31,7 @@ frameworks+=($(python3 tools/features.py iphone "$app/Info.plist") $(python3 too
 # iOS checks the signatures of updates. tools/names.py has seen whether the app asks for any.
 if grep -q 'HAS_OTA: bool = true' bone/parts.blood; then frameworks+=(-framework Security); fi
 # SQLite is in iOS itself.
+if grep -q 'HAS_PHOTO: bool = true' bone/parts.blood; then frameworks+=(-framework ImageIO); fi
 if grep -q 'HAS_DB: bool = true' bone/parts.blood; then frameworks+=(-lsqlite3); fi
 # Signing in through a web page, for an app that calls `sign_in`.
 if grep -q 'HAS_SIGN: bool = true' bone/parts.blood; then frameworks+=(-framework AuthenticationServices); fi

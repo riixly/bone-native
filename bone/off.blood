@@ -5,6 +5,7 @@ namespace bone
 
 pub const OFF_FILES: u32 = 1
 pub const OFF_DB: u32 = 2
+pub const OFF_PHOTO: u32 = 3
 
 /// One piece of work, on its way to the other thread. `shelf` is what stays there between two pieces, such as the open databases.
 pub struct OffJob { pub part: u32, pub serial: u64, pub shelf: u64, pub method: str, pub args: str }
