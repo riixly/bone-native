@@ -1,0 +1,328 @@
+/// The phone's calendar. What an app writes; the phones are in calendar_phone.blood and calendar_droid.blood. See README.md.
+///
+///     calendar.offer(mut cmds, calendar.Event { title: "Tea", start, end })      // in `on`: the phone's own page, no permission
+///     calendar.on_offered(mut v) { move r => .Offered(r) }                       // in `draw`
+///     calendar.days(mut cmds, monday, sunday)                                    // asks the person for permission the first time
+///     calendar.on_days(mut v) { move r => .Week(r) }
+///
+/// All days and times are `bone.Day`: what a clock on the wall says where the phone is now.
+namespace calendar
+
+@derive(Copy, Eq)
+pub enum Repeat {
+    Never
+    Daily
+    Weekly
+    Monthly
+    Yearly
+    /// In a way that this kit cannot say, such as every second Tuesday of a month. `change` leaves it as it is.
+    Other
+}
+
+pub struct Event {
+    /// The phone's name for it, for `change` and `remove`.
+    pub id: str = ""
+    /// Which one of a repeated event it is. Leave it as it came.
+    pub was: i64 = 0
+    pub title: str = ""
+    pub place: str = ""
+    pub notes: str = ""
+    pub start: bone.Day
+    /// When it ends. For `all_day` it is the last day, so one day has the same `start` and `end`.
+    pub end: bone.Day
+    pub all_day: bool = false
+    /// The `id` of its calendar. "" is the one that the person has set for new events.
+    pub calendar: str = ""
+    pub calendar_name: str = ""
+    /// So many minutes before it the phone tells of it.
+    pub alerts: Vec<i64> = []
+    pub repeat: Repeat = .Never
+    /// 2 is every second day, week and so on.
+    pub every: i64 = 1
+    /// The last day on which it may repeat.
+    pub until: Option<bone.Day> = .None
+    /// False for one in a calendar that only somebody else writes.
+    pub may_change: bool = true
+}
+
+/// Which ones of a repeated event `change` and `remove` mean.
+@derive(Copy, Eq)
+pub enum Which { Only, All }
+
+@derive(Copy, Eq)
+pub enum What { Events, Reminders }
+
+pub struct Calendar { pub id: str, pub name: str, pub color: bone.Color, pub may_change: bool }
+
+pub struct May { pub what: What, pub may: bone.AddonMay }
+
+/// What became of the phone's own page.
+@derive(Copy, Eq)
+pub enum Offer {
+    Saved
+    Closed
+    /// Android never tells whether the person saved it.
+    Unknown
+    /// There is no such page, or the app is not on the screen.
+    Failed
+}
+
+pub struct Span {
+    pub from: bone.Day
+    pub to: bone.Day
+    /// Sorted by their start. One that repeats is in it once for each time.
+    pub events: Vec<Event> = []
+    pub why: str = ""
+}
+
+pub struct Calendars { pub list: Vec<Calendar> = [], pub why: str = "" }
+
+/// The `id` of what was added, changed or deleted, or why not.
+pub struct Saved { pub id: str = "", pub why: str = "" }
+
+/// One of the iPhone's reminders.
+pub struct Reminder {
+    pub id: str = ""
+    pub title: str = ""
+    pub notes: str = ""
+    /// The `id` of its list. "" is the one for new reminders.
+    pub list: str = ""
+    pub due: Option<bone.Day> = .None
+    /// Whether it is due at a time of that day, and not only on the day.
+    pub timed: bool = false
+    pub done: bool = false
+}
+
+pub struct Reminders { pub list: Vec<Reminder> = [], pub why: str = "" }
+
+/// Opens the phone's own page for a new event, filled in. It needs no permission. `on_offered` hears what became of it.
+pub fn offer<Msg>(mut c: bone.Cmds<Msg>, e: Event) { c.ask_addon("calendar.offer", event_text(e, .All)) }
+
+pub fn on_offered<Msg>(mut v: bone.View<Msg>, send: |move Offer| -> Msg) {
+    v.on_addon("calendar.offer") { move r =>
+        let i = bone.addon_in(r.text)
+        let word = i.str()
+        send(if !r.ok { .Failed } else if word == "saved" { .Saved } else if word == "closed" { .Closed } else { .Unknown })
+    }
+}
+
+/// What the person allows, without a question. The others below ask by themselves when they must.
+pub fn look<Msg>(mut c: bone.Cmds<Msg>, what: What = .Events) { c.ask_addon("calendar.may", what_text(what)) }
+
+pub fn ask<Msg>(mut c: bone.Cmds<Msg>, what: What = .Events) { c.ask_addon("calendar.ask", what_text(what)) }
+
+/// `Partly`: the app may add events and see none.
+pub fn on_may<Msg>(mut v: bone.View<Msg>, send: |move May| -> Msg) {
+    v.on_addon("calendar.may") { move r => send(read_may(r)) }
+    v.on_addon("calendar.ask") { move r => send(read_may(r)) }
+}
+
+/// The calendars that the phone shows.
+pub fn calendars<Msg>(mut c: bone.Cmds<Msg>) { c.ask_addon("calendar.calendars") }
+
+pub fn on_calendars<Msg>(mut v: bone.View<Msg>, send: |move Calendars| -> Msg) { v.on_addon("calendar.calendars") { move r => send(read_calendars(r)) } }
+
+/// The events from the minute `from` up to the minute `to`, also those that only reach into it. An iPhone looks through four years at most.
+pub fn days<Msg>(mut c: bone.Cmds<Msg>, from: bone.Day, to: bone.Day) {
+    let o = bone.addon_out()
+    o.str(from.text())
+    o.str(to.text())
+    c.ask_addon("calendar.days", o.done())
+}
+
+pub fn on_days<Msg>(mut v: bone.View<Msg>, send: |move Span| -> Msg) { v.on_addon("calendar.days") { move r => send(read_span(r)) } }
+
+/// Adds an event without a page.
+pub fn add<Msg>(mut c: bone.Cmds<Msg>, e: Event) { c.ask_addon("calendar.add", event_text(e, .All)) }
+
+/// Writes all that `Event` has, so change what `days` gave and hand it back whole. With `.All`, moving one of a repeated event moves all of them as far.
+pub fn change<Msg>(mut c: bone.Cmds<Msg>, e: Event, which: Which = .Only) { c.ask_addon("calendar.change", event_text(e, which)) }
+
+pub fn remove<Msg>(mut c: bone.Cmds<Msg>, e: Event, which: Which = .Only) { c.ask_addon("calendar.remove", event_text(e, which)) }
+
+/// Hears of `add`, `change` and `remove`, and of the same for reminders.
+pub fn on_saved<Msg>(mut v: bone.View<Msg>, send: |move Saved| -> Msg) {
+    for name in ["calendar.add", "calendar.change", "calendar.remove", "calendar.remind", "calendar.reremind", "calendar.unremind"] { v.on_addon(name) { move r => send(read_saved(r)) } }
+}
+
+/// The reminders that are open, or with `done` all of them. Only the iPhone has them: Android has no list of its own that apps share.
+pub fn reminders<Msg>(mut c: bone.Cmds<Msg>, done: bool = false) { c.ask_addon("calendar.reminders", "[$done]") }
+
+pub fn on_reminders<Msg>(mut v: bone.View<Msg>, send: |move Reminders| -> Msg) { v.on_addon("calendar.reminders") { move r => send(read_reminders(r)) } }
+
+pub fn add_reminder<Msg>(mut c: bone.Cmds<Msg>, r: Reminder) { c.ask_addon("calendar.remind", reminder_text(r)) }
+
+/// Writes all that `Reminder` has, `done` too.
+pub fn change_reminder<Msg>(mut c: bone.Cmds<Msg>, r: Reminder) { c.ask_addon("calendar.reremind", reminder_text(r)) }
+
+pub fn remove_reminder<Msg>(mut c: bone.Cmds<Msg>, r: Reminder) { c.ask_addon("calendar.unremind", reminder_text(r)) }
+
+/// For tests: `t.addon_answers("calendar.days", calendar.span_text(from, to, [event]))`.
+pub fn span_text(from: bone.Day, to: bone.Day, events: Vec<Event>) -> str {
+    let o = bone.addon_out()
+    o.str(from.text())
+    o.str(to.text())
+    o.whole(events.len().to_i64())
+    for e in events { put_event(mut o, e) }
+    o.done()
+}
+
+/// For tests: `t.addon_answers("calendar.reminders", calendar.reminders_text([reminder]))`.
+pub fn reminders_text(list: Vec<Reminder>) -> str {
+    let o = bone.addon_out()
+    o.whole(list.len().to_i64())
+    for r in list { put_reminder(mut o, r) }
+    o.done()
+}
+
+priv fn what_text(w: What) -> str { if w == .Events { "[\"events\"]" } else { "[\"reminders\"]" } }
+
+priv fn put_day(mut o: bone.AddonOut, d: Option<bone.Day>) { if d is .Some(day) { o.str(day.text()) } else { o.str("") } }
+
+priv fn take_day(mut i: bone.AddonIn) -> bone.Day { bone.read_day(i.str()) ?? bone.Day {} }
+
+priv fn put_event(mut o: bone.AddonOut, e: Event) {
+    o.str(e.id)
+    o.whole(e.was)
+    o.str(e.title)
+    o.str(e.place)
+    o.str(e.notes)
+    o.str(e.start.text())
+    o.str(e.end.text())
+    o.yes(e.all_day)
+    o.str(e.calendar)
+    o.str(e.calendar_name)
+    o.whole(e.alerts.len().to_i64())
+    for a in e.alerts { o.whole(a) }
+    o.whole(match e.repeat {
+        .Never => 0
+        .Daily => 1
+        .Weekly => 2
+        .Monthly => 3
+        .Yearly => 4
+        .Other => 5
+    })
+    o.whole(e.every)
+    put_day(mut o, e.until)
+    o.yes(e.may_change)
+}
+
+priv fn repeat_of(n: i64) -> Repeat { if n == 0 { .Never } else if n == 1 { .Daily } else if n == 2 { .Weekly } else if n == 3 { .Monthly } else if n == 4 { .Yearly } else { .Other } }
+
+priv fn take_event(mut i: bone.AddonIn) -> Event {
+    let e = Event { id: i.str(), was: i.whole(), title: i.str(), place: i.str(), notes: i.str(), start: take_day(mut i), end: take_day(mut i), all_day: i.yes(), calendar: i.str(), calendar_name: i.str() }
+    for _ in 0..i.count() { e.alerts.push(i.whole()) }
+    e.repeat = repeat_of(i.whole())
+    e.every = std.num.max(i.whole(), 1)
+    e.until = bone.read_day(i.str())
+    e.may_change = i.yes()
+    // An end before the start would be refused, or worse, taken.
+    if e.end.text() < e.start.text() { e.end = e.start }
+    if e.all_day {
+        e.start.minute = 0
+        e.end.minute = 0
+    }
+    e
+}
+
+/// The question for one event: which ones first, and then all of it.
+priv fn event_text(e: Event, which: Which) -> str {
+    let o = bone.addon_out()
+    o.yes(which == .All)
+    put_event(mut o, e)
+    o.done()
+}
+
+priv fn put_reminder(mut o: bone.AddonOut, r: Reminder) {
+    o.str(r.id)
+    o.str(r.title)
+    o.str(r.notes)
+    o.str(r.list)
+    put_day(mut o, r.due)
+    o.yes(r.timed)
+    o.yes(r.done)
+}
+
+priv fn reminder_text(r: Reminder) -> str {
+    let o = bone.addon_out()
+    put_reminder(mut o, r)
+    o.done()
+}
+
+priv fn take_reminder(mut i: bone.AddonIn) -> Reminder { Reminder { id: i.str(), title: i.str(), notes: i.str(), list: i.str(), due: bone.read_day(i.str()), timed: i.yes(), done: i.yes() } }
+
+priv fn read_may(r: bone.AddonReply) -> May {
+    let i = bone.addon_in(r.text)
+    let what: What = if i.str() == "reminders" { .Reminders } else { .Events }
+    May { what, may: if r.ok { bone.addon_may(i.str()) } else { .Missing } }
+}
+
+priv fn may_text(what: str, m: bone.AddonMay) -> str { "[${bone.quoted(what)},${bone.quoted(m.word())}]" }
+
+priv fn read_calendars(r: bone.AddonReply) -> Calendars {
+    let out = Calendars { why: r.why.clone() }
+    let i = bone.addon_in(r.text)
+    for _ in 0..i.count() { out.list.push(Calendar { id: i.str(), name: i.str(), color: bone.rgb((i.whole() & 0xFFFFFF).to_u32()), may_change: i.yes() }) }
+    out
+}
+
+priv fn put_calendar(mut o: bone.AddonOut, id: str, name: str, color: i64, may_change: bool) {
+    o.str(id)
+    o.str(name)
+    o.whole(color)
+    o.yes(may_change)
+}
+
+priv fn read_span(r: bone.AddonReply) -> Span {
+    let i = bone.addon_in(r.text)
+    let out = Span { from: take_day(mut i), to: take_day(mut i), why: r.why.clone() }
+    for _ in 0..i.count() { out.events.push(take_event(mut i)) }
+    out
+}
+
+priv fn read_reminders(r: bone.AddonReply) -> Reminders {
+    let out = Reminders { why: r.why.clone() }
+    let i = bone.addon_in(r.text)
+    for _ in 0..i.count() { out.list.push(take_reminder(mut i)) }
+    out
+}
+
+priv fn read_saved(r: bone.AddonReply) -> Saved {
+    let i = bone.addon_in(r.text)
+    Saved { id: i.str(), why: r.why.clone() }
+}
+
+/// A question that waits for what the person says.
+pub struct Waits { pub id: u32, pub what: str, pub args: str }
+
+/// What the add-on remembers.
+pub struct Addon {
+    /// The question for the phone's page that is open now, or 0.
+    offering: u32 = 0
+    asked: bool = false
+    asked_all: bool = false
+    waits: Vec<Waits> = []
+}
+
+/// Whether this question is about reminders.
+priv fn about_reminders(what: str) -> bool { what == "reminders" || what == "remind" || what == "reremind" || what == "unremind" }
+
+/// Whether this question reads or writes events and so needs the permission.
+priv fn about_events(what: str) -> bool { what == "calendars" || what == "days" || what == "add" || what == "change" || what == "remove" }
+
+priv fn first_word(args: str) -> str {
+    let i = bone.addon_in(args)
+    i.str()
+}
+
+// Days and moments. A moment is in milliseconds since 1970, and `ahead` how many the clock on the wall is ahead of UTC.
+
+/// The minute on the wall as if it were UTC.
+priv fn wall(d: bone.Day) -> i64 { (d.number() * 1440 + d.minute) * 60_000 }
+
+priv fn day_at(ms: i64, ahead: i64) -> bone.Day {
+    let c = bone.Clock.at(ms, ahead / 60_000)
+    bone.Day { year: c.year, month: c.month, day: c.day, minute: c.hour * 60 + c.minute }
+}
+
+priv const DAY: i64 = 86_400_000
