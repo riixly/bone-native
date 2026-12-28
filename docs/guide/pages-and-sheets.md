@@ -144,6 +144,18 @@ width of that page. `v.is_beside(look)` tells which it is now, with the same `bo
 
 With `v.rtl(v.env.rtl)` at the start of `draw`, pages come from the left, the swipe back on an iPhone begins at the right edge, a drawer comes from the right, and the buttons of `v.swipe_row` change sides.
 
+## Phones that fold
+
+`v.side_by_side` keeps clear of the fold by itself: open like a book, the phone shows one page left and one right of it. For a page that should use both halves there is `v.at_fold`:
+
+    v.at_fold("player", { mut v => film(s, mut v) }, { mut v => buttons(s, mut v) })
+
+While the phone stands half open on a table, the first part is above the fold and the second below it; open like a book they are left and right of it. On every other phone the second part is as high as it likes, at the bottom, and the first has the rest. It must reach from side to side and down to the end of its page.
+
+`v.phone_fold()` tells where the fold is, in points from the corner of the screen, and whether the phone stands half open: `there`, `half`, `x`, `y`, `width`, `height`. `draw` runs again when that changes, and `v.on_fold({ f => .Folded(f) })` sends a message then. In a test, `t.fold(bone.Fold { there: true, half: true, y: 420.0, width: 393.0 })` folds the phone.
+
+Android tells it through its window extensions, which most folding phones have. An iPhone tells it from iOS 27.1 on, and gives the app its whole inner screen only when it was built with Xcode 27.1 or later.
+
 ## The phone's own header
 
 With `system: true` an iPhone draws the header itself: with glass from iOS 26 on, and with a soft blur before.

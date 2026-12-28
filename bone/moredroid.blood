@@ -100,7 +100,7 @@ pub fn DroidHost.more_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
         36 => if HAS_SIGN { h.sign_event(mut w, what, about) } else { false }
         37 => h.background_event(mut w, what, about, args)
         38 => if HAS_RECORD && what >= 3820 { h.record_event(mut w, what, about) } else if HAS_PLAYER { h.player_event(mut w, what, about, args) } else { false }
-        44 => if HAS_OWN { h.own_event(mut w, what, about) } else { false }
+        44 => if HAS_FOLD && what == AT_FOLD { h.fold_event(about) } else if HAS_OWN { h.own_event(mut w, what, about) } else { false }
         41 => h.look_event(mut w, what, about, args)
         _ => false
     }
@@ -119,6 +119,7 @@ pub fn DroidHost.more_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, first:
     if HAS_REFRESH && first { h.refresh_look(mut w) }
     if HAS_ONLINE && first { h.net_open(mut w) }
     h.live_look(mut w, first)
+    if HAS_FOLD && first { h.d.fold_open() }
     if HAS_OWN_JAVA && first { let _ = h.d.addon_own("app", "ready", "[]") }
 }
 
@@ -157,7 +158,7 @@ pub fn Droid.more_work(d: Droid, kind: u32, about: u64, args: u64) -> bool needs
         27 => if HAS_CRASH { d.crash_work(kind, about, args) } else {  }
         36 => if HAS_SIGN { d.sign_work(kind, about) } else {  }
         37 => d.background_work(kind, about, args)
-        44 => if HAS_OWN { d.own_work(kind, about, args) } else {  }
+        44 => if HAS_FOLD && kind == AT_FOLD_HEARD { d.fold_work(args) } else if HAS_OWN { d.own_work(kind, about, args) } else {  }
         41 => d.look_work(kind, about)
         _ => {}
     }

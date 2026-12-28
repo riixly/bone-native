@@ -165,6 +165,8 @@ def parts():
                        ("ANIMATE", r"\.(?:animate(?:_bouncy|_for)?|comes|goes|fly)\("),
                        # Views that an add-on makes, see bone/own_view.blood.
                        ("OWN", r"\.own_view\("),
+                       # Where the phone folds, see bone/fold.blood. Two pages side by side keep clear of it.
+                       ("FOLD", r"\.(?:phone_fold\(|on_fold\(|at_fold\(|side_by_side\()"),
                        # What flies from page to page, see bone/fly.blood.
                        ("FLY", r"\.fly\("),
                        # More for a screen reader, and what the person has switched on.

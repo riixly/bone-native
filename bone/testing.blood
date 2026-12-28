@@ -228,6 +228,7 @@ pub fn Env.write(e: Env, mut w: Wire) {
         w.word(if e.glass { 1 } else { 0 })
         e.yours.write(mut w)
     }
+    if HAS_FOLD { e.fold.write(mut w) }
 }
 
 pub fn Test.feed<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, input: Wire) {
@@ -645,5 +646,15 @@ pub fn Test.own_says<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test
     assert slot != NONE
     let w = Wire {}
     view_says(mut w, slot, "s$text")
+    t.feed(w)
+}
+
+/// In a test, the phone is folded, or lies flat again: `t.fold(bone.Fold { there: true, half: true, y: 420.0, width: 393.0 })`.
+pub fn Test.fold<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, f: Fold) {
+    let env = t.app.env
+    env.fold = f
+    let w = Wire {}
+    w.word(EV_ENV)
+    env.write(mut w)
     t.feed(w)
 }

@@ -305,6 +305,7 @@ priv fn Host.read_env<S, Msg>(h: Host<S, Msg>) -> Env needs { Kit } {
         marks: if HAS_MONEY { money_marks() } else { Marks {} }
         rtl: HAS_RTL && (if HAS_WORDS { tongue.from_right() } else { rtl_phone() })
         update: if HAS_OTA { h.far.number } else { 0 }
+        fold: if HAS_FOLD { fold_read(root) } else { Fold {} }
         glass: HAS_BARS && Kit.class_if(c"UIGlassEffect") != 0
     }
     if HAS_READER { sense_phone(e) } else { e }

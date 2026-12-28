@@ -94,6 +94,7 @@ sed -e "s/{code}/$number/" -e "s/{version}/$version/" -e "s/{id}/$(plist CFBundl
 without() { sed -i.old "/<!-- $1/,/<!-- end of $1/d" "$out/$name/AndroidManifest.xml"; rm "$out/$name/AndroidManifest.xml.old"; }
 [ -n "$notes" ] || without notes
 [[ "$wants" == *" share "* ]] || without share
+grep -q 'HAS_FOLD: bool = true' bone/parts.blood || without fold
 [ -n "$alarm$notes" ] || without either
 if [ -n "$alarm" ]; then
   mkdir -p "$out/$name.res/raw"; blood run tools/ring.blood -- "$out/$name.res/raw/ring.wav"

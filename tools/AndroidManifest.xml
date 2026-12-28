@@ -66,6 +66,9 @@
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
       <!-- links -->
     </activity>
+    <!-- fold: only for apps that ask where the phone folds, or have two pages side by side. The phone brings it, and a phone without it is fine too -->
+    <uses-library android:name="androidx.window.extensions" android:required="false"/>
+    <!-- end of fold -->
     <service android:name="bone.Night" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
     <!-- parts -->
     <!-- worker: only for apps with BoneBackground or BoneRefresh. In front it runs only before Android 14, so it needs no permission of its own -->

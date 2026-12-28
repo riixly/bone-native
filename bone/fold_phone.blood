@@ -1,0 +1,35 @@
+/// Where an iPhone folds, from iOS 27.1 on: UIKit calls it a reserved region that divides a view. See `fold.blood`.
+///
+/// UIKit remembers who reads the regions in `updateConstraints`, and runs that again when they change. So our page reads them there, and then once more where it
+/// reads everything else about the phone.
+namespace bone
+
+pub fn fold_read(root: Obj) -> Fold needs { Kit } {
+    let kinds = Kit.class_if(c"UIViewReservedRegionKind")
+    if kinds == 0 || !Kit.knows_how(root, Kit.sel(c"reservedRegionsOfKind:options:")) { return Fold {} }
+    // With those that are not active, which is the fold of a phone that lies flat.
+    let list = Kit.fold_regions(root, Kit.fold_kind(Obj { raw: kinds }), 1)
+    if list == 0 || Kit.count(Obj { raw: list }) == 0 { return Fold {} }
+    let one = Kit.item(Obj { raw: list }, 0)
+    let r = Kit.fold_place(one)
+    Fold { there: true, half: Kit.fold_active(one), x: r.a.to_f32(), y: r.b.to_f32(), width: r.c.to_f32(), height: r.d.to_f32() }
+}
+
+/// With the making of the class of the page.
+pub fn fold_open(class: Obj) needs { Kit } { let _ = Kit.add_method(class, Kit.sel(c"updateConstraints"), Kit.on_fold().raw(), c"v@:") }
+
+@c_fn("bone_fold")
+pub fn fold_moves(this: u64, cmd: u64) {
+    if !HAS_FOLD { return }
+    provide { std.Unsafe } { provide { Kit } {
+        let root = Obj { raw: this }
+        let _ = fold_read(root)
+        Kit.lay_again(root)
+        // What `UIView` itself does then, which it insists on.
+        let who = Kit.memory(2, 8)
+        std.ffi.MutPtr.from_raw<u64>(who).write(this)
+        std.ffi.MutPtr.from_raw<u64>(who + 8).write(Kit.class(c"UIView").raw)
+        Kit.fold_super(who, Kit.sel(c"updateConstraints"))
+        Kit.give_back(who)
+    } }
+}

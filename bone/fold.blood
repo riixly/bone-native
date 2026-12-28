@@ -1,0 +1,98 @@
+/// Phones that fold: where the fold is, and whether the phone stands half open.
+///
+/// Android says it through its window extensions, which are a part of the phone and not a library of the app: `fold_droid.blood`. The iPhone says it from iOS 27.1
+/// on: `fold_phone.blood`.
+namespace bone
+
+/// All in points, counted from the corner of the screen.
+@derive(Copy, Eq)
+pub struct Fold {
+    /// Whether a fold goes through this app now. Closed, and on every other phone, there is none.
+    pub there: bool = false
+    /// The phone stands half open, like a book or a laptop. False when it lies flat.
+    pub half: bool = false
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    /// 0 when nothing of the screen is lost there. A hinge between two screens has a width, and a half open iPhone has some room for fingers.
+    pub width: f32 = 0.0
+    pub height: f32 = 0.0
+}
+
+/// Whether it goes from top to bottom, as in a book. Otherwise it goes from left to right, as in a laptop.
+pub fn Fold.is_book(f: Fold) -> bool { f.there && f.height > f.width }
+
+/// Whether a page should keep clear of it: the phone is half open, or a hinge covers something.
+pub fn Fold.splits(f: Fold) -> bool { f.there && (f.half || std.num.min(f.width, f.height) > 0.0) }
+
+/// Where the fold is now. `draw` runs again when that changes. In the pages of `side_by_side` and `at_fold` there is none, because they keep clear of it.
+pub fn View.phone_fold<Msg>(v: View<Msg>) -> Fold { v.env.fold }
+
+/// Hears that the phone was folded, unfolded or turned, for an app that wants to do more than draw. What it was at the start, `v.phone_fold()` tells.
+pub fn View.on_fold<Msg>(mut v: View<Msg>, send: |Fold| -> Msg) {
+    if v.probe.kind != P_NEWS || !(v.reply is .None) { return }
+    let text = v.probe.text
+    if !text.starts_with(FOLD_SAYS) { return }
+    let n = list_numbers(text[FOLD_SAYS.len()..text.len()])
+    if n.len() != 6 { return }
+    v.reply = .Some(send(Fold { there: n[0] == 1.0, half: n[1] == 1.0, x: n[2].to_f32(), y: n[3].to_f32(), width: n[4].to_f32(), height: n[5].to_f32() }))
+}
+
+priv const FOLD_SAYS: str = "fold ["
+
+pub fn Fold.says(f: Fold) -> str { "$FOLD_SAYS${if f.there { "1" } else { "0" }},${if f.half { "1" } else { "0" }},${f.x},${f.y},${f.width},${f.height}]" }
+
+pub fn Fold.write(f: Fold, mut w: Wire) {
+    w.word((if f.there { 1 } else { 0 }) | (if f.half { 2 } else { 0 }))
+    for x in [f.x, f.y, f.width, f.height] { w.num(x) }
+}
+
+pub fn Fold.read(mut r: Reader, src: [u8]) -> Fold {
+    let how = r.word(src)
+    let x = r.num(src)
+    let y = r.num(src)
+    let width = r.num(src)
+    let height = r.num(src)
+    Fold { there: how & 1 != 0, half: how & 2 != 0, x, y, width, height }
+}
+
+/// The smallest page that is still put on one side of the fold.
+priv const FOLD_LEAST: f32 = 160.0
+
+/// Whether a fold as in a book leaves two pages that are wide enough.
+pub fn View.fold_beside<Msg>(v: View<Msg>) -> bool {
+    let f = v.env.fold
+    f.splits() && f.is_book() && f.x >= FOLD_LEAST && v.env.width - f.x - f.width >= FOLD_LEAST
+}
+
+/// Two parts of a page, such as a picture and the buttons for it. While the phone stands half open on a table, `first` is above the fold and `second` below it;
+/// open like a book, they are left and right of it. Otherwise `second` is as high as it likes, and `first` has the rest above it.
+///
+/// It must reach from side to side and down to the end of its page, because it counts from there.
+///
+///     v.at_fold("player", { mut v => film(s, mut v) }, { mut v => buttons(s, mut v) })
+pub fn View.at_fold<Msg>(mut v: View<Msg>, key: str, first: |mut View<Msg>| -> (), second: |mut View<Msg>| -> ()) {
+    let whole = v.env
+    let f = whole.fold
+    let beside = v.fold_beside()
+    let below = whole.height - f.y - f.height
+    let above = f.splits() && !beside && !f.is_book() && f.y >= FOLD_LEAST && below >= FOLD_LEAST
+    let overflow: Overflow = .Hidden
+    let _ = v.begin(key, V_VIEW, Style { flex: 1.0, dir: if beside { .Row } else { .Column }, align: .Stretch, overflow })
+    if v.skips() {
+        v.close()
+        return
+    }
+    if beside || above { v.env = Env { fold: Fold {}, ..whole } }
+    // In a page from the right the first one is on the right.
+    let turned = HAS_RTL && v.is_rtl()
+    let near = if turned { whole.width - f.x - f.width } else { f.x }
+    let _ = v.wrap("~first", V_VIEW, if beside { Style { width: near, overflow } } else { Style { flex: 1.0, overflow } })
+    if !v.skips() { first(mut v) }
+    v.close()
+    if beside || above { v.space("~fold", if beside { Style { width: f.width } } else { Style { height: f.height } }) }
+    let _ = v.wrap("~second", V_VIEW, if beside { Style { flex: 1.0, overflow } } else if above { Style { height: below, overflow } } else { Style {} })
+    if !v.skips() { second(mut v) }
+    v.close()
+    v.env = whole
+    v.close()
+}

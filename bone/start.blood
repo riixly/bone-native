@@ -37,6 +37,7 @@ pub fn begin(argc: i32, argv: u64, scene: Method, touch: Vec<Method>, root: Vec<
     for m in root { let _ = Kit.add_method(r, Kit.sel(m.name), m.call, m.types) }
     if HAS_TYPING { typing_open(r) }
     if HAS_FINDS { finds_open(r) }
+    if HAS_FOLD { fold_open(r) }
     adopt(r, c"UIScrollViewDelegate")
     adopt(r, c"UNUserNotificationCenterDelegate")
     Kit.end_class(r)
@@ -72,6 +73,7 @@ pub fn open_window(scene: u64, root: u64) needs { Kit } {
     }
     let page = if HAS_HOLD { hold_controller() } else { Kit.make(Kit.class(c"UIViewController")) }
     Kit.set_view(page, Obj { raw: root })
+    if HAS_FOLD { Kit.fold_ask(Obj { raw: root }) }
     Kit.set_root(window, page)
     Kit.show(window)
 }

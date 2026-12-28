@@ -8,10 +8,12 @@ pub struct Split {
     pub first: f32 = 340.0
     /// What stands in the place of the second as long as there is none.
     pub empty: str = ""
+    /// Open like a book, a phone that folds has the pages left and right of its fold, whatever `least` and `first` say.
+    pub at_fold: bool = true
 }
 
 /// Whether the two pages stand beside each other now, such as to mark the chosen row in the first.
-pub fn View.is_beside<Msg>(v: View<Msg>, look: Split) -> bool { v.env.width >= look.least }
+pub fn View.is_beside<Msg>(v: View<Msg>, look: Split) -> bool { v.env.width >= look.least || HAS_FOLD && look.at_fold && v.fold_beside() }
 
 /// A list and what was chosen in it. Each of the two draws its own `v.screen`, as in a `v.stack`. `open` tells whether there is a second one. On a narrow screen
 /// it lies above the first and has the way back; beside it there is none. Inside, `v.env.width` is the width of that page.
@@ -38,16 +40,17 @@ pub fn View.side_by_side<Msg>(mut v: View<Msg>, key: str, look: Split, open: boo
     let c = v.colors()
     let was = v.beside
     let from_right = HAS_RTL && v.is_rtl()
-    let one = std.num.min(look.first, whole.width / 2.0)
+    let fold = HAS_FOLD && look.at_fold && v.fold_beside()
+    let one = if !fold { std.num.min(look.first, whole.width / 2.0) } else if from_right { whole.width - whole.fold.x - whole.fold.width } else { whole.fold.x }
     v.beside = true
     let _ = v.wrap("~first", V_VIEW, Style { width: one, overflow })
-    v.env = Env { width: one, left: if from_right { 0.0 } else { whole.left }, right: if from_right { whole.right } else { 0.0 }, ..whole }
+    v.env = Env { width: one, left: if from_right { 0.0 } else { whole.left }, right: if from_right { whole.right } else { 0.0 }, fold: Fold {}, ..whole }
     if !v.skips() { first(mut v) }
     v.close()
-    let thin = 1.0 / std.num.max(whole.scale, 1.0)
+    let thin = std.num.max(1.0 / std.num.max(whole.scale, 1.0), if fold { whole.fold.width } else { 0.0 })
     v.space("~line", Style { width: thin, background: c.line })
     let _ = v.wrap("~second", V_VIEW, Style { flex: 1.0, overflow, background: c.paper })
-    v.env = Env { width: whole.width - one - thin, left: if from_right { whole.left } else { 0.0 }, right: if from_right { 0.0 } else { whole.right }, ..whole }
+    v.env = Env { width: whole.width - one - thin, left: if from_right { whole.left } else { 0.0 }, right: if from_right { 0.0 } else { whole.right }, fold: Fold {}, ..whole }
     if open {
         if !v.skips() { second(mut v) }
     } else if look.empty.len() > 0 {

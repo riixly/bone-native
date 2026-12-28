@@ -150,7 +150,9 @@ pub fn Runtime.hear<S: std.Storable, Msg: std.Clone + std.Storable>(
             r.env = Env.read(mut src, input)
             r.start()
         } else if kind == EV_ENV {
+            let fold = r.env.fold
             r.env = Env.read(mut src, input)
+            if HAS_FOLD && fold != r.env.fold { r.ask_view(Probe { kind: P_NEWS, text: r.env.fold.says() }, draw, on) }
             r.bar = .None
             r.hold_told = false
             r.dirty = true

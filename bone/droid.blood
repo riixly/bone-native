@@ -132,6 +132,7 @@ pub struct DroidHost<S, Msg> {
     money: MoneyDroid = MoneyDroid {}
     out: OutDroid = OutDroid {}
     own: OwnDroid = OwnDroid {}
+    fold: FoldDroid = FoldDroid {}
 }
 
 /// News that only Android has.
@@ -453,6 +454,7 @@ priv fn DroidHost.read_env<S, Msg>(h: DroidHost<S, Msg>) -> Env needs { Vm, std.
         // That of the app's own language, or of the phone's: 1 when from the right.
         rtl: HAS_RTL && (if HAS_WORDS { tongue.from_right() } else { d.int(config, RTL_PHONE, [0]) == 1 })
         update: if HAS_OTA { h.far.number } else { 0 }
+        fold: if HAS_FOLD { h.fold.points(scale) } else { Fold {} }
         yours: if HAS_BARS { d.phone_colors(config) } else { PhoneColors {} }
     }
     if HAS_READER { d.sense(e, config) } else { e }

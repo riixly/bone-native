@@ -652,6 +652,15 @@ pub extern service Kit {
     @objc("setShowsHorizontalScrollIndicator:") fn show_bar_h(o: Obj, on: bool);
     @objc("setShowsVerticalScrollIndicator:") fn show_bar_v(o: Obj, on: bool);
 
+    // Where the phone folds, see `fold_phone.blood`.
+    @objc("divisionRegionKind") fn fold_kind(class: Obj) -> Obj;
+    @objc("reservedRegionsOfKind:options:") fn fold_regions(o: Obj, kind: Obj, options: u64) -> u64;
+    @objc("frame") fn fold_place(o: Obj) -> Four;
+    @objc("isActive") fn fold_active(o: Obj) -> bool;
+    @objc("setNeedsUpdateConstraints") fn fold_ask(o: Obj);
+    fn fold_super(who: u64, sel: Sel) = "objc_msgSendSuper";
+    @c_symbol("bone_fold") fn on_fold() -> std.ffi.CFn<fn(u64, u64) -> ()>;
+
     // The phone's own bars and glass, see `bars_phone.blood`.
     @objc("initWithTitle:") fn bars_page(o: Obj, title: Obj) -> Obj;
     @objc("setItems:animated:") fn bars_set(o: Obj, list: Obj, moves: bool);
