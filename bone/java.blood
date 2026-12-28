@@ -61,18 +61,19 @@ pub const D_SDK: u64 = 24
 /// Whether the finger that moves now is pulling the page.
 pub const D_PULL: u64 = 25
 pub const D_ROLE_CLASS: u64 = 26
+/// So a method's number is below 4000.
 priv const FOUND: u64 = 32
 /// Our other classes, and Java itself, for threads that it does not know.
-pub const D_KEYS: u64 = 3000
-pub const D_NEWS: u64 = 3001
-pub const D_VM: u64 = 3002
+pub const D_KEYS: u64 = 4040
+pub const D_NEWS: u64 = 4041
+pub const D_VM: u64 = 4042
 /// One helper of the screen reader for each kind of view: six roles, and for each no switch, off and on.
-pub const D_ROLES: u64 = 3003
+pub const D_ROLES: u64 = 4043
 /// The threads that fetch things from the internet.
-pub const D_POOL: u64 = 3040
+pub const D_POOL: u64 = 4080
 /// From here on the classes that are kept, each at the number of its method.
-pub const D_HOMES: u64 = 3072
-pub const D_WORDS: u64 = 6040
+pub const D_HOMES: u64 = 4112
+pub const D_WORDS: u64 = 8112
 
 /// Android as one thread sees it: the table of this thread, and the app's memory.
 @derive(Copy)
