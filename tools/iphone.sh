@@ -35,6 +35,10 @@ if grep -q 'HAS_PLAYER: bool = true' bone/parts.blood; then frameworks+=(-framew
 # SQLite is in iOS itself.
 if grep -q 'HAS_PHOTO: bool = true' bone/parts.blood; then frameworks+=(-framework ImageIO); fi
 if grep -q 'HAS_DB: bool = true' bone/parts.blood; then frameworks+=(-lsqlite3); fi
+# Blur, one color and other colors for pictures.
+if grep -q 'HAS_PICTURE: bool = true' bone/parts.blood; then frameworks+=(-framework CoreImage); fi
+# GIFs that move.
+if grep -q 'HAS_GIF: bool = true' bone/parts.blood; then frameworks+=(-framework ImageIO); fi
 # Signing in through a web page, for an app that calls `sign_in`.
 if grep -q 'HAS_SIGN: bool = true' bone/parts.blood; then frameworks+=(-framework AuthenticationServices); fi
 if [ -n "$library" ]; then

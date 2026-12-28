@@ -200,6 +200,7 @@ pub fn Host.set_words<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, what: u32, f:
         if r.style.line is .Under && what == WORDS_ALL { Kit.save(looks, Kit.number(numbers, 1), words("NSUnderline")) }
         if r.style.line is .Through && what == WORDS_ALL { Kit.save(looks, Kit.number(numbers, 1), words("NSStrikethrough")) }
         if lift != 0.0 { Kit.save(looks, Kit.real(numbers, lift), words("NSBaselineOffset")) }
+        if HAS_FINDS && r.link != NONE && what == WORDS_ALL { Kit.save(looks, link_mark(r.link), words("NSLink")) }
         if lean { Kit.save(looks, Kit.real(numbers, 0.2), words("NSObliqueness")) }
         let part = Kit.styled(Kit.alloc(Kit.class(c"NSAttributedString")), words(r.text), looks)
         Kit.append(all, part)

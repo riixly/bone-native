@@ -1,0 +1,66 @@
+/// Two taps, and Android's ripple. `looks_ripple_droid.blood` draws the ripple.
+namespace bone
+
+/// So long a single tap waits for a second one, on a view that hears both.
+priv const TWO_TAPS: f32 = 280.0
+
+/// A tap that may be the first of two.
+pub struct FirstTap { id: Id = Id {}, wait: u32 = 0 }
+
+/// Two quick taps on the view that is open. It lives together with `on_press` and `on_long_press`: a view that has both kinds of taps hears a single one
+/// about a quarter of a second later, because only then it is known to be single. So do not use it on buttons that must be quick. A screen reader has no
+/// double tap of its own to give: offer the same with `v.action`.
+pub fn View.on_double_press<Msg>(mut v: View<Msg>, move msg: Msg) {
+    let i = v.parent().to_u64()
+    let at = v.keep(move msg)
+    v.doubles.push((v.tree.nodes[i].id, at))
+    v.pressable(i)
+}
+
+/// On Android a wave runs through the view from the finger, as in the phone's own apps. Without a color it is a light shade of the ink. An iPhone has
+/// no such thing, so give the style a `press_opacity` for it: `press_opacity: if v.env.platform is .Ios { 0.6 } else { bone.UNSET }`.
+pub fn View.ripple<Msg>(mut v: View<Msg>, color: Color) {
+    if !(v.env.platform is .Android) { return }
+    v.set_color(v.parent(), K_RIPPLE, if color.argb != 0 { color } else { v.ink().fade(0.16) })
+}
+
+priv fn View.double_of<Msg>(v: View<Msg>, id: Id) -> u32 {
+    if v.tree.find(id) == NONE || v.tree.is_off(v.tree.find(id)) { return NONE }
+    for one in v.doubles { if one.0 == id { return one.1 } }
+    NONE
+}
+
+/// A finger was lifted from a view. True when the tap is taken care of: as the second of two, or because it waits.
+pub fn Runtime.tapped<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, id: Id, on: fn(mut S, move Msg, mut Cmds<Msg>) -> ()) -> bool {
+    let first = r.first
+    if first.wait != 0 && first.id == id {
+        r.clear_timer(first.wait)
+        r.first = FirstTap {}
+        let both = r.view.double_of(id)
+        if both == NONE { return false }
+        r.dispatch(r.view.msgs[both.to_u64()].clone(), on)
+        return true
+    }
+    // The one before was meant for another view, and waits no longer.
+    if first.wait != 0 { r.single(on) }
+    if r.view.double_of(id) == NONE { return false }
+    r.first = FirstTap { id, wait: r.set_timer(TWO_TAPS) }
+    true
+}
+
+/// No second tap came.
+pub fn Runtime.single<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, on: fn(mut S, move Msg, mut Cmds<Msg>) -> ()) {
+    let id = r.first.id
+    r.clear_timer(r.first.wait)
+    r.first = FirstTap {}
+    let at = r.view.tree.find(id)
+    if at == NONE { return }
+    let m = r.view.tree.nodes[at.to_u64()].press
+    if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
+}
+
+/// In a test: two quick taps.
+pub fn Test.double_tap<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str) {
+    t.tap(path)
+    t.tap(path)
+}

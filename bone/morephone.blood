@@ -11,7 +11,7 @@ pub fn tell_page(text: str) needs { Kit } {
 }
 
 pub fn more_classes(app: Obj, scene: Obj) needs { Kit, PickKit, FrameKit, PersonKit, ShopKit, LiveKit } {
-    if HAS_PIC { pic_classes() }
+    if HAS_PIC || HAS_GIF { pic_classes() }
     if HAS_PICK { pick_classes(app, scene) }
     if HAS_FRAME { frame_classes(app, scene) }
     if HAS_PERSON { person_classes(app, scene) }
@@ -27,6 +27,7 @@ pub fn Host.more_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, meth
     if HAS_FRAME && did == .Unknown { did = h.frame_call(token, module, method, args) }
     if HAS_PERSON && did == .Unknown { did = h.person_call(token, module, method, args) }
     if HAS_SHOP && did == .Unknown { did = h.shop_call(token, module, method, args) }
+    if HAS_PIC && module == "pic" { did = h.pic_call(token, args) }
     if HAS_BLIP && module == "blip" { did = h.blip_call(args) }
     if HAS_OTA && module == "ota" { did = h.ota_ship_call(token, method, args) }
     if HAS_SOCK && module == "sock" { did = h.sock_call(method, args) }
@@ -80,6 +81,7 @@ pub fn Host.more_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) -> bo
     if HAS_ALLOW && rest.starts_with("allow ") { h.allow_news(rest[6..rest.len()]) }
     if HAS_ADDON && rest.starts_with("addon ") { h.addon_news(mut w, rest[6..rest.len()]) }
     if HAS_SIGN && rest.starts_with("sign ") { h.sign_news(mut w, rest[5..rest.len()]) }
+    if rest.starts_with("look ") { h.look_news(mut w, rest[5..rest.len()]) }
     if rest.starts_with("live ") { h.live_news(mut w, rest[5..rest.len()]) }
     true
 }

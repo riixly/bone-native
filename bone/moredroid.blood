@@ -21,6 +21,7 @@ pub fn DroidHost.more_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module:
     if HAS_FRAME && did == .Unknown { did = h.frame_call(token, module, method, args) }
     if HAS_PERSON && did == .Unknown { did = h.person_call(token, module, method, args) }
     if HAS_SHOP && did == .Unknown { did = h.shop_call(token, module, method, args) }
+    if HAS_PIC && module == "pic" { did = h.pic_call(token, args) }
     if HAS_BLIP && module == "blip" { did = h.blip_call(args) }
     if HAS_OTA && module == "ota" { did = h.ota_ship_call(token, method, args) }
     if HAS_SOCK && module == "sock" { did = h.sock_call(method, args) }
@@ -96,6 +97,7 @@ pub fn DroidHost.more_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
         36 => if HAS_SIGN { h.sign_event(mut w, what, about) } else { false }
         37 => h.background_event(mut w, what, about, args)
         38 => if HAS_RECORD && what >= 3820 { h.record_event(mut w, what, about) } else if HAS_PLAYER { h.player_event(mut w, what, about, args) } else { false }
+        41 => h.look_event(mut w, what, about, args)
         _ => false
     }
 }
@@ -150,6 +152,7 @@ pub fn Droid.more_work(d: Droid, kind: u32, about: u64, args: u64) -> bool needs
         27 => if HAS_CRASH { d.crash_work(kind, about, args) } else {  }
         36 => if HAS_SIGN { d.sign_work(kind, about) } else {  }
         37 => d.background_work(kind, about, args)
+        41 => d.look_work(kind, about)
         _ => {}
     }
     true

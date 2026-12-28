@@ -5,6 +5,23 @@ namespace bone
 /// The Android view of one slot. `note` is its address for the ruler: the view, and the app's memory.
 @derive(Copy)
 priv struct Part {
+    /// The change that it was made in, how it goes, and whether something moves it: see `looks_comes.blood`.
+    born: u32 = 0
+    goes: Comes = Comes { ms: 0.0 }
+    glides: bool = false
+    /// It shows a ripple.
+    waves: bool = false
+    /// It has rare looks, and it is turned in depth: see `looks_paint.blood`.
+    painted: bool = false
+    turns: bool = false
+    /// What is marked in a field. The width of a line at its full size, below 0 when it is not known, and how far it shrank.
+    marked: u64 = 0
+    wide: f32 = -1.0
+    shrunk: f32 = 1.0
+    /// For a screen reader: left out, the sum of what our helper was told, and the number of the view that is read before it.
+    unheard: bool = false
+    reads: u64 = 0
+    after: i32 = 0
     obj: u64 = 0
     note: u64 = 0
     view: u32 = 0
@@ -74,6 +91,13 @@ pub struct DroidHost<S, Msg> {
     notes: DroidNotes = DroidNotes {}
     serial: u64 = 0
     pull: Tug = Tug {}
+    come: ComeState = ComeState {}
+    /// The slots of the views that blur what lies behind them.
+    glasses: Vec<u64> = []
+    /// Where the last finger came down in its view, in dots, and the view that Android takes for pressed.
+    spot_x: f32 = 0.0
+    spot_y: f32 = 0.0
+    waving: u32 = NONE
     /// Whose finger it is, as `Runtime` says: `TELL_FREE` and the others.
     grip: u32 = 0
     /// Fingers beside a view that has room around it: the view that hears them, and the one that they are for.
@@ -162,6 +186,7 @@ pub fn Droid.open(d: Droid) needs { Vm, std.Unsafe } {
         d.run(root, FOCUSABLE, [1])
         d.run(root, NO_GLOW, [0])
         d.hear_keys(root)
+        if HAS_READER { d.sense_listen() }
     }
     d.run(me, SET_CONTENT, [root])
     d.bars_open()
@@ -228,6 +253,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
             }
         }
         h.env = env
+        if HAS_TYPING { for i in 0..h.app.view.tree.nodes.len() { h.shrink_forget(i, h.app.view.tree.nodes[i].slot.to_u64()) } }
         h.layout.forget_all()
         h.resized = true
         // Dark icons on a light page.
@@ -253,7 +279,10 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         return
     } else if what == AT_TOUCH {
         let e = d.item(args, 1)
-        if d.first_finger(e) { h.grip = TELL_FREE }
+        if d.first_finger(e) {
+            h.grip = TELL_FREE
+            if HAS_RIPPLE { h.ripple_spot(e) }
+        }
         let near = if HAS_AREA { h.area_of(slot, e) } else { NONE }
         let on_it = if near == NONE { slot } else { near }
         if h.grip != TELL_FREE || !h.tug(mut w, on_it, e) { h.touch(mut w, on_it, e) }
@@ -284,6 +313,8 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         w.word(EV_BACK)
     } else if what == AT_RESUME {
         h.night_wake()
+        // The person may come back from the settings.
+        d.later(AT_LAYOUT, 0, 0)
         if h.away { say_sight(mut w, false) }
         h.away = false
         w.word(EV_REDRAW)
@@ -321,6 +352,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         w.word(EV_FRAME)
         w.num(ms.to_f32())
     } else if what == AT_SCROLL {
+        if HAS_BLUR { h.glass_again() }
         let o = d.item(args, 0)
         let k = h.env.scale
         view_moved(mut w, E_SCROLL, slot, [
@@ -351,8 +383,11 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         }
         if j.token == 0 {
             let at = j.slot
-            if HAS_PIC && j.serial == PIC_LOAD { h.pic_done(about) } else if at < h.parts.len() && h.parts[at].serial == j.serial { d.run(h.parts[at].obj, SET_BITMAP, [j.result]) }
+            if HAS_PIC && j.serial == PIC_LOAD { h.pic_done(about) } else if HAS_PICTURE && at < h.parts.len() && h.parts[at].serial == j.serial { if j.result == 0 { h.pic_lost(at) } else { h.pic_shown(at, j.result, true) } } else if at < h.parts.len() && h.parts[at].serial == j.serial { d.run(h.parts[at].obj, SET_BITMAP, [j.result]) }
             d.end_job(about)
+            // A picture may have told that it is there.
+            if !HAS_PICTURE || h.replies.words.is_empty() { return }
+            h.send(std.mem.replace(mut h.replies, Wire {}), draw, on)
             return
         }
         say_reply(mut w, j.token.to_u32(), j.status > 0, j.status.to_u32(), d.str(j.result))
@@ -377,6 +412,7 @@ priv fn DroidHost.send<S: std.Storable, Msg: std.Clone + std.Storable>(
         h.apply()
         w = std.mem.replace(mut h.replies, Wire {})
     }
+    if HAS_RIPPLE { h.ripple_now() }
 }
 
 priv fn DroidHost.read_env<S, Msg>(h: DroidHost<S, Msg>) -> Env needs { Vm, std.Unsafe } {
@@ -386,10 +422,11 @@ priv fn DroidHost.read_env<S, Msg>(h: DroidHost<S, Msg>) -> Env needs { Vm, std.
     let config = d.obj(d.obj(d.get(D_ACTIVITY), CONTEXT_RES, [0]), RES_CONFIG, [0])
     let bars = d.bars_room()
     let tongue = if HAS_WORDS { d.tongue(config) } else { Tongue {} }
-    Env {
+    let e = Env {
         tongue
         marks: if HAS_MONEY { d.money_marks() } else { Marks {} }
         platform: .Android
+        reduce_motion: !d.still_yes(MOTION_ON, [0])
         width: d.int(root, WIDTH, [0]).to_f32() / scale
         height: d.int(root, HEIGHT, [0]).to_f32() / scale
         scale
@@ -406,6 +443,7 @@ priv fn DroidHost.read_env<S, Msg>(h: DroidHost<S, Msg>) -> Env needs { Vm, std.
         rtl: HAS_RTL && (if HAS_WORDS { tongue.from_right() } else { d.int(config, RTL_PHONE, [0]) == 1 })
         update: if HAS_OTA { h.far.number } else { 0 }
     }
+    if HAS_READER { d.sense(e, config) } else { e }
 }
 
 priv fn DroidHost.touch<S, Msg>(h: DroidHost<S, Msg>, mut w: Wire, slot: u32, e: u64) needs { Vm, std.Unsafe } {
@@ -436,6 +474,7 @@ priv fn DroidHost.apply<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: D
         match move change {
             .Make { slot, view, kids } => {
                 h.make(slot, view)
+                h.parts[slot].born = h.come.turn
                 h.resized = true
                 h.adopt(slot, kids)
             }
@@ -458,9 +497,15 @@ priv fn DroidHost.apply<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: D
             .Back { on } => h.d.hear_back(on)
             .Measure { slot } => h.measure(slot)
             .Cancel { token } => h.net_cancel(token)
+            .Animate { ms, bouncy } => {
+                h.come.ms = ms
+                h.come.bouncy = bouncy
+            }
             .Pass => {}
         }
     }
+    if HAS_ANIMATE { h.come_ends() }
+    if HAS_BLUR { h.glass_again() }
     if frames && !h.waiting {
         h.waiting = true
         h.d.run(h.d.still(CHOREO, [0]), NEXT_FRAME, [h.d.listener(c"android/view/Choreographer$$FrameCallback", AT_FRAME, 0)])
@@ -559,7 +604,7 @@ priv fn DroidHost.adopt<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, kids: Vec<u
             let stays = false
             for one in list { if d.same(there, one) { stays = true } }
             if stays { break }
-            d.run(o, REMOVE, [there])
+            if !HAS_ANIMATE || !h.go(o, there) { d.run(o, REMOVE, [there]) }
         }
         h.put(o, list[i], place)
     }
@@ -568,9 +613,10 @@ priv fn DroidHost.adopt<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, kids: Vec<u
 priv fn DroidHost.drop<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64) needs { Vm, std.Unsafe } {
     let p = h.parts[slot]
     if p.obj != 0 && is_more(p.view) { h.more_drop(p.obj, slot, p.view) }
+    let stays = HAS_ANIMATE && p.obj != 0 && h.stays(p.obj)
     h.parts[slot] = Part {}
     if p.obj == 0 { return }
-    h.d.run(h.d.obj(p.obj, PARENT, [0]), REMOVE, [p.obj])
+    if !stays { h.d.run(h.d.obj(p.obj, PARENT, [0]), REMOVE, [p.obj]) }
     h.d.let_go(p.obj)
     h.d.let_go(p.ball)
     h.d.let_go(p.brush)
@@ -600,7 +646,14 @@ priv fn DroidHost.dress_all<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Rul
         let o = h.parts[slot].obj
         let f = h.layout.frames[i]
         if HAS_PIC && h.parts[slot].view == V_IMAGE { h.pic_fit(i, slot, f) }
+        if HAS_PAINT && o != 0 && (h.parts[slot].stale || f != h.parts[slot].frame) {
+            if h.paints_again(i, slot) { h.dress_box(o, slot, h.app.view.tree.nodes[i].style) }
+            h.paint_fit(o, i, slot, f)
+            h.turn_view(o, i, slot, f)
+        }
         h.draw_ink(i, slot, f)
+        if HAS_ANIMATE && o != 0 { h.come(o, i, slot) }
+        if HAS_TYPING && o != 0 && h.parts[slot].view == V_TEXT { h.shrink(o, i, slot, f.w) }
         if !resized || o == 0 { continue }
         let measured = h.parts[slot].measured
         h.parts[slot].measured = false
@@ -611,6 +664,7 @@ priv fn DroidHost.dress_all<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Rul
         // Letters need all the room they asked for, or the last one moves to a new line.
         let least = if is_measured(h.parts[slot].view) { (f.w * k - 0.01).ceil().to_i32() } else { 0 }
         if f != h.parts[slot].frame {
+            if HAS_ANIMATE { h.slides(o, i, slot, h.parts[slot].frame, f) }
             h.parts[slot].frame = f
             let place = d.make(NEW_PLACE, [ji(std.num.max(px(f.x + f.w, k) - x, least)), ji(px(f.y + f.h, k) - y), ji(51)])
             d.run(place, SET_MARGINS, [ji(x), ji(y), 0, 0])
@@ -632,6 +686,7 @@ priv fn DroidHost.dress_all<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Rul
     }
     h.speak_top()
     h.speak_around()
+    if HAS_READER { h.reader_orders() }
 }
 
 priv fn or(v: f32, other: f32) -> f32 { if v == UNSET { other } else { v } }
@@ -649,7 +704,7 @@ priv fn Droid.place_moves(d: Droid, o: u64, s: Style, k: f32) needs { Vm, std.Un
 }
 
 /// Colours, corners, edge and shadow.
-priv fn DroidHost.dress_box<S, Msg>(h: DroidHost<S, Msg>, o: u64, slot: u64, s: Style) needs { Vm, std.Unsafe } {
+priv fn DroidHost.dress_box<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u64, s: Style) needs { Vm, std.Unsafe } {
     let d = h.d
     let k = h.env.scale
     let view = h.parts[slot].view
@@ -675,6 +730,9 @@ priv fn DroidHost.dress_box<S, Msg>(h: DroidHost<S, Msg>, o: u64, slot: u64, s: 
     }
     d.run(o, SET_ELEVATION, [jf(if s.shadow_color.argb != 0 { s.shadow_blur * k / 2.0 } else { 0.0 })])
     if s.shadow_color.argb != 0 { d.run(o, SET_SHADOW, [argb(s.shadow_color)]) }
+    if HAS_PAINT { h.paint_back(o, slot, s) }
+    if HAS_BLUR { h.dress_glass(o, slot, s) }
+    if HAS_RIPPLE { h.dress_ripple(o, slot, s) }
 }
 
 priv fn DroidHost.dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) needs { Vm, std.Unsafe } {
@@ -687,7 +745,11 @@ priv fn DroidHost.dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) nee
     let does = h.parts[slot].does
     h.parts[slot].does = 0
     if does & CHANGE_REST == 0 {
-        if does & CHANGE_MOVES != 0 { d.place_moves(o, s, k) }
+        if does & CHANGE_MOVES != 0 {
+            if HAS_ANIMATE { h.glide_ends(o, slot) }
+            d.place_moves(o, s, k)
+            if HAS_PAINT { h.turn_view(o, i, slot, h.parts[slot].frame) }
+        }
         if does & CHANGE_PAINT != 0 {
             h.dress_box(o, slot, s)
             h.parts[slot].stale = true
@@ -698,6 +760,7 @@ priv fn DroidHost.dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) nee
             if view == V_TEXT {
                 // The look stays, and to set it again would lay out the whole window.
                 d.run(o, FORGET_SIZE, [0])
+                if HAS_TYPING { h.shrink_forget(i, slot) }
                 d.run(o, SET_TEXT, [h.rich_words(i, s)])
                 h.parts[slot].measured = true
             }
@@ -709,6 +772,7 @@ priv fn DroidHost.dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) nee
     h.layout.forget(slot)
     h.parts[slot].stale = true
     h.dress_box(o, slot, s)
+    if HAS_ANIMATE { h.glide_ends(o, slot) }
     d.place_moves(o, s, k)
     h.dress_touches(o, i, slot)
     // A page keeps touches away from the page below it.
@@ -874,6 +938,7 @@ priv fn DroidHost.dress_field<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u6
     d.run(o, TEXT_ALIGN, [ji(look | (if many { 0x30 } else { 0x10 }))])
     if fresh {
         d.run(o, SET_TEXT, [d.words(t.attr_str(node, K_TEXT))])
+        if HAS_TYPING { h.typing_dress(o, slot) }
         if t.attr_true(node, K_AUTO_FOCUS) { let _ = d.yes(o, FOCUS, [0]) }
     }
     if HAS_CLEAR { h.dress_cross(slot, d.str(d.obj(o, GET_TEXT, [0])).len() > 0) }
@@ -890,12 +955,13 @@ priv fn DroidHost.dress_image<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u6
     }
     d.run(o, SCALE_TYPE, [d.constant(c"android/widget/ImageView$$ScaleType", how, c"Landroid/widget/ImageView$$ScaleType;")])
     let source = t.attr_str(node, K_SOURCE)
-    let told = std.hash.fnv1a(source)
+    let told = std.hash.fnv1a(source) ^ (if HAS_PICTURE { t.pic_sum(node) } else { 0 })
     if told == h.parts[slot].told { return }
     let had = h.parts[slot].told != 0
     h.parts[slot].told = told
     h.serial += 1
     h.parts[slot].serial = h.serial
+    if HAS_PICTURE { h.pic_fresh(slot, had) }
     if source.starts_with("[") {
         let texts = list_words(source)
         if HAS_PICK && texts.len() == 2 && texts[1].starts_with("file:") {
@@ -903,7 +969,9 @@ priv fn DroidHost.dress_image<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u6
             return
         }
         // It loads when its size is known: see `pic_fit`.
-        if HAS_PIC && texts.len() == 2 { h.pic.pics.show(slot, h.serial, texts[1], had) }
+        if HAS_PIC && texts.len() == 2 { h.pic.pics.show(slot, h.serial, if HAS_PICTURE { pic_key(texts[1], t.attr_num(node, K_BLUR)) } else { texts[1].clone() }, had) }
+    } else if HAS_PICTURE {
+        h.pic_asset(slot, node)
     } else {
         let file = d.obj(d.obj(d.get(D_ACTIVITY), ASSETS, [0]), ASSET, [d.words(source)])
         if file != 0 { d.run(o, SET_BITMAP, [d.still(DECODE, [file])]) }
@@ -919,7 +987,7 @@ pub fn Style.insides(s: Style) -> (f32, f32, f32, f32) {
 }
 
 /// Android knows eight directions.
-priv fn direction(angle: f32) -> std.ffi.CStr {
+pub fn direction(angle: f32) -> std.ffi.CStr {
     let eighth = ((angle / 45.0).round().to_i32() % 8 + 8) % 8
     match eighth {
         0 => c"BOTTOM_TOP"
@@ -946,6 +1014,7 @@ priv fn DroidHost.dress_text<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, s
     let d = h.d
     let slot = h.app.view.tree.nodes[i].slot.to_u64()
     h.dress_letters(o, s)
+    h.parts[slot].wide = -1.0
     if HAS_LOOKS { h.dress_looks(o, i, h.app.view.tree.nodes[i].slot.to_u64()) }
     let align: i32 = match s.text_align {
         .Center => 1
@@ -961,6 +1030,7 @@ priv fn DroidHost.dress_text<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, s
         h.parts[slot].marks = true
         d.run(o, TEXT_MARKS, [1])
     }
+    if HAS_FINDS { h.link_dress(o, i) }
     d.run(o, SET_TEXT, [h.rich_words(i, s)])
 }
 
@@ -981,6 +1051,7 @@ priv fn DroidHost.command<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, name: u32
         h.d.run(o, BLUR, [0])
         let _ = h.d.yes(keys, KEYS_HIDE, [h.d.obj(o, TOKEN, [0]), 0])
     }
+    if HAS_TYPING && name == C_MARK && n.len() == 2 { h.d.mark(o, n[0], n[1]) }
     if name == C_SET_TEXT_AND_SELECTION {
         let texts = list_words(args)
         if texts.len() == 1 {
@@ -988,6 +1059,7 @@ priv fn DroidHost.command<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, name: u32
             let long: i32 = 0
             for c: u32 in texts[0].chars() { long += if c >= 0x10000 { 2 } else { 1 } }
             h.d.run(o, SELECT, [ji(long)])
+            if HAS_TYPING { h.typing_dress(o, slot) }
             if HAS_CLEAR { h.dress_cross(slot, long > 0) }
         }
     }

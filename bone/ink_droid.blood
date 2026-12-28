@@ -31,6 +31,7 @@ priv const DRAW_PATH: Java = Java { at: 418, on: c"android/graphics/Canvas", nam
 priv const SAVE_LAYER: Java = Java { at: 419, on: c"android/graphics/Canvas", name: c"saveLayerAlpha", sig: c"(FFFFI)I" }
 priv const RESTORE: Java = Java { at: 420, on: c"android/graphics/Canvas", name: c"restore", sig: c"()V" }
 priv const NEW_RICH: Java = Java { at: 421, on: c"android/text/SpannableStringBuilder", name: c"<init>", sig: c"(Ljava/lang/CharSequence;)V" }
+priv const RICH_LONG: Java = Java { at: 2689, on: c"android/text/SpannableStringBuilder", name: c"length", sig: c"()I" }
 priv const SET_SPAN: Java = Java { at: 422, on: c"android/text/SpannableStringBuilder", name: c"setSpan", sig: c"(Ljava/lang/Object;III)V" }
 priv const SPAN_COLOR: Java = Java { at: 423, on: c"android/text/style/ForegroundColorSpan", name: c"<init>", sig: c"(I)V" }
 priv const SPAN_BACK: Java = Java { at: 424, on: c"android/text/style/BackgroundColorSpan", name: c"<init>", sig: c"(I)V" }
@@ -210,12 +211,14 @@ pub fn DroidHost.rich_words<S, Msg>(h: DroidHost<S, Msg>, i: u64, s: Style) -> u
     let t = h.app.view.tree
     let all = d.words(t.words_in(i))
     let brush = if HAS_LOOKS && t.looks(i).0 { h.parts[t.nodes[i].slot.to_u64()].brush } else { 0 }
-    if s.line_height == UNSET && s.line is .None && brush == 0 && !t.is_mixed(i) { return all }
+    let tongue = if HAS_READER { t.language_of(i) } else { "" }
+    if tongue.len() == 0 && s.line_height == UNSET && s.line is .None && brush == 0 && !t.is_mixed(i) { return all }
     let rich = d.make(NEW_RICH, [all])
     let end: u64 = 0
     for r in t.runs(i) {
         let v = r.style
         end = r.from + r.len
+        if HAS_FINDS && r.link != NONE { d.span(rich, d.link_span(t.nodes[i].slot, r.link), r.from, end) }
         // The brush draws these letters, and their lines.
         let drawn = brush != 0 && v.has_look()
         if drawn { d.span(rich, d.make(SPAN_COLOR, [0]), r.from, end) } else if v.color != s.color { d.span(rich, d.make(SPAN_COLOR, [v.color.argb.to_u64()]), r.from, end) }
@@ -225,8 +228,19 @@ pub fn DroidHost.rich_words<S, Msg>(h: DroidHost<S, Msg>, i: u64, s: Style) -> u
         if v.line is .Under && !drawn { d.span(rich, d.make(SPAN_UNDER, [0]), r.from, end) }
         if v.line is .Through && !drawn { d.span(rich, d.make(SPAN_THROUGH, [0]), r.from, end) }
     }
+    if tongue.len() > 0 && end > 0 { d.span(rich, d.tongue_span(tongue), 0, end) }
     if brush != 0 && end > 0 { d.span(rich, brush, 0, end) }
     if s.line_height != UNSET && end > 0 { d.span(rich, d.line_span(px(s.line_height, h.env.scale)), 0, end) }
+    rich
+}
+
+/// A text that says which language it is written in.
+pub fn Droid.in_tongue(d: Droid, text: str, code: str) -> u64 needs { Vm, std.Unsafe } {
+    let all = d.words(text)
+    let rich = d.make(NEW_RICH, [all])
+    if rich == 0 { return all }
+    // Java counts as it does itself.
+    d.span(rich, d.tongue_span(code), 0, d.int(rich, RICH_LONG, [0]).to_u32().to_u64())
     rich
 }
 

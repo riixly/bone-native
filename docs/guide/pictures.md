@@ -12,6 +12,49 @@ v.image("logo", "asset:logo.png", .Contain, bone.Style { width: 80.0, height: 80
 
 A photo that the person chose or took is shown by its link, see [The phone's features](phone.md).
 
+## Loading, fading, blur and GIFs
+
+`v.picture` is `v.image` with more to say:
+
+```blood
+v.picture("photo", "https://example.com/harbour.jpg", bone.Picture { fade: 200.0, waiting: "asset:grey.png", failed: "asset:broken.png" }, bone.Style { height: 200.0 })
+v.on_picture { ok => .Photo(ok) }
+v.picture("behind", "https://example.com/harbour.jpg", bone.Picture { blur: 20.0 }, bone.Style { height: 200.0 })
+v.picture("party", "asset:party.gif", bone.Picture { moving: true }, bone.Style { width: 80.0, height: 80.0 })
+```
+
+- `waiting` shows until the picture is there, and `failed` when it does not come. Both are pictures of the app.
+- `fade` is a time in thousandths of a second. A picture that is still in memory is there at once and does not fade.
+- `v.on_picture` belongs right behind its picture and sends one message for each address: true when it is there, false when it does not come.
+- `blur` is in points.
+- A GIF stands still without `moving`. With it, it repeats, rests while nobody can see it, and stays still for people who asked their phone for less motion. A GIF from an address moves only when its server allows
+  the phone to keep it (no `Cache-Control: no-store`), and a blurred one never does.
+- On Android a stand-in goes at once when the picture begins to fade in. An iPhone fades from one to the other.
+
+## An icon that is a picture
+
+```blood
+v.picture_icon("star", "asset:star.png", 24.0, bone.rgb(0xE5484D))
+```
+
+Only the shape of the picture counts, so one white or black file does for every color. The same is `tint` in `bone.Picture`.
+
+## Other colors
+
+```blood
+v.picture("old", "asset:photo.png", bone.Picture { filter: bone.Filter { color: 0.0 } }, bone.Style { height: 80.0 })
+```
+
+`color` 0 makes it grey and 2 stronger, `contrast` 1 leaves it as it is, and `light` goes from -1, which is black, to 1, which is white.
+
+## Loading ahead
+
+```blood
+v.pictures_ahead([("https://example.com/8.jpg", 120.0, 80.0), ("https://example.com/9.jpg", 120.0, 80.0)])
+```
+
+These pictures are loaded for the width and height that they will have, and are there at once when they are shown. In `on` it is `cmds.picture_ahead(url, 120.0, 80.0)`. A few screens ahead are enough: when the memory for pictures is full, the oldest go first.
+
 ## Drawings
 
 ```blood

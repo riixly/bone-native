@@ -9,6 +9,7 @@ pub enum Cmd<Msg> {
     ToRow { id: Id, row: u64 }
     Cancel { id: Id }
     Animate { ms: f32, bouncy: bool }
+    Mark { id: Id, from: u32, to: u32 }
     Call { module: str, method: str, args: str }
     Ask { title: str, message: str, choices: Vec<Choice<Msg>> }
 }

@@ -105,6 +105,8 @@ pub struct View<Msg> {
     sorts: Vec<Sorting> = []
     tabbed: Vec<Tabbed> = []
     swipes: Vec<SwipeWish> = []
+    /// Views that hear two quick taps, and their messages.
+    doubles: Vec<(Id, u32)> = []
     moving: bool = false
     turn: u32 = 0
     needs: u32 = 0
@@ -141,6 +143,7 @@ pub fn View.start<Msg>(mut v: View<Msg>, env: Env) {
     v.open.clear()
     v.tasks.clear()
     v.swipes.clear()
+    v.doubles.clear()
     v.reply = .None
     v.moving = false
     v.under_bar = NONE
@@ -337,7 +340,7 @@ pub fn View.space<Msg>(mut v: View<Msg>, key: str, s: Style) { let _ = v.leaf(ke
 
 pub fn View.text<Msg>(mut v: View<Msg>, key: str, text: str, s: Style) { v.lines(key, text, 0, s) }
 
-priv fn View.paragraph<Msg>(mut v: View<Msg>, key: str, s: Style) -> u32 {
+pub fn View.paragraph<Msg>(mut v: View<Msg>, key: str, s: Style) -> u32 {
     // A text that can be marked is another view on the iPhone, so it needs a name of its own when that changes.
     let i = v.begin(if s.selectable { "$key~select" } else { key.clone() }, V_TEXT, v.inked(s))
     if v.env.platform is .Ios { v.set_bool(i, K_ACCESSIBLE, true) }
@@ -350,7 +353,7 @@ pub fn View.lines<Msg>(mut v: View<Msg>, key: str, text: str, max: u32, s: Style
         v.set_num(i, K_NUMBER_OF_LINES, max.to_f32())
     }
     v.set_name(i, K_ELLIPSIZE_MODE, S_TAIL)
-    v.raw("text", text)
+    v.raw("text", if s.caps is .AsIs { text.clone() } else { s.caps.of(text) })
     v.close()
 }
 
@@ -367,7 +370,7 @@ pub fn View.rich<Msg>(mut v: View<Msg>, key: str, s: Style, body: |mut View<Msg>
 
 pub fn View.span<Msg>(mut v: View<Msg>, key: str, text: str, s: Style) {
     let _ = v.begin(key, V_SPAN, s)
-    v.raw("text", text)
+    v.raw("text", if s.caps is .AsIs { text.clone() } else { s.caps.of(text) })
     v.close()
 }
 
@@ -404,7 +407,7 @@ pub fn View.pressable<Msg>(mut v: View<Msg>, i: u64) {
     if v.role_at(i) == NONE { v.set_name(i.to_u32(), K_ACCESSIBILITY_ROLE, S_BUTTON) }
 }
 
-priv fn View.role_at<Msg>(v: View<Msg>, i: u64) -> u32 {
+pub fn View.role_at<Msg>(v: View<Msg>, i: u64) -> u32 {
     let at = v.tree.nodes[i].attrs
     while at != NONE && v.tree.attrs[at.to_u64()].key != K_ACCESSIBILITY_ROLE { at = v.tree.attrs[at.to_u64()].next }
     at
@@ -439,6 +442,7 @@ pub fn Style.type_part(s: Style) -> Style {
         line: s.line
         tabular: s.tabular
         text_align: s.text_align
+        caps: s.caps
     }
 }
 
@@ -479,7 +483,7 @@ pub fn View.selected<Msg>(mut v: View<Msg>, on: bool) { v.set_bool(v.parent(), K
 pub fn View.hold_label<Msg>(mut v: View<Msg>, text: str) { v.set_str(v.parent(), K_HOLD_LABEL, text) }
 
 @derive(Copy, Eq)
-pub enum Role { Button, Link, Header, Image, Switch, Checkbox, Progress }
+pub enum Role { Button, Link, Header, Image, Switch, Checkbox, Progress, Tab, Slider, Search, Alert }
 
 pub fn View.role<Msg>(mut v: View<Msg>, role: Role) {
     let i = v.parent()
@@ -491,6 +495,10 @@ pub fn View.role<Msg>(mut v: View<Msg>, role: Role) {
         .Switch => S_SWITCH
         .Checkbox => S_CHECKBOX
         .Progress => S_PROGRESS
+        .Tab => S_TAB
+        .Slider => S_SLIDER
+        .Search => S_SEARCH
+        .Alert => S_ALERT
     }
     let at = v.role_at(i.to_u64())
     if at == NONE { v.set_name(i, K_ACCESSIBILITY_ROLE, name) } else { v.tree.attrs[at.to_u64()].bits = name }

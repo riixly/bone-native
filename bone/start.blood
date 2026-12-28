@@ -35,6 +35,8 @@ pub fn begin(argc: i32, argv: u64, scene: Method, touch: Vec<Method>, root: Vec<
     let _ = Kit.add_field(r, c"_bone", 8, 3, c"Q")
     for m in touch { let _ = Kit.add_method(r, Kit.sel(m.name), m.call, m.types) }
     for m in root { let _ = Kit.add_method(r, Kit.sel(m.name), m.call, m.types) }
+    if HAS_TYPING { typing_open(r) }
+    if HAS_FINDS { finds_open(r) }
     adopt(r, c"UIScrollViewDelegate")
     adopt(r, c"UNUserNotificationCenterDelegate")
     Kit.end_class(r)
@@ -45,6 +47,7 @@ pub fn begin(argc: i32, argv: u64, scene: Method, touch: Vec<Method>, root: Vec<
     // Every other view. A screen reader can press it.
     let box = Kit.new_class(Kit.class(c"UIView"), c"BoneBox", 0)
     for m in press { let _ = Kit.add_method(box, Kit.sel(m.name), m.call, m.types) }
+    if HAS_READER { reader_open(box) }
     Kit.end_class(box)
     Kit.ui_main(argc, argv, 0, words("BoneApp"))
 }

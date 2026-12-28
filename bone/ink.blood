@@ -144,7 +144,8 @@ pub fn Style.corners(s: Style) -> [f32; 4] {
 }
 
 /// A piece of a text in one style. `from` and `len` count as both phones do, in halves of UTF-16.
-pub struct Run { pub text: str, pub style: Style, pub from: u64, pub len: u64 }
+/// `link` is the number of a link in the text, NONE for ordinary words.
+pub struct Run { pub text: str, pub style: Style, pub from: u64, pub len: u64, pub link: u32 }
 
 /// Words in a text take what they leave open from the text around them.
 priv fn Style.over(s: Style, under: Style) -> Style {
@@ -184,7 +185,8 @@ pub fn Tree.runs(t: Tree, i: u64) -> Vec<Run> {
         if len == 0 { continue }
         let up = t.nodes[n].parent.to_u64()
         let style = if t.nodes[up].view == V_SPAN { t.nodes[up].style.over(base) } else { base }
-        out.push(Run { text: move text, style, from: at, len })
+        let link = if HAS_FINDS && t.attr(up.to_u32(), K_LINK_NO) != NONE { t.attr_num(up.to_u32(), K_LINK_NO).to_u32() } else { NONE }
+        out.push(Run { text: move text, style, from: at, len, link })
         at += len
     }
     out

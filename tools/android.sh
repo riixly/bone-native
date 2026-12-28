@@ -52,6 +52,9 @@ if grep -q 'HAS_PLAYER: bool = true' bone/parts.blood; then wants="${wants}playe
 # Notifications with days, buttons and pictures: `cmds.notice` and its like.
 if [ -n "$notes" ] && grep -q 'HAS_NOTES_MORE: bool = true' bone/parts.blood; then wants="${wants}notes_more "; fi
 # Sharing a file is seen in the code: tools/names.py has written it down.
+if grep -q 'HAS_FINDS: bool = true' bone/parts.blood; then wants="${wants}link "; fi
+if grep -q 'HAS_BLUR: bool = true' bone/parts.blood; then wants="${wants}glass "; fi
+if grep -q 'HAS_READER: bool = true' bone/parts.blood; then wants="${wants}reader "; fi
 if grep -q 'HAS_SHARE: bool = true' bone/parts.blood; then wants="${wants}share "; fi
 if grep -q 'HAS_PAPER: bool = true' bone/parts.blood; then wants="${wants}paper "; fi
 blood run tools/classes.blood -- "$out/$name/classes.dex" $wants

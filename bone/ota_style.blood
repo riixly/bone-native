@@ -148,6 +148,25 @@ priv fn OtaReader.textalign(mut r: OtaReader, w: Vec<u32>) -> TextAlign {
     .Auto
 }
 
+priv fn ota_caps_word(x: Caps) -> u32 {
+    match x {
+        .AsIs => 0
+        .Upper => 1
+        .Lower => 2
+        .Words => 3
+    }
+}
+
+priv fn OtaReader.caps(mut r: OtaReader, w: Vec<u32>) -> Caps {
+    let n = r.word(w)
+    if n == 0 { return .AsIs }
+    if n == 1 { return .Upper }
+    if n == 2 { return .Lower }
+    if n == 3 { return .Words }
+    r.bad = true
+    .AsIs
+}
+
 priv fn ota_line_word(x: Line) -> u32 {
     match x {
         .None => 0
@@ -485,53 +504,57 @@ pub fn ota_put_style(mut w: Wire, s: Style) {
             m |= 4096
             w.word(ota_textalign_word(s.text_align))
         }
-        if s.selectable {
+        if !(s.caps is .AsIs) {
             m |= 8192
+            w.word(ota_caps_word(s.caps))
+        }
+        if s.selectable {
+            m |= 16384
         }
         if !(s.dir is .Auto) {
-            m |= 16384
+            m |= 32768
             w.word(ota_dir_word(s.dir))
         }
         if s.wrap {
-            m |= 32768
+            m |= 65536
         }
         if !(s.align is .Auto) {
-            m |= 65536
+            m |= 131072
             w.word(ota_align_word(s.align))
         }
         if !(s.align_self is .Auto) {
-            m |= 131072
+            m |= 262144
             w.word(ota_align_word(s.align_self))
         }
         if !(s.justify is .Auto) {
-            m |= 262144
+            m |= 524288
             w.word(ota_justify_word(s.justify))
         }
         if !(s.position is .Relative) {
-            m |= 524288
+            m |= 1048576
             w.word(ota_position_word(s.position))
         }
         if !(s.overflow is .Visible) {
-            m |= 1048576
+            m |= 2097152
             w.word(ota_overflow_word(s.overflow))
         }
         if s.hidden {
-            m |= 2097152
+            m |= 4194304
         }
         if s.press_opacity != UNSET {
-            m |= 4194304
+            m |= 8388608
             w.num(s.press_opacity)
         }
         if s.press_scale != UNSET {
-            m |= 8388608
+            m |= 16777216
             w.num(s.press_scale)
         }
         if s.press_background.argb != 0 {
-            m |= 16777216
+            m |= 33554432
             w.word(s.press_background.argb)
         }
         if s.press_area != UNSET {
-            m |= 33554432
+            m |= 67108864
             w.num(s.press_area)
         }
         w.words[at] = m
@@ -625,20 +648,21 @@ pub fn OtaReader.style(mut r: OtaReader, w: Vec<u32>) -> Style {
         if m & 1024 != 0 { s.line = r.line(w) }
         if m & 2048 != 0 { s.tabular = true }
         if m & 4096 != 0 { s.text_align = r.textalign(w) }
-        if m & 8192 != 0 { s.selectable = true }
-        if m & 16384 != 0 { s.dir = r.dir(w) }
-        if m & 32768 != 0 { s.wrap = true }
-        if m & 65536 != 0 { s.align = r.align(w) }
-        if m & 131072 != 0 { s.align_self = r.align(w) }
-        if m & 262144 != 0 { s.justify = r.justify(w) }
-        if m & 524288 != 0 { s.position = r.position(w) }
-        if m & 1048576 != 0 { s.overflow = r.overflow(w) }
-        if m & 2097152 != 0 { s.hidden = true }
-        if m & 4194304 != 0 { s.press_opacity = r.num(w) }
-        if m & 8388608 != 0 { s.press_scale = r.num(w) }
-        if m & 16777216 != 0 { s.press_background = Color { argb: r.word(w) } }
-        if m & 33554432 != 0 { s.press_area = r.num(w) }
-        if m >> 26 != 0 { r.bad = true }
+        if m & 8192 != 0 { s.caps = r.caps(w) }
+        if m & 16384 != 0 { s.selectable = true }
+        if m & 32768 != 0 { s.dir = r.dir(w) }
+        if m & 65536 != 0 { s.wrap = true }
+        if m & 131072 != 0 { s.align = r.align(w) }
+        if m & 262144 != 0 { s.align_self = r.align(w) }
+        if m & 524288 != 0 { s.justify = r.justify(w) }
+        if m & 1048576 != 0 { s.position = r.position(w) }
+        if m & 2097152 != 0 { s.overflow = r.overflow(w) }
+        if m & 4194304 != 0 { s.hidden = true }
+        if m & 8388608 != 0 { s.press_opacity = r.num(w) }
+        if m & 16777216 != 0 { s.press_scale = r.num(w) }
+        if m & 33554432 != 0 { s.press_background = Color { argb: r.word(w) } }
+        if m & 67108864 != 0 { s.press_area = r.num(w) }
+        if m >> 27 != 0 { r.bad = true }
     }
     s
 }

@@ -20,6 +20,13 @@ pub struct Four { a: f64, b: f64, c: f64, d: f64 }
 @repr(C) @derive(Copy)
 pub struct Six { a: f64, b: f64, c: f64, d: f64, tx: f64, ty: f64 }
 
+/// `CATransform3D`, row by row.
+@repr(C) @derive(Copy)
+pub struct Deep {
+    a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, g: f64, h: f64
+    i: f64, j: f64, k: f64, l: f64, m: f64, n: f64, o: f64, p: f64
+}
+
 @repr(C) @derive(Copy)
 pub struct AudioPart { kind: u32, sub: u32, maker: u32, flags: u32, mask: u32 }
 
@@ -270,6 +277,90 @@ pub extern service Kit {
     @c_symbol("bone_pic_tight") fn pic_on_tight() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_pic_look") fn pic_on_look() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_pic_sweep") fn pic_on_sweep() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+
+    // Pictures with looks, see `picture_phone.blood`.
+    @objc("imageWithRenderingMode:") fn pic_as(o: Obj, how: i64) -> Obj;
+    @objc("CGImage") fn pic_core(o: Obj) -> u64;
+    @objc("imageOrientation") fn pic_way(o: Obj) -> i64;
+    @objc("imageWithCGImage:scale:orientation:") fn pic_of_core(class: Obj, image: u64, scale: f64, way: i64) -> Obj;
+    @objc("imageWithCGImage:") fn pic_raw(class: Obj, image: u64) -> Obj;
+    @objc("imageByClampingToExtent") fn pic_endless(o: Obj) -> Obj;
+    @objc("imageByApplyingGaussianBlurWithSigma:") fn pic_soft(o: Obj, by: f64) -> Obj;
+    @objc("extent") fn pic_extent(o: Obj) -> Four;
+    @objc("context") fn pic_lab(class: Obj) -> Obj;
+    @objc("createCGImage:fromRect:") fn pic_develop(o: Obj, image: Obj, move r: Four) -> u64;
+    fn pic_core_end(image: u64) = "CGImageRelease";
+    @objc("bundlePath") fn pic_bundle(o: Obj) -> Obj;
+    @objc("isHidden") fn is_hidden(o: Obj) -> bool;
+    @objc("setDuration:") fn set_long(o: Obj, seconds: f64);
+    @objc("addAnimation:forKey:") fn add_motion(o: Obj, motion: Obj, key: Obj);
+    fn reel_play(url: Obj, how: Obj, block: u64) -> i32 = "CGAnimateImageAtURLWithBlock";
+    @c_symbol("bone_reel_frame") fn reel_on_frame() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_reel_look") fn reel_on_look() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+
+    // Rare looks of a box, see `looks_paint_phone.blood`.
+    fn path_box(p: u64, turn: u64, move r: Four) = "CGPathAddRect";
+    fn path_round(p: u64, turn: u64, move r: Four, x: f64, y: f64) = "CGPathAddRoundedRect";
+    @objc("setShadowPath:") fn set_shadow_path(o: Obj, path: u64);
+    @objc("setMasksToBounds:") fn set_cut(o: Obj, on: bool);
+    @objc("setMask:") fn set_mask(o: Obj, mask: Obj);
+    @objc("setLineDashPattern:") fn set_dashes(o: Obj, list: Obj);
+    @objc("setCompositingFilter:") fn set_mix(o: Obj, name: Obj);
+    @objc("setLocations:") fn set_places(o: Obj, list: u64);
+    @objc("setType:") fn set_kind(o: Obj, name: Obj);
+    @objc("setTransform:") fn set_deep(o: Obj, move m: Deep);
+    @objc("filterWithName:") fn pic_filter(class: Obj, name: Obj) -> u64;
+    @objc("outputImage") fn pic_filter_out(o: Obj) -> u64;
+
+    // Links in a text, see `looks_finds_phone.blood`.
+    @objc("absoluteString") fn link_text(o: Obj) -> u64;
+    @objc("URLWithString:") fn link_url(class: Obj, text: Obj) -> Obj;
+    @objc("setLinkTextAttributes:") fn set_link_look(o: Obj, looks: Obj);
+    @c_symbol("bone_finds_press") fn finds_on_press() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64, i64) -> u64>;
+
+    // The cursor and lines that shrink, see `looks_typing_phone.blood`.
+    @objc("selectedTextRange") fn marked(o: Obj) -> u64;
+    @objc("setSelectedTextRange:") fn set_marked(o: Obj, range: Obj);
+    @objc("beginningOfDocument") fn text_begin(o: Obj) -> Obj;
+    @objc("start") fn range_begin(o: Obj) -> Obj;
+    @objc("end") fn range_end(o: Obj) -> Obj;
+    @objc("offsetFromPosition:toPosition:") fn text_way(o: Obj, from: Obj, to: Obj) -> i64;
+    @objc("positionFromPosition:offset:") fn text_at(o: Obj, from: Obj, by: i64) -> u64;
+    @objc("textRangeFromPosition:toPosition:") fn text_range(o: Obj, from: Obj, to: Obj) -> u64;
+    @objc("setAdjustsFontSizeToFitWidth:") fn set_shrinks(o: Obj, on: bool);
+    @objc("setMinimumScaleFactor:") fn set_shrink_least(o: Obj, least: f64);
+    @c_symbol("bone_typing_mark") fn typing_on_mark() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+
+    // Blur behind a view, see `looks_glass_phone.blood`.
+    @objc("setEffect:") fn set_effect(o: Obj, effect: Obj);
+    @objc("effectWithStyle:") fn blur_of(class: Obj, style: i64) -> Obj;
+    @objc("setAutoresizingMask:") fn set_grows(o: Obj, mask: u64);
+    @objc("insertSubview:atIndex:") fn put_under(o: Obj, child: Obj, at: i64);
+
+    // Coming, going and sliding, see `looks_comes_phone.blood`.
+    @objc("presentationLayer") fn layer_seen(o: Obj) -> u64;
+    @objc("valueForKeyPath:") fn setting_at(o: Obj, key: Obj) -> u64;
+    @objc("animationWithKeyPath:") fn motion_of(class: Obj, key: Obj) -> Obj;
+    @objc("setFromValue:") fn motion_from(o: Obj, value: u64);
+    @objc("setStiffness:") fn set_stiff(o: Obj, v: f64);
+    @objc("setDamping:") fn set_damp(o: Obj, v: f64);
+    @objc("settlingDuration") fn settles(o: Obj) -> f64;
+    @objc("setTimingFunction:") fn set_timing(o: Obj, f: Obj);
+    @objc("functionWithName:") fn timing(class: Obj, name: Obj) -> Obj;
+    @objc("transform") fn transform(o: Obj) -> Six;
+    @objc("setUserInteractionEnabled:") fn set_touchable(o: Obj, on: bool);
+
+    // More for a screen reader, see `looks_reader_phone.blood`.
+    @objc("setAccessibilityElementsHidden:") fn set_unheard(o: Obj, on: bool);
+    @objc("setAccessibilityLanguage:") fn set_tongue(o: Obj, code: u64);
+    @objc("setAccessibilityElements:") fn set_reading(o: Obj, list: u64);
+    fn sense_reader() -> bool = "UIAccessibilityIsVoiceOverRunning";
+    fn sense_bold() -> bool = "UIAccessibilityIsBoldTextEnabled";
+    fn sense_contrast() -> bool = "UIAccessibilityDarkerSystemColorsEnabled";
+    fn sense_solid() -> bool = "UIAccessibilityIsReduceTransparencyEnabled";
+    @c_symbol("bone_reader_act") fn reader_on_act() -> std.ffi.CFn<fn(u64, u64, u64) -> u64>;
+    @c_symbol("bone_reader_more") fn reader_on_more() -> std.ffi.CFn<fn(u64, u64) -> ()>;
+    @c_symbol("bone_reader_less") fn reader_on_less() -> std.ffi.CFn<fn(u64, u64) -> ()>;
 
     // The wheel for a time.
     @objc("setPreferredDatePickerStyle:") fn set_wheels(o: Obj, how: i64);

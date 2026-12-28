@@ -19,6 +19,17 @@ None of this has run on a phone, a simulator or an emulator yet. It is only comp
 - **Screen readers:** hints, values, off, open and closed.
 - **Leaving and coming back:** `v.on_leave` and `v.on_return`.
 - **Fixed:** every Android app had version 0.1 and the number 1. Now both come from `Info.plist`, so that Android takes an update.
+- **Boxes:** `v.gradient` with many colors, also round, several shadows and shadows inside with `v.shadows`, dashed and dotted borders, `v.turned` in depth, slanted and around any point, `v.mask` and `v.mixed`. A picture can be grey, lighter or stronger.
+- **Taps:** `v.on_double_press` lives together with a single tap and a long press, and `v.ripple` shows Android's ripple.
+- **Fields:** `v.on_marked` and `cmds.mark` read and set the cursor, `v.on_keyboard` tells who has the keyboard, and `v.key_bar` stands above it.
+- **Texts:** `v.fitting` shrinks a line until it fits, `caps` in a style writes capital letters, `v.linked` finds addresses, phone numbers and days, and `v.most_letters` limits how far large text goes.
+- **Blur behind a view:** `v.blur_behind`. Android from version 12 on, and a plain color before that.
+- **Coming and going:** `v.comes` and `v.goes` fade, slide or grow a view in and out, and its neighbours slide into the free place.
+- **`cmds.animate()` and `cmds.animate_bouncy()` had no effect on the phones** and now do what the guide says. `cmds.animate_for` takes a time.
+- **Curves:** a `Motion` can be a curve with a length of time, or a spring that never swings past its target.
+- **Screen readers:** the roles tab, slider, search and alert, own actions, `v.on_adjust`, the reading order, parts that are left out, and the language of a text. `v.env` says whether a screen reader, bold text, more contrast or less transparency is on.
+- **Less motion on Android:** `v.env.reduce_motion` was always false there. It now follows the phone's setting for animations.
+- **Pictures:** news when they are loaded or failed, stand-ins, fading in, blur, icons in one color, moving GIFs, and loading ahead.
 - **What is allowed:** `cmds.allow_look`, `allow_ask` and `open_settings` for the camera, the place and notifications.
 - **Transfers that go on without the app:** `background: true` in `bone.Transfer`, also only on Wi-Fi, with the rest of a broken download instead of all of it. It needs `BoneBackground` in `Info.plist`.
 - **Is there internet:** `v.on_net` hears whether, over Wi-Fi or mobile data, whether it costs something, and every change. It needs `BoneOnline` in `Info.plist`.

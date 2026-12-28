@@ -1,0 +1,137 @@
+/// Pictures with more to them than `View.image`: one color, softly blurred, fading in, a stand-in until they are there, moving GIFs, and news
+/// when they are loaded. Also loading ahead. `picture_phone.blood` and `picture_droid.blood` do it, and `pic.blood` decides what is loaded.
+namespace bone
+
+pub struct Picture {
+    pub fit: Fit = .Cover
+    /// Every dot gets this color and keeps only how see-through it is. For icons that are pictures.
+    pub tint: Color = Color { argb: 0 }
+    /// How soft it is, in points. 20 is a good background behind words.
+    pub blur: f32 = 0.0
+    /// So many thousandths of a second it fades in, when it had to be loaded. One that is still there from before is there at once.
+    pub fade: f32 = 0.0
+    /// What shows until it is there, and what when it does not come: pictures of the app, such as "asset:photo.png".
+    pub waiting: str = ""
+    pub failed: str = ""
+    /// A GIF moves, over and over. It rests while nobody can see it, and for people who asked their phone for less motion. A blurred one does not move.
+    pub moving: bool = false
+    /// Other colors, such as `bone.Filter { color: 0.0 }` for grey. On an iPhone a GIF with one stands still.
+    pub filter: Filter = Filter {}
+}
+
+pub fn View.picture<Msg>(mut v: View<Msg>, key: str, url: str, p: Picture, s: Style) {
+    v.image(key, url, p.fit, s)
+    let i = v.tree.nodes.len().to_u32() - 1
+    if p.tint.argb != 0 { v.set_color(i, K_TINT_COLOR, p.tint) }
+    if p.blur > 0.0 { v.set_num(i, K_BLUR, p.blur) }
+    if p.fade > 0.0 { v.set_num(i, K_FADE, p.fade) }
+    if p.waiting.len() > 0 { v.set_str(i, K_WAITING, pic_asset_name(p.waiting)) }
+    if p.failed.len() > 0 { v.set_str(i, K_FAILED, pic_asset_name(p.failed)) }
+    if HAS_FILTER && !p.filter.is_plain() { v.set_str(i, K_FILTER, "[${p.filter.color},${p.filter.contrast},${p.filter.light}]") }
+    if HAS_GIF && p.moving { v.set_bool(i, K_MOVING, true) }
+}
+
+/// A picture as an icon in a color of the app, `size` points wide and high.
+pub fn View.picture_icon<Msg>(mut v: View<Msg>, key: str, url: str, size: f32, color: Color) { v.picture(key, url, Picture { fit: .Contain, tint: color }, Style { width: size, height: size }) }
+
+/// Right after a `View.picture`: one message when it is there (true) or does not come (false). Each address tells it once.
+pub fn View.on_picture<Msg>(mut v: View<Msg>, send: |bool| -> Msg) {
+    let i = v.tree.nodes.len() - 1
+    if v.tree.nodes[i].view != V_IMAGE { return }
+    v.set_bool(i.to_u32(), K_TELLS, true)
+    if v.probing(v.tree.nodes[i].id, P_FLAG) { v.reply = .Some(send(v.probe.flag)) }
+}
+
+/// Loads pictures that will be shown soon, each with the width and height it will have, in points. Then they are there at once. Each is asked for once, as
+/// long as `draw` names it. What was not shown for longest is forgotten first, so a few screens ahead are enough.
+pub fn View.pictures_ahead<Msg>(mut v: View<Msg>, list: [(str, f32, f32)]) {
+    if v.probe.kind != P_NONE { return }
+    for n in 0..list.len {
+        let args = ahead_args(list[n].0, list[n].1, list[n].2)
+        let i = v.task("~ahead ${list[n].0}", TASK_CALL, std.hash.fnv1a(args))
+        v.tasks[i].module = "pic"
+        v.tasks[i].method = "ahead"
+        v.tasks[i].args = args
+    }
+}
+
+/// The same for one picture, when a message says so.
+pub fn Cmds.picture_ahead<Msg>(mut c: Cmds<Msg>, url: str, width: f32, height: f32) { c.call("pic", "ahead", ahead_args(url, width, height)) }
+
+priv fn ahead_args(url: str, width: f32, height: f32) -> str {
+    let link = quoted(url)
+    "[$link,\"$width\",\"$height\"]"
+}
+
+/// The address and the size of such a call.
+pub fn read_ahead(args: str) -> (str, f32, f32) {
+    let t = list_words(args)
+    if t.len() != 3 { return ("", 0.0, 0.0) }
+    let (w, h) = (list_numbers(t[1]), list_numbers(t[2]))
+    if w.len() != 1 || h.len() != 1 { return ("", 0.0, 0.0) }
+    (t[0].clone(), w[0].to_f32(), h[0].to_f32())
+}
+
+priv fn pic_asset_name(url: str) -> str { if url.starts_with("asset:") { url[6..url.len()].clone() } else { url.clone() } }
+
+/// What makes the same address another picture. It goes into what a view was last told.
+pub fn Tree.pic_sum(t: Tree, node: u32) -> u64 {
+    let moves = if t.attr_true(node, K_MOVING) { 1u64 } else { 0u64 }
+    let one = if t.attr_bits(node, K_TINT_COLOR) != 0 { 2u64 } else { 0u64 }
+    let more = if HAS_FILTER { std.hash.fnv1a(t.attr_str(node, K_FILTER)) } else { 0 }
+    t.attr_bits(node, K_BLUR).to_u64() << 8 ^ more ^ (moves | one)
+}
+
+/// Where the picture of a node comes from: "asset:" and a name, or an address.
+pub fn Tree.pic_from(t: Tree, node: u32) -> str {
+    let source = t.attr_str(node, K_SOURCE)
+    if !source.starts_with("[") { return "asset:$source" }
+    let texts = list_words(source)
+    if texts.len() == 2 { texts[1].clone() } else { "" }
+}
+
+// A blurred picture is kept beside the sharp one, under an address that no server has: it ends in a new line and the blur.
+
+pub fn pic_key(address: str, blur: f32) -> str { if blur > 0.0 { "$address\n$blur" } else { address.clone() } }
+
+/// The address as the server knows it, and the blur in points.
+pub fn pic_plain(key: str) -> (str, f32) {
+    for i in 0..key.len() {
+        if key.byte(i) != 10 { continue }
+        let n = list_numbers(key[i + 1..key.len()])
+        return (key[0..i].clone(), if n.len() == 1 { n[0].to_f32() } else { 0.0 })
+    }
+    (key.clone(), 0.0)
+}
+
+/// How far to blur the dots of a picture of `w` by `h`, so that it is `blur` dots on the screen.
+pub fn pic_softness(w: u32, h: u32, box: PicBox, blur: f64) -> f64 { blur / std.num.max(if box.w == 0 { 1.0 } else { pic_need(w, h, box) }, 0.01) }
+
+/// A picture that is wanted soon. The load to begin, or 0 when it is there or on its way.
+pub fn Pics.ahead(mut p: Pics, address: str, box: PicBox, now: u64) -> PicDo {
+    let out = PicDo {}
+    if box.w == 0 || p.find(address, box, now) is .Some(_) { return out }
+    p.loads.retain { l => l.begun + PIC_LOST > now }
+    for l in p.loads { if l.address == address { return out } }
+    p.last += 1
+    p.loads.push(PicLoad { id: p.last, address: address.clone(), box, begun: now, waits: [] })
+    out.load = p.last
+    out
+}
+
+/// Whether this source has not told yet how it went. It tells once.
+pub fn PicState.tells(mut p: PicState, slot: u64, serial: u64) -> bool {
+    while p.told.len() <= slot { p.told.push(0) }
+    if p.told[slot] == serial { return false }
+    p.told[slot] = serial
+    true
+}
+
+/// In a test: the picture at this path was loaded, or did not come.
+pub fn Test.picture_loads<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str, ok: bool) {
+    let at = t.app.view.tree.find(Id.of(path))
+    assert at != NONE
+    let w = Wire {}
+    view_counts(mut w, t.app.view.tree.nodes[at.to_u64()].slot, if ok { 1.0 } else { 0.0 })
+    t.feed(w)
+}

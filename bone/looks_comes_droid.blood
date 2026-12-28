@@ -1,0 +1,131 @@
+/// Coming, going and sliding on Android: see `looks_comes.blood`. Android's own animator moves the view, and a view that goes waits in the overlay of
+/// the one around it, where nothing can touch it.
+namespace bone
+
+/// A view that went is out of sight now.
+pub const AT_GONE: u32 = 4103
+
+priv const GLIDE_X: Java = Java { at: 2700, on: c"android/view/ViewPropertyAnimator", name: c"translationX", sig: c"(F)Landroid/view/ViewPropertyAnimator;" }
+priv const GLIDE_WIDE: Java = Java { at: 2701, on: c"android/view/ViewPropertyAnimator", name: c"scaleX", sig: c"(F)Landroid/view/ViewPropertyAnimator;" }
+priv const GLIDE_HIGH: Java = Java { at: 2702, on: c"android/view/ViewPropertyAnimator", name: c"scaleY", sig: c"(F)Landroid/view/ViewPropertyAnimator;" }
+priv const GLIDE_HOW: Java = Java { at: 2703, on: c"android/view/ViewPropertyAnimator", name: c"setInterpolator", sig: c"(Landroid/animation/TimeInterpolator;)Landroid/view/ViewPropertyAnimator;" }
+priv const GLIDE_SOFT: Java = Java { at: 2704, on: c"android/view/animation/AccelerateDecelerateInterpolator", name: c"<init>", sig: c"()V" }
+priv const GLIDE_PAST: Java = Java { at: 2705, on: c"android/view/animation/OvershootInterpolator", name: c"<init>", sig: c"()V" }
+priv const OVERLAY: Java = Java { at: 2706, on: c"android/view/ViewGroup", name: c"getOverlay", sig: c"()Landroid/view/ViewGroupOverlay;" }
+priv const OVER_ADD: Java = Java { at: 2707, on: c"android/view/ViewGroupOverlay", name: c"add", sig: c"(Landroid/view/View;)V" }
+priv const OVER_REMOVE: Java = Java { at: 2708, on: c"android/view/ViewGroupOverlay", name: c"remove", sig: c"(Landroid/view/View;)V" }
+priv const MOVED_X: Java = Java { at: 2709, on: c"android/view/View", name: c"getTranslationX", sig: c"()F" }
+priv const MOVED_Y: Java = Java { at: 2710, on: c"android/view/View", name: c"getTranslationY", sig: c"()F" }
+priv const IN_WINDOW: Java = Java { at: 2712, on: c"android/view/View", name: c"isAttachedToWindow", sig: c"()Z" }
+priv const WIDER: Java = Java { at: 2711, on: c"android/view/View", name: c"getScaleX", sig: c"()F" }
+
+/// Moves a view from where it is to there. `alpha` below 0 stays as it is. It begins with the next picture.
+priv fn Droid.glide(d: Droid, o: u64, x: f32, y: f32, size: f32, alpha: f32, ms: f32, bouncy: bool) needs { Vm, std.Unsafe } {
+    let a = d.obj(o, MOVE_BY, [0])
+    let _ = d.obj(a, GLIDE_X, [jf(x)])
+    let _ = d.obj(a, MOVE_Y, [jf(y)])
+    let _ = d.obj(a, GLIDE_WIDE, [jf(size)])
+    let _ = d.obj(a, GLIDE_HIGH, [jf(size)])
+    if alpha >= 0.0 { let _ = d.obj(a, MOVE_ALPHA, [jf(alpha)]) }
+    let _ = d.obj(a, MOVE_TIME, [ms.to_u64()])
+    let _ = d.obj(a, GLIDE_HOW, [d.make(if bouncy { GLIDE_PAST } else { GLIDE_SOFT }, [0])])
+}
+
+/// The style decides again where the view is, so what still moves it ends.
+pub fn DroidHost.glide_ends<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u64) needs { Vm, std.Unsafe } {
+    if !h.parts[slot].glides { return }
+    h.parts[slot].glides = false
+    h.d.run(h.d.obj(o, MOVE_BY, [0]), MOVE_STOP, [0])
+}
+
+/// A view got another place: it is shown where it was, and slides. Its size changes at once.
+pub fn DroidHost.slides<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u64, was: Frame, now: Frame) needs { Vm, std.Unsafe } {
+    let view = h.parts[slot].view
+    if h.come.ms <= 0.0 || h.parts[slot].born == h.come.turn || was.w < 0.0 || view == V_SCROLL { return }
+    if was.x == now.x && was.y == now.y { return }
+    let d = h.d
+    let k = h.env.scale
+    let s = h.app.view.tree.nodes[i].style
+    // It may be on its way already.
+    let (x, y) = (d.float(o, MOVED_X, [0]), d.float(o, MOVED_Y, [0]))
+    h.glide_ends(o, slot)
+    d.run(o, SET_MOVE_X, [jf(x + (was.x - now.x) * k)])
+    d.run(o, SET_MOVE_Y, [jf(y + (was.y - now.y) * k)])
+    h.parts[slot].glides = true
+    d.glide(o, s.move_x * k, s.move_y * k, s.scale, if s.opacity == UNSET { 1.0 } else { s.opacity }, h.come.ms, h.come.bouncy)
+}
+
+/// With `dress_all`, for each view that has its place: a new one comes, and all are told how to go.
+pub fn DroidHost.come<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u64) needs { Vm, std.Unsafe } {
+    let t = h.app.view.tree
+    let node = i.to_u32()
+    h.parts[slot].goes = t.comes_at(node, K_GOES, h.env.reduce_motion)
+    if h.parts[slot].born != h.come.turn { return }
+    let up = t.nodes[i].parent
+    if up == NONE || h.parts[t.nodes[up.to_u64()].slot.to_u64()].born == h.come.turn { return }
+    let c = t.comes_at(node, K_COMES, h.env.reduce_motion)
+    if c.ms <= 0.0 { return }
+    let (d, k) = (h.d, h.env.scale)
+    let s = t.nodes[i].style
+    let alpha = if s.opacity == UNSET { 1.0f32 } else { s.opacity }
+    if c.fade { d.run(o, SET_ALPHA, [jf(0.0)]) }
+    d.run(o, SET_MOVE_X, [jf((s.move_x + c.x) * k)])
+    d.run(o, SET_MOVE_Y, [jf((s.move_y + c.y) * k)])
+    d.run(o, SET_SCALE_X, [jf(s.scale * c.scale)])
+    d.run(o, SET_SCALE_Y, [jf(s.scale * c.scale)])
+    h.parts[slot].glides = true
+    d.glide(o, s.move_x * k, s.move_y * k, s.scale, alpha, c.ms, false)
+}
+
+/// The view around it lets go of `child`. True when it goes with a movement.
+pub fn DroidHost.go<S, Msg>(mut h: DroidHost<S, Msg>, around: u64, child: u64) -> bool needs { Vm, std.Unsafe } {
+    let d = h.d
+    let slot: u64 = 0
+    while slot < h.parts.len() && (h.parts[slot].goes.ms <= 0.0 || !d.same(h.parts[slot].obj, child)) { slot += 1 }
+    if slot == h.parts.len() { return false }
+    let c = h.parts[slot].goes
+    let o = h.parts[slot].obj
+    let over = d.obj(around, OVERLAY, [0])
+    if over == 0 { return false }
+    d.run(over, OVER_ADD, [o])
+    d.run(o, SET_HEARD, [ji(4)])
+    h.come.held.push(d.hold(o))
+    let k = h.env.scale
+    d.glide(o, d.float(o, MOVED_X, [0]) + c.x * k, d.float(o, MOVED_Y, [0]) + c.y * k, d.float(o, WIDER, [0]) * c.scale, if c.fade { 0.0 } else { -1.0 }, c.ms, false)
+    // Two words that are given back in `gone`: the view, and the overlay that it is in.
+    let note = Vm.room(2, 8)
+    std.ffi.MutPtr.from_raw<u64>(note).write(d.hold(o))
+    std.ffi.MutPtr.from_raw<u64>(note + 8).write(d.hold(over))
+    d.later(AT_GONE, note, c.ms.to_i64() + 32)
+    true
+}
+
+/// A view is dropped that goes, or that is in one that does: it stays where it is.
+pub fn DroidHost.stays<S, Msg>(mut h: DroidHost<S, Msg>, o: u64) -> bool needs { Vm, std.Unsafe } {
+    let d = h.d
+    let up = d.obj(o, PARENT, [0])
+    for one in h.come.held {
+        if d.same(one, o) { return true }
+        if up != 0 && d.same(one, up) {
+            h.come.held.push(d.hold(o))
+            return true
+        }
+    }
+    // The last among its neighbours is still in its place. One whose page went before it is in no window any more.
+    up != 0 && d.yes(o, IN_WINDOW, [0]) && h.go(up, o)
+}
+
+/// All changes are made.
+pub fn DroidHost.come_ends<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    for one in std.mem.take(mut h.come.held) { h.d.let_go(one) }
+    h.come.ms = 0.0
+    h.come.turn += 1
+}
+
+pub fn Droid.gone(d: Droid, note: u64) needs { Vm, std.Unsafe } {
+    let (o, over) = (std.ffi.MutPtr.from_raw<u64>(note).read(), std.ffi.MutPtr.from_raw<u64>(note + 8).read())
+    d.run(over, OVER_REMOVE, [o])
+    d.let_go(o)
+    d.let_go(over)
+    Vm.give_back(note)
+}

@@ -12,11 +12,35 @@ v.space("dot", bone.Style { width: 40.0, height: 40.0, radius: 20.0, background:
 When `s.on` changes, the dot springs to the other side. `bone.SMOOTH`, `bone.SNAPPY` and `bone.BOUNCY` are ready, and `bone.Motion { stiffness: 300.0, damping: 20.0 }` makes your own. `v.spring_from` begins at another number, for something
 that has just come.
 
+`stops: true` in a `Motion` makes a spring that never swings past its target.
+
+## A curve with a length of time
+
+```blood
+let y = v.spring("bar", to, bone.Motion { ms: 300.0, ease: .Out })
+```
+
+With `ms` it is no spring any more: it takes so many thousandths of a second from wherever it is. `ease` is `.In`, `.Out`, `.InOut` or `.Even`, for slow at the beginning, at the end, at both, or nowhere.
+
 These parts of a style are made for moving: `move_x`, `move_y`, `scale`, `rotate` and `opacity`.
 
 ## A change of layout
 
-`cmds.animate()` in `on` lets everything that has another place or size after this message slide there. `cmds.animate_bouncy()` does it with a swing.
+`cmds.animate()` in `on` lets everything that has another place or size after this message slide there. `cmds.animate_bouncy()` does it with a swing, and
+`cmds.animate_for(400.0)` in so many thousandths of a second. On Android places slide and sizes change at once.
+
+## Coming and going
+
+```blood
+v.col("letter$n", bone.Style { height: 40.0 }) { mut v =>
+    v.comes(bone.Comes { y: -12.0 })
+    v.goes(bone.Comes { x: -80.0, ms: 200.0 })
+    v.text("name", "Letter $n", bone.Style {})
+}
+```
+
+A row that is new fades in from 12 points above, and one that `draw` leaves out fades away to the left, while its neighbours slide into the free place. `scale` lets it grow or shrink, and `fade: false` only moves it. The phone does all
+this by itself: the app draws only what is there. What comes together with its whole page is simply there. For people who asked for less motion things only fade.
 
 ## Time
 

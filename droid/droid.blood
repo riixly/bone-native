@@ -245,6 +245,11 @@ pub fn heard(env: u64, this: u64, proxy: u64, method: u64, args: u64) -> u64 {
         // With the app's name, because Android tells listeners of two apps apart by this.
         if name == "toString" { return d.words("bone ${d.package()}") }
         // On a thread of its own: it must not touch the app.
+        // The cursor moves while the app may be busy with this very field.
+        if bone.HAS_TYPING && e.kind == bone.AT_MARKING {
+            d.later(bone.AT_MARKED, e.what, 0)
+            return 0
+        }
         if e.kind == bone.AT_WORK {
             d.work(e.what)
             return 0

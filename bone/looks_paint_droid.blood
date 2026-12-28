@@ -1,0 +1,259 @@
+/// Rare looks of a box on Android: see `looks_paint.blood`. Its background becomes a pile: the shadows around it, its colors, and the shadows inside.
+namespace bone
+
+priv const PAINT_TYPE: Java = Java { at: 2800, on: c"android/graphics/drawable/GradientDrawable", name: c"setGradientType", sig: c"(I)V" }
+priv const PAINT_MIDDLE: Java = Java { at: 2801, on: c"android/graphics/drawable/GradientDrawable", name: c"setGradientCenter", sig: c"(FF)V" }
+priv const PAINT_FAR: Java = Java { at: 2802, on: c"android/graphics/drawable/GradientDrawable", name: c"setGradientRadius", sig: c"(F)V" }
+/// From Android 10 on.
+priv const PAINT_PLACES: Java = Java { at: 2803, on: c"android/graphics/drawable/GradientDrawable", name: c"setColors", sig: c"([I[F)V" }
+priv const PAINT_DASHES: Java = Java { at: 2804, on: c"android/graphics/drawable/GradientDrawable", name: c"setStroke", sig: c"(IIFF)V" }
+priv const PILE_ROOM: Java = Java { at: 2805, on: c"android/graphics/drawable/LayerDrawable", name: c"setLayerInset", sig: c"(IIIII)V" }
+priv const SHADE_PICTURE: Java = Java { at: 2806, on: c"android/graphics/Picture", name: c"<init>", sig: c"()V" }
+priv const SHADE_BEGIN: Java = Java { at: 2807, on: c"android/graphics/Picture", name: c"beginRecording", sig: c"(II)Landroid/graphics/Canvas;" }
+priv const SHADE_END: Java = Java { at: 2808, on: c"android/graphics/Picture", name: c"endRecording", sig: c"()V" }
+priv const SHADE_VIEW: Java = Java { at: 2809, on: c"android/graphics/drawable/PictureDrawable", name: c"<init>", sig: c"(Landroid/graphics/Picture;)V" }
+priv const SHADE_PATH: Java = Java { at: 2810, on: c"android/graphics/Path", name: c"<init>", sig: c"()V" }
+priv const SHADE_ROUND: Java = Java { at: 2811, on: c"android/graphics/Path", name: c"addRoundRect", sig: c"(FFFFFFLandroid/graphics/Path$$Direction;)V" }
+priv const SHADE_RULE: Java = Java { at: 2812, on: c"android/graphics/Path", name: c"setFillType", sig: c"(Landroid/graphics/Path$$FillType;)V" }
+priv const SHADE_BRUSH: Java = Java { at: 2813, on: c"android/graphics/Paint", name: c"<init>", sig: c"(I)V" }
+priv const SHADE_COLOR: Java = Java { at: 2814, on: c"android/graphics/Paint", name: c"setColor", sig: c"(I)V" }
+priv const SHADE_SOFT: Java = Java { at: 2815, on: c"android/graphics/Paint", name: c"setMaskFilter", sig: c"(Landroid/graphics/MaskFilter;)Landroid/graphics/MaskFilter;" }
+priv const SHADE_BLUR: Java = Java { at: 2816, on: c"android/graphics/BlurMaskFilter", name: c"<init>", sig: c"(FLandroid/graphics/BlurMaskFilter$$Blur;)V" }
+priv const SHADE_DRAW: Java = Java { at: 2817, on: c"android/graphics/Canvas", name: c"drawPath", sig: c"(Landroid/graphics/Path;Landroid/graphics/Paint;)V" }
+priv const SHADE_ONLY: Java = Java { at: 2818, on: c"android/graphics/Canvas", name: c"clipPath", sig: c"(Landroid/graphics/Path;)Z" }
+priv const SHADE_NOT: Java = Java { at: 2819, on: c"android/graphics/Canvas", name: c"clipOutPath", sig: c"(Landroid/graphics/Path;)Z" }
+priv const SET_LAYER: Java = Java { at: 2820, on: c"android/view/View", name: c"setLayerType", sig: c"(ILandroid/graphics/Paint;)V" }
+priv const PAINT_MIX: Java = Java { at: 2821, on: c"android/graphics/Paint", name: c"setBlendMode", sig: c"(Landroid/graphics/BlendMode;)V" }
+priv const VIEW_EFFECT: Java = Java { at: 2822, on: c"android/view/View", name: c"setRenderEffect", sig: c"(Landroid/graphics/RenderEffect;)V" }
+priv const EFFECT_SHADER: Java = Java { at: 2823, on: c"android/graphics/RenderEffect", name: c"createShaderEffect", sig: c"(Landroid/graphics/Shader;)Landroid/graphics/RenderEffect;" }
+priv const EFFECT_SAME: Java = Java { at: 2824, on: c"android/graphics/RenderEffect", name: c"createOffsetEffect", sig: c"(FF)Landroid/graphics/RenderEffect;" }
+priv const EFFECT_MIX: Java = Java {
+    at: 2825, on: c"android/graphics/RenderEffect", name: c"createBlendModeEffect"
+    sig: c"(Landroid/graphics/RenderEffect;Landroid/graphics/RenderEffect;Landroid/graphics/BlendMode;)Landroid/graphics/RenderEffect;"
+}
+priv const MASK_WAY: Java = Java { at: 2826, on: c"android/graphics/LinearGradient", name: c"<init>", sig: c"(FFFF[I[FLandroid/graphics/Shader$$TileMode;)V" }
+priv const TURN_X: Java = Java { at: 2827, on: c"android/view/View", name: c"setRotationX", sig: c"(F)V" }
+priv const TURN_Y: Java = Java { at: 2828, on: c"android/view/View", name: c"setRotationY", sig: c"(F)V" }
+priv const TURN_EYE: Java = Java { at: 2829, on: c"android/view/View", name: c"setCameraDistance", sig: c"(F)V" }
+priv const TURN_AT_X: Java = Java { at: 2830, on: c"android/view/View", name: c"setPivotX", sig: c"(F)V" }
+priv const TURN_AT_Y: Java = Java { at: 2831, on: c"android/view/View", name: c"setPivotY", sig: c"(F)V" }
+priv const TURN_MIDDLE: Java = Java { at: 2832, on: c"android/view/View", name: c"resetPivot", sig: c"()V" }
+/// From Android 10 on.
+priv const TURN_SLANT: Java = Java { at: 2833, on: c"android/view/View", name: c"setAnimationMatrix", sig: c"(Landroid/graphics/Matrix;)V" }
+priv const NEW_MATRIX: Java = Java { at: 2834, on: c"android/graphics/Matrix", name: c"<init>", sig: c"()V" }
+priv const MATRIX_SKEW: Java = Java { at: 2835, on: c"android/graphics/Matrix", name: c"setSkew", sig: c"(FFFF)V" }
+priv const PIC_COLORS: Java = Java { at: 2836, on: c"android/widget/ImageView", name: c"setColorFilter", sig: c"(Landroid/graphics/ColorFilter;)V" }
+priv const COLOR_MATRIX: Java = Java { at: 2837, on: c"android/graphics/ColorMatrixColorFilter", name: c"<init>", sig: c"([F)V" }
+
+/// With `dress_box`, which has just given the view its ordinary background: the gradient, and a border of dashes.
+pub fn DroidHost.paint_back<S, Msg>(h: DroidHost<S, Msg>, o: u64, slot: u64, s: Style) needs { Vm, std.Unsafe } {
+    let node = h.nodes[slot]
+    if node == NONE || h.parts[slot].view != V_VIEW { return }
+    let t = h.app.view.tree
+    let plan = t.paint_plan(node, K_PAINT)
+    let dash = t.attr_num(node, K_DASH)
+    let paints = plan.colors.len() > 1
+    if !paints && dash == 0.0 { return }
+    let d = h.d
+    let k = h.env.scale
+    let list: Vec<u64> = []
+    let base = d.make(NEW_SHAPE, [0])
+    if s.gradient_to.argb != 0 && !paints {
+        let was = d.obj(o, BACK_OF, [0])
+        if was != 0 { list.push(was) }
+    }
+    d.run(base, SHAPE_COLOR, [(if list.is_empty() { s.background.argb } else { 0 }).to_u64()])
+    d.round(base, s, k)
+    if !paints { h.stroke(base, s, dash) }
+    list.push(base)
+    if paints {
+        let shape = d.make(NEW_SHAPE, [0])
+        let colors: Vec<i32> = []
+        for c in plan.colors { colors.push(c.argb.to_i32()) }
+        if plan.round {
+            d.run(shape, PAINT_TYPE, [ji(1)])
+            d.run(shape, PAINT_MIDDLE, [jf(plan.a), jf(plan.b)])
+            d.run(shape, PAINT_FAR, [jf(plan.far * k)])
+        } else {
+            d.run(shape, SHAPE_ANGLE, [d.constant(c"android/graphics/drawable/GradientDrawable$$Orientation", direction(plan.a), c"Landroid/graphics/drawable/GradientDrawable$$Orientation;")])
+        }
+        // Before Android 10 the colors stand at even distances.
+        if h.env.os >= 29 { d.run(shape, PAINT_PLACES, [d.ints(colors), d.floats(plan.places)]) } else { d.run(shape, SHAPE_COLORS, [d.ints(colors)]) }
+        d.round(shape, s, k)
+        h.stroke(shape, s, dash)
+        list.push(shape)
+    }
+    d.run(o, SET_BACK, [d.make(NEW_PILE, [d.list(c"android/graphics/drawable/Drawable", list)])])
+}
+
+priv fn DroidHost.stroke<S, Msg>(h: DroidHost<S, Msg>, shape: u64, s: Style, dash: f32) needs { Vm, std.Unsafe } {
+    if s.border_width == UNSET || s.border_width <= 0.0 || s.has_edges() { return }
+    let wide = px(s.border_width, h.env.scale)
+    let color = s.border_color.argb.to_u64()
+    if dash == 0.0 {
+        h.d.run(shape, SHAPE_STROKE, [ji(wide), color])
+    } else {
+        let (on, off) = if dash == 1.0 { (3.0f32, 2.0f32) } else { (1.0f32, 1.0f32) }
+        h.d.run(shape, PAINT_DASHES, [ji(wide), color, jf(wide.to_f32() * on), jf(wide.to_f32() * off)])
+    }
+}
+
+/// The background has shadows piled on it already, so it must first be made anew.
+pub fn DroidHost.paints_again<S, Msg>(h: DroidHost<S, Msg>, i: u64, slot: u64) -> bool { h.parts[slot].painted && h.app.view.tree.is_painted(i.to_u32()) }
+
+/// With `dress_all`, when the place of a view is known: what needs its size.
+pub fn DroidHost.paint_fit<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u64, f: Frame) needs { Vm, std.Unsafe } {
+    let node = i.to_u32()
+    let p = h.parts[slot]
+    if p.view != V_VIEW || !p.stale && f == p.frame { return }
+    let t = h.app.view.tree
+    let has = t.is_painted(node)
+    if !has && !p.painted { return }
+    h.parts[slot].painted = has
+    let d = h.d
+    let k = h.env.scale
+    let s = t.nodes[i].style
+    let shades = t.shades(node)
+    d.frame()
+    if !shades.is_empty() && f.w > 0.0 && f.h > 0.0 { d.pile_shades(o, shades, f.w * k, f.h * k, s.one_radius(f.w, f.h) * k, k) }
+    if h.env.os >= 31 {
+        let mask = t.paint_plan(node, K_MASK)
+        if mask.colors.len() > 1 {
+            let turn = mask.a.to_f64() * std.f64.PI / 180.0
+            let (x, y) = (turn.sin().to_f32() / 2.0, turn.cos().to_f32() / 2.0)
+            let (w, tall) = (f.w * k, f.h * k)
+            let colors: Vec<i32> = []
+            for c in mask.colors { colors.push(c.argb.to_i32()) }
+            let edge = d.constant(c"android/graphics/Shader$$TileMode", c"CLAMP", c"Landroid/graphics/Shader$$TileMode;")
+            let shader = d.make(MASK_WAY, [jf((0.5 - x) * w), jf((0.5 + y) * tall), jf((0.5 + x) * w), jf((0.5 - y) * tall), d.ints(colors), d.floats(mask.places), edge])
+            // The view itself, as far as the gradient is solid.
+            let only = d.constant(c"android/graphics/BlendMode", c"DST_IN", c"Landroid/graphics/BlendMode;")
+            d.run(o, VIEW_EFFECT, [d.still(EFFECT_MIX, [d.still(EFFECT_SAME, [0, 0]), d.still(EFFECT_SHADER, [shader]), only])])
+        } else { d.run(o, VIEW_EFFECT, [0]) }
+    }
+    if h.env.os >= 29 {
+        let mix = t.attr_num(node, K_MIX).to_u32()
+        if mix == 0 {
+            d.run(o, SET_LAYER, [0, 0])
+        } else {
+            let name = match mix {
+                1 => c"MULTIPLY"
+                2 => c"SCREEN"
+                3 => c"OVERLAY"
+                4 => c"DARKEN"
+                _ => c"LIGHTEN"
+            }
+            let brush = d.make(SHADE_BRUSH, [0])
+            d.run(brush, PAINT_MIX, [d.constant(c"android/graphics/BlendMode", name, c"Landroid/graphics/BlendMode;")])
+            d.run(o, SET_LAYER, [ji(2), brush])
+        }
+    }
+    d.end_frame()
+}
+
+/// Puts the shadows below and above what the background of the view is now. All sizes are dots.
+priv fn Droid.pile_shades(d: Droid, o: u64, shades: Vec<BoxShadow>, w: f32, h: f32, round: f32, k: f32) needs { Vm, std.Unsafe } {
+    let (far, around, inside) = (0.0f32, false, false)
+    for one in shades {
+        if one.inside { inside = true } else {
+            around = true
+            far = std.num.max(far, (std.num.max(one.x.abs(), one.y.abs()) + one.blur * 1.5 + std.num.max(one.spread, 0.0)) * k)
+        }
+    }
+    let list: Vec<u64> = []
+    let room = far.ceil()
+    if around {
+        let picture = d.make(SHADE_PICTURE, [0])
+        let canvas = d.obj(picture, SHADE_BEGIN, [ji((w + room * 2.0).ceil().to_i32()), ji((h + room * 2.0).ceil().to_i32())])
+        // Nothing of them in the box itself, which may be see-through.
+        let _ = d.yes(canvas, SHADE_NOT, [d.round_path(room, room, w, h, round)])
+        for n in 0..shades.len() {
+            let one = shades[shades.len() - 1 - n]
+            if one.inside { continue }
+            let more = one.spread * k
+            if w + more * 2.0 <= 0.0 || h + more * 2.0 <= 0.0 { continue }
+            let path = d.round_path(room + one.x * k - more, room + one.y * k - more, w + more * 2.0, h + more * 2.0, if round > 0.0 { std.num.max(round + more, 0.0) } else { 0.0 })
+            d.run(canvas, SHADE_DRAW, [path, d.shade_brush(one, k)])
+        }
+        d.run(picture, SHADE_END, [0])
+        list.push(d.make(SHADE_VIEW, [picture]))
+    }
+    let was = d.obj(o, BACK_OF, [0])
+    if was != 0 { list.push(was) }
+    if inside {
+        let picture = d.make(SHADE_PICTURE, [0])
+        let canvas = d.obj(picture, SHADE_BEGIN, [ji(w.ceil().to_i32()), ji(h.ceil().to_i32())])
+        let _ = d.yes(canvas, SHADE_ONLY, [d.round_path(0.0, 0.0, w, h, round)])
+        for n in 0..shades.len() {
+            let one = shades[shades.len() - 1 - n]
+            if !one.inside { continue }
+            // A frame around the box, whose shadow falls into it.
+            let out = (std.num.max(one.x.abs(), one.y.abs()) + one.blur * 1.5 + one.spread.abs()) * k + 2.0
+            let more = one.spread * k
+            let path = d.round_path(one.x * k - out * 2.0, one.y * k - out * 2.0, w + out * 4.0, h + out * 4.0, 0.0)
+            if w - more * 2.0 > 0.0 && h - more * 2.0 > 0.0 { d.add_round(path, one.x * k + more, one.y * k + more, w - more * 2.0, h - more * 2.0, std.num.max(round - more, 0.0)) }
+            d.run(path, SHADE_RULE, [d.constant(c"android/graphics/Path$$FillType", c"EVEN_ODD", c"Landroid/graphics/Path$$FillType;")])
+            d.run(canvas, SHADE_DRAW, [path, d.shade_brush(one, k)])
+        }
+        d.run(picture, SHADE_END, [0])
+        list.push(d.make(SHADE_VIEW, [picture]))
+    }
+    let pile = d.make(NEW_PILE, [d.list(c"android/graphics/drawable/Drawable", list)])
+    let less = 0 - room.to_i32()
+    if around { d.run(pile, PILE_ROOM, [0, ji(less), ji(less), ji(less), ji(less)]) }
+    d.run(o, SET_BACK, [pile])
+}
+
+priv fn Droid.round_path(d: Droid, x: f32, y: f32, w: f32, h: f32, round: f32) -> u64 needs { Vm, std.Unsafe } {
+    let path = d.make(SHADE_PATH, [0])
+    d.add_round(path, x, y, w, h, round)
+    path
+}
+
+priv fn Droid.add_round(d: Droid, path: u64, x: f32, y: f32, w: f32, h: f32, round: f32) needs { Vm, std.Unsafe } {
+    d.run(path, SHADE_ROUND, [jf(x), jf(y), jf(x + w), jf(y + h), jf(round), jf(round), d.constant(c"android/graphics/Path$$Direction", c"CW", c"Landroid/graphics/Path$$Direction;")])
+}
+
+priv fn Droid.shade_brush(d: Droid, s: BoxShadow, k: f32) -> u64 needs { Vm, std.Unsafe } {
+    let brush = d.make(SHADE_BRUSH, [1])
+    d.run(brush, SHADE_COLOR, [s.color.argb.to_u64()])
+    // How Android counts the radius of a blur, so that it is as wide as on the iPhone.
+    let by = (s.blur * k / 2.0 - 0.5) / 0.57735
+    if by > 0.1 { let _ = d.obj(brush, SHADE_SOFT, [d.make(SHADE_BLUR, [jf(by), d.constant(c"android/graphics/BlurMaskFilter$$Blur", c"NORMAL", c"Landroid/graphics/BlurMaskFilter$$Blur;")])]) }
+    brush
+}
+
+/// After `place_moves`, and again when the size changed.
+pub fn DroidHost.turn_view<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u64, f: Frame) needs { Vm, std.Unsafe } {
+    let d = h.d
+    match h.app.view.tree.turn_of(i.to_u32()) {
+        .Some(t) => {
+            let k = h.env.scale
+            h.parts[slot].turns = true
+            let (x, y) = (t.at_x * f.w * k, t.at_y * f.h * k)
+            d.run(o, TURN_AT_X, [jf(x)])
+            d.run(o, TURN_AT_Y, [jf(y)])
+            d.run(o, TURN_X, [jf(t.x)])
+            d.run(o, TURN_Y, [jf(t.y)])
+            // Android counts the distance of the eye in a unit of its own.
+            d.run(o, TURN_EYE, [jf(t.depth * k * k * 2.236)])
+            if h.env.os >= 29 {
+                let rad = std.f64.PI / 180.0
+                let m = d.make(NEW_MATRIX, [0])
+                if t.slant_x != 0.0 || t.slant_y != 0.0 { d.run(m, MATRIX_SKEW, [jf((t.slant_x.to_f64() * rad).tan().to_f32()), jf((t.slant_y.to_f64() * rad).tan().to_f32()), jf(x), jf(y)]) }
+                d.run(o, TURN_SLANT, [if t.slant_x != 0.0 || t.slant_y != 0.0 { m } else { 0 }])
+            }
+        }
+        .None => {
+            if !h.parts[slot].turns { return }
+            h.parts[slot].turns = false
+            d.run(o, TURN_X, [0])
+            d.run(o, TURN_Y, [0])
+            d.run(o, TURN_MIDDLE, [0])
+            if h.env.os >= 29 { d.run(o, TURN_SLANT, [0]) }
+        }
+    }
+}
+
+/// The colors of a picture.
+pub fn Droid.pic_colors(d: Droid, o: u64, f: Filter) needs { Vm, std.Unsafe } { d.run(o, PIC_COLORS, [if f.is_plain() { 0 } else { d.make(COLOR_MATRIX, [d.floats(f.matrix())]) }]) }

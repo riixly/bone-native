@@ -220,6 +220,7 @@ pub fn Env.write(e: Env, mut w: Wire) {
         w.word(e.tongue.b)
     }
     if HAS_MONEY { for x in [e.marks.point, e.marks.group, e.marks.stamp] { w.word(x) } }
+    if HAS_READER { w.word(sense_word(e)) }
 }
 
 pub fn Test.feed<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, input: Wire) {

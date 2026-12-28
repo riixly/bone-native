@@ -1,0 +1,52 @@
+/// Android's ripple: see `looks_taps.blood`. The wave is Android's own. It runs while Android takes a view for pressed, and because our views hear fingers
+/// themselves, they say so to it.
+namespace bone
+
+priv const NEW_RIPPLE: Java = Java {
+    at: 2780, on: c"android/graphics/drawable/RippleDrawable", name: c"<init>"
+    sig: c"(Landroid/content/res/ColorStateList;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;)V"
+}
+priv const SET_PRESSED: Java = Java { at: 2782, on: c"android/view/View", name: c"setPressed", sig: c"(Z)V" }
+priv const FINGER_AT: Java = Java { at: 2783, on: c"android/view/View", name: c"drawableHotspotChanged", sig: c"(FF)V" }
+priv const FINGER_X: Java = Java { at: 2784, on: c"android/view/MotionEvent", name: c"getX", sig: c"()F" }
+priv const FINGER_Y: Java = Java { at: 2785, on: c"android/view/MotionEvent", name: c"getY", sig: c"()F" }
+
+/// With `dress_box`, which has just given the view its ordinary background. The wave lies above that and below what is in the view, as in Android's own
+/// buttons.
+pub fn DroidHost.dress_ripple<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u64, s: Style) needs { Vm, std.Unsafe } {
+    let node = h.nodes[slot]
+    let color = if node == NONE || h.parts[slot].view != V_VIEW { 0 } else { h.app.view.tree.attr_bits(node, K_RIPPLE) }
+    h.parts[slot].waves = color != 0
+    if color == 0 { return }
+    let d = h.d
+    // The wave ends at the edge of the view, also at round corners. Only the shape of this one counts.
+    let mask = d.make(NEW_SHAPE, [0])
+    d.run(mask, SHAPE_COLOR, [0xFFFF_FFFF])
+    d.round(mask, s, h.env.scale)
+    let list: Vec<u64> = []
+    let was = d.obj(o, BACK_OF, [0])
+    if was != 0 { list.push(was) }
+    list.push(d.make(NEW_RIPPLE, [d.still(ONE_COLOR, [color.to_u64()]), 0, mask]))
+    d.run(o, SET_BACK, [d.make(NEW_PILE, [d.list(c"android/graphics/drawable/Drawable", list)])])
+}
+
+/// A finger came down here.
+pub fn DroidHost.ripple_spot<S, Msg>(mut h: DroidHost<S, Msg>, e: u64) needs { Vm, std.Unsafe } {
+    h.spot_x = h.d.float(e, FINGER_X, [0])
+    h.spot_y = h.d.float(e, FINGER_Y, [0])
+}
+
+/// After each piece of news: another view looks pressed now, or none.
+pub fn DroidHost.ripple_now<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let node = h.app.view.tree.find(h.app.view.pressed)
+    let slot = if node == NONE { NONE } else { h.app.view.tree.nodes[node.to_u64()].slot }
+    let was = h.waving
+    if slot == was { return }
+    h.waving = slot
+    let d = h.d
+    if was != NONE && was.to_u64() < h.parts.len() && h.parts[was.to_u64()].waves { d.run(h.parts[was.to_u64()].obj, SET_PRESSED, [0]) }
+    if slot == NONE || slot.to_u64() >= h.parts.len() || !h.parts[slot.to_u64()].waves { return }
+    let o = h.parts[slot.to_u64()].obj
+    d.run(o, FINGER_AT, [jf(h.spot_x), jf(h.spot_y)])
+    d.run(o, SET_PRESSED, [1])
+}
