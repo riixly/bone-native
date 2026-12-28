@@ -72,6 +72,7 @@ fn begins(d: bone.Droid, how: u32, sdk: u64) -> bool needs { bone.Vm, bone.Audio
 /// A screen inside another app opens once more, in a process that has seen one: the old app goes, and a new one begins with a state of its own.
 fn begin_anew(d: bone.Droid) needs { bone.Vm, bone.Audio, Calls, std.Unsafe } {
     let shared: u64 = 0
+    d.waits_clear()
     let box = d.get(bone.D_APP)
     if box != 0 && std.hot.try_box_take<App>(box) is .Some(it) { shared = it.host.inside_end() }
     // The last one had stopped, and nobody knows how far its sound is.
@@ -134,15 +135,40 @@ fn teach(d: bone.Droid) -> bool needs { bone.Vm, Calls, std.Unsafe } {
     )
 }
 
-/// Hands news to the app. While it is busy with the last news, more of it is dropped, as on the iPhone.
+/// Hands news to the app. What comes while it is still at work waits for the end of it, see bone/waits.blood.
 fn tell(d: bone.Droid, kind: u32, what: u64, args: u64) needs { bone.Vm, bone.Audio, bone.Ruler, std.Unsafe } {
     // A stop in here gives 0 and leaves the app half done.
-    if bone.Vm.crash_guarded(d.env, d.at, kind.to_u64(), what, args) == 0 { stopped(d, bone.Vm.crash_copy(bone.Vm.crash_why())) }
+    let did = bone.Vm.crash_guarded(d.env, d.at, kind.to_u64(), what, args)
+    if did == 0 {
+        stopped(d, bone.Vm.crash_copy(bone.Vm.crash_why()))
+    } else if did == 2 { d.waits_add(kind, what, args) } else { hand_over(d) }
+}
+
+/// The app has time again: what came meanwhile, in its order.
+fn hand_over(d: bone.Droid) needs { bone.Vm, bone.Audio, bone.Ruler, std.Unsafe } {
+    for _ in 0..bone.WAITS_MOST {
+        let .Some(n) = d.waits_next() else { return }
+        let did = bone.Vm.crash_guarded(d.env, d.at, n.what.to_u64() | bone.WAITED, n.a, n.b)
+        if did == 2 {
+            d.waits_put_back(n)
+            return
+        }
+        d.let_go(n.b)
+        if did == 0 {
+            stopped(d, bone.Vm.crash_copy(bone.Vm.crash_why()))
+            return
+        }
+    }
+    if d.waits_count() == 0 { return }
+    d.frame()
+    d.later(bone.AT_MORE, 0, 0)
+    d.end_frame()
 }
 
 /// The app's own code has stopped, so the app ends: see bone/stop.blood. `why` is a copy of what Blood says. On the main thread.
 fn stopped(d: bone.Droid, why: u64) needs { bone.Vm, bone.Audio, std.Unsafe } {
     let text = bone.stop_text(why)
+    d.waits_clear()
     d.log_bad("The app has stopped. $text")
     let inside = d.inside_here()
     if live_ended(d, text) || inside { bone.Vm.give_back(why) } else { bone.Vm.crash_stop(why) }
@@ -167,24 +193,27 @@ pub fn guarded(env: u64, at: u64, kind: u64, what: u64, args: u64) -> u64 {
             let gives = keep(what, args)
             return if gives == 0 { 1 } else { gives }
         }
-        pass(d, kind.to_u32(), what, args)
+        if pass(d, (kind & 0xFFFF_FFFF).to_u32(), what, args, kind & bone.WAITED != 0) { 1 } else { 2 }
     } } }
-    1
 }
 
-fn pass(d: bone.Droid, kind: u32, what: u64, args: u64) needs { bone.Vm, bone.Audio, bone.Ruler, std.Unsafe } {
-    if bone.HAS_ADDON && (kind == bone.AT_RESULT || kind == bone.AT_ANSWERED) && addons_result(d, kind, what, args) { return }
-    if bone.HAS_ADDON && kind == bone.AT_INTENT { addons_intent(d, args) }  // kits2
-    if bone.HAS_ADDON && (kind == bone.AT_RESUME || kind == bone.AT_SLEEP) { addons_sight(d, kind == bone.AT_RESUME) }
+/// False when the app is at work. `waited`: it was before too, and the add-ons have heard these news then.
+fn pass(d: bone.Droid, kind: u32, what: u64, args: u64, waited: bool) -> bool needs { bone.Vm, bone.Audio, bone.Ruler, std.Unsafe } {
+    if bone.HAS_ADDON && !waited && (kind == bone.AT_RESULT || kind == bone.AT_ANSWERED) && addons_result(d, kind, what, args) { return true }
+    if bone.HAS_ADDON && !waited && kind == bone.AT_INTENT { addons_intent(d, args) }  // kits2
+    if bone.HAS_ADDON && !waited && (kind == bone.AT_RESUME || kind == bone.AT_SLEEP) { addons_sight(d, kind == bone.AT_RESUME) }
     d.frame()
     let box = d.get(bone.D_APP)
+    let free = false
     if std.hot.try_box_take<App>(box) is .Some(it) {
+        free = true
         it.host.event(kind, what, args, app.draw, app.on)
         if bone.HAS_OTA { while it.host.far.fresh.len() < bone.OTA_FRESH { it.host.far.fresh.push(app.State {}) } }
         live_after(mut it.host, kind)
         std.hot.box_put<App>(box, move it)
     }
     d.end_frame()
+    free
 }
 
 fn soon(activity: u64, kind: u32) needs { bone.Vm, std.Unsafe } {
@@ -335,6 +364,10 @@ pub fn heard(env: u64, this: u64, proxy: u64, method: u64, args: u64) -> u64 {
                 it.host.paint_line(e.what, args)
                 std.hot.box_put<App>(box, move it)
             }
+            return 0
+        }
+        if e.kind == bone.AT_MORE {
+            hand_over(d)
             return 0
         }
         if e.kind == bone.AT_STOPPED {

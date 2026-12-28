@@ -77,6 +77,8 @@ pub struct Runtime<S, Msg> {
     tap: ZoomTap = ZoomTap {}
     heights: Vec<BarHeight> = []
     left: Id = Id {}
+    /// The field that `Cmds.focus` asked for, until the phone says who has the keyboard now.
+    aims: Id = Id {}
     settle: u32 = 0
     now: i64 = 0
     offset: i64 = 0
@@ -651,6 +653,7 @@ priv fn Runtime.focused<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: R
     if at == NONE { return }
     let id = r.view.tree.nodes[at.to_u64()].id
     if e.name == E_FOCUS {
+        r.aims = Id {}
         r.view.focus = id
         r.dirty = true
     } else if r.view.focus == id {
@@ -953,6 +956,9 @@ pub fn Runtime.compare<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Ru
     if HAS_DEVICE_SCREEN { r.hide_now() }
     r.sync_tasks()
     std.mem.swap(mut r.view, mut r.spare)
+    // A field that is gone has the keyboard no more, and nobody says so.
+    let nothing = Id {}
+    if r.view.focus != nothing && r.view.tree.find(r.view.focus) == NONE { r.view.focus = Id {} }
     r.view.drop_springs()
     r.view.drop_scrolls()
     r.view.drop_rows()
@@ -1039,9 +1045,17 @@ priv fn Runtime.after_commit<S: std.Storable, Msg: std.Clone + std.Storable>(mut
     let list = std.mem.take(mut r.pending)
     for c in move list {
         match move c {
-            .Focus { id } => r.command(id, C_FOCUS, "[]")
+            .Focus { id } => {
+                r.command(id, C_FOCUS, "[]")
+                r.aims = id
+            }
             .Mark { id, from, to } => r.mark(id, from, to)
-            .Blur => r.command(r.view.focus, C_BLUR, "[]")
+            .Blur => {
+                // The phone may not have said yet that the field of a `Cmds.focus` just before this has the keyboard.
+                if r.aims != r.view.focus { r.command(r.aims, C_BLUR, "[]") }
+                r.aims = Id {}
+                r.command(r.view.focus, C_BLUR, "[]")
+            }
             .ScrollTo { id, x, y, animated } => {
                 let to = r.landing(id, y)
                 r.command(id, C_SCROLL_TO, "[$x,$to,$animated]")

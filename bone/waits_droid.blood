@@ -1,0 +1,42 @@
+/// News that waits until the app has time, on Android. See `waits.blood`. All on the main thread.
+namespace bone
+
+/// There is still news in the list, after a whole list full.
+pub const AT_MORE: u32 = 4704
+
+/// With this in its number, news comes out of the list.
+pub const WAITED: u64 = 1 << 32
+
+priv const D_WAITS: u64 = 4096
+
+/// Android also tells of a text, a switch or a day that the app itself has just set. Those must not come back as if the person had done it, so they do not wait.
+/// Nor does a touch: Android uses its object again for the next one.
+priv fn waits_for_droid(what: u32) -> bool {
+    what == AT_FOCUS || what == AT_SUBMIT || what == AT_LAYOUT || what == AT_LAID || what == AT_TIMER || what == AT_DONE || what == AT_PICK || what == AT_PICK_ROW || what == AT_BACK
+        || what >= AT_SERVICE && what <= AT_ALARM || what == AT_RESUME || what == AT_SLEEP || what == AT_PRESS || what == AT_HOLD || what == AT_RESULT || what == AT_ANSWERED || what == AT_INTENT
+}
+
+pub fn Droid.waits_count(d: Droid) -> u64 needs { std.Unsafe } { waits_count(d.get(D_WAITS)) }
+
+/// The app is at work. News that cannot wait is dropped.
+pub fn Droid.waits_add(d: Droid, what: u32, about: u64, args: u64) needs { Vm, std.Unsafe } {
+    if !waits_for_droid(what) { return }
+    if d.get(D_WAITS) == 0 { d.set(D_WAITS, Vm.room(WAITS_WORDS, 8)) }
+    let at = d.get(D_WAITS)
+    // These only say that something can be read.
+    let reads = what == AT_LAYOUT || what == AT_LAID
+    if reads && waits_has(at, what) || waits_count(at) >= WAITS_MOST { return }
+    let _ = waits_push(at, Waiting { what, a: about, b: if reads { 0 } else { d.hold(args) } })
+}
+
+pub fn Droid.waits_next(d: Droid) -> Option<Waiting> needs { std.Unsafe } { waits_next(d.get(D_WAITS)) }
+
+pub fn Droid.waits_put_back(d: Droid, n: Waiting) needs { Vm, std.Unsafe } { if !waits_put_back(d.get(D_WAITS), n) { d.let_go(n.b) } }
+
+/// The app that they were meant for has ended.
+pub fn Droid.waits_clear(d: Droid) needs { Vm, std.Unsafe } { while d.waits_next() is .Some(n) { d.let_go(n.b) } }
+
+/// Whether the field that these news are about is still that of its number. It may have left while they waited, and its number may be another view's by now.
+pub fn DroidHost.still_there<S, Msg>(h: DroidHost<S, Msg>, slot: u32, args: u64) -> bool needs { Vm, std.Unsafe } {
+    slot.to_u64() < h.parts.len() && h.d.same(h.parts[slot.to_u64()].obj, h.d.item(args, 0))
+}

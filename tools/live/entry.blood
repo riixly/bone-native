@@ -167,6 +167,7 @@ fn live_wire() needs { bone.Kit, bone.LivePhone, Calls, LiveCalls } {
 
 /// A new app behind the page, with what the last one was. Returns what could not be kept.
 fn live_host(root: u64, desk: u64) -> Vec<str> needs { bone.Kit, Calls, std.Unsafe } {
+    bone.waits_clear()
     let shared = bone.Kit.memory(1, bone.SHARED_BYTES)
     bone.share_sound(shared, std.hot.box_new_shared<Maker>(Maker { sound: app.Sound.new() }))
     bone.live_sound(shared, bone.live_word(desk, bone.L_SHARED))

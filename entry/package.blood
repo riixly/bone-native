@@ -37,6 +37,7 @@ Package {
             "bone_lift"
             "bone_look"
             "bone_main"
+            "bone_more"
             "bone_move"
             "bone_news"
             "bone_night"

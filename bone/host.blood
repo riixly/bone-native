@@ -253,9 +253,11 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         if HAS_FOLLOW && what == AT_SCROLL && slot_of(o) != NONE { h.follow_pages(slot_of(o)) }
         view_moved(mut w, if what == AT_SCROLL { E_SCROLL } else { E_SCROLL_BEGIN_DRAG }, slot_of(o), [p.x, p.y, r.c, r.d, long.y, long.x])
     } else if what == AT_TYPE {
+        if !h.still_there(a) { return }
         view_says(mut w, slot_of(Obj { raw: a }), Kit.utf8(Obj { raw: Kit.text(Obj { raw: a }) }) ?? "")
     } else if what == AT_ENTER || what == AT_LEAVE || what == AT_SUBMIT {
         if HAS_KEYS && what != AT_SUBMIT { h.keys_field(slot_of(Obj { raw: a }), what == AT_ENTER) }
+        if !h.still_there(a) { return }
         view_did(mut w, if what == AT_ENTER { E_FOCUS } else if what == AT_LEAVE { E_BLUR } else { E_SUBMIT_EDITING }, slot_of(Obj { raw: a }))
     } else if what == AT_PICK {
         let picked = Kit.big_number_of(Obj { raw: a })

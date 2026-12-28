@@ -1,0 +1,40 @@
+/// News that waits until the app has time, on the iPhone. See `waits.blood`. All on the main thread.
+namespace bone
+
+/// The class `BoneApp` remembers the list, because the page may go while there is still some. 0 before the first.
+pub fn waits_at() -> u64 needs { Kit } { Kit.tied(Kit.class(c"BoneApp"), Kit.sel(c"boneWaits")) }
+
+/// UIKit tells of a text, a switch or a slider only when the person moved it, so a text may wait too: a field corrects its last word when it loses the keyboard.
+priv fn waits_for(what: u32) -> bool {
+    what == AT_ENTER || what == AT_LEAVE || what == AT_TYPE || what == AT_SUBMIT || what == AT_LAYOUT || what == AT_KEYS || what == AT_TIMER || what == AT_PICK || what == AT_DONE
+        || what == AT_LIFT || what == AT_CANCEL || what >= AT_REFRESH && what <= AT_ESCAPE || what == AT_HOLD || what == AT_NIGHT || what == AT_REST || what == AT_WORDS || what == AT_ALLOWED
+}
+
+/// The app is at work. False when these news cannot wait.
+pub fn waits_add(what: u32, a: u64, b: u64) -> bool needs { Kit, std.Unsafe } {
+    if !waits_for(what) { return false }
+    let at = waits_at()
+    if at == 0 {
+        at = Kit.memory(WAITS_WORDS, 8)
+        Kit.tie(Kit.class(c"BoneApp"), Kit.sel(c"boneWaits"), at, 0)
+    }
+    // This one only says that something can be read.
+    if what == AT_LAYOUT && waits_has(at, what) { return true }
+    if !waits_push(at, Waiting { what, a, b }) { return false }
+    for o in [a, b] { if o != 0 { let _ = Kit.hold(Obj { raw: o }) } }
+    true
+}
+
+pub fn Waiting.over(n: Waiting) needs { Kit } { for o in [n.a, n.b] { if o != 0 { Kit.release(Obj { raw: o }) } } }
+
+/// The app that they were meant for has ended.
+pub fn waits_clear() needs { Kit, std.Unsafe } {
+    let at = waits_at()
+    while waits_next(at) is .Some(n) { n.over() }
+}
+
+/// Whether a field is still that of its number. It may have left while its news waited, and its number may be another view's by now.
+pub fn Host.still_there<S, Msg>(h: Host<S, Msg>, field: u64) -> bool needs { Kit } {
+    let slot = slot_of(Obj { raw: field })
+    slot != NONE && slot.to_u64() < h.pieces.len() && h.pieces[slot.to_u64()].obj == field
+}

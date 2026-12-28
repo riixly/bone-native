@@ -30,6 +30,8 @@ pub struct Mirror {
     ops: u32 = 0
     measures: Vec<u32> = []
     back: bool = false
+    /// Fields that the app gave the keyboard or took it from, as in `Cmds.focus`, until the test's phone has answered.
+    keys: Vec<(u32, bool)> = []
 }
 
 priv struct Ops { at: u64 = 0 }
@@ -115,6 +117,8 @@ pub fn Mirror.run(mut m: Mirror, w: Vec<u32>) {
             m.set(mut o, w, shot)
             m.adopt(mut o, w, shot)
             m.point(slot, shot)
+            let auto = m.names[K_AUTO_FOCUS.to_u64()].clone()
+            if m.shots[shot].props.any({ p => p.0 == auto && p.1 == "true" }) { m.keys.push((slot, true)) }
         } else if op == OP_PROPS {
             let shot = m.again(o.next(w))
             m.set(mut o, w, shot)
@@ -135,8 +139,10 @@ pub fn Mirror.run(mut m: Mirror, w: Vec<u32>) {
             let _ = o.str(w)
         } else if op == OP_COMMAND {
             let slot = o.next(w)
-            let name = m.names[o.next(w).to_u64()].clone()
+            let command = o.next(w)
+            let name = m.names[command.to_u64()].clone()
             let args = o.str(w)
+            if command == C_FOCUS || command == C_BLUR { m.keys.push((slot, command == C_FOCUS)) }
             m.commands.push("$slot $name $args")
         } else if op == OP_TIMER {
             let token = o.next(w)
@@ -175,6 +181,9 @@ pub struct Test<S, Msg> {
     screen: Mirror
     typed: u32 = 0
     fingers: Vec<u32> = []
+    /// The field that has the keyboard, and whether the phone is about to tell who has it.
+    writes: Id = Id {}
+    telling: bool = false
     pub now: i64 = 1_767_258_000_000
     /// Minutes east of UTC, see `Test.time_zone`.
     offset: i64 = 0
@@ -245,6 +254,29 @@ pub fn Test.feed<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, 
     // A part of the page shows something old: all that it shows must be in the value of its `keep_drawn`.
     let forgotten = t.forgotten()
     assert !forgotten
+    t.keyboard_goes()
+}
+
+/// `Cmds.focus`, `Cmds.blur` and `autofocus` move the keyboard, and then the app hears of it, as on a phone.
+priv fn Test.keyboard_goes<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>) {
+    if t.telling { return }
+    t.telling = true
+    let turns: u32 = 0
+    while !t.screen.keys.is_empty() && turns < 32 {
+        turns += 1
+        for (slot, on) in std.mem.take(mut t.screen.keys) {
+            let at = t.app.view.tree.find_slot(slot)
+            if at == NONE { continue }
+            let id = t.app.view.tree.nodes[at.to_u64()].id
+            if on == (t.writes == id) { continue }
+            let old = t.app.view.tree.find(t.writes)
+            t.writes = if on { id } else { Id {} }
+            if old != NONE { t.signal(t.app.view.tree.nodes[old.to_u64()].slot, E_BLUR) }
+            if on && t.app.view.tree.find_slot(slot) != NONE { t.signal(slot, E_FOCUS) }
+        }
+    }
+    t.screen.keys.clear()
+    t.telling = false
 }
 
 /// Uses the app like somebody who presses whatever is there: `steps` presses, and now and then a wait, the other theme or a phone held
@@ -450,9 +482,17 @@ priv fn Test.signal<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<
 
 pub fn Test.submit<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str) { t.event(path, E_SUBMIT_EDITING) }
 
-pub fn Test.focus<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str) { t.event(path, E_FOCUS) }
+pub fn Test.focus<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str) {
+    let at = t.app.view.tree.find_slot(t.slot(path))
+    if at != NONE { t.writes = t.app.view.tree.nodes[at.to_u64()].id }
+    t.event(path, E_FOCUS)
+}
 
-pub fn Test.blur<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str) { t.event(path, E_BLUR) }
+pub fn Test.blur<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str) {
+    let at = t.app.view.tree.find_slot(t.slot(path))
+    if at != NONE && t.writes == t.app.view.tree.nodes[at.to_u64()].id { t.writes = Id {} }
+    t.event(path, E_BLUR)
+}
 
 pub fn Test.swipe_back<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str) { t.event(path, E_DISMISSED) }
 
