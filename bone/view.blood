@@ -167,6 +167,8 @@ pub struct View<Msg> {
     moving: bool = false
     turn: u32 = 0
     needs: u32 = 0
+    /// See left_out.blood. Only a development build writes it.
+    lacks: u32 = 0
     inputs: Vec<Input> = []
     parts: Parts = Parts {}
     under_bar: u32 = NONE

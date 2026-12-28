@@ -14,7 +14,7 @@ from doctor import VERSION
 from style import write as write_style
 from words import book
 from icons import Start
-from numbers_twice import clashes
+from numbers_twice import clashes, without_comments
 source = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else root / "examples/rain"
 if not (source / "package.blood").is_file():
     sys.exit(f"{source} has no package.blood")
@@ -119,6 +119,22 @@ def has_own(name, code):
 NOT_PLAYED = ("SHOP", "SIGN", "LATER", "REFRESH", "AUDIO", "ADDON", "OWN_JAVA", "DEVICE_TRACK", "CRASH")
 
 
+def field(names):
+    """A field of one of our types, however the app writes it: `Style { glow: 4.0 }`, `s.glow = 4.0`, or `Style { glow }` with a value of the same name."""
+    return rf"\b(?:{names})\s*:(?!:)|\.(?:{names})\s*=(?!=)|\b[A-Z]\w*\s*\{{(?:[^{{}}]*[,\s])?(?:{names})\s*[,}}]"
+
+
+def by_hand(info, out):
+    """BoneParts: parts that the app uses and that cannot be seen in its code, such as those of an add-on. A development build names them, see bone/left_out.blood."""
+    more = info.get("BoneParts", [])
+    # What needs a permission or a function of the app has a key or a sign of its own.
+    own = ("LATER", "MIC", "AUDIO", "WORK", "AWAY", "ONLINE", "OTA", "PLAY", "OWN_JAVA", "INSIDE", "NO_BACKUP", "RECORD", "REFRESH", "SHARED")
+    known = [name for line in out for name in re.findall(r"^pub const HAS_(\w+):", line) if name not in own]
+    if not isinstance(more, list) or set(more) - set(known):
+        sys.exit(f"BoneParts in Info.plist is a list with some of: {', '.join(sorted(known))}.")
+    return [re.sub(r"^(pub const HAS_(\w+): bool = )false$", lambda m: m[1] + ("true" if m[2] in more else "false"), line) for line in out]
+
+
 def parts():
     """Which of the larger parts the app uses: those of which it calls something, or that its Info.plist asks for. The others stay out."""
     keys = {"pick": ["BoneCamera"], "frame": ["BoneVideo", "BoneWeb", "BoneMaps"], "person": ["BoneLocation", "BoneFace", "BoneDomain", "CFBundleURLTypes"],
@@ -132,7 +148,8 @@ def parts():
             if kept_apart and kept_apart in file.parents:
                 continue
             text = file.read_text("utf-8")
-            code += text + "\n"
+            # What a comment names is not used.
+            code += without_comments(text) + "\n"
             if file.name == "package.blood":
                 # The framework itself is none of them, also when this is a copy of it and the app names the one it was copied from.
                 folders += [f for name, p in re.findall(r'(?:name: "(\w+)", source: )?\.Path \{ path: "([^"]+)"', text) if name != "bone" and (f := (file.parent / p).resolve()) != root / "bone" and f.is_dir() and f not in folders]
@@ -182,12 +199,12 @@ def parts():
     words = book(source, folders)
     write("bone/wordbook.blood", words.blood())
     # Asking the internet is a call of "http" or a picture's address. Looks of texts are fields of a style, and small sounds a single call.
-    for name, sign in (("NET", r"\.fetch\(|\.image\(|\.picture(?:_icon|_ahead)?\(|\.pictures_ahead\(|\.updates\(|\bpicture(?:_on)?:|\"http\""), ("LOOKS", r"\b(?:color_to|outline|glow):"), ("BLIP", r"\.blip\("), ("KEEP", r"\.keep_state\("),
+    for name, sign in (("NET", r"\.fetch\(|\.image\(|\.picture(?:_icon|_ahead)?\(|\.pictures_ahead\(|\.updates\(|\"http\"|" + field("picture|picture_on")), ("LOOKS", field("color_to|outline|glow")), ("BLIP", r"\.blip\("), ("LOG", r"\.log\(|\"console\""), ("KEEP", r"\.keep_state\("),
                        # Room around a view for fingers, views that let them through, the cross in a field, who fills it in, and texts to select.
-                       ("AREA", r"\bpress_area:"), ("TOUCHES", r"\.touches\(|\.tip\(|\.fly\(|\bopen_behind:|\bsystem:"), ("CLEAR", r"\bclear_button:|\.header_search\("),
-                       ("FILL", r"\bpurpose:"), ("SELECT", r"\bselectable:"), ("TEST_NAME", r"\.test_name(?:_of)?\("),
+                       ("AREA", field("press_area")), ("TOUCHES", r"\.touches\(|\.tip\(|\.fly\(|" + field("open_behind|system")), ("CLEAR", r"\.header_search\(|" + field("clear_button")),
+                       ("FILL", field("purpose")), ("SELECT", field("selectable")), ("TEST_NAME", r"\.test_name(?:_of)?\("),
                        # Pictures with looks, and GIFs that move.
-                       ("PICTURE", r"\.picture(?:_icon)?\("), ("GIF", r"\bmoving:"),
+                       ("PICTURE", r"\.picture(?:_icon)?\("), ("GIF", field("moving")),
                        # Rare looks of a box, and other colors for a picture.
                        ("PAINT", r"\.(?:gradient|mask|shadows|dashed|turned|mixed)\("), ("FILTER", r"\bbone\.Filter\b"),
                        # Parts of a page that are drawn only when their value changes, see bone/kept.blood.
@@ -199,9 +216,9 @@ def parts():
                        # The cursor, who has the keyboard, lines that shrink, and a limit for large text.
                        ("TYPING", r"\.(?:on_marked|on_keyboard|mark|mark_all|fitting|most_letters)\("),
                        # Blur behind a view.
-                       ("BLUR", r"\.blur_behind\(|\.glass\(|\bsystem:"),
+                       ("BLUR", r"\.blur_behind\(|\.glass\(|" + field("system")),
                        # The phone's own bars, its glass and its colors, see bone/bars.blood.
-                       ("BARS", r"\.glass\(|\bsystem:|\.yours\b"),
+                       ("BARS", r"\.glass\(|\.yours\b|" + field("system")),
                        # Views that come and go, and layouts that slide.
                        ("ANIMATE", r"\.(?:animate(?:_bouncy|_for)?|comes|goes|fly)\("),
                        # Views that an add-on makes, see bone/own_view.blood.
@@ -213,7 +230,7 @@ def parts():
                        # What flies from page to page, see bone/fly.blood.
                        ("FLY", r"\.fly\("),
                        # More for a screen reader, and what the person has switched on.
-                       ("READER", r"\.(?:action|on_adjust|unheard|read_order|language)\(|\brole\(\s*\.(?:Tab|Slider|Search|Alert)\b|(?<=\.)(?:reader|bold_text|more_contrast|less_clear)\b|\b(?:reader|bold_text|more_contrast|less_clear):"),
+                       ("READER", r"\.(?:action|on_adjust|unheard|read_order|language)\(|\brole\(\s*\.(?:Tab|Slider|Search|Alert)\b|(?<=\.)(?:reader|bold_text|more_contrast|less_clear)\b|" + field("reader|bold_text|more_contrast|less_clear")),
                        # The look of the whole app, see bone/theme.blood.
                        # The phone's menus and choices from below, see bone/menu.blood.
                        ("MENU", r"\.(?:menu|hold_menu|action_sheet|dropdown)\("),
@@ -223,14 +240,14 @@ def parts():
                        # What lists tell the app.
                        ("HEARS", r"\.(?:on_scroll|on_rows|on_near_top|on_near_end|pages|pages_by)\("),
                        # Views that the phone moves along with a page.
-                       ("PAGES", r"\.pages(?:_by)?\(|\b(?:paging|snap|fast):"), ("ZOOM", r"\.zoom\("),
-                       ("FOLLOW", r"\.(?:sections|sections_by|with_scroll|shrink_header)\(|\bsystem:"),
+                       ("PAGES", r"\.pages(?:_by)?\(|" + field("paging|snap|fast")), ("ZOOM", r"\.zoom\("),
+                       ("FOLLOW", r"\.(?:sections|sections_by|with_scroll|shrink_header)\(|" + field("system")),
                        # A free canvas, and shaders.
                        ("SKETCH", r"\.sketch(?:_with)?\("),
                        # The menu on the icon, and things from other apps and for them.
                        ("ICON", r"\.(?:icon_menu|on_icon_menu)\("), ("SHARED", r"\.on_shared\("), ("DROP", r"\.(?:on_drop|on_drop_over|drags)\("),
                        # Areas, circles, pictures and joined pins of maps, and the part that is seen.
-                       ("MAPS", r"\b(?:MapArea|MapCircle)\b|\bjoin_pins:|\.(?:map_fit|map_fit_spots|on_map_part)\(|\bMapPin\s*\{[^}]*\bpicture:"),
+                       ("MAPS", r"\b(?:MapArea|MapCircle)\b|\.join_pins\s*=(?!=)|\bjoin_pins\s*:|\.(?:map_fit|map_fit_spots|on_map_part)\(|\bMapPin\s*\{[^}]*\bpicture:"),
                        # Subtitles, and the small window of a film.
                        ("CUES", r"\.video_words\("), ("SMALL", r"\.video_small\("),
                        # Real keys, the pencil and the mouse, and a right click for a menu.
@@ -238,10 +255,10 @@ def parts():
                        # Movements that the phone carries out alone.
                        ("GLIDE", r"\.(?:glide|holds_finger|with_finger|with_keyboard)\("),
                        ("SHADE", r"\.shade(?:_with)?\("),
-                       ("RTL", r"\.(?:rtl|is_rtl)\b|\b(?:padding|margin)_(?:start|end):")):
+                       ("RTL", r"\.(?:rtl|is_rtl)\b|" + field("padding_start|padding_end|margin_start|margin_end"))):
         out.append(f"pub const HAS_{name}: bool = " + ("true" if re.search(sign, code) or signs and name == "NET" else "false"))
     # Pictures from an address. Those of the app itself, `asset:`, need none of it when the code says so in the same place.
-    sign = r'\bimage\((?!\s*"[^"]*"\s*,\s*"asset:)|\bpicture(?:_on)?:(?!\s*"asset:)|\.picture(?:_icon)?\((?!\s*"[^"]*"\s*,\s*"asset:)|\.pictures?_ahead\('
+    sign = r'\bimage\((?!\s*"[^"]*"\s*,\s*"asset:)|\bpicture(?:_on)?\s*:(?!\s*"asset:)|\.picture(?:_on)?\s*=(?!=)(?!\s*"asset:)|\.picture(?:_icon)?\((?!\s*"[^"]*"\s*,\s*"asset:)|\.pictures?_ahead\('
     out.append("pub const HAS_PIC: bool = " + ("true" if re.search(sign, code) else "false"))
     # A class of its own, and a line in the manifest, only for an app that shares a file.
     out.append("pub const HAS_SHARE: bool = " + ("true" if re.search(r"\.share_file\(|\bDragOut\s*\{[^}]*\bfile:", code) else "false"))
@@ -253,6 +270,8 @@ def parts():
     # A development build for a real iPhone has the interpreter too, because new code comes to it as a module. See tools/live.py.
     out.append(f"pub const HAS_OTA: bool = {'true' if ota or module or play else 'false'}")
     out.append(f"pub const HAS_PLAY: bool = {'true' if play else 'false'}")
+    out.append(f"pub const HAS_NO_BACKUP: bool = {'true' if info.get('BoneNoBackup') else 'false'}")
+    out = by_hand(info, out)
     if play:
         out = [line if any(f"HAS_{name}:" in line for name in NOT_PLAYED) else re.sub(r"^(pub const HAS_\w+: bool = )false$", r"\1true", line) for line in out]
     out += ota_words(info if ota else None)
@@ -261,6 +280,8 @@ def parts():
     has = [line for line in out if line.startswith("pub const HAS_")] + (["words"] if words.tags else [])
     out.append(f'pub const OTA_MARK: str = "{mark(root, source, has, info) if ota or play else ""}"')
     out.append(f"pub const OTA_INSIDE: bool = {'true' if inside else 'false'}")
+    # `bone dev` asks for this. Such a build says what it misses.
+    out.append(f"pub const DEVELOPS: bool = {'true' if os.environ.get('BONE_DEVELOPS') == '1' else 'false'}")
     write("bone/parts.blood", "\n".join(out) + "\n")
     return ota or module or play
 

@@ -1,0 +1,126 @@
+/// Says in the log of a development build (`bone dev`) that the app uses a part which `tools/names.py` has left out. In a finished app nothing of this is there.
+///
+/// That tool finds the parts by reading the app's code, and it does not see everything: not what an add-on draws, for example. Then the part is not there, and
+/// nothing would happen on the screen, without a word. `BoneParts` in the app's Info.plist names such parts by hand.
+namespace bone
+
+/// Bits of `View.lacks`, for parts that leave nothing in the tree when they are out.
+pub const LEFT_GIF: u32 = 1
+pub const LEFT_BARS: u32 = 2
+
+/// What a part leaves at a view even when the phone's side of it is out: whether it is in, how an app writes it, and the name of the part.
+priv struct LeftAttr { key: u32, has: bool, call: str, part: str }
+
+priv struct LeftCall { module: str, has: bool, part: str }
+
+priv fn left_attrs() -> Vec<LeftAttr> {
+    [
+        LeftAttr { key: K_RIPPLE, has: HAS_RIPPLE, call: "v.ripple", part: "RIPPLE" }
+        LeftAttr { key: K_LINKED, has: HAS_FINDS, call: "v.linked", part: "FINDS" }
+        LeftAttr { key: K_PAINT, has: HAS_PAINT, call: "v.gradient", part: "PAINT" }
+        LeftAttr { key: K_MASK, has: HAS_PAINT, call: "v.mask", part: "PAINT" }
+        LeftAttr { key: K_SHADOWS, has: HAS_PAINT, call: "v.shadows", part: "PAINT" }
+        LeftAttr { key: K_DASH, has: HAS_PAINT, call: "v.dashed", part: "PAINT" }
+        LeftAttr { key: K_TURN, has: HAS_PAINT, call: "v.turned", part: "PAINT" }
+        LeftAttr { key: K_MIX, has: HAS_PAINT, call: "v.mixed", part: "PAINT" }
+        LeftAttr { key: K_GLASS, has: HAS_BLUR, call: "v.blur_behind", part: "BLUR" }
+        LeftAttr { key: K_MARKS, has: HAS_TYPING, call: "v.on_marked", part: "TYPING" }
+        LeftAttr { key: K_SHRINKS, has: HAS_TYPING, call: "v.fitting", part: "TYPING" }
+        LeftAttr { key: K_LETTER_MOST, has: HAS_TYPING, call: "v.most_letters", part: "TYPING" }
+        LeftAttr { key: K_ACTS, has: HAS_READER, call: "v.action", part: "READER" }
+        LeftAttr { key: K_ADJUSTS, has: HAS_READER, call: "v.on_adjust", part: "READER" }
+        LeftAttr { key: K_UNHEARD, has: HAS_READER, call: "v.unheard", part: "READER" }
+        LeftAttr { key: K_ORDER, has: HAS_READER, call: "v.read_order", part: "READER" }
+        LeftAttr { key: K_LANGUAGE, has: HAS_READER, call: "v.language", part: "READER" }
+        LeftAttr { key: K_GLIDE, has: HAS_GLIDE, call: "v.glide", part: "GLIDE" }
+        LeftAttr { key: K_TIED, has: HAS_GLIDE, call: "v.with_finger", part: "GLIDE" }
+        LeftAttr { key: K_SHADE, has: HAS_SHADE, call: "v.shade", part: "SHADE" }
+        LeftAttr { key: K_SKETCH, has: HAS_SKETCH, call: "v.sketch", part: "SKETCH" }
+        LeftAttr { key: K_COMES, has: HAS_ANIMATE, call: "v.comes", part: "ANIMATE" }
+        LeftAttr { key: K_GOES, has: HAS_ANIMATE, call: "v.goes", part: "ANIMATE" }
+        LeftAttr { key: K_DROPS, has: HAS_DROP, call: "v.on_drop", part: "DROP" }
+        LeftAttr { key: K_DRAG_OUT, has: HAS_DROP, call: "v.drags", part: "DROP" }
+        LeftAttr { key: K_POINTER, has: HAS_POINTER || HAS_RIGHT, call: "v.on_pen", part: "POINTER" }
+        LeftAttr { key: K_OWN, has: HAS_OWN, call: "v.own_view", part: "OWN" }
+        LeftAttr { key: K_TEST_ID, has: HAS_TEST_NAME, call: "v.test_name", part: "TEST_NAME" }
+        LeftAttr { key: K_FILM_WORDS, has: HAS_CUES, call: "v.video_words", part: "CUES" }
+        LeftAttr { key: K_FILM_SMALL, has: HAS_SMALL, call: "v.video_small", part: "SMALL" }
+        LeftAttr { key: K_MAP_PART, has: HAS_MAPS, call: "v.on_map_part", part: "MAPS" }
+        LeftAttr { key: K_BLUR, has: HAS_PICTURE, call: "v.picture", part: "PICTURE" }
+        LeftAttr { key: K_FILTER, has: HAS_FILTER, call: "bone.Filter", part: "FILTER" }
+        LeftAttr { key: K_PAGING_ENABLED, has: HAS_PAGES, call: "paging", part: "PAGES" }
+        LeftAttr { key: K_SNAP_TO_INTERVAL, has: HAS_PAGES, call: "snap", part: "PAGES" }
+        LeftAttr { key: K_TEXT_CONTENT_TYPE, has: HAS_FILL, call: "purpose", part: "FILL" }
+        LeftAttr { key: K_CLEAR_BUTTON_MODE, has: HAS_CLEAR, call: "clear_button", part: "CLEAR" }
+    ]
+}
+
+/// Which part answers a call of the phone.
+priv fn left_calls() -> Vec<LeftCall> {
+    [
+        LeftCall { module: "http", has: HAS_NET, part: "NET" }
+        LeftCall { module: "files", has: HAS_FILES, part: "FILES" }
+        LeftCall { module: "db", has: HAS_DB, part: "DB" }
+        LeftCall { module: "transfer", has: HAS_NETSEND, part: "NETSEND" }
+        LeftCall { module: "sock", has: HAS_SOCK, part: "SOCK" }
+        LeftCall { module: "player", has: HAS_PLAYER, part: "PLAYER" }
+        LeftCall { module: "record", has: HAS_RECORD, part: "RECORD" }
+        LeftCall { module: "refresh", has: HAS_REFRESH, part: "REFRESH" }
+        LeftCall { module: "cookies", has: HAS_COOKIES, part: "COOKIES" }
+        LeftCall { module: "hash", has: HAS_HASH, part: "HASH" }
+        LeftCall { module: "money", has: HAS_MONEY, part: "MONEY" }
+        LeftCall { module: "out", has: HAS_DEVICE_OUT, part: "DEVICE_OUT" }
+        LeftCall { module: "photo", has: HAS_PHOTO, part: "PHOTO" }
+        LeftCall { module: "device", has: HAS_DEVICE, part: "DEVICE" }
+        LeftCall { module: "address", has: HAS_DEVICE_PLACE, part: "DEVICE_PLACE" }
+        LeftCall { module: "screens", has: HAS_DEVICE_SCREEN, part: "DEVICE_SCREEN" }
+        LeftCall { module: "track", has: HAS_DEVICE_TRACK, part: "DEVICE_TRACK" }
+        LeftCall { module: "allow", has: HAS_ALLOW, part: "ALLOW" }
+        LeftCall { module: "sign", has: HAS_SIGN, part: "SIGN" }
+        LeftCall { module: "icon", has: HAS_ICON, part: "ICON" }
+        LeftCall { module: "blip", has: HAS_BLIP, part: "BLIP" }
+        LeftCall { module: "glide", has: HAS_GLIDE, part: "GLIDE" }
+        LeftCall { module: "hold", has: HAS_HOLD, part: "HOLD" }
+        LeftCall { module: "keys", has: HAS_KEYS, part: "KEYS" }
+        LeftCall { module: "menu", has: HAS_MENU, part: "MENU" }
+    ]
+}
+
+/// Once for each part, however often the app draws.
+priv fn Runtime.say_left<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, what: str, part: str) {
+    if r.missed.contains(part) { return }
+    r.missed.push(part.clone())
+    r.out.word(OP_CALL)
+    r.out.word(0)
+    r.out.str("console")
+    r.out.str("log")
+    let say = quoted("Bone Native: the app uses $what, but that part was left out of the build, so it does nothing. Write it in the app's own code, or add $part to the list BoneParts in Info.plist.")
+    r.out.str("[$say]")
+}
+
+/// After the page was drawn.
+pub fn Runtime.look_left_out<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
+    if !HAS_GIF && r.view.lacks & LEFT_GIF != 0 { r.say_left("moving", "GIF") }
+    if !HAS_BARS && r.view.lacks & LEFT_BARS != 0 { r.say_left("system", "BARS") }
+    for i in 0..r.view.tree.nodes.len() {
+        let s = r.view.tree.nodes[i].style
+        if !HAS_LOOKS && (s.color_to.argb != 0 || s.outline > 0.0 || s.glow > 0.0) { r.say_left("color_to, outline or glow", "LOOKS") }
+        if !HAS_AREA && s.press_area > 0.0 { r.say_left("press_area", "AREA") }
+        if !HAS_SELECT && s.selectable { r.say_left("selectable", "SELECT") }
+        if !HAS_RTL && (s.padding_start != UNSET || s.padding_end != UNSET || s.margin_start != UNSET || s.margin_end != UNSET) { r.say_left("padding_start or its like", "RTL") }
+    }
+    for one in left_attrs() {
+        if one.has || r.missed.contains(one.part) { continue }
+        for i in 0..r.view.tree.nodes.len() {
+            if r.view.tree.attr(i.to_u32(), one.key) != NONE {
+                r.say_left(one.call, one.part)
+                break
+            }
+        }
+    }
+}
+
+/// A call goes to the phone.
+pub fn Runtime.call_left_out<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, module: str) {
+    for one in left_calls() { if one.module == module && !one.has { r.say_left("a call of \"$module\"", one.part) } }
+}

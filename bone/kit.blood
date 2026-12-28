@@ -966,6 +966,7 @@ pub extern service Kit {
     @objc("accessibilityTraits") fn traits_now(o: Obj) -> u64;
     @objc("setAccessibilityViewIsModal:") fn set_modal(o: Obj, on: bool);
     fn announce(what: u32, o: u64) = "UIAccessibilityPostNotification";
+    fn log(text: Obj) = "NSLog";
     @objc("initWithStyle:") fn impact(o: Obj, style: i64) -> Obj;
     @objc("beginBackgroundTaskWithExpirationHandler:") fn stay(o: Obj, block: u64) -> u64;
     @objc("endBackgroundTask:") fn end_stay(o: Obj, task: u64);

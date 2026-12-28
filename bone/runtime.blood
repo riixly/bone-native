@@ -92,6 +92,8 @@ pub struct Runtime<S, Msg> {
     dirty: bool = false
     framing: bool = false
     started: bool = false
+    /// Which parts a development build has already missed, see left_out.blood.
+    missed: Vec<str> = []
     /// For the inspector and the recorder of `bone dev`, otherwise empty.
     look: LookIn<Msg> = LookIn<Msg> {}
 }
@@ -976,6 +978,7 @@ pub fn Runtime.compare<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Ru
         r.out.word(OP_FRAME)
     }
     if HAS_FLY { r.fly_asks() }
+    if DEVELOPS { r.look_left_out() }
 }
 
 priv fn Runtime.sync_tasks<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
@@ -1012,6 +1015,7 @@ priv fn Runtime.begin_task<S: std.Storable, Msg: std.Clone + std.Storable>(mut r
     r.out.str(r.spare.tasks[i].module)
     r.out.str(r.spare.tasks[i].method)
     r.out.str(r.spare.tasks[i].args)
+    if DEVELOPS { r.call_left_out(r.spare.tasks[i].module.clone()) }
 }
 
 priv fn Runtime.before_commit<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
@@ -1052,6 +1056,7 @@ priv fn Runtime.after_commit<S: std.Storable, Msg: std.Clone + std.Storable>(mut
                 r.out.str(module)
                 r.out.str(method)
                 r.out.str(args)
+                if DEVELOPS { r.call_left_out(module) }
             }
             .Ask { title, message, choices, sheet } => r.begin_ask(title, message, move choices, sheet)
             _ => ()

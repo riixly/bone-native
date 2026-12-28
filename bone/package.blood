@@ -70,6 +70,7 @@ Package {
             "MTLCreateSystemDefaultDevice"
             "NSGetUncaughtExceptionHandler"
             "NSHomeDirectory"
+            "NSLog"
             "NSSetUncaughtExceptionHandler"
             "NSTemporaryDirectory"
             "SecKeyCreateWithData"
