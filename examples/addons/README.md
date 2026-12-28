@@ -1,7 +1,7 @@
 # Add-ons
 
-An add-on brings a feature of the phone that Bone Native does not have. This app has two, in its folder `addons`: [brightness](addons/brightness) in Blood
-alone, which is the way we recommend, and [battery](addons/battery) with a part in Swift and one in Java.
+An add-on brings a feature of the phone that Bone Native does not have. This app has three, in its folder `addons`: [brightness](addons/brightness) in Blood
+alone, which is the way we recommend, [battery](addons/battery) with a part in Swift and one in Java, and [counter](addons/counter), which makes a view.
 
 ## In an app
 
@@ -63,6 +63,24 @@ v.ask_addon("power", "battery.get", "[]") { move r => .Battery(r) }   // asks on
 - Android in Blood may also have `Addon.droid_heard` for listeners, other pages and permissions, and `Addon.droid_work` for another thread: `bone/addondroid.blood`.
 - Names that other languages call (`@c_fn`) begin with the add-on's name and `_`.
 - An add-on does not reach the other parts of Bone Native, such as `v.fetch`; it speaks to the phone.
+
+## A view
+
+An add-on can also make a view of the phone, which then stands in the app's layout like any other:
+
+```
+v.own_view("many", "counter.stepper", "[${s.many},0,10]", bone.Style {}) { move n => .Counted(n) }
+```
+
+The app names it, gives it a list of values, and hears what it says: `n` is `bone.OwnNews.Says { text }`, or `.Failed { why }` when nobody makes such a view.
+A side that the style leaves open is as large as the view likes. In a test, `t.own_says("many", "[4]")` plays the view.
+
+In Blood the add-on has `Addon.phone_view` and `Addon.droid_view`. Both are asked three things: `.Make` gives back a new view, `.Update` brings new values, and `.Drop`
+comes before the view goes. `bone.own_say(ask.id, text)` on the iPhone and `a.own_say(ask.id, text)` on Android tell the app something, and the text `~size` asks for a
+new layout. [counter](addons/counter/counter.blood) does all of it in a hundred lines. In Swift and Java the class has `makeView`, `updateView` and perhaps `dropView`: see the heads of
+`bone/own_view_phone.blood` and `bone/own_view_droid.blood`. An add-on that only makes views needs no `phone`, `droid` or `ask`.
+
+An app can keep such an add-on for itself. Put its folder into `addons` and say `bone add addons/NAME`.
 
 Not there yet: Swift packages, and resources of Android (`res/`) or files beside the code. An update without a store (`v.updates`) can ask the add-ons that the app
 was built with, but cannot bring or change one.

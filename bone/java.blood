@@ -7,6 +7,8 @@ pub extern service Vm {
     @indirect fn word2(f: u64, env: u64, a: u64, b: u64) -> u64;
     @indirect fn word3(f: u64, env: u64, a: u64, b: u64, c: u64) -> u64;
     /// The interpreter for updates: see ota_engine.blood.
+    /// The add-ons that make views, see `own_view_droid.blood` and droid/addons.blood.
+    fn own_door(env: u64, at: u64, text: u64, view: u64) -> u64 = "bone_own_door_droid";
     fn ota_door(what: u64, box: u64, @ptr input: [u8], n: u64) -> u64 = "bone_ota_door";
     @indirect fn find(f: u64, env: u64, name: std.ffi.CStr) -> u64;
     @indirect fn member(f: u64, env: u64, class: u64, name: std.ffi.CStr, sig: std.ffi.CStr) -> u64;

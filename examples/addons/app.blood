@@ -1,12 +1,13 @@
-/// An app with two add-ons, in its folder `addons`: `brightness` in Blood alone, and `battery` with a part in Swift and one in Java.
+/// An app with three add-ons, in its folder `addons`: `brightness` in Blood alone, `battery` with a part in Swift and one in Java, and `counter`, which makes a view.
 namespace app
 
-pub struct State { level: f64 = 0.5, full: f64 = -1.0, charging: bool = false, trouble: str = "" }
+pub struct State { level: f64 = 0.5, full: f64 = -1.0, charging: bool = false, trouble: str = "", many: f64 = 3.0 }
 
 pub enum Msg {
     Bright(bone.AddonReply)
     Battery(bone.AddonReply)
     Slide(f32)
+    Counted(bone.OwnNews)
 }
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) {
@@ -16,6 +17,11 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) {
             s.trouble = r.why.clone()
             let n = r.numbers()
             if r.ok && n.len() == 1 { s.level = n[0] }
+        }
+        .Counted(news) => {
+            let n = news.numbers()
+            if n.len() == 1 { s.many = n[0] }
+            if news is .Failed { why } { s.trouble = why.clone() }
         }
         .Battery(r) => {
             let n = r.numbers()
@@ -43,6 +49,8 @@ pub fn draw(s: State, mut v: bone.View<Msg>) {
         v.text("bright", "The screen: ${(s.level * 100.0).round().to_i64()} %", bone.Style { font_size: 28.0, weight: .Bold, color: ink })
         v.slider("level", s.level.to_f32(), bone.rgb(0xDC1F3A), bone.Style {}, |to| { .Slide(to) })
         v.text("battery", if s.full < 0.0 { "The battery says nothing" } else { "The battery: ${(s.full * 100.0).round().to_i64()} %${if s.charging { ", charging" } else { "" }}" }, bone.Style { font_size: 20.0, color: ink })
+        v.text("counted", "Counted: ${s.many}", bone.Style { font_size: 20.0, color: ink })
+        v.own_view("counter", "counter.stepper", "[${s.many},0,10]", bone.Style { align_self: .Start }) { move n => .Counted(n) }
         if s.trouble.len() > 0 { v.text("trouble", s.trouble, bone.Style { color: bone.rgb(0xDC1F3A) }) }
     }
 }

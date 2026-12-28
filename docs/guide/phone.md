@@ -268,3 +268,11 @@ cmds.open_settings()              // the app's page in the phone's settings
 `a.what` is `.Camera`, `.Location` or `.Notifications`, and `a.may` is `.Yes`, `.Partly`, `.Ask`, `.No` or `.Missing`. After `.No` the phone does not ask again, so offer the settings.
 
 Choosing photos needs no permission, because the phone's own page does it.
+
+## Views that bone does not have
+
+`v.own_view` puts a view of the phone into your layout that an add-on made, one of others or one that you keep in your app:
+
+    v.own_view("many", "counter.stepper", "[${s.many},0,10]", bone.Style {}) { move n => .Counted(n) }
+
+The first text is the key, the second the add-on and its view, the third the values. When these change, the same view gets the new ones. `n` is what the view says, or why there is none. How such an add-on is made, in Blood or in Swift and Java, is in [examples/addons](../../examples/addons/README.md).

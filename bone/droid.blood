@@ -131,6 +131,7 @@ pub struct DroidHost<S, Msg> {
     sign: SignDesk = SignDesk {}
     money: MoneyDroid = MoneyDroid {}
     out: OutDroid = OutDroid {}
+    own: OwnDroid = OwnDroid {}
 }
 
 /// News that only Android has.

@@ -83,21 +83,31 @@ pub fn Host.more_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) -> bo
     if HAS_ALLOW && rest.starts_with("allow ") { h.allow_news(rest[6..rest.len()]) }
     if HAS_ADDON && rest.starts_with("addon ") { h.addon_news(mut w, rest[6..rest.len()]) }
     if HAS_SIGN && rest.starts_with("sign ") { h.sign_news(mut w, rest[5..rest.len()]) }
+    if HAS_OWN && rest.starts_with("own ") { h.own_news(mut w, rest[4..rest.len()]) }
     if rest.starts_with("look ") { h.look_news(mut w, rest[5..rest.len()]) }
     if rest.starts_with("live ") { h.live_news(mut w, rest[5..rest.len()]) }
     true
 }
 
 pub fn Host.more_make<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) -> Obj needs { Kit, FrameKit, PickKit, std.Unsafe } {
+    if view == V_OWN { return if HAS_OWN { h.own_make(slot) } else { Kit.make(Kit.class(c"BoneBox")) } }
     if HAS_PICK && view == V_DATE { h.pick_make(slot, view) } else if HAS_FRAME && view != V_DATE { h.frame_make(slot, view) } else { Kit.make(Kit.class(c"BoneBox")) }
 }
 
 pub fn Host.more_dress<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64, view: u32) needs { Kit, FrameKit, PickKit, std.Unsafe } {
+    if view == V_OWN {
+        if HAS_OWN { h.own_dress(o, i, slot) }
+        return
+    }
     if HAS_PICK && view == V_DATE { h.pick_dress(o, i, slot, view) }
     if HAS_FRAME && view != V_DATE { h.frame_dress(o, i, slot, view) }
 }
 
 pub fn Host.more_drop<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, view: u32) needs { Kit, FrameKit, PickKit, std.Unsafe } {
+    if view == V_OWN {
+        if HAS_OWN { h.own_drop(slot) }
+        return
+    }
     if HAS_PICK && view == V_DATE { h.pick_drop(o, slot, view) }
     if HAS_FRAME && view != V_DATE { h.frame_drop(o, slot, view) }
 }

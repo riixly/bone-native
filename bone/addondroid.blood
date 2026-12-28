@@ -157,13 +157,13 @@ pub fn addon_requested(about: u64) -> Option<(u32, u32)> {
 }
 
 /// A class of the app itself, or 0. Android's own way to look for one does not find those from every thread.
-priv fn Droid.addon_class(d: Droid, name: str) -> u64 needs { Vm, std.Unsafe } {
+pub fn Droid.addon_class(d: Droid, name: str) -> u64 needs { Vm, std.Unsafe } {
     let fault: u64 = 0
     d.attempt(d.get(D_LOADER), LOAD, JAVA_OBJECT, [d.words(name)], mut fault)
 }
 
 /// A method that belongs to such a class, or 0.
-priv fn Droid.addon_method(d: Droid, class: u64, name: std.ffi.CStr, sig: std.ffi.CStr) -> u64 needs { Vm, std.Unsafe } {
+pub fn Droid.addon_method(d: Droid, class: u64, name: std.ffi.CStr, sig: std.ffi.CStr) -> u64 needs { Vm, std.Unsafe } {
     let id = Vm.member(person_f(d, 113), d.env, class, name, sig)
     if Vm.word1(person_f(d, 228), d.env, 0) & 255 == 0 { return id }
     Vm.none0(person_f(d, 17), d.env)

@@ -34,6 +34,7 @@ Package {
             "bone_move"
             "bone_news"
             "bone_night"
+            "bone_own_door"
             "bone_pick"
             "bone_press"
             "bone_refresh"

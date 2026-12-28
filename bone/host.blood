@@ -117,6 +117,7 @@ pub struct Host<S, Msg> {
     addon: AddonDesk = AddonDesk {}
     sign: SignDesk = SignDesk {}
     bars: BarsPhone = BarsPhone {}
+    own: OwnPhone = OwnPhone {}
 }
 
 pub const AT_LAYOUT: u32 = 1
@@ -551,7 +552,7 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameK
     h.layout.pieces.clear()
     for i in 0..n {
         let slot = h.app.view.tree.nodes[i].slot.to_u64()
-        h.layout.pieces.push(h.pieces[slot].obj)
+        h.layout.pieces.push(if HAS_OWN { h.own_piece(slot) } else { h.pieces[slot].obj })
         if h.pieces[slot].changed {
             h.pieces[slot].changed = false
             if h.pieces[slot].obj != 0 { h.dress(i, slot) }

@@ -100,6 +100,7 @@ pub fn DroidHost.more_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
         36 => if HAS_SIGN { h.sign_event(mut w, what, about) } else { false }
         37 => h.background_event(mut w, what, about, args)
         38 => if HAS_RECORD && what >= 3820 { h.record_event(mut w, what, about) } else if HAS_PLAYER { h.player_event(mut w, what, about, args) } else { false }
+        44 => if HAS_OWN { h.own_event(mut w, what, about) } else { false }
         41 => h.look_event(mut w, what, about, args)
         _ => false
     }
@@ -156,6 +157,7 @@ pub fn Droid.more_work(d: Droid, kind: u32, about: u64, args: u64) -> bool needs
         27 => if HAS_CRASH { d.crash_work(kind, about, args) } else {  }
         36 => if HAS_SIGN { d.sign_work(kind, about) } else {  }
         37 => d.background_work(kind, about, args)
+        44 => if HAS_OWN { d.own_work(kind, about, args) } else {  }
         41 => d.look_work(kind, about)
         _ => {}
     }
@@ -163,15 +165,25 @@ pub fn Droid.more_work(d: Droid, kind: u32, about: u64, args: u64) -> bool needs
 }
 
 pub fn DroidHost.more_make<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, view: u32) -> u64 needs { Vm, std.Unsafe } {
+    if view == V_OWN && HAS_OWN { return h.own_make(slot) }
+    if view == V_OWN { return h.d.make(NEW_BOX, [h.d.get(D_ACTIVITY)]) }
     if HAS_PICK && view == V_DATE { h.pick_make(slot, view) } else if HAS_FRAME && view != V_DATE { h.frame_make(slot, view) } else { h.d.make(NEW_BOX, [h.d.get(D_ACTIVITY)]) }
 }
 
 pub fn DroidHost.more_dress<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u64, view: u32) needs { Vm, std.Unsafe } {
+    if view == V_OWN {
+        if HAS_OWN { h.own_dress(i, slot) }
+        return
+    }
     if HAS_PICK && view == V_DATE { h.pick_dress(o, i, slot, view) }
     if HAS_FRAME && view != V_DATE { h.frame_dress(o, i, slot, view) }
 }
 
 pub fn DroidHost.more_drop<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u64, view: u32) needs { Vm, std.Unsafe } {
+    if view == V_OWN {
+        if HAS_OWN { h.own_drop(slot) }
+        return
+    }
     if HAS_PICK && view == V_DATE { h.pick_drop(o, slot, view) }
     if HAS_FRAME && view != V_DATE { h.frame_drop(o, slot, view) }
 }

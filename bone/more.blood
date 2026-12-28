@@ -7,6 +7,6 @@ namespace bone
 pub enum Did { Unknown, Yes, No, Later }
 
 /// Views that these parts make.
-pub fn is_more(view: u32) -> bool { view == V_DATE || is_frame(view) }
+pub fn is_more(view: u32) -> bool { view == V_DATE || is_frame(view) || view == V_OWN }
 pub fn is_frame(view: u32) -> bool { view == V_VIDEO || view == V_MAP || view == V_WEB }
 

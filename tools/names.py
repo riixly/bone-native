@@ -163,6 +163,8 @@ def parts():
                        ("BARS", r"\.glass\(|\bsystem:|\.yours\b"),
                        # Views that come and go, and layouts that slide.
                        ("ANIMATE", r"\.(?:animate(?:_bouncy|_for)?|comes|goes|fly)\("),
+                       # Views that an add-on makes, see bone/own_view.blood.
+                       ("OWN", r"\.own_view\("),
                        # What flies from page to page, see bone/fly.blood.
                        ("FLY", r"\.fly\("),
                        # More for a screen reader, and what the person has switched on.

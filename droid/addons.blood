@@ -8,6 +8,25 @@ fn addons_ask(mut it: Addons, d: bone.Droid, ask: bone.AddonAsk) -> bone.AddonSa
     bone.addon_none(ask)
 }
 
+/// About a view of an add-on, see bone/own_view.blood. For a new one the view itself, otherwise 0.
+fn addons_view(mut it: Addons, d: bone.Droid, ask: bone.OwnAsk) -> u64 needs { bone.Vm, std.Unsafe } {
+    0
+}
+
+/// The host asks this in the middle of a drawing, on the main thread.
+@c_fn("bone_own_door_droid")
+pub fn own_door(env: u64, at: u64, text: u64, view: u64) -> u64 {
+    if !bone.HAS_OWN { return 0 }
+    provide { std.Unsafe } { provide { bone.Vm } {
+        let d = bone.Droid { env, at }
+        let box = addons_box(d)
+        let .Some(it) = std.hot.try_box_take<Addons>(box) else { return 0 }
+        let made = addons_view(mut it, d, d.own_asked(text, view))
+        std.hot.box_put<Addons>(box, move it)
+        made
+    } }
+}
+
 /// Something that the add-on with this number waited for.
 fn addons_pass(mut it: Addons, d: bone.Droid, me: u32, heard: bone.AddonHeard) -> u64 needs { bone.Vm, std.Unsafe } {
     0

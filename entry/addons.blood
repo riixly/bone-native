@@ -4,14 +4,33 @@ namespace entry
 /// What they remember.
 struct Addons {}
 
-fn addons_ask(mut it: Addons, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Kit, bone.AddonKit, std.Unsafe } {
+fn addons_ask(mut it: Addons, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Kit, bone.AddonKit, bone.OwnKit, std.Unsafe } {
     bone.addon_none(ask)
+}
+
+/// About a view of an add-on, see bone/own_view.blood. For a new one the view itself, otherwise 0.
+fn addons_view(mut it: Addons, ask: bone.OwnAsk) -> u64 needs { bone.Kit, bone.AddonKit, bone.OwnKit, std.Unsafe } {
+    0
+}
+
+/// The host asks this in the middle of a drawing, on the main thread.
+@c_fn("bone_own_door")
+pub fn own_door(text: u64, view: u64) -> u64 {
+    if !bone.HAS_OWN { return 0 }
+    provide { std.Unsafe } { provide { bone.Kit, bone.AddonKit, bone.OwnKit } {
+        if bone.addon_box() == 0 { bone.set_addon_box(std.hot.box_new<Addons>(Addons {})) }
+        let box = bone.addon_box()
+        let .Some(it) = std.hot.try_box_take<Addons>(box) else { return 0 }
+        let made = addons_view(mut it, bone.own_asked(text, view))
+        std.hot.box_put<Addons>(box, move it)
+        made
+    } }
 }
 
 /// `boneAddon:` of the page, on the main thread: a question of the app.
 @c_fn("bone_addon")
 pub fn hear_addon(this: u64, cmd: u64, text: u64) {
-    provide { std.Unsafe } { provide { bone.Kit, bone.AddonKit } {
+    provide { std.Unsafe } { provide { bone.Kit, bone.AddonKit, bone.OwnKit } {
         if bone.addon_box() == 0 { bone.set_addon_box(std.hot.box_new<Addons>(Addons {})) }
         let box = bone.addon_box()
         let .Some(it) = std.hot.try_box_take<Addons>(box) else {

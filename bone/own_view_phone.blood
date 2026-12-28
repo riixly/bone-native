@@ -1,0 +1,148 @@
+/// Views made by others on the iPhone: see `own_view.blood`. An add-on in Blood has
+///
+///     pub fn Addon.phone_view(mut it: Addon, ask: bone.OwnAsk) -> u64 needs { bone.Kit, ... }
+///
+/// For `Make` it gives back the address of a new `UIView` that nobody else holds, as `bone.Kit.make` makes one, or 0 when it does not know the name. For the
+/// other two it gives 0. One in Swift or Objective-C has these in its class, all on the main thread:
+///
+///     /// `say` tells the app something, now or later, on any thread. "~size" asks for a new layout.
+///     @objc(makeView:args:say:) static func makeView(_ what: String, args: String, say: @escaping (String) -> Void) -> UIView?
+///     @objc(updateView:what:args:) static func updateView(_ view: UIView, what: String, args: String)
+///     @objc(dropView:what:) static func dropView(_ view: UIView, what: String)          // may be left out
+namespace bone
+
+priv struct OwnOne { slot: u64, id: u32, view: u64 = 0, name: str = "", args: str = "" }
+
+pub struct OwnPhone { list: Vec<OwnOne> = [], last: u32 = 0 }
+
+pub extern service OwnKit {
+    @objc("makeView:args:say:") fn make(class: Obj, what: Obj, args: Obj, say: u64) -> u64;
+    @objc("updateView:what:args:") fn update(class: Obj, view: Obj, what: Obj, args: Obj);
+    @objc("dropView:what:") fn drop(class: Obj, view: Obj, what: Obj);
+    @c_symbol("bone_own_says") fn on_says() -> std.ffi.CFn<fn(u64, u64) -> ()>;
+}
+
+/// Tells the app something about the view with this number, on any thread. `OWN_SIZE` asks for a new layout.
+pub fn own_say(id: u32, text: str) needs { Kit } { tell_page("\u{1}own $id ${addon_plain(text)}") }
+
+pub fn Host.own_make<S, Msg>(mut h: Host<S, Msg>, slot: u64) -> Obj needs { Kit } {
+    h.own.last += 1
+    h.own.list.push(OwnOne { slot, id: h.own.last })
+    Kit.make(Kit.class(c"BoneBox"))
+}
+
+priv fn Host.own_at<S, Msg>(h: Host<S, Msg>, slot: u64) -> u64 {
+    let at: u64 = 0
+    while at < h.own.list.len() && h.own.list[at].slot != slot { at += 1 }
+    at
+}
+
+/// What the layout measures for a view: the one inside, which knows how large it would like to be.
+pub fn Host.own_piece<S, Msg>(h: Host<S, Msg>, slot: u64) -> u64 {
+    let at = h.own_at(slot)
+    if h.pieces[slot].view == V_OWN && at < h.own.list.len() { h.own.list[at].view } else { h.pieces[slot].obj }
+}
+
+pub fn Host.own_dress<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64) needs { Kit } {
+    let at = h.own_at(slot)
+    if at == h.own.list.len() { return }
+    let name = h.app.view.tree.attr_str(i.to_u32(), K_OWN)
+    let args = h.app.view.tree.attr_str(i.to_u32(), K_OWN_ARGS)
+    if name == h.own.list[at].name && args == h.own.list[at].args { return }
+    let id = h.own.list[at].id
+    if name == h.own.list[at].name {
+        if h.own.list[at].view != 0 { let _ = Kit.own_door(words(own_question(.Update, id, name, args)).raw, h.own.list[at].view) }
+    } else {
+        h.own_end(at)
+        let view = Kit.own_door(words(own_question(.Make, id, name, args)).raw, 0)
+        h.own.list[at].view = view
+        if view == 0 {
+            view_says(mut h.replies, slot.to_u32(), "f${own_missing(name)}")
+        } else {
+            let v = Obj { raw: view }
+            Kit.set_frame(v, Kit.bounds(o))
+            // As wide and high as its box, whatever becomes of that.
+            Kit.set_grows(v, 18)
+            Kit.add(o, v)
+            // The box holds it now.
+            Kit.release(v)
+        }
+        // This drawing measures it already.
+        if h.layout.pieces.len() > i { h.layout.pieces[i] = view }
+    }
+    h.own.list[at].name = name
+    h.own.list[at].args = args
+    h.layout.forget(slot)
+    h.resized = true
+}
+
+/// The add-on ends what runs for a view, and the box lets go of it.
+priv fn Host.own_end<S, Msg>(mut h: Host<S, Msg>, at: u64) needs { Kit } {
+    let view = h.own.list[at].view
+    if view == 0 { return }
+    h.own.list[at].view = 0
+    let _ = Kit.own_door(words(own_question(.Drop, h.own.list[at].id, h.own.list[at].name, "[]")).raw, view)
+    Kit.leave(Obj { raw: view })
+}
+
+pub fn Host.own_drop<S, Msg>(mut h: Host<S, Msg>, slot: u64) needs { Kit } {
+    let at = h.own_at(slot)
+    if at == h.own.list.len() { return }
+    h.own_end(at)
+    h.own.list.retain { x => x.slot != slot }
+}
+
+/// `text` is the number of a view and what it tells. One that is gone reaches nobody.
+pub fn Host.own_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) {
+    let (number, rest) = addon_cut(text)
+    let id = (std.num.parse_i64(number) ?? 0).to_u32()
+    for k in 0..h.own.list.len() {
+        if h.own.list[k].id != id { continue }
+        let slot = h.own.list[k].slot
+        if rest == OWN_SIZE {
+            h.layout.forget(slot)
+            h.resized = true
+            w.word(EV_REDRAW)
+        } else { view_says(mut w, slot.to_u32(), "s$rest") }
+    }
+}
+
+/// For the front door: the question in a text of ours.
+pub fn own_asked(text: u64, view: u64) -> OwnAsk needs { Kit } { own_read(if text == 0 { "" } else { Kit.utf8(Obj { raw: text }) ?? "" }, view) }
+
+/// Asks a class that is not Blood.
+pub fn own_native(class: std.ffi.CStr, a: OwnAsk) -> u64 needs { Kit, OwnKit, std.Unsafe } {
+    let there = Kit.class_if(class)
+    if there == 0 { return 0 }
+    let it = Obj { raw: there }
+    match a.step {
+        .Make => {
+            if !Kit.knows_how(it, Kit.sel(c"makeView:args:say:")) { return 0 }
+            let block = answer_block(page_now(), OwnKit.on_says().raw(), a.id, 0)
+            let view = OwnKit.make(it, words(a.what), words(a.args), block)
+            Kit.drop_block(block)
+            // Swift gives it back without a hold that is ours.
+            if view != 0 { let _ = Kit.hold(Obj { raw: view }) }
+            view
+        }
+        .Update => {
+            if Kit.knows_how(it, Kit.sel(c"updateView:what:args:")) { OwnKit.update(it, Obj { raw: a.view }, words(a.what), words(a.args)) }
+            0
+        }
+        .Drop => {
+            if Kit.knows_how(it, Kit.sel(c"dropView:what:")) { OwnKit.drop(it, Obj { raw: a.view }, words(a.what)) }
+            0
+        }
+    }
+}
+
+/// The block that Swift calls with its news, on any thread.
+@c_fn("bone_own_says")
+pub fn own_says(block: u64, text: u64) {
+    provide { std.Unsafe } { provide { Kit } {
+        let pool = Kit.pool()
+        let id = std.ffi.MutPtr.from_raw<u64>(block + 40).read()
+        own_say((id & 0xFFFF_FFFF).to_u32(), if text == 0 { "" } else { Kit.utf8(Obj { raw: text }) ?? "" })
+        Kit.end_pool(pool)
+    } }
+}

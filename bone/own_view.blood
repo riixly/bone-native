@@ -1,0 +1,96 @@
+/// A view of the phone that somebody else makes, in the layout of the app: `View.own_view`. An add-on makes it, one of others or one that the app keeps for
+/// itself in its folder `addons`, in Blood, or in Swift and Java. See examples/addons/README.md.
+///
+/// `own_view_phone.blood` and `own_view_droid.blood` put it into a box of ours, and entry/addons.blood and droid/addons.blood ask the add-on.
+namespace bone
+
+pub enum OwnNews {
+    /// What the view tells the app, in the form that its add-on describes.
+    Says { text: str }
+    /// There is no such view, and why, in words for you and not for the person.
+    Failed { why: str }
+}
+
+/// Shows the view that an add-on makes under this name: "counter.stepper" is the view "stepper" of the add-on "counter". `args` is a list, such as
+/// `"[3,0,10]"` or `"[${bone.quoted(text)}]"`. The view is made once. When `args` changes, the same view gets the new ones, and when `draw` leaves it out, it is
+/// thrown away.
+///
+/// A side that the style leaves open is as large as the view likes, as with a text. Many views have no wish of their own: give those a width and a height.
+///
+///     v.own_view("many", "counter.stepper", "[${s.many},0,10]", bone.Style {}) { move n => .Counted(n) }
+pub fn View.own_view<Msg>(mut v: View<Msg>, key: str, name: str, args: str, s: Style, send: |move OwnNews| -> Msg) {
+    let id = v.id(key)
+    let i = v.leaf(key, V_OWN, s)
+    v.tree.nodes[i.to_u64()].flags |= F_TELLS
+    v.set_str(i, K_OWN, name)
+    v.set_str(i, K_OWN_ARGS, args)
+    if v.probing(id, P_TEXT) && v.probe.text.len() > 0 {
+        let rest = v.probe.text[1..v.probe.text.len()].clone()
+        v.reply = .Some(send(if v.probe.text.byte(0) == OWN_SAYS { .Says { text: rest } } else { .Failed { why: rest } }))
+    }
+}
+
+/// The numbers of news that are a list, such as `[4]`.
+pub fn OwnNews.numbers(n: OwnNews) -> Vec<f64> {
+    match n {
+        .Says { text } => list_numbers(text)
+        .Failed { .. } => []
+    }
+}
+
+/// The first letter of what a phone's side tells the app.
+priv const OWN_SAYS: u8 = 's'
+
+/// What an add-on tells instead of news when its view would like another size now.
+pub const OWN_SIZE: str = "~size"
+
+/// What an add-on is asked about its views.
+@derive(Copy, Eq)
+pub enum OwnStep {
+    /// Make one.
+    Make
+    /// `args` are new.
+    Update
+    /// It is about to go: end what still runs for it. bone takes it out of the page and lets go of it.
+    Drop
+}
+
+pub struct OwnAsk {
+    pub step: OwnStep = .Make
+    /// The number of this view, for `own_say`. No two have the same.
+    pub id: u32 = 0
+    pub addon: str = ""
+    /// The name after the point: "stepper".
+    pub what: str = ""
+    pub args: str = "[]"
+    /// The view that `Make` gave back.
+    pub view: u64 = 0
+}
+
+pub fn OwnAsk.words(a: OwnAsk) -> Vec<str> { list_words(a.args) }
+
+pub fn OwnAsk.numbers(a: OwnAsk) -> Vec<f64> { list_numbers(a.args) }
+
+/// A question on its way to the front door, which has the add-ons.
+pub fn own_question(step: OwnStep, id: u32, name: str, args: str) -> str {
+    let how = match step {
+        .Make => "0"
+        .Update => "1"
+        .Drop => "2"
+    }
+    "$how $id $name ${addon_plain(args)}"
+}
+
+pub fn own_read(text: str, view: u64) -> OwnAsk {
+    let (how, a) = addon_cut(text)
+    let (number, b) = addon_cut(a)
+    let (name, args) = addon_cut(b)
+    let point: u64 = 0
+    while point < name.len() && name.byte(point) != '.' { point += 1 }
+    OwnAsk {
+        step: if how == "1" { .Update } else if how == "2" { .Drop } else { .Make }, id: (std.num.parse_i64(number) ?? 0).to_u32(), addon: name[0..point].clone()
+        what: if point < name.len() { name[point + 1..name.len()].clone() } else { "" }, args, view
+    }
+}
+
+pub fn own_missing(name: str) -> str { "No add-on of this app made a view \"$name\" on this phone. `bone addons` lists them." }

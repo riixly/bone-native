@@ -205,7 +205,7 @@ class Addon:
             if not name.endswith("_tests.blood"):
                 whole.append(text)
         self.code = "\n".join(whole)
-        self.has = {what for what in ("phone", "droid", "droid_heard", "droid_work") if re.search(rf"^\s*pub\s+fn\s+Addon\.{what}\s*\(", self.code, re.M)}
+        self.has = {what for what in ("phone", "droid", "droid_heard", "droid_work", "phone_view", "droid_view") if re.search(rf"^\s*pub\s+fn\s+Addon\.{what}\s*\(", self.code, re.M)}
         if self.has and not re.search(r"^\s*pub\s+struct\s+Addon\b", self.code, re.M):
             raise Wrong("Its Blood needs a `pub struct Addon`, which holds what it remembers. It may be empty.")
         self.services = re.findall(r"^\s*pub\s+extern\s+service\s+(\w+)", self.code, re.M)
@@ -269,8 +269,8 @@ class Addon:
             raise Wrong(f"addon.json: {phone}.class must name the class that answers, because there is code for it.")
         if out["class"] and not out["sources"]:
             raise Wrong(f"addon.json: {phone}.class names {out['class']}, but there is no code for it.")
-        if not out["class"] and what not in self.has:
-            raise Wrong(f"Nobody answers on this phone: it needs `pub fn Addon.{what}` in Blood, or {phone}.class.")
+        if not out["class"] and what not in self.has and what + "_view" not in self.has:
+            raise Wrong(f"Nobody answers on this phone: it needs `pub fn Addon.{what}` or `Addon.{what}_view` in Blood, or {phone}.class.")
         return out
 
     def libraries(self, wanted):
@@ -484,17 +484,43 @@ NOTE = "/// {0}. Written by tools/addons.py before each build, for the add-ons o
 
 def door_iphone(addons):
     ours = [(i, a) for i, a in enumerate(addons)]
-    blood = [(i, a) for i, a in ours if a.iphone and "phone" in a.has]
+    blood = [(i, a) for i, a in ours if a.iphone and a.has & {"phone", "phone_view"}]
     state = "\n".join(f"    a{i}: {a.name}.Addon = {a.name}.Addon {{}}" for i, a in blood)
-    needs = ", ".join(["bone.Kit", "bone.AddonKit", *(f"{a.name}.{s}" for _, a in blood for s in a.services)])
-    asks = []
+    needs = ", ".join(["bone.Kit", "bone.AddonKit", "bone.OwnKit", *(f"{a.name}.{s}" for _, a in blood for s in a.services)])
+    asks, views = [], []
     for i, a in ours:
+        if a.iphone and "phone_view" in a.has:
+            views.append(f'    if ask.addon == "{a.name}" {{ return it.a{i}.phone_view(ask) }}\n')
+        elif a.iphone and a.iphone["class"]:
+            views.append(f'    if ask.addon == "{a.name}" {{ return bone.own_native(c"{a.iphone["class"]}", ask) }}\n')
+        if a.iphone and "phone" not in a.has and not a.iphone["class"]:
+            asks.append(f'    if ask.addon == "{a.name}" {{ return .Unknown }}\n')
+            continue
         answer = f'bone.addon_not_here(ask, "the iPhone")' if not a.iphone else f"it.a{i}.phone(ask)" if "phone" in a.has else f'bone.addon_native(c"{a.iphone["class"]}", ask)'
         asks.append(f'    if ask.addon == "{a.name}" {{ return {answer} }}\n')
     return (NOTE.format("How the iPhone's front door asks the add-ons") + "namespace entry\n\n/// What they remember.\n"
             + (f"struct Addons {{\n{state}\n}}\n" if state else "struct Addons {}\n") + f'''
 fn addons_ask(mut it: Addons, ask: bone.AddonAsk) -> bone.AddonSaid needs {{ {needs}, std.Unsafe }} {{
 {"".join(asks)}    bone.addon_none(ask)
+}}
+
+/// About a view of an add-on, see bone/own_view.blood. For a new one the view itself, otherwise 0.
+fn addons_view(mut it: Addons, ask: bone.OwnAsk) -> u64 needs {{ {needs}, std.Unsafe }} {{
+{"".join(views)}    0
+}}
+
+/// The host asks this in the middle of a drawing, on the main thread.
+@c_fn("bone_own_door")
+pub fn own_door(text: u64, view: u64) -> u64 {{
+    if !bone.HAS_OWN {{ return 0 }}
+    provide {{ std.Unsafe }} {{ provide {{ {needs} }} {{
+        if bone.addon_box() == 0 {{ bone.set_addon_box(std.hot.box_new<Addons>(Addons {{}})) }}
+        let box = bone.addon_box()
+        let .Some(it) = std.hot.try_box_take<Addons>(box) else {{ return 0 }}
+        let made = addons_view(mut it, bone.own_asked(text, view))
+        std.hot.box_put<Addons>(box, move it)
+        made
+    }} }}
 }}
 
 /// `boneAddon:` of the page, on the main thread: a question of the app.
@@ -520,16 +546,25 @@ pub fn hear_addon(this: u64, cmd: u64, text: u64) {{
 
 def door_android(addons):
     ours = [(i, a) for i, a in enumerate(addons) if a.android]
-    blood = [(i, a) for i, a in ours if "droid" in a.has]
-    native = [(i, a) for i, a in ours if "droid" not in a.has]
+    blood = [(i, a) for i, a in ours if a.has & {"droid", "droid_view"}]
+    native = [(i, a) for i, a in ours if "droid" not in a.has and a.android["class"]]
     state = "\n".join([*(f"    a{i}: {a.name}.Addon = {a.name}.Addon {{}}" for i, a in blood), *(f"    asked{i}: bool = false" for i, _ in native)])
-    asks, heard, work = [], [], []
+    asks, heard, work, views = [], [], [], []
     for i, a in enumerate(addons):
         me = f"bone.AddonDroid {{ d, me: {i} }}"
+        if a.android and "droid_view" in a.has:
+            views.append(f'    if ask.addon == "{a.name}" {{ return it.a{i}.droid_view({me}, ask) }}\n')
+        elif a.android and a.android["class"]:
+            views.append(f'    if ask.addon == "{a.name}" {{ return {me}.own_native("{a.android["class"]}", ask) }}\n')
         if not a.android:
             asks.append(f'    if ask.addon == "{a.name}" {{ return bone.addon_not_here(ask, "Android") }}\n')
-        elif "droid" in a.has:
-            asks.append(f'    if ask.addon == "{a.name}" {{ return it.a{i}.droid({me}, ask) }}\n')
+        elif a.has & {"droid", "droid_view"}:
+            if "droid" in a.has:
+                asks.append(f'    if ask.addon == "{a.name}" {{ return it.a{i}.droid({me}, ask) }}\n')
+            elif a.android["class"]:
+                asks.append(f'    if ask.addon == "{a.name}" {{ return {me}.native("{a.android["class"]}", ask, false) }}\n')
+            else:
+                asks.append(f'    if ask.addon == "{a.name}" {{ return .Unknown }}\n')
             if "droid_heard" in a.has:
                 heard.append(f"    if me == {i} {{ return it.a{i}.droid_heard({me}, heard) }}\n")
             if "droid_work" in a.has:
@@ -545,6 +580,25 @@ def door_android(addons):
             + (f"struct Addons {{\n{state}\n}}\n" if state else "struct Addons {}\n") + f'''
 fn addons_ask(mut it: Addons, d: bone.Droid, ask: bone.AddonAsk) -> bone.AddonSaid needs {{ bone.Vm, std.Unsafe }} {{
 {"".join(asks)}    bone.addon_none(ask)
+}}
+
+/// About a view of an add-on, see bone/own_view.blood. For a new one the view itself, otherwise 0.
+fn addons_view(mut it: Addons, d: bone.Droid, ask: bone.OwnAsk) -> u64 needs {{ bone.Vm, std.Unsafe }} {{
+{"".join(views)}    0
+}}
+
+/// The host asks this in the middle of a drawing, on the main thread.
+@c_fn("bone_own_door_droid")
+pub fn own_door(env: u64, at: u64, text: u64, view: u64) -> u64 {{
+    if !bone.HAS_OWN {{ return 0 }}
+    provide {{ std.Unsafe }} {{ provide {{ bone.Vm }} {{
+        let d = bone.Droid {{ env, at }}
+        let box = addons_box(d)
+        let .Some(it) = std.hot.try_box_take<Addons>(box) else {{ return 0 }}
+        let made = addons_view(mut it, d, d.own_asked(text, view))
+        std.hot.box_put<Addons>(box, move it)
+        made
+    }} }}
 }}
 
 /// Something that the add-on with this number waited for.
