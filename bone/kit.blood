@@ -893,6 +893,7 @@ pub extern service Kit {
 
     // What the page on top asks of the screen, see `nav_hold.blood`.
     @c_symbol("bone_hold_bare") fn hold_on_bare() -> std.ffi.CFn<fn(u64, u64) -> u64>;
+    @c_symbol("bone_hold_style") fn hold_on_style() -> std.ffi.CFn<fn(u64, u64) -> u64>;
     @c_symbol("bone_hold_ways") fn hold_on_ways() -> std.ffi.CFn<fn(u64, u64) -> u64>;
     @objc("currentDevice") fn hold_device(class: Obj) -> Obj;
     @objc("setNeedsStatusBarAppearanceUpdate") fn hold_bar_again(o: Obj);

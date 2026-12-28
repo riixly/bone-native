@@ -957,6 +957,7 @@ priv fn Host.command<S, Msg>(h: Host<S, Msg>, slot: u64, name: u32, args: str) n
 priv fn Host.call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: str, args: str) needs { Kit, PickKit, FrameKit, PersonKit, ShopKit, LiveKit, std.Unsafe } {
     let answer = ""
     let ok = true
+    let known = true
     if module == "haptics" {
         feel_kind(haptic_kind(args))
     } else if module == "sound" {
@@ -982,6 +983,12 @@ priv fn Host.call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: 
     } else if module == "alert" {
         if HAS_MENU && method == "sheet" { h.sheet_ask(token, list_words(args)) } else { h.ask(token, list_words(args)) }
         return
+    } else if module == "statusbar" {
+        if HAS_STATUS { h.status_call(args) }
+    } else if module == "console" {
+        let texts = list_words(args)
+        ok = texts.len() == 1
+        if ok { log_phone(texts[0], false) }
     } else if module == "linking" || module == "share" || module == "clipboard" {
         let texts = list_words(args)
         ok = texts.len() == 1
@@ -1000,8 +1007,10 @@ priv fn Host.call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: 
         let did = h.more_call(token, module, method, args)
         if did == .Later { return }
         // A part of the app that is not Blood may know it: see `ios/build.sh` in `tools/iphone.sh`.
-        ok = did == .Yes || did == .Unknown && (module == "statusbar" || addon_call(module, method, args))
+        ok = did == .Yes || did == .Unknown && addon_call(module, method, args)
+        known = ok || did != .Unknown
     }
+    if DEV && !ok && (token == 0 || !known) { log_phone(call_note(module, method, known), true) }
     if token == 0 { return }
     reply_later(mut h.replies, token, ok, answer)
 }

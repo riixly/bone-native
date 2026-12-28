@@ -1135,6 +1135,7 @@ priv fn DroidHost.call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module: str
     let d = h.d
     let answer = ""
     let ok = true
+    let known = true
     if module == "haptics" {
         let _ = d.yes(d.get(D_ROOT), HAPTIC, [ji(haptic_droid(haptic_kind(args), d.get(D_SDK)))])
     } else if module == "sound" {
@@ -1183,7 +1184,9 @@ priv fn DroidHost.call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module: str
         let did = h.more_call(token, module, method, args)
         if did == .Later { return }
         ok = did == .Yes
+        known = did != .Unknown
     }
+    if DEV && !ok && (token == 0 || !known) { d.log_bad(call_note(module, method, known)) }
     if token == 0 { return }
     reply_later(mut h.replies, token, ok, answer)
 }

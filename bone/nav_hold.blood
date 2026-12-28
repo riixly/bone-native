@@ -43,15 +43,19 @@ pub fn Runtime.sync_hold<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: 
     r.out.str("[${want.bare},$way]")
 }
 
-// The iPhone asks the controller of the page. Ours looks at a number that hangs on the class `BoneApp`: 1 for no status bar, 2 for upright, 4 for sideways.
+// The iPhone asks the controller of the page. Ours looks at a number that hangs on the class `BoneApp`: 1 for no status bar, 2 for upright, 4 for sideways, 8 for
+// light signs in the status bar and 16 for dark ones.
 
 /// The controller of the page, one that can answer.
 pub fn hold_controller() -> Obj needs { Kit } {
     let known = Kit.class_if(c"BonePage")
     if known != 0 { return Kit.make(Obj { raw: known }) }
     let class = Kit.new_class(Kit.class(c"UIViewController"), c"BonePage", 0)
-    let _ = Kit.add_method(class, Kit.sel(c"prefersStatusBarHidden"), Kit.hold_on_bare().raw(), c"B@:")
-    let _ = Kit.add_method(class, Kit.sel(c"supportedInterfaceOrientations"), Kit.hold_on_ways().raw(), c"Q@:")
+    if HAS_HOLD {
+        let _ = Kit.add_method(class, Kit.sel(c"prefersStatusBarHidden"), Kit.hold_on_bare().raw(), c"B@:")
+        let _ = Kit.add_method(class, Kit.sel(c"supportedInterfaceOrientations"), Kit.hold_on_ways().raw(), c"Q@:")
+    }
+    if HAS_STATUS { let _ = Kit.add_method(class, Kit.sel(c"preferredStatusBarStyle"), Kit.hold_on_style().raw(), c"q@:") }
     Kit.end_class(class)
     Kit.make(class)
 }
@@ -60,6 +64,25 @@ priv fn hold_bits() -> u64 needs { Kit } { Kit.tied(Kit.class(c"BoneApp"), Kit.s
 
 @c_fn("bone_hold_bare")
 pub fn hold_bare(this: u64, cmd: u64) -> u64 { provide { Kit } { hold_bits() & 1 } }
+
+/// 0 as the phone's theme has it, 1 light, 3 dark.
+@c_fn("bone_hold_style")
+pub fn hold_style(this: u64, cmd: u64) -> u64 {
+    provide { Kit } {
+        let bits = hold_bits()
+        if bits & 8 != 0 { 1 } else if bits & 16 != 0 { 3 } else { 0 }
+    }
+}
+
+/// `View.status_bar`, on the iPhone.
+pub fn Host.status_call<S, Msg>(h: Host<S, Msg>, args: str) needs { Kit } {
+    let bits = hold_bits() & 7 | (if args == "[\"light\"]" { 8u64 } else if args == "[\"dark\"]" { 16u64 } else { 0u64 })
+    if bits == hold_bits() { return }
+    Kit.tie(Kit.class(c"BoneApp"), Kit.sel(c"boneHold"), bits, 0)
+    let window = Kit.window(Obj { raw: h.root })
+    let page = if window == 0 { 0 } else { Kit.root_of(Obj { raw: window }) }
+    if page != 0 { Kit.hold_bar_again(Obj { raw: page }) }
+}
 
 @c_fn("bone_hold_ways")
 pub fn hold_ways(this: u64, cmd: u64) -> u64 {
@@ -76,7 +99,7 @@ pub fn Host.hold_call<S, Msg>(h: Host<S, Msg>, args: str) -> Did needs { Kit } {
     let n = list_numbers(args)
     if n.len() != 2 { return .No }
     let bits = (if n[0] == 1.0 { 1u64 } else { 0u64 }) | (if n[1] == 1.0 { 2u64 } else if n[1] == 2.0 { 4u64 } else { 0u64 })
-    Kit.tie(Kit.class(c"BoneApp"), Kit.sel(c"boneHold"), bits, 0)
+    Kit.tie(Kit.class(c"BoneApp"), Kit.sel(c"boneHold"), bits | hold_bits() & 24, 0)
     let window = Kit.window(Obj { raw: h.root })
     let page = if window == 0 { 0 } else { Kit.root_of(Obj { raw: window }) }
     // Without a window yet, iOS asks when there is one.

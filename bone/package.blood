@@ -226,6 +226,7 @@ Package {
             "bone_guarded"
             "bone_guarded_droid"
             "bone_hold_bare"
+            "bone_hold_style"
             "bone_hold_ways"
             "bone_icon_pick"
             "bone_key_list"

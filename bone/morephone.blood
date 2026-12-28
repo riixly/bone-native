@@ -51,6 +51,8 @@ pub fn Host.more_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, meth
     if HAS_ADDON && module == "addon" { did = h.addon_call(token, method, args) }
     if HAS_INSIDE && module == "host" { did = h.inside_call(args) }
     if HAS_ICON && module == "icon" { did = h.icon_call(args) }
+    // Only Android has to be told when something is picked up.
+    if HAS_DROP && module == "drop" { did = .Yes }
     if HAS_KEYS && module == "keys" { did = h.keys_call(args) }
     if HAS_GLIDE && module == "glide" { did = h.glide_call(method, args) }
     if HAS_HOLD && module == "hold" { did = h.hold_call(args) }

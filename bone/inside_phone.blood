@@ -11,7 +11,7 @@ pub fn inside_open(root: u64, words: u64, hears: u64) -> u64 needs { Kit } {
     Kit.tie(page, Kit.sel(c"boneHears"), hears, 3)
     Kit.tie(page, Kit.sel(c"boneInside"), 1, 0)
     Kit.tie(Kit.class(c"BoneApp"), Kit.sel(c"bonePage"), root, 1)
-    let shows = if HAS_HOLD { hold_controller() } else { Kit.make(Kit.class(c"UIViewController")) }
+    let shows = if HAS_HOLD || HAS_STATUS { hold_controller() } else { Kit.make(Kit.class(c"UIViewController")) }
     Kit.set_view(shows, page)
     if HAS_FOLD { Kit.fold_ask(page) }
     // `BoneApp` and the controller hold it now.

@@ -32,6 +32,8 @@ pub struct Mirror {
     back: bool = false
     /// Fields that the app gave the keyboard or took it from, as in `Cmds.focus`, until the test's phone has answered.
     keys: Vec<(u32, bool)> = []
+    /// Why no phone does something that the app asked for.
+    strange: str = ""
 }
 
 priv struct Ops { at: u64 = 0 }
@@ -160,6 +162,7 @@ pub fn Mirror.run(mut m: Mirror, w: Vec<u32>) {
             let module = o.str(w)
             let method = o.str(w)
             let args = o.str(w)
+            if m.strange.len() == 0 { m.strange = call_unknown(module, method) }
             m.calls.push(Call { token, module, method, args })
         } else if op == OP_CANCEL {
             let token = o.next(w)
@@ -245,6 +248,10 @@ pub fn Env.write(e: Env, mut w: Wire) {
 pub fn Test.feed<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, input: Wire) {
     t.step(input)
     t.work_now()
+    // Something that the app asked for with `cmds.call` or `v.call` does nothing on a phone.
+    let strange = t.screen.strange.clone()
+    if strange.len() > 0 { let _ = dbg(strange.clone()) }
+    assert strange == ""
     let same = t.same_key()
     if same.len() > 0 { let _ = dbg(same.clone()) }
     assert same == ""
