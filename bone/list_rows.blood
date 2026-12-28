@@ -1,0 +1,236 @@
+/// Lists whose rows are known by a key of the app's own, such as the number that a thing has in its database. Then a row that goes away, comes
+/// or moves leaves all others as they are: their views, what is typed in them, how far they are swiped aside.
+///
+/// In `View.list` and `View.feed` a row is known by its place alone. That is enough for a list that only grows at its end.
+namespace bone
+
+/// What a row can be known by: a number or a text. Two rows of one list must not have the same.
+pub trait RowId {
+    fn row_name(k: Self) -> str;
+    /// The same as a number, which costs less.
+    fn row_mark(k: Self) -> u64;
+}
+
+impl RowId for u64 {
+    fn row_name(k: Self) -> str { "$k" }
+    fn row_mark(k: Self) -> u64 { k }
+}
+
+impl RowId for i64 {
+    fn row_name(k: Self) -> str { "$k" }
+    @overflow(wrap)
+    fn row_mark(k: Self) -> u64 { k.to_u64() }
+}
+
+impl RowId for u32 {
+    fn row_name(k: Self) -> str { "$k" }
+    fn row_mark(k: Self) -> u64 { k.to_u64() }
+}
+
+impl RowId for str {
+    fn row_name(k: Self) -> str { k.clone() }
+    fn row_mark(k: Self) -> u64 { std.hash.fnv1a(k) }
+}
+
+/// `View.list` with a key for each row:
+///
+///     v.list_by("mail", s.mails.len(), 56.0, bone.Style { flex: 1.0 }, { i => s.mails[i].id }) { mut v, i => ... }
+///
+/// In a test the row is `mail/` and its key.
+pub fn View.list_by<Msg, K: RowId>(mut v: View<Msg>, key: str, count: u64, row: f32, s: Style, id: |u64| -> K, body: |mut View<Msg>, u64| -> ()) {
+    v.even_rows(key, count, row, s, true, { i => id(i).row_name() }, body)
+}
+
+/// `View.feed` with a key for each row. When rows come or go above the one that is read, that one stays where it is on the screen.
+pub fn View.feed_by<Msg, K: RowId>(mut v: View<Msg>, key: str, count: u64, guess: f32, s: Style, id: |u64| -> K, body: |mut View<Msg>, u64| -> ()) {
+    let marks = v.row_marks(count, id)
+    v.feed_rows(key, count, guess, s, Feeding { keyed: true, marks: move marks }, { i => id(i).row_name() }, body)
+}
+
+/// A chat: `View.feed_by` that opens at its end. While the person is at the end, new rows glide in, and it stays at the end when the last row grows
+/// or the keyboard opens. While they read further up, nothing moves. Older rows may come in above at any time.
+///
+///     v.chat("talk", s.lines.len(), 60.0, bone.Style { flex: 1.0, gap: 8.0 }, { i => s.lines[i].id }) { mut v, i => v.text("words", s.lines[i].text, bone.BODY) }
+///     if s.more { v.on_near_top(.Older) }
+///
+/// After one's own message call `cmds.scroll_to_end`, which goes there from anywhere.
+pub fn View.chat<Msg, K: RowId>(mut v: View<Msg>, key: str, count: u64, guess: f32, s: Style, id: |u64| -> K, body: |mut View<Msg>, u64| -> ()) {
+    let marks = v.row_marks(count, id)
+    v.feed_rows(key, count, guess, s, Feeding { keyed: true, chat: true, marks: move marks }, { i => id(i).row_name() }, body)
+}
+
+/// How a list with rows of any height is meant.
+pub struct Feeding {
+    keyed: bool = false
+    chat: bool = false
+    marks: Vec<u64> = []
+    /// The rows that are headings, in their order, and how tall each is.
+    heads: Vec<u64> = []
+    head: f32 = 0.0
+}
+
+/// The keys of all rows. An event changes no list, so then they are not needed.
+priv fn View.row_marks<Msg, K: RowId>(v: View<Msg>, count: u64, id: |u64| -> K) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if v.probe.kind != P_NONE { return out }
+    for i in 0..count { out.push(id(i).row_mark()) }
+    out
+}
+
+/// The key as the name of a view. A key that was there already gets the number of its row too: two views of one name would take each other's place.
+pub fn View.row_key<Msg>(v: View<Msg>, move name: str, n: u64, mut seen: Vec<u64>) -> str {
+    let bits = v.id(name).bits
+    if seen.contains(bits) { return "$name~$n" }
+    seen.push(bits)
+    name
+}
+
+/// Rows of one height, below each other.
+pub fn View.even_rows<Msg>(mut v: View<Msg>, key: str, count: u64, row: f32, s: Style, keyed: bool, name: |u64| -> str, body: |mut View<Msg>, u64| -> ()) {
+    let id = v.id(key)
+    let s = v.above_home(v.rtl_here(s))
+    let i = v.open_scroll(key, s, ScrollOptions {}, false)
+    v.tree.nodes[i.to_u64()].flags |= F_LIST
+    defer v.close()
+    let (left, top, right, bottom) = s.paddings()
+    let long = count.to_f32() * row + top + bottom
+    let page = v.open_content(Style { height: long }, false)
+    v.tree.nodes[page.to_u64()].style.height = long
+    defer v.close()
+    let at = v.ready_rows(id, count, row, top, bottom, false)
+    let (first, last) = (v.scrolls[at].first, v.scrolls[at].last)
+    let seen: Vec<u64> = []
+    for n in first..std.num.min(last, count) {
+        let called = if keyed { v.row_key(name(n), n, mut seen) } else { name(n) }
+        let _ = v.begin(called, V_VIEW, Style { position: .Absolute, left, right, height: row, top: top + n.to_f32() * row })
+        if !v.skips() { body(mut v, n) }
+        v.close()
+    }
+}
+
+/// Left, top, right and bottom, without the border.
+pub fn Style.paddings(s: Style) -> (f32, f32, f32, f32) {
+    (pick(s.padding_left, s.padding_x, s.padding), pick(s.padding_top, s.padding_y, s.padding), pick(s.padding_right, s.padding_x, s.padding), pick(s.padding_bottom, s.padding_y, s.padding))
+}
+
+/// Rows of any height, below each other in the ordinary layout.
+pub fn View.feed_rows<Msg>(mut v: View<Msg>, key: str, count: u64, guess: f32, s: Style, move how: Feeding, name: |u64| -> str, body: |mut View<Msg>, u64| -> ()) {
+    let keyed = how.keyed
+    let at = v.feed_open(key, count, guess, s, move how)
+    let seen: Vec<u64> = []
+    for n in v.scrolls[at].first..std.num.min(v.scrolls[at].last, count) {
+        let called = if keyed { v.row_key(name(n), n, mut seen) } else { name(n) }
+        v.feed_cell(at, n, called)
+        if !v.skips() { body(mut v, n) }
+        v.close()
+    }
+    v.feed_shut()
+}
+
+/// Such a list, still without its rows. Returns its place in `scrolls`, which knows the first and the last row to draw. Each of them begins with
+/// `feed_cell` and ends with `close`, and after them comes `feed_shut`.
+pub fn View.feed_open<Msg>(mut v: View<Msg>, key: str, count: u64, guess: f32, s: Style, move how: Feeding) -> u64 {
+    let id = v.id(key)
+    let s = v.above_home(s)
+    let i = v.open_scroll(key, s, ScrollOptions {}, false)
+    v.tree.nodes[i.to_u64()].flags |= F_LIST
+    let gap = pick(s.row_gap, UNSET, s.gap)
+    let (_, lead, _, tail) = s.paddings()
+    let page = v.open_content(Style { gap: UNSET, row_gap: UNSET, ..s }, false)
+    let at = v.ready_feed(id, count, std.num.max(guess, 1.0), gap, lead, tail, move how)
+    let above = std.num.max(0.0, v.scrolls[at].row_top(v.scrolls[at].first) - lead)
+    v.tree.nodes[page.to_u64()].style.height = v.scrolls[at].row_top(count) + tail
+    v.space("~above", Style { height: above })
+    at
+}
+
+pub fn View.feed_cell<Msg>(mut v: View<Msg>, at: u64, n: u64, name: str) {
+    let cell = v.begin(name, V_VIEW, Style { margin_bottom: if n + 1 < v.scrolls[at].count { v.scrolls[at].gap } else { 0.0 } })
+    v.tree.nodes[cell.to_u64()].flags |= F_ROW
+}
+
+pub fn View.feed_shut<Msg>(mut v: View<Msg>) {
+    v.close()
+    v.close()
+}
+
+/// The place of a list in `scrolls`, a new one if need be.
+pub fn View.scroll_of<Msg>(mut v: View<Msg>, id: Id) -> u64 {
+    let at: u64 = 0
+    while at < v.scrolls.len() && v.scrolls[at].id != id { at += 1 }
+    if at == v.scrolls.len() { v.scrolls.push(Scroll { id, height: v.env.height, width: v.env.width }) }
+    v.scrolls[at].turn = v.turn
+    if v.eager { v.scrolls[at].warm = true }
+    at
+}
+
+/// Chooses which rows of one height are drawn. An event asks for those that are there, a drawing chooses them anew.
+pub fn View.ready_rows<Msg>(mut v: View<Msg>, id: Id, count: u64, row: f32, lead: f32, tail: f32, across: bool) -> u64 {
+    let at = v.scroll_of(id)
+    if v.probe.kind != P_NONE && v.scrolls[at].count > 0 { return at }
+    v.scrolls[at].count = count
+    v.scrolls[at].row = row
+    v.scrolls[at].lead = lead
+    v.scrolls[at].across = across
+    v.scrolls[at].full = lead + count.to_f32() * row + tail
+    v.scrolls[at].calms(v.now)
+    v.scrolls[at].aims()
+    let (first, last) = v.scrolls[at].window()
+    v.scrolls[at].first = first
+    v.scrolls[at].last = last
+    at
+}
+
+/// The same for rows of any height.
+priv fn View.ready_feed<Msg>(mut v: View<Msg>, id: Id, count: u64, guess: f32, gap: f32, lead: f32, tail: f32, move how: Feeding) -> u64 {
+    let at = v.scroll_of(id)
+    if v.probe.kind != P_NONE && v.scrolls[at].feed { return at }
+    if how.chat {
+        if !v.scrolls[at].feed {
+            v.scrolls[at].follow = true
+            v.scrolls[at].aim = NO_ROW - 1
+        }
+        v.scrolls[at].chat = true
+        v.scrolls[at].glide_new = !v.env.reduce_motion
+    }
+    if how.keyed { v.scrolls[at].rekey(move how.marks) }
+    if !how.heads.is_empty() {
+        while v.scrolls[at].heights.len() < count { v.scrolls[at].heights.push(-1.0) }
+        for h in how.heads { v.scrolls[at].heights[h] = how.head }
+    }
+    v.scrolls[at].calms(v.now)
+    v.scrolls[at].ready(count, guess, gap, lead, tail)
+    let (first, last) = v.scrolls[at].window()
+    v.scrolls[at].first = first
+    v.scrolls[at].last = last
+    at
+}
+
+/// The rows are others, or in another order. What is known of them goes along, and the row that is read stays where it is.
+pub fn Scroll.rekey(mut s: Scroll, move marks: Vec<u64>) {
+    if s.marks == marks { return }
+    let old = std.mem.replace(mut s.marks, move marks)
+    if old.is_empty() || old.len() != s.heights.len() || old.len() != s.count { return }
+    let place = Map.new<u64, u64>()
+    for i in 0..s.marks.len() { place.insert(s.marks[i], i) }
+    // The first row from the top of the screen down that is still there. At the very top of the page a new row shows itself instead.
+    let stays = NO_ROW
+    let was: f32 = 0.0
+    if s.y > 0.5 {
+        let k = s.row_under(s.y)
+        was = s.row_top(k)
+        while k < old.len() {
+            if place.lookup(old[k]) is .Some(to) {
+                stays = to
+                break
+            }
+            was += s.tall(k)
+            k += 1
+        }
+    }
+    let heights = Vec.filled<f32>(s.marks.len(), -1.0)
+    for i in 0..old.len() { if place.lookup(old[i]) is .Some(to) { heights[to] = s.heights[i] } }
+    s.heights = move heights
+    s.count = s.marks.len()
+    if stays != NO_ROW { s.slip += was - s.row_top(stays) }
+}

@@ -1,24 +1,126 @@
+/// Which rows of a list are drawn, and where its page should be. What an app calls is in `list_rows.blood` and the other `list_` files.
 namespace bone
 
 priv const SPARE_ROWS: u64 = 6
 
+/// A list opens with the rows on the screen only. So many milliseconds later it prepares those around them.
+pub const LIST_WARM: f32 = 80.0
+/// While something moves, such as a page that arrives, it waits so many times more.
+pub const LIST_WAITS: u32 = 8
+/// How much travel ahead is prepared in a quick scroll, how soon new rows are asked for, both in milliseconds, and the most in screens.
+priv const AHEAD: f32 = 250.0
+priv const AHEAD_LEAST: f32 = 80.0
+priv const AHEAD_MOST: f32 = 1.5
+/// A speed older than this counts as rest, in milliseconds.
+priv const PACE_OLD: i64 = 150
+/// A row that is farther away than so many screens is shown at once instead of gliding there.
+priv const GLIDE_MOST: f32 = 4.0
+/// A chat follows new rows while its page is at most so far from the end.
+priv const NEAR_END: f32 = 40.0
+
+/// Where the page is, along its own direction.
+pub fn Scroll.at(s: Scroll) -> f32 { if s.across { s.x } else { s.y } }
+
+/// How much of it is seen.
+pub fn Scroll.room(s: Scroll) -> f32 { if s.across { s.width } else { s.height } }
+
+/// How far the page travels in `ms` at its present speed, at most `most` screens.
+priv fn Scroll.travel(s: Scroll, ms: f32, most: f32) -> f32 { std.num.min(s.speed.abs() * ms, s.room() * most) }
+
+/// The phone says where the page is now.
+pub fn Scroll.moved(mut s: Scroll, x: f32, y: f32, now: i64) {
+    let by = (if s.across { x } else { y }) - s.at()
+    s.x = x
+    s.y = y
+    let ms = now - s.moved_at
+    // Two reports of one moment say nothing new, and a leap is no speed.
+    if ms != 0 {
+        let v = if ms > 0 && ms < PACE_OLD && by.abs() < s.room() * 1.5 { by / ms.to_f32() } else { 0.0 }
+        s.speed = if v * s.speed > 0.0 { (v + s.speed) / 2.0 } else { v }
+        s.moved_at = now
+    }
+    if by.abs() > 1.0 { s.warm = true }
+    if s.to != UNSET && (s.at() - s.to).abs() < 1.0 { s.to = UNSET }
+    if !s.chat { return }
+    if y >= s.full - s.height - NEAR_END {
+        s.follow = true
+    } else if by < -0.5 {
+        // Only the person goes up.
+        s.follow = false
+        s.to = UNSET
+    }
+}
+
+/// Before a drawing: an old speed is none.
+pub fn Scroll.calms(mut s: Scroll, now: i64) { if now - s.moved_at > PACE_OLD { s.speed = 0.0 } }
+
+/// The part that must be drawn: where the page is, and where it glides to.
+priv fn Scroll.span(s: Scroll) -> (f32, f32) { if s.to == UNSET { (s.at(), s.at()) } else { (std.num.min(s.at(), s.to), std.num.max(s.at(), s.to)) } }
+
+/// The row at a place, when all have one height.
+pub fn Scroll.line_at(s: Scroll, y: f32) -> u64 {
+    let d = y - s.lead
+    if d > 0.0 && s.row > 0.0 { (d / s.row).to_u64() } else { 0 }
+}
+
 pub fn Scroll.window(s: Scroll) -> (u64, u64) {
     if s.feed { return s.feed_window() }
     if s.count == 0 || s.row <= 0.0 { return (0, 0) }
-    let top = if s.y > 0.0 { (s.y / s.row).to_u64() } else { 0 }
-    let rows = (s.height / s.row).to_u64() + 2
-    let first = if top > SPARE_ROWS { top - SPARE_ROWS } else { 0 }
-    let last = top + rows + SPARE_ROWS
-    (if first > s.count { s.count } else { first }, if last > s.count { s.count } else { last })
+    let (low, high) = s.span()
+    if s.paged {
+        // Pages are large: one more on each side.
+        let first = s.line_at(low + 0.5)
+        let last = s.line_at(high + s.width - 0.5) + 1
+        if !s.warm { return (std.num.min(first, s.count), std.num.min(last, s.count)) }
+        return (if first > 0 { std.num.min(first - 1, s.count) } else { 0 }, std.num.min(last + 1, s.count))
+    }
+    let spare = if s.warm { SPARE_ROWS } else { 0 }
+    let more = if s.warm { (s.travel(AHEAD, AHEAD_MOST) / s.row).to_u64() } else { 0 }
+    let before = spare + (if s.speed < 0.0 { more } else { 0 })
+    let after = spare + (if s.speed > 0.0 { more } else { 0 })
+    let top = s.line_at(low)
+    let first = if top > before { top - before } else { 0 }
+    let last = s.line_at(high) + (s.room() / s.row).to_u64() + 2 + after
+    (std.num.min(first, s.count), std.num.min(last, s.count))
 }
 
+/// Whether rows are missing, or will be in a moment.
 pub fn Scroll.stale(s: Scroll) -> bool {
     if s.count == 0 { return false }
     if s.feed { return s.feed_stale() }
-    let top = if s.y > 0.0 { (s.y / s.row).to_u64() } else { 0 }
-    let rows = (s.height / s.row).to_u64() + 2
-    let end = if top + rows > s.count { s.count } else { top + rows }
-    top < s.first || end > s.last || s.first + SPARE_ROWS * 3 < top
+    if s.row <= 0.0 { return false }
+    if s.paged { return s.line_at(s.x + 0.5) < s.first || std.num.min(s.line_at(s.x + s.width - 0.5) + 1, s.count) > s.last }
+    let need = s.travel(AHEAD_LEAST, 0.5)
+    let top = s.line_at(s.at() - (if s.speed < 0.0 { need } else { 0.0 }))
+    let end = s.line_at(s.at() + (if s.speed > 0.0 { need } else { 0.0 })) + (s.room() / s.row).to_u64() + 2
+    // Far too many above it are drawn as well.
+    let idle = SPARE_ROWS * 3 + (s.room() * AHEAD_MOST / s.row).to_u64()
+    std.num.min(top, s.count) < s.first || std.num.min(end, s.count) > s.last || s.to == UNSET && s.first + idle < top
+}
+
+/// Shows the row `aim`, when all have one height: at once or gliding.
+pub fn Scroll.aims(mut s: Scroll) {
+    if s.aim == NO_ROW { return }
+    let line = if s.count == 0 { 0 } else { std.num.min(s.aim / s.per, s.count - 1) }
+    s.aims_at(line.to_f32() * s.row)
+}
+
+/// The same for a place in points.
+pub fn Scroll.aims_at(mut s: Scroll, place: f32) {
+    let to = std.num.clamp(place, 0.0, std.num.max(s.full - s.room(), 0.0))
+    s.goes(to, s.soft && (to - s.at()).abs() <= s.room() * GLIDE_MOST)
+    s.aim = NO_ROW
+    s.soft = false
+}
+
+/// The phone will be told to go there.
+priv fn Scroll.goes(mut s: Scroll, to: f32, glides: bool) {
+    s.push = true
+    s.glides = glides
+    s.shift = 0.0
+    s.to = if glides { to } else { UNSET }
+    if glides { return }
+    if s.across { s.x = to } else { s.y = to }
 }
 
 // Rows of any height. They stand below each other in the ordinary layout, so what is on screen is always right. For all others there
@@ -31,7 +133,7 @@ pub const NO_ROW: u64 = 0xFFFF_FFFF_FFFF_FFFF
 pub const REST: f32 = 160.0
 
 /// The row with the gap below it.
-priv fn Scroll.tall(s: Scroll, i: u64) -> f32 {
+pub fn Scroll.tall(s: Scroll, i: u64) -> f32 {
     let known = i < s.heights.len() && s.heights[i] >= 0.0
     (if known { s.heights[i] } else { s.row }) + (if i + 1 < s.count { s.gap } else { 0.0 })
 }
@@ -53,18 +155,26 @@ pub fn Scroll.row_under(s: Scroll, y: f32) -> u64 {
     if s.count > 0 { s.count - 1 } else { 0 }
 }
 
-/// Half a screen more on both sides.
+/// Half a screen more on both sides, and more where a quick scroll goes.
 priv fn Scroll.feed_window(s: Scroll) -> (u64, u64) {
     if s.count == 0 { return (0, 0) }
-    (s.row_under(s.y - s.height / 2.0), s.row_under(s.y + s.height * 1.5) + 1)
+    let (low, high) = s.span()
+    let spare = if s.warm { s.height / 2.0 } else { 0.0 }
+    let more = if s.warm { s.travel(AHEAD, AHEAD_MOST) } else { 0.0 }
+    (s.row_under(low - spare - (if s.speed < 0.0 { more } else { 0.0 })), s.row_under(high + s.height + spare + (if s.speed > 0.0 { more } else { 0.0 })) + 1)
 }
 
 priv fn Scroll.feed_stale(s: Scroll) -> bool {
-    s.row_under(s.y) < s.first || s.row_under(s.y + s.height) + 1 > s.last || s.row_top(s.first) < s.y - s.height * 2.0
+    let need = s.travel(AHEAD_LEAST, 0.5)
+    let top = s.y - (if s.speed < 0.0 { need } else { 0.0 })
+    let end = s.y + s.height + (if s.speed > 0.0 { need } else { 0.0 })
+    s.row_under(top) < s.first || s.row_under(end) + 1 > s.last || s.to == UNSET && s.row_top(s.first) < s.y - s.height * 3.0
 }
 
 /// Gets a list ready to be drawn: `count` rows, and the page where it should be.
 pub fn Scroll.ready(mut s: Scroll, count: u64, guess: f32, gap: f32, lead: f32, tail: f32) {
+    let had = s.had
+    s.had = count
     s.feed = true
     s.count = count
     s.row = guess
@@ -73,21 +183,54 @@ pub fn Scroll.ready(mut s: Scroll, count: u64, guess: f32, gap: f32, lead: f32, 
     s.tail = tail
     while s.heights.len() < count { s.heights.push(-1.0) }
     s.heights.truncate(count)
+    if s.due {
+        // The rows at the end of the way are measured, so now the page glides there.
+        s.due = false
+        if s.to != UNSET { s.goes(s.to, true) }
+    }
+    if s.chat { s.follows(had) }
     if s.aim != NO_ROW {
-        s.slip = 0.0
-        let aim = if count == 0 { 0 } else { std.num.min(s.aim, count - 1) }
-        let end = s.row_top(count) + tail - s.height
-        s.y = std.num.max(0.0, std.num.min(s.row_top(aim) - lead, end))
-        s.push = true
+        let aim = if count == 0 { 0 } else { std.num.min(s.aim / s.per, count - 1) }
+        let to = s.place_of(aim)
+        s.soft = s.soft && (to - s.y).abs() <= s.height * GLIDE_MOST
+        if s.soft {
+            // First only drawn, and told when their heights are known: see `learn`.
+            s.to = to
+        } else {
+            s.slip = 0.0
+            let to = s.place_of(aim)
+            s.goes(to, false)
+        }
     }
     let first = s.row_under(s.y - s.height / 2.0)
-    // Put right what `learn` left askew: when the page lies still, or where there is no room to hide it.
-    if s.slip != 0.0 && (s.calm || first == 0 || s.row_top(first) < lead) {
+    // Put right what `learn` left askew: when the page lies still, or where there is no room to hide it. The page moves by as much as the rows, so
+    // nobody sees it.
+    if s.slip != 0.0 && s.to == UNSET && (s.calm || first == 0 || s.row_top(first) < lead) {
+        let was = s.y
         s.y = std.num.max(0.0, s.y - s.slip)
         s.slip = 0.0
-        s.push = true
+        if !s.push { s.shift += s.y - was }
     }
     s.calm = false
+    s.full = s.row_top(count) + tail
+}
+
+/// Where the page is when this row is at the top, or as near as it can be.
+priv fn Scroll.place_of(s: Scroll, row: u64) -> f32 {
+    let end = s.row_top(s.count) + s.tail - s.height
+    std.num.max(0.0, std.num.min(s.row_top(row) - s.lead, end))
+}
+
+/// A chat whose person is at the end stays there: when a row came, when the last one grew, and when the keyboard took a part of the screen.
+priv fn Scroll.follows(mut s: Scroll, had: u64) {
+    let room = s.high_was
+    s.high_was = s.height
+    if !s.follow || s.aim != NO_ROW || s.to != UNSET { return }
+    let end = s.place_of(s.count)
+    // Beyond the end, an iPhone comes back by itself, unless the end has moved up.
+    if end <= s.y + 1.0 && !(end < s.y - 1.0 && (s.count < had || s.height > room + 1.0)) { return }
+    s.aim = NO_ROW - 1
+    s.soft = s.glide_new && had > 0 && s.count > had && s.warm && end > s.y && end - s.y <= s.height * 0.6
 }
 
 /// The phone has laid out the rows on screen, and now their heights are known. True when the list must be drawn again.
@@ -97,48 +240,62 @@ pub fn Scroll.ready(mut s: Scroll, count: u64, guess: f32, gap: f32, lead: f32, 
 pub fn View.learn<Msg>(mut v: View<Msg>, l: Layout) -> bool {
     let news = false
     for n in 0..v.scrolls.len() {
-        if !v.scrolls[n].feed { continue }
         let at = v.tree.find(v.scrolls[n].id)
         if at == NONE { continue }
-        let .Some(heights) = v.tree.feed_heights(at, l) else { continue }
-        if v.scrolls[n].learn(heights, l.frames[at.to_u64()].h) { news = true }
+        let f = l.frames[at.to_u64()]
+        if v.scrolls[n].learn_width(f.w) { news = true }
+        if v.scrolls[n].learn(v.tree.row_heights(at, l), f.h) { news = true }
     }
     news
 }
 
-/// How tall the drawn rows of the feed at `at` are. None when it is not a whole one.
-pub fn Tree.feed_heights(t: Tree, at: u32, l: Layout) -> Option<Vec<f32>> {
+/// How tall the drawn rows of a list with rows of any height are, in the order in which they were drawn. Nothing for any other page.
+pub fn Tree.row_heights(t: Tree, at: u32, l: Layout) -> Vec<f32> {
+    let heights: Vec<f32> = []
     let page = at.to_u64() + 1
     let end = t.nodes[at.to_u64()].end.to_u64()
     if page < end && t.nodes[page].view == V_REFRESH { page = t.nodes[page].end.to_u64() }
-    if page >= end { return .None }
-    let heights: Vec<f32> = []
-    // Past the empty space above the first row.
-    let c = t.nodes[page + 1].end.to_u64()
+    if page >= end { return heights }
+    let c = page + 1
     while c < t.nodes[page].end.to_u64() {
-        heights.push(l.frames[c].h)
+        if t.nodes[c].flags & F_ROW != 0 { heights.push(l.frames[c].h) }
         c = t.nodes[c].end.to_u64()
     }
-    .Some(heights)
+    heights
+}
+
+/// The page is so wide. True when that changes what is in it.
+pub fn Scroll.learn_width(mut s: Scroll, width: f32) -> bool {
+    if width <= 0.0 || (s.width - width).abs() < 0.5 { return false }
+    s.width = width
+    s.fits || s.across && s.stale()
 }
 
 /// `heights` begin with the first row that was drawn.
 pub fn Scroll.learn(mut s: Scroll, heights: Vec<f32>, height: f32) -> bool {
-    let top = s.row_under(s.y)
-    let was = s.row_top(top)
     let news = false
-    for i in 0..heights.len() {
-        let at = s.first + i
-        if at >= s.heights.len() || (s.heights[at] - heights[i]).abs() < 0.2 { continue }
-        s.heights[at] = heights[i]
-        news = true
+    let top = if s.feed { s.row_under(s.y) } else { 0 }
+    let was = if s.feed { s.row_top(top) } else { 0.0 }
+    if s.feed {
+        for i in 0..heights.len() {
+            let at = s.first + i
+            if at >= s.heights.len() || (s.heights[at] - heights[i]).abs() < 0.2 { continue }
+            s.heights[at] = heights[i]
+            news = true
+        }
     }
     if height > 0.0 && (s.height - height).abs() > 0.5 {
         s.height = height
-        news = news || s.aim != NO_ROW || s.stale()
+        news = news || s.aim != NO_ROW || s.chat && s.follow || !s.across && s.stale()
     }
+    if !s.feed { return news }
     s.slip += was - s.row_top(top)
     if s.slip.abs() < 0.1 { s.slip = 0.0 }
-    if !news { s.aim = NO_ROW }
-    news
+    if news { return true }
+    if s.aim == NO_ROW { return false }
+    s.aim = NO_ROW
+    // One more drawing sends it on its way.
+    s.due = s.soft
+    s.soft = false
+    s.due
 }

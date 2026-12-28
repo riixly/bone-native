@@ -26,6 +26,8 @@ pub const F_TAB_ON: u32 = 32768
 pub const F_ASLEEP: u32 = 65536
 /// It is off: see `View.disabled`.
 pub const F_OFF: u32 = 1 << 17
+/// A row whose height the phone tells, see `View.learn`.
+pub const F_ROW: u32 = 1 << 18
 pub const F_TOUCHED: u32 = F_PRESS | F_SCROLL | F_FIELD | F_SWITCH | F_SLIDER | F_TELLS
 
 pub struct Attr {

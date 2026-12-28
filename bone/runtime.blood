@@ -69,6 +69,7 @@ pub struct Runtime<S, Msg> {
     pending: Vec<Cmd<Msg>> = []
     flips: Vec<(u32, bool)> = []
     pulls: Vec<u32> = []
+    tap: ZoomTap = ZoomTap {}
     heights: Vec<BarHeight> = []
     left: Id = Id {}
     settle: u32 = 0
@@ -202,6 +203,7 @@ pub fn Runtime.step<S: std.Storable, Msg: std.Clone + std.Storable>(
         }
     }
     r.grip_settle(draw, on)
+    if HAS_HEARS && !r.view.hears.is_empty() { r.list_tells(draw, on) }
     if r.dirty && r.started { r.render(draw) }
 }
 
@@ -320,14 +322,7 @@ priv fn Runtime.timer<S: std.Storable, Msg: std.Clone + std.Storable>(
         if HAS_MENU && m == MENU_OPEN { r.menu_open(at, true) } else if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
         return
     }
-    for i in 0..r.view.scrolls.len() {
-        if r.view.scrolls[i].rest == token {
-            r.view.scrolls[i].rest = 0
-            r.view.scrolls[i].calm = true
-            r.dirty = true
-            return
-        }
-    }
+    if r.list_timer(token) || HAS_HEARS && r.list_quiet(token) { return }
     for i in 0..r.timers.len() {
         if r.timers[i].token == token {
             let msg = r.timers[i].msg.clone()
@@ -364,11 +359,13 @@ priv fn Runtime.native<S: std.Storable, Msg: std.Clone + std.Storable>(
     on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
 ) {
     if e.name == E_TOUCH_START {
+        if HAS_ZOOM { r.zoom_tap(e, true) }
         if r.grip_start(e, draw, on) { r.touch_start(e) }
     } else if e.name == E_TOUCH_MOVE {
         r.grip_move(e, draw, on)
         r.touch_move(e)
     } else if e.name == E_TOUCH_END {
+        if HAS_ZOOM { r.zoom_tap(e, false) }
         r.grip_end(e, draw, on)
         r.touch_end(e, on)
     } else if e.name == E_TOUCH_CANCEL || e.name == E_SCROLL_BEGIN_DRAG {
@@ -494,21 +491,16 @@ priv fn Runtime.scrolled<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: 
     let id = r.view.tree.nodes[at.to_u64()].id
     for i in 0..r.view.scrolls.len() {
         if r.view.scrolls[i].id == id {
-            r.view.scrolls[i].x = e.n[0]
-            r.view.scrolls[i].y = e.n[1]
             if e.n[3] > 0.0 {
-                r.view.scrolls[i].width = e.n[2]
+                if r.view.scrolls[i].learn_width(e.n[2]) { r.dirty = true }
                 r.view.scrolls[i].height = e.n[3]
             }
             if e.n[4] != UNSET { r.view.scrolls[i].long = e.n[4] }
+            if e.n[5] != UNSET { r.view.scrolls[i].broad = e.n[5] }
             let over = e.n[1] < 0.0
             if r.view.scrolls[i].page && over != r.view.scrolls[i].over { r.dirty = true }
             r.view.scrolls[i].over = over
-            if r.view.scrolls[i].stale() { r.dirty = true }
-            if r.view.scrolls[i].slip != 0.0 {
-                r.clear_timer(r.view.scrolls[i].rest)
-                r.view.scrolls[i].rest = r.set_timer(REST)
-            }
+            r.list_moved(i, e.n[0], e.n[1])
             return
         }
     }
@@ -595,8 +587,12 @@ priv fn Runtime.aim<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runti
             if page < r.view.scrolls.len() && r.landing(id, y) < 0.0 { r.view.scrolls[page].over = true }
         }
         if r.pending[i] is .ToRow { id, row } {
-            for at in 0..r.view.scrolls.len() { if r.view.scrolls[at].id == id && r.view.scrolls[at].feed { r.view.scrolls[at].aim = row } }
+            r.list_aims(id, row, false)
         }
+        if r.pending[i] is .GlideRow { id, row } {
+            r.list_aims(id, row, true)
+        }
+        if HAS_ZOOM && r.pending[i] is .Zoom { id, scale } { r.zoom_goes(id, scale) }
     }
 }
 
@@ -811,6 +807,7 @@ pub fn Runtime.take_back<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: 
     r.view.sorts = std.mem.take(mut r.spare.sorts)
     r.view.sheets = std.mem.take(mut r.spare.sheets)
     r.view.tabbed = std.mem.take(mut r.spare.tabbed)
+    r.view.zooms = std.mem.take(mut r.spare.zooms)
     r.view.inputs = std.mem.take(mut r.spare.inputs)
     r.view.fonts = std.mem.take(mut r.spare.fonts)
     if HAS_MONEY { r.view.said = std.mem.take(mut r.spare.said) }
@@ -823,6 +820,7 @@ priv fn Runtime.lend<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runt
     r.spare.sorts = std.mem.take(mut r.view.sorts)
     r.spare.sheets = std.mem.take(mut r.view.sheets)
     r.spare.tabbed = std.mem.take(mut r.view.tabbed)
+    r.spare.zooms = std.mem.take(mut r.view.zooms)
     r.spare.inputs = std.mem.take(mut r.view.inputs)
     r.spare.fonts = std.mem.take(mut r.view.fonts)
     if HAS_MONEY {
@@ -834,6 +832,7 @@ priv fn Runtime.lend<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runt
     r.spare.pressed = r.view.pressed
     r.spare.focus = r.view.focus
     r.spare.turn = r.view.turn
+    r.spare.eager = r.view.eager
     r.spare.needs = 0
 }
 
@@ -895,6 +894,7 @@ priv fn Runtime.render<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Ru
     r.view.drop_scrolls()
     r.view.drop_rows()
     if HAS_MONEY { r.view.said.tidy(r.view.turn) }
+    if HAS_ZOOM { r.view.drop_zooms() }
     if r.listening & N_FIELD != 0 { r.sync_inputs() }
     if !r.flips.is_empty() { r.sync_switches() }
     if !r.pulls.is_empty() { r.sync_pulls() }
@@ -992,12 +992,7 @@ priv fn Runtime.after_commit<S: std.Storable, Msg: std.Clone + std.Storable>(mut
             _ => ()
         }
     }
-    for i in 0..r.view.scrolls.len() {
-        if !r.view.scrolls[i].push { continue }
-        r.view.scrolls[i].push = false
-        let y = r.view.scrolls[i].y
-        r.command(r.view.scrolls[i].id, C_SCROLL_TO, "[0,$y,false]")
-    }
+    r.list_goes()
 }
 
 pub fn Runtime.command<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, id: Id, name: u32, args: str) {

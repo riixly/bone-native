@@ -219,7 +219,8 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         let p = Kit.offset(o)
         let r = Kit.bounds(o)
         let long = Kit.content(o)
-        view_moved(mut w, if what == AT_SCROLL { E_SCROLL } else { E_SCROLL_BEGIN_DRAG }, slot_of(o), [p.x, p.y, r.c, r.d, long.y])
+        if HAS_FOLLOW && what == AT_SCROLL && slot_of(o) != NONE { h.follow_pages(slot_of(o)) }
+        view_moved(mut w, if what == AT_SCROLL { E_SCROLL } else { E_SCROLL_BEGIN_DRAG }, slot_of(o), [p.x, p.y, r.c, r.d, long.y, long.x])
     } else if what == AT_TYPE {
         view_says(mut w, slot_of(Obj { raw: a }), Kit.utf8(Obj { raw: Kit.text(Obj { raw: a }) }) ?? "")
     } else if what == AT_ENTER || what == AT_LEAVE || what == AT_SUBMIT {
@@ -591,6 +592,7 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameK
     }
     h.speak_top()
     if HAS_READER { h.reader_orders() }
+    if HAS_FOLLOW { h.follow_pages(NONE) }
     Kit.commit(still)
     h.turn_wheels()
 }
@@ -693,6 +695,7 @@ priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit, 
     }
     if view == V_SCROLL {
         Kit.set_bounce(o, h.app.view.tree.attr_true(node, K_ALWAYS_BOUNCE_VERTICAL))
+        if HAS_PAGES { list_stops(h.app.view.tree, o, node) }
         Kit.show_bar_h(o, !h.app.view.tree.attr_false(node, K_SHOWS_HORIZONTAL_SCROLL_INDICATOR))
         Kit.show_bar_v(o, !h.app.view.tree.attr_false(node, K_SHOWS_VERTICAL_SCROLL_INDICATOR))
     }
@@ -876,7 +879,7 @@ priv fn Host.command<S, Msg>(h: Host<S, Msg>, slot: u64, name: u32, args: str) n
     let o = Obj { raw: h.pieces[slot].obj }
     let n = list_numbers(args)
     if o.raw == 0 { return }
-    if name == C_SCROLL_TO && n.len() == 3 { Kit.scroll_to(o, Pair { x: n[0], y: n[1] }, n[2] == 1.0) }
+    if name == C_SCROLL_TO && n.len() >= 3 { list_go(o, n) }
     if name == C_SET_VALUE && n.len() == 1 { Kit.slide_on(o, n[0] == 1.0, true) }
     if name == C_SET_NATIVE_REFRESHING && Kit.refreshing(o) { Kit.end_refresh(o) }
     if name == C_FOCUS { let _ = Kit.focus(o) }

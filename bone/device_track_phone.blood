@@ -9,7 +9,7 @@ pub extern service TrackKit {
 }
 
 priv fn track_says(state: u64) -> str {
-    let t: Track = if state == 3 { .Yes } else if state == 2 { .No } else if state == 1 { .Barred } else { .Ask }
+    let t: MayTrack = if state == 3 { .Yes } else if state == 2 { .No } else if state == 1 { .Barred } else { .Ask }
     "track ${t.word()}"
 }
 

@@ -1,0 +1,36 @@
+/// Lists and pages that scroll: the iPhone's part.
+namespace bone
+
+/// Sends a page to a place: `n` has x, y, whether it glides, and whether the two are a distance from where the page is.
+pub fn list_go(o: Obj, n: Vec<f64>) needs { Kit } {
+    if n.len() == 4 && n[3] == 1.0 {
+        // Set like this, a page that is moving moves on.
+        let p = Kit.offset(o)
+        Kit.set_offset(o, Pair { x: p.x + n[0], y: p.y + n[1] })
+        return
+    }
+    Kit.scroll_to(o, Pair { x: n[0], y: n[1] }, n[2] == 1.0)
+}
+
+/// Whether it stops at pages or at every so many points, and how soon a quick stroke ends.
+pub fn list_stops(t: Tree, o: Obj, node: u32) needs { Kit } {
+    put_switch(o, "pagingEnabled", t.attr_true(node, K_PAGING_ENABLED))
+    let snap = t.attr_num(node, K_SNAP_TO_INTERVAL)
+    Kit.tie(o, Kit.sel(c"boneSnap"), if snap > 0.0 { snap.to_bits().to_u64() } else { 0 }, 0)
+    put_setting(o, "decelerationRate", Kit.real(Kit.class(c"NSNumber"), if snap > 0.0 || t.attr_num(node, K_DECELERATION_RATE) < 0.995 { 0.99 } else { 0.998 }))
+}
+
+/// iOS asks where a strip should come to rest after a finger. `speed` is in points per millisecond, and the place is where it would end by itself.
+pub fn list_snaps(view: u64, speed: f64, place: u64) needs { Kit, std.Unsafe } {
+    if !HAS_PAGES || view == 0 || place == 0 { return }
+    let o = Obj { raw: view }
+    let step = std.f32.from_bits((Kit.tied(o, Kit.sel(c"boneSnap")) & 0xFFFF_FFFF).to_u32()).to_f64()
+    if step <= 0.0 { return }
+    let x = Kit.offset(o).x
+    let p = std.ffi.MutPtr.from_raw<f64>(place)
+    let to = (p.read() / step).round() * step
+    // A quick stroke goes on at least to the next.
+    if speed > 0.2 && to <= x { to = (x / step).floor() * step + step }
+    if speed < -0.2 && to >= x { to = (x / step).ceil() * step - step }
+    p.write(std.num.max(std.num.min(to, Kit.content(o).x - Kit.bounds(o).c), 0.0))
+}

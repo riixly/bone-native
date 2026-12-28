@@ -72,7 +72,7 @@ pub fn DroidHost.reader_dress<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, 
         return false
     }
     d.run(o, PUT_NOTE, [ji(ACTS_KEY), if acts.len() > 0 { d.words(acts) } else { 0 }])
-    d.run(o, SET_DELEGATE, [d.reader_helper(slot, kind.to_u64() | (if adjusts { 1u64 << 21 } else { 0u64 }))])
+    d.run(o, SET_DELEGATE, [d.reader_helper(slot, kind.to_u64() | (if adjusts { 1u64 << 22 } else { 0u64 }))])
     d.run(o, TELL_READER, [ji(2048)])
     true
 }
@@ -85,7 +85,7 @@ pub fn reader_describe(env: u64, this: u64, view: u64, info: u64) {
         let e = ear_of(env, this)
         let d = Droid { env, at: e.at }
         let role = (e.what & 0xFFFF).to_u32()
-        let slides = e.what >> 21 & 1 != 0
+        let slides = e.what >> 22 & 1 != 0
         if slides || role == S_SLIDER { d.run(info, INFO_CLASS, [d.words("android.widget.SeekBar")]) }
         if role == S_SEARCH { d.run(info, INFO_CLASS, [d.words("android.widget.SearchView")]) }
         if role == S_TAB { d.run(d.obj(info, INFO_EXTRAS, [0]), PUT_WORDS, [d.words("AccessibilityNodeInfo.roleDescription"), d.words("tab")]) }
@@ -106,7 +106,7 @@ pub fn reader_does(env: u64, this: u64, view: u64, action: i32, more: u64) -> u8
     provide { std.Unsafe } { provide { Vm } {
         let e = ear_of(env, this)
         let d = Droid { env, at: e.at }
-        let slides = e.what >> 21 & 1 != 0
+        let slides = e.what >> 22 & 1 != 0
         // Bit 63 and 62: larger and smaller.
         let what: u64 = if slides && action == 4096 { 1u64 << 63 } else if slides && action == 8192 { 1u64 << 62 } else if action >= FIRST_ACT && action < FIRST_ACT + 256 { (action - FIRST_ACT).to_u64() << 32 } else { NOT_OURS }
         if what == NOT_OURS { return if d.yes_above(this, DO_ABOVE, [view, ji(action), more]) { 1 } else { 0 } }

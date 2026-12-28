@@ -39,7 +39,7 @@ pub fn OtaModule.call<S: std.Storable, Msg: std.Clone + std.Storable>(
             let at = w.reserve_count()
             let feeds: u32 = 0
             for i in 0..m.run.view.scrolls.len() {
-                if !m.run.view.scrolls[i].feed { continue }
+                if m.run.view.scrolls[i].count == 0 { continue }
                 feeds += 1
                 w.word((m.run.view.scrolls[i].id.bits & 0xFFFF_FFFF).to_u32())
                 w.word((m.run.view.scrolls[i].id.bits >> 32).to_u32())
@@ -60,12 +60,17 @@ pub fn Runtime.ota_match<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: 
     for j in 0..r.view.tree.nodes.len() { if !r.scratch.taken[j] { r.slots.free.push(r.view.tree.nodes[j].slot) } }
 }
 
-/// The phone has laid out rows of a feed. See `View.learn`.
+/// The phone has laid out a list. See `View.learn`.
 pub fn Runtime.ota_learnt<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, mut src: Reader, input: [u8]) {
     let low = src.word(input).to_u64()
     let id = Id { bits: src.word(input).to_u64() << 32 | low }
+    let width = src.num(input)
     let height = src.num(input)
     let heights: Vec<f32> = []
     for _ in 0..src.word(input) { heights.push(src.num(input)) }
-    for i in 0..r.view.scrolls.len() { if r.view.scrolls[i].id == id && r.view.scrolls[i].feed && r.view.scrolls[i].learn(heights, height) { r.dirty = true } }
+    for i in 0..r.view.scrolls.len() {
+        if r.view.scrolls[i].id != id { continue }
+        if r.view.scrolls[i].learn_width(width) { r.dirty = true }
+        if r.view.scrolls[i].learn(heights, height) { r.dirty = true }
+    }
 }

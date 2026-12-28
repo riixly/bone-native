@@ -7,6 +7,8 @@ pub enum Cmd<Msg> {
     Blur
     ScrollTo { id: Id, x: f32, y: f32, animated: bool }
     ToRow { id: Id, row: u64 }
+    GlideRow { id: Id, row: u64 }
+    Zoom { id: Id, scale: f32 }
     Cancel { id: Id }
     Animate { ms: f32, bouncy: bool }
     Mark { id: Id, from: u32, to: u32 }
@@ -45,10 +47,10 @@ pub fn Cmds.scroll_to<Msg>(mut c: Cmds<Msg>, path: str, y: f32) {
     c.list.push(.ScrollTo { id: Id.of(path), x: 0.0, y, animated: true })
 }
 
-/// Shows this row of a `View.feed` at the top, or as far up as the list goes.
+/// Shows this row of a list at the top, or as far up as the list goes.
 pub fn Cmds.scroll_to_row<Msg>(mut c: Cmds<Msg>, path: str, row: u64) { c.list.push(.ToRow { id: Id.of(path), row }) }
 
-/// Shows the last row of a `View.feed`, also one that this message has just added.
+/// Shows the last row of a list, also one that this message has just added.
 pub fn Cmds.scroll_to_end<Msg>(mut c: Cmds<Msg>, path: str) { c.list.push(.ToRow { id: Id.of(path), row: NO_ROW - 1 }) }
 
 /// Lets a screen reader say something that only the eyes would notice, such as "Saved". Without one, nothing happens.

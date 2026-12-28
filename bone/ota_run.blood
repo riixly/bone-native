@@ -23,7 +23,7 @@ pub struct OtaRun<S> {
     /// What the app heard with its first drawing, behind the size of the screen. Who takes over hears it again.
     noted: bool = false
     rest: Vec<u32> = []
-    /// The lists with rows of any height, which want to know their heights.
+    /// The lists, which want to know their size and how tall their rows are.
     feeds: Vec<Id> = []
     /// States from the beginning, for whoever runs next. The front door puts new ones in when some were used.
     pub fresh: Vec<S> = []
@@ -225,15 +225,16 @@ pub fn Runtime.ota_anew<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: R
     if !r.view.tree.nodes.is_empty() { r.view.tree.nodes[0].id = Id { bits: 1 } }
 }
 
-/// What the module has to know of a layout: the heights of the rows that each feed has drawn. See `View.learn`.
+/// What the module has to know of a layout: the size of each list, and the heights of the rows that it has drawn. See `View.learn`.
 pub fn OtaRun.learn<S>(o: OtaRun<S>, t: Tree, l: Layout, mut w: Wire) {
     for id in o.feeds {
         let at = t.find(id)
         if at == NONE { continue }
-        let .Some(heights) = t.feed_heights(at, l) else { continue }
+        let heights = t.row_heights(at, l)
         w.word(EV_LEARN)
         w.word((id.bits & 0xFFFF_FFFF).to_u32())
         w.word((id.bits >> 32).to_u32())
+        w.num(l.frames[at.to_u64()].w)
         w.num(l.frames[at.to_u64()].h)
         w.word(heights.len().to_u32())
         for h in heights { w.num(h) }

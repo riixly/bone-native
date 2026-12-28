@@ -60,6 +60,57 @@ pub struct Scroll {
     push: bool = false
     calm: bool = false
     rest: u32 = 0
+    /// The keys of all rows, for a list that has some.
+    marks: Vec<u64> = []
+    /// It scrolls sideways, stops at whole pages, or has as much in a line as fits, so that its width counts.
+    across: bool = false
+    paged: bool = false
+    fits: bool = false
+    /// How long all of it is.
+    full: f32 = 0.0
+    /// The rows around the screen are ready too, the timer for that, and how often it was put off.
+    warm: bool = false
+    warming: u32 = 0
+    waits: u32 = 0
+    /// Points in a millisecond, and when the phone last said where the page is.
+    speed: f32 = 0.0
+    moved_at: i64 = 0
+    /// Where the page glides to. `soft`: it shall glide to `aim`, and `due`: all is measured for that. `glides` goes with `push`.
+    to: f32 = UNSET
+    soft: bool = false
+    due: bool = false
+    glides: bool = false
+    /// The page moves by so much without anybody seeing it, because all rows do.
+    shift: f32 = 0.0
+    /// A chat: whether it stays at its end, whether new rows glide in, and how many rows and what height it had before.
+    chat: bool = false
+    follow: bool = false
+    glide_new: bool = false
+    had: u64 = 0
+    high_was: f32 = 0.0
+    /// How wide all of it is, as the phone says.
+    broad: f32 = 0.0
+    /// What the app has heard of it, and the timer that finds out when it lies still.
+    told_top: Option<u64> = .None
+    told_end: Option<u64> = .None
+    quiet: u32 = 0
+    still: bool = false
+    /// How many things stand in one row, and how many there are, when that is not one each. Where each begins and ends, for a `View.mosaic`.
+    per: u64 = 1
+    items: u64 = 0
+    tops: Vec<f32> = []
+    ends: Vec<f32> = []
+    /// The page of a `View.pages` that the app knows of, and how wide it was then.
+    page_is: u64 = NO_ROW
+    page_wide: f32 = 0.0
+    /// Where it was scrolled and which rows were seen when the app last heard of it, and when that was. For how many rows it has news to give.
+    told_x: f32 = 0.0
+    told_y: f32 = 0.0
+    told_at: i64 = 0
+    told_first: u64 = NO_ROW
+    told_last: u64 = NO_ROW
+    rows_at: i64 = 0
+    heard: u64 = NO_ROW
 }
 
 pub struct Task {
@@ -106,6 +157,7 @@ pub struct View<Msg> {
     /// Sheets that a finger can move, see nav_sheet.blood.
     sheets: Vec<SheetGrip> = []
     tabbed: Vec<Tabbed> = []
+    zooms: Vec<Zoomed> = []
     swipes: Vec<SwipeWish> = []
     /// Views that hear two quick taps, and their messages.
     doubles: Vec<(Id, u32)> = []
@@ -144,6 +196,11 @@ pub struct View<Msg> {
     suited: bool = false
     /// The menus of this drawing, see menu.blood.
     menus: Vec<MenuSpot> = []
+    /// In a test all rows around the screen are there at once.
+    eager: bool = false
+    /// The page that scrolls that was drawn last, and what the app wants to hear of these.
+    just: u32 = NONE
+    hears: Vec<Hear> = []
 }
 
 pub fn View.new<Msg>() -> View<Msg> { View<Msg> { tree: Tree { text: std.bytes.Bytes.new() } } }
@@ -160,6 +217,8 @@ pub fn View.start<Msg>(mut v: View<Msg>, env: Env) {
     v.moving = false
     v.under_bar = NONE
     v.slides = false
+    v.just = NONE
+    v.hears.clear()
     v.sound_on = NONE
     v.sound_off = NONE
     v.sight_off = NONE
@@ -263,6 +322,7 @@ pub fn View.begin<Msg>(mut v: View<Msg>, key: str, view: u32, s: Style) -> u32 {
 pub fn View.close<Msg>(mut v: View<Msg>) {
     let i = (v.open.pop() catch { _ => 0 }).to_u64()
     v.tree.nodes[i].end = v.tree.nodes.len().to_u32()
+    if v.tree.nodes[i].flags & F_SCROLL != 0 { v.just = i.to_u32() }
     if v.tree.nodes[i].flags & F_PRESS != 0 {
         if v.tree.is_off(i.to_u32()) { v.switch_off(i) }
         v.press_style(i)

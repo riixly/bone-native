@@ -768,6 +768,7 @@ Package {
             "setCompositingFilter:"
             "setContentInsetAdjustmentBehavior:"
             "setContentMode:"
+            "setContentOffset:"
             "setContentOffset:animated:"
             "setContentSize:"
             "setContentsScale:"
