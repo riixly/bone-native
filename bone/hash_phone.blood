@@ -1,0 +1,13 @@
+/// Random bytes on the iPhone, from the generator of iOS.
+namespace bone
+
+pub fn Host.hash_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> Did needs { Kit } {
+    let t = list_words(args)
+    let n = hash_wants(method, t)
+    let dice = Vec.filled<u8>(n, 0u8)
+    // 0 is all right. Otherwise nothing is made of it.
+    if n > 0 && Kit.hash_dice(mut dice, n) != 0 { dice.clear() }
+    let .Some(text) = hash_answer(method, t, dice) else { return .No }
+    say_news(mut h.replies, text)
+    .Yes
+}

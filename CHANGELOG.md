@@ -26,6 +26,9 @@ None of this has run on a phone, a simulator or an emulator yet. It is only comp
 - **Recording:** `cmds.record_start` records from the microphone into a file, with breaks, how loud it is, and a time after which it stops. It needs `BoneMic` in `Info.plist`. `cmds.allow_ask(.Microphone)` asks before.
 - **A refresh while the app is closed:** `cmds.refresh_every` has the phone load an address into a file now and then. It needs `BoneRefresh` in `Info.plist`. The code of the app does not run for it, and nobody promises when it comes.
 - **WebSockets:** they send and hear bytes, and `again: true` opens a broken line again by itself, with growing pauses that have some chance in them.
+- **Cookies:** `cmds.cookies_look`, `cookie_set` and `cookies_clear`. With one of them Android keeps cookies too, also after the app was closed.
+- **Only the keys of your server:** `BonePins` in `Info.plist` lets the app trust only certain public keys. It wants a spare key, and the guide says what can go wrong.
+- **Hashes and encryption:** `bone.sha256`, `bone.hmac_sha256`, random bytes from the phone, and `cmds.seal` with `bone.open_sealed` (AES-256-GCM), which takes a fresh nonce by itself.
 
 ## 0.1.0 - 27 December 2026
 

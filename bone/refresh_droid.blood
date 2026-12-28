@@ -79,6 +79,7 @@ pub fn Droid.refresh_work(d: Droid, kind: u32, note: u64) needs { Vm, std.Unsafe
         }
         d.later_main(AT_REFRESH_OVER, note)
     } else {
+        if HAS_COOKIES { d.cookies_save() }
         let me = std.ffi.MutPtr.from_raw<u64>(note).read()
         let job = std.ffi.MutPtr.from_raw<u64>(note + 8).read()
         // Of a job that was stopped Android wants to hear nothing more.

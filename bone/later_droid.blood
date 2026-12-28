@@ -173,6 +173,7 @@ priv fn later_begin_desk(env: u64, me: u64, heard: u64) -> u64 needs { Vm, std.U
     }
     d.set(D_ACTIVITY, d.hold(d.whole()))
     d.set(D_SDK, d.later_version())
+    if HAS_COOKIES { d.cookies_on() }
     if !d.learn_ears(heard) { return 0 }
     let _ = d.still(LATER_SET_NOTE, [d.words("bone.later"), d.words("${d.at}")])
     d.at
@@ -269,6 +270,7 @@ priv fn later_desk_of(env: u64, at: u64) -> u64 needs { Vm, std.Unsafe } {
 
 /// The work is over, on the main thread.
 priv fn Droid.later_over(d: Droid) needs { Vm, std.Unsafe } {
+    if HAS_COOKIES { d.cookies_save() }
     let halt = d.get(D_LATER_HALT)
     let me = d.get(D_LATER_ME)
     d.set(D_LATER_RUNS, 0)

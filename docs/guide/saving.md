@@ -100,3 +100,36 @@ v.on_db { move news => .Db(move news) }
 - Values always stand for a `?`. Never write what a person typed into the statement itself.
 - The second word, such as `"all"`, comes back as `tag`, so you know the answer again.
 - `cmds.db_all` does several changes, all of them or none.
+
+## Hashes and encryption
+
+```blood
+let sum = bone.sha256_hex("abc")
+let sign = bone.hmac_sha256("key", "data")
+```
+
+`bone.same_bytes(a, b)` compares two of them without telling anybody how far they were the same.
+
+To lock something so that only somebody with the key can read it, ask the phone for a key once, and keep it with `cmds.keep_secret`:
+
+```blood
+cmds.random("key", 32)
+```
+
+```blood
+v.on_random({ move r => .Random(r) })
+v.on_sealed({ move x => .Sealed(x) })
+```
+
+```blood
+.Random(r) => cmds.seal("note", r.bytes, "for nobody else")
+```
+
+`x.sealed` can go into a file or to a server. `bone.open_sealed(key, x.sealed)` gives the bytes back, or `.None` when the key is another one or anything was changed.
+
+- **A key has 32 random bytes. A password is not a key**, also not its SHA-256: those are guessed quickly. With a key of another length `x.sealed` comes empty.
+- Whoever loses the key loses what was locked with it. Nobody can bring it back.
+- `seal` and `open_sealed` take a last text `about`. It is not stored, and must be the same both times. With the name of the person in it, nobody can put a note of one into the place of another.
+- It is AES-256-GCM: 12 bytes nonce, the locked bytes, 16 bytes for noticing changes. The nonce is fresh each time and comes from the phone.
+- Everything is in memory meanwhile, so use it for some megabytes at most.
+- An app with encryption may have to answer a question about it in the stores.

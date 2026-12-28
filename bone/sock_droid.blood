@@ -75,7 +75,7 @@ pub fn Droid.sock_dial(d: Droid, w: SockWish, stop: u64, mut wire: SockWire) -> 
     let sixteen = d.sock_throw(wire.dice, 16)
     if sixteen.len() != 16 { return "broken" }
     let key = sock_key(sixteen)
-    let _ = d.attempt(wire.to, OUT_WRITE, JAVA_NOTHING, [d.bytes(sock_greeting(p, w, key))], mut fault)
+    let _ = d.attempt(wire.to, OUT_WRITE, JAVA_NOTHING, [d.bytes(sock_greeting(p, w, key, if HAS_COOKIES { d.cookies_line("${if p.secure { "https" } else { "http" }}://${p.host}${p.path}") } else { "" }))], mut fault)
     if fault != 0 { return net_why_fault(d.str(fault)) }
     let piece = d.new_bytes(SOCK_PIECE)
     loop {
@@ -331,6 +331,7 @@ priv fn Droid.sock_send(d: Droid, s: u64, kind: u8, text: str) needs { Vm, std.U
 /// `t` are the words of `sock_open`.
 priv fn DroidHost.sock_begin<S, Msg>(mut h: DroidHost<S, Msg>, t: Vec<str>) needs { Vm, std.Unsafe } {
     let d = h.d
+    if HAS_COOKIES { d.cookies_on() }
     let list: Vec<u64> = []
     for one in t { list.push(d.words(one)) }
     h.sock.serial += 1

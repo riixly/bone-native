@@ -29,6 +29,7 @@ priv const NET_PIECE: u64 = 16384
 /// Asks and waits for the whole answer, so never on the main thread. `stop` is from `net_stopper`, or 0 when nobody will stop it.
 pub fn Droid.net_fetch(d: Droid, ask: NetAsk, stop: u64) -> NetAnswer needs { Vm, std.Unsafe } {
     if net_host(ask.url) == "" { return NetAnswer { why: "address" } }
+    if HAS_COOKIES { d.cookies_gather(ask.url) }
     let fault: u64 = 0
     let link = d.obj(d.make(NEW_URL, [d.words(ask.url)]), URL_OPEN, [0])
     if link == 0 { return NetAnswer { why: "address" } }
@@ -121,6 +122,7 @@ pub fn Droid.net_work(d: Droid, kind: u32, about: u64) needs { Vm, std.Unsafe } 
 
 /// The request of the `Job` at this address begins, or waits until others are done.
 pub fn DroidHost.net_begin<S, Msg>(mut h: DroidHost<S, Msg>, at: u64, token: u32, ask: NetAsk) needs { Vm, std.Unsafe } {
+    if HAS_COOKIES { h.d.cookies_on() }
     let serial = h.net.add(at, token, net_host(ask.url))
     h.d.later(AT_NET_LATE, serial, (std.num.min(ask.whole(), 86400.0) * 1000.0).to_i64())
     h.net_go_on()
@@ -181,6 +183,7 @@ pub fn DroidHost.net_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: 
 pub fn DroidHost.net_ended<S, Msg>(mut h: DroidHost<S, Msg>, at: u64) -> bool needs { Vm, std.Unsafe } {
     if !HAS_NET { return true }
     let .Some(r) = h.net.finish(at) else { return true }
+    if HAS_COOKIES { h.d.cookies_save() }
     h.d.let_go(r.hold)
     h.net_go_on()
     !r.gone || r.token == 0

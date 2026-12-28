@@ -326,12 +326,18 @@ pub fn sock_may_send(header: str, value: str) -> bool {
 }
 
 /// The greeting itself.
-pub fn sock_greeting(p: SockPlace, w: SockWish, key: str) -> str {
+pub fn sock_greeting(p: SockPlace, w: SockWish, key: str, cookies: str = "") -> str {
     let usual = p.port == (if p.secure { 443u32 } else { 80u32 })
     let host = if usual { p.host.clone() } else { "${p.host}:${p.port}" }
     let out = "GET ${p.path} HTTP/1.1\r\nHost: $host\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: $key\r\nSec-WebSocket-Version: 13\r\n"
     if w.protocol != "" && sock_plain(w.protocol) { out.push("Sec-WebSocket-Protocol: ${w.protocol}\r\n") }
-    for h in w.headers { if sock_may_send(h.0, h.1) { out.push("${h.0}: ${h.1}\r\n") } }
+    let own = false
+    for h in w.headers {
+        if !sock_may_send(h.0, h.1) { continue }
+        if sock_lower(h.0) == "cookie" { own = true }
+        out.push("${h.0}: ${h.1}\r\n")
+    }
+    if cookies != "" && !own && sock_plain(cookies) { out.push("Cookie: $cookies\r\n") }
     out.push("\r\n")
     out
 }

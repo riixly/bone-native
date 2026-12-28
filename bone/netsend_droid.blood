@@ -42,6 +42,7 @@ pub fn DroidHost.transfer_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, ar
     h.transfer_tidy()
     if HAS_LATER && method == "later" { return h.later_begin(args, t[0]) }
     if method != "begin" { return if found { .Yes } else { .No } }
+    if HAS_COOKIES { h.d.cookies_on() }
     h.transfer.serial += 1
     // What an earlier run left behind, before the first one writes there.
     if h.transfer.serial == 1 { let _ = h.d.files_drop("${h.d.files_folder(.Parts)}_transfer") }
@@ -96,6 +97,7 @@ pub fn DroidHost.transfer_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, w
     let said = std.hot.box_into_inner<TransferSaid>(about)
     for i in 0..h.transfer.runs.len() { if h.transfer.runs[i].serial == said.serial && !h.transfer.runs[i].gone { say_news(mut w, said.text) } }
     if said.is_end {
+        if HAS_COOKIES { h.d.cookies_save() }
         for r in h.transfer.runs { if r.serial == said.serial { h.d.let_go(r.stop) } }
         h.transfer.runs.retain { r => r.serial != said.serial }
         h.transfer_go_on()
@@ -170,6 +172,7 @@ pub fn Droid.transfer_do(d: Droid, ask: TransferAsk, j: TransferWork, mut count:
         count.of += it.0.to_i64()
         paths.push(path)
     }
+    if HAS_COOKIES { d.cookies_gather(ask.url) }
     let fault: u64 = 0
     let link = d.obj(d.make(NEW_URL, [d.words(ask.url)]), URL_OPEN, [0])
     if link == 0 { return transfer_failed(name, "address") }

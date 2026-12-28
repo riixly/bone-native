@@ -1,0 +1,222 @@
+/// Cookies on Android. Java has a reader for them, but it is switched off, and forgets all when the app ends. So it is switched on here before the first request,
+/// and what it holds is written into a file of the app after each answer. Java does not say when a cookie ends, only how long it lasts since it came. So each one
+/// gets a note with its end the first time it is seen; one that the server sets anew is a new object, without a note.
+///
+/// Android files a cookie under the server that has set it. One for all of example.com could be there twice then, from two servers, and the older one might win. So
+/// before each request `cookies_gather` files them all under the server that is asked, where a new one takes the place of the old one.
+///
+/// All but that and `cookies_line` runs on the main thread; Java's store itself may be used from any. Its Java methods have the places 3730 to 3769.
+namespace bone
+
+/// What the file has, as a number, so that it is written only when something is new.
+priv const D_COOKIES: u64 = FOUND + 3994
+priv const COOKIE_NOTE: str = "bone "
+
+priv const COOKIE_NOW: Java = Java { at: 3730, on: c"java/net/CookieHandler", name: c"getDefault", sig: c"()Ljava/net/CookieHandler;" }
+priv const COOKIE_USE: Java = Java { at: 3731, on: c"java/net/CookieHandler", name: c"setDefault", sig: c"(Ljava/net/CookieHandler;)V" }
+priv const COOKIE_NEW: Java = Java { at: 3732, on: c"java/net/CookieManager", name: c"<init>", sig: c"()V" }
+priv const COOKIE_STORE: Java = Java { at: 3733, on: c"java/net/CookieManager", name: c"getCookieStore", sig: c"()Ljava/net/CookieStore;" }
+priv const COOKIE_ALL: Java = Java { at: 3734, on: c"java/net/CookieStore", name: c"getCookies", sig: c"()Ljava/util/List;" }
+priv const COOKIE_FOR: Java = Java { at: 3735, on: c"java/net/CookieStore", name: c"get", sig: c"(Ljava/net/URI;)Ljava/util/List;" }
+priv const COOKIE_ADD: Java = Java { at: 3736, on: c"java/net/CookieStore", name: c"add", sig: c"(Ljava/net/URI;Ljava/net/HttpCookie;)V" }
+priv const COOKIE_DROP: Java = Java { at: 3737, on: c"java/net/CookieStore", name: c"remove", sig: c"(Ljava/net/URI;Ljava/net/HttpCookie;)Z" }
+priv const COOKIE_DROP_ALL: Java = Java { at: 3738, on: c"java/net/CookieStore", name: c"removeAll", sig: c"()Z" }
+priv const COOKIE_URI: Java = Java { at: 3739, on: c"java/net/URI", name: c"create", sig: c"(Ljava/lang/String;)Ljava/net/URI;" }
+priv const COOKIE_URI_PATH: Java = Java { at: 3740, on: c"java/net/URI", name: c"getPath", sig: c"()Ljava/lang/String;" }
+priv const COOKIE_HOW_MANY: Java = Java { at: 3741, on: c"java/util/List", name: c"size", sig: c"()I" }
+priv const COOKIE_AT: Java = Java { at: 3742, on: c"java/util/List", name: c"get", sig: c"(I)Ljava/lang/Object;" }
+priv const COOKIE_MADE: Java = Java { at: 3743, on: c"java/net/HttpCookie", name: c"<init>", sig: c"(Ljava/lang/String;Ljava/lang/String;)V" }
+priv const COOKIE_NAME: Java = Java { at: 3744, on: c"java/net/HttpCookie", name: c"getName", sig: c"()Ljava/lang/String;" }
+priv const COOKIE_VALUE: Java = Java { at: 3745, on: c"java/net/HttpCookie", name: c"getValue", sig: c"()Ljava/lang/String;" }
+priv const COOKIE_DOMAIN: Java = Java { at: 3746, on: c"java/net/HttpCookie", name: c"getDomain", sig: c"()Ljava/lang/String;" }
+priv const COOKIE_PATH: Java = Java { at: 3747, on: c"java/net/HttpCookie", name: c"getPath", sig: c"()Ljava/lang/String;" }
+priv const COOKIE_LASTS: Java = Java { at: 3748, on: c"java/net/HttpCookie", name: c"getMaxAge", sig: c"()J" }
+priv const COOKIE_SAFE: Java = Java { at: 3749, on: c"java/net/HttpCookie", name: c"getSecure", sig: c"()Z" }
+priv const COOKIE_HIDDEN: Java = Java { at: 3750, on: c"java/net/HttpCookie", name: c"isHttpOnly", sig: c"()Z" }
+priv const COOKIE_SAYS: Java = Java { at: 3751, on: c"java/net/HttpCookie", name: c"getComment", sig: c"()Ljava/lang/String;" }
+priv const COOKIE_SET_SAYS: Java = Java { at: 3752, on: c"java/net/HttpCookie", name: c"setComment", sig: c"(Ljava/lang/String;)V" }
+priv const COOKIE_SET_DOMAIN: Java = Java { at: 3753, on: c"java/net/HttpCookie", name: c"setDomain", sig: c"(Ljava/lang/String;)V" }
+priv const COOKIE_SET_PATH: Java = Java { at: 3754, on: c"java/net/HttpCookie", name: c"setPath", sig: c"(Ljava/lang/String;)V" }
+priv const COOKIE_SET_LASTS: Java = Java { at: 3755, on: c"java/net/HttpCookie", name: c"setMaxAge", sig: c"(J)V" }
+priv const COOKIE_SET_SAFE: Java = Java { at: 3756, on: c"java/net/HttpCookie", name: c"setSecure", sig: c"(Z)V" }
+priv const COOKIE_SET_HIDDEN: Java = Java { at: 3757, on: c"java/net/HttpCookie", name: c"setHttpOnly", sig: c"(Z)V" }
+priv const COOKIE_KIND: Java = Java { at: 3758, on: c"java/net/HttpCookie", name: c"setVersion", sig: c"(I)V" }
+priv const COOKIE_PUT: Java = Java { at: 3759, on: c"java/net/CookieHandler", name: c"put", sig: c"(Ljava/net/URI;Ljava/util/Map;)V" }
+priv const COOKIE_GET: Java = Java { at: 3760, on: c"java/net/CookieHandler", name: c"get", sig: c"(Ljava/net/URI;Ljava/util/Map;)Ljava/util/Map;" }
+priv const COOKIE_ONE_LIST: Java = Java { at: 3761, on: c"java/util/Collections", name: c"singletonList", sig: c"(Ljava/lang/Object;)Ljava/util/List;" }
+priv const COOKIE_ONE_MAP: Java = Java { at: 3762, on: c"java/util/Collections", name: c"singletonMap", sig: c"(Ljava/lang/Object;Ljava/lang/Object;)Ljava/util/Map;" }
+priv const COOKIE_NO_MAP: Java = Java { at: 3763, on: c"java/util/Collections", name: c"emptyMap", sig: c"()Ljava/util/Map;" }
+priv const COOKIE_IN_MAP: Java = Java { at: 3764, on: c"java/util/Map", name: c"get", sig: c"(Ljava/lang/Object;)Ljava/lang/Object;" }
+priv const COOKIE_PLACES: Java = Java { at: 3765, on: c"java/net/CookieStore", name: c"getURIs", sig: c"()Ljava/util/List;" }
+priv const COOKIE_URI_HOST: Java = Java { at: 3766, on: c"java/net/URI", name: c"getHost", sig: c"()Ljava/lang/String;" }
+
+priv fn Droid.cookies_file(d: Droid) -> str needs { Vm, std.Unsafe } { d.later_at("cookies", "all") }
+
+/// Java's address, or 0 for one that is none.
+priv fn Droid.cookies_uri(d: Droid, url: str) -> u64 needs { Vm, std.Unsafe } {
+    let fault: u64 = 0
+    let at = if url.len() == 0 { 0 } else { d.still_attempt(COOKIE_URI, JAVA_STILL_OBJECT, [d.words(url)], mut fault) }
+    if fault != 0 { 0 } else { at }
+}
+
+/// Requests of this process keep cookies from now on. Costs nothing when they do already.
+pub fn Droid.cookies_on(d: Droid) needs { Vm, std.Unsafe } {
+    d.frame()
+    if d.still(COOKIE_NOW, [0]) == 0 {
+        let keeper = d.make(COOKIE_NEW, [0])
+        let store = d.obj(keeper, COOKIE_STORE, [0])
+        let t = list_words(d.later_read(d.cookies_file()))
+        let now = d.still_long(CLOCK, [0]).to_i64()
+        let i: u64 = 0
+        while store != 0 && i + 6 < t.len() {
+            let k = cookie_from(t[i..i + 7])
+            i += 7
+            if k.until > now { d.cookies_back(store, k, now) }
+        }
+        // Only now, so that no request finds it half filled.
+        if keeper != 0 { d.still_run(COOKIE_USE, [keeper]) }
+    }
+    d.end_frame()
+}
+
+/// Puts one from the file into the store.
+priv fn Droid.cookies_back(d: Droid, store: u64, k: Cookie, now: i64) needs { Vm, std.Unsafe } {
+    d.frame()
+    let o = d.make(COOKIE_MADE, [d.words(k.name), d.words(k.value)])
+    let host = if k.domain.starts_with(".") { k.domain[1..k.domain.len()].clone() } else { k.domain.clone() }
+    let at = d.cookies_uri("https://$host/")
+    if o != 0 && at != 0 {
+        // 0 is the kind that all servers use. Java's own choice is another one, with quotes.
+        d.run(o, COOKIE_KIND, [0])
+        d.run(o, COOKIE_SET_DOMAIN, [d.words(k.domain)])
+        d.run(o, COOKIE_SET_PATH, [d.words(k.path)])
+        d.run(o, COOKIE_SET_LASTS, [std.num.max((k.until - now) / 1000, 1).to_u64()])
+        d.run(o, COOKIE_SET_SAFE, [jb(k.secure)])
+        d.run(o, COOKIE_SET_HIDDEN, [jb(k.hidden)])
+        d.run(o, COOKIE_SET_SAYS, [d.words("$COOKIE_NOTE${k.until}")])
+        d.run(store, COOKIE_ADD, [at, o])
+    }
+    d.end_frame()
+}
+
+/// Takes one out of all places but that of the server `but`. Where it was not, nothing happens.
+priv fn Droid.cookies_take(d: Droid, store: u64, o: u64, but: str) needs { Vm, std.Unsafe } {
+    let places = d.obj(store, COOKIE_PLACES, [0])
+    for i in 0..(if places == 0 { 0 } else { d.int(places, COOKIE_HOW_MANY, [0]) }) {
+        d.frame()
+        let at = d.obj(places, COOKIE_AT, [ji(i)])
+        if but.len() == 0 || d.str(d.obj(at, COOKIE_URI_HOST, [0])) != but { let _ = d.yes(store, COOKIE_DROP, [at, o]) }
+        d.end_frame()
+    }
+}
+
+/// Before a request to this address, on any thread.
+pub fn Droid.cookies_gather(d: Droid, url: str) needs { Vm, std.Unsafe } {
+    d.frame()
+    let at = d.cookies_uri(url)
+    let store = d.cookies_store()
+    let mine = if at == 0 || store == 0 { 0 } else { d.obj(store, COOKIE_FOR, [at]) }
+    let host = d.str(d.obj(at, COOKIE_URI_HOST, [0]))
+    for i in 0..(if mine == 0 || host.len() == 0 { 0 } else { d.int(mine, COOKIE_HOW_MANY, [0]) }) {
+        d.frame()
+        let o = d.obj(mine, COOKIE_AT, [ji(i)])
+        // Before, so that another request does not miss it, and after, because some of Java's stores take it out everywhere.
+        d.run(store, COOKIE_ADD, [at, o])
+        d.cookies_take(store, o, host)
+        d.run(store, COOKIE_ADD, [at, o])
+        d.end_frame()
+    }
+    d.end_frame()
+}
+
+priv fn Droid.cookies_store(d: Droid) -> u64 needs { Vm, std.Unsafe } { d.obj(d.still(COOKIE_NOW, [0]), COOKIE_STORE, [0]) }
+
+/// Reads one, and gives it its note.
+priv fn Droid.cookies_read(d: Droid, o: u64, now: i64) -> Cookie needs { Vm, std.Unsafe } {
+    let lasts = d.long(o, COOKIE_LASTS, [0])
+    let until: i64 = 0
+    if lasts >= 0 {
+        let note = d.str(d.obj(o, COOKIE_SAYS, [0]))
+        if note.starts_with(COOKIE_NOTE) { until = std.num.parse_i64(note[COOKIE_NOTE.len()..note.len()]) ?? 0 }
+        if until <= 0 {
+            // Ten years are for ever.
+            until = now + std.num.min(lasts, 315_360_000) * 1000
+            d.run(o, COOKIE_SET_SAYS, [d.words("$COOKIE_NOTE$until")])
+        }
+    }
+    Cookie {
+        name: d.str(d.obj(o, COOKIE_NAME, [0])), value: d.str(d.obj(o, COOKIE_VALUE, [0])), domain: d.str(d.obj(o, COOKIE_DOMAIN, [0])), path: d.str(d.obj(o, COOKIE_PATH, [0]))
+        until, secure: d.yes(o, COOKIE_SAFE, [0]), hidden: d.yes(o, COOKIE_HIDDEN, [0])
+    }
+}
+
+/// Writes down those that outlive the app, when something is new.
+pub fn Droid.cookies_save(d: Droid) needs { Vm, std.Unsafe } {
+    d.frame()
+    let all = d.obj(d.cookies_store(), COOKIE_ALL, [0])
+    let now = d.still_long(CLOCK, [0]).to_i64()
+    let w: Vec<str> = []
+    for i in 0..(if all == 0 { 0 } else { d.int(all, COOKIE_HOW_MANY, [0]) }) {
+        d.frame()
+        let k = d.cookies_read(d.obj(all, COOKIE_AT, [ji(i)]), now)
+        if k.until > now { for s in cookie_words(k) { w.push(s.clone()) } }
+        d.end_frame()
+    }
+    let text = off_list(w)
+    // Never 0, which is a file that nobody has looked at.
+    let mark = std.hash.fnv1a(text) | 1
+    if all != 0 && d.get(D_COOKIES) != mark && d.later_write(d.cookies_file(), text) { d.set(D_COOKIES, mark) }
+    d.end_frame()
+}
+
+/// What a WebSocket sends along, or "". `url` begins with https when the line is locked.
+pub fn Droid.cookies_line(d: Droid, url: str) -> str needs { Vm, std.Unsafe } {
+    let at = d.cookies_uri(url)
+    let keeper = d.still(COOKIE_NOW, [0])
+    if at == 0 || keeper == 0 { return "" }
+    let fault: u64 = 0
+    let map = d.attempt(keeper, COOKIE_GET, JAVA_OBJECT, [at, d.still(COOKIE_NO_MAP, [0])], mut fault)
+    if fault != 0 || map == 0 { return "" }
+    let list = d.obj(map, COOKIE_IN_MAP, [d.words("Cookie")])
+    let out = ""
+    for i in 0..(if list == 0 { 0 } else { d.int(list, COOKIE_HOW_MANY, [0]) }) {
+        if out.len() > 0 { out.push("; ") }
+        out.push(d.str(d.obj(list, COOKIE_AT, [ji(i)])))
+    }
+    out
+}
+
+pub fn DroidHost.cookies_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
+    let d = h.d
+    d.cookies_on()
+    let t = list_words(args)
+    let now = d.still_long(CLOCK, [0]).to_i64()
+    if method == "clear" && t.len() == 2 && t[0].len() == 0 && t[1].len() == 0 {
+        let _ = d.yes(d.cookies_store(), COOKIE_DROP_ALL, [0])
+    } else if method == "set" && t.len() == 8 {
+        let at = if net_host(t[0]) == "" { 0 } else { d.cookies_uri(t[0]) }
+        let .Some(line) = cookie_line(cookie_from(t[1..8]), now) else { return .No }
+        if at == 0 { return .No }
+        d.cookies_gather(t[0])
+        let fault: u64 = 0
+        let _ = d.attempt(d.still(COOKIE_NOW, [0]), COOKIE_PUT, JAVA_NOTHING, [at, d.still(COOKIE_ONE_MAP, [d.words("Set-Cookie"), d.still(COOKIE_ONE_LIST, [d.words(line)])])], mut fault)
+        if fault != 0 { return .No }
+    } else if method == "look" && t.len() == 1 || method == "clear" && t.len() == 2 {
+        let at = d.cookies_uri(t[0])
+        let store = d.cookies_store()
+        let all = if t[0].len() == 0 { d.obj(store, COOKIE_ALL, [0]) } else if at == 0 { 0 } else { d.obj(store, COOKIE_FOR, [at]) }
+        let path = if at == 0 { "/" } else { d.str(d.obj(at, COOKIE_URI_PATH, [0])) }
+        if path.len() == 0 { path = "/" }
+        let list: Vec<Cookie> = []
+        for i in 0..(if all == 0 { 0 } else { d.int(all, COOKIE_HOW_MANY, [0]) }) {
+            d.frame()
+            let o = d.obj(all, COOKIE_AT, [ji(i)])
+            let k = d.cookies_read(o, now)
+            if t[0].len() == 0 || cookie_fits(path, k.path) { if method == "look" { list.push(move k) } else if t[1].len() == 0 || k.name == t[1] { d.cookies_take(store, o, "") } }
+            d.end_frame()
+        }
+        if method == "look" { say_news(mut h.replies, cookies_say(t[0], list)) }
+    }
+    d.cookies_save()
+    .Yes
+}

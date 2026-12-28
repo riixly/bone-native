@@ -64,7 +64,7 @@ v.on_news { move text => .News(move text) }
 }
 ```
 
-A line that broke is not opened again by itself, and the phone ends all lines when the app goes to sleep.
+A line that broke is not opened again by itself unless you say so, see below, and the phone ends all lines when the app goes to sleep.
 
 ### Bytes, and opening it again
 
@@ -154,3 +154,59 @@ v.on_refresh({ move r => .Fresh(r) })
 - There are about 20 seconds for all of them together on the iPhone, so load small things.
 - iPhone: nothing runs after the person has swiped the app away, until it is opened again, nor when background refresh is off in the settings.
 - Android: it goes on after the phone was switched off, and ends with a forced stop. Some makers of phones stop it earlier.
+
+## Cookies
+
+```blood
+cmds.cookies_look("https://example.com/")
+cmds.cookie_set("https://example.com/", bone.Cookie { name: "language", value: "en" })
+cmds.cookies_clear()
+```
+
+```blood
+v.on_cookies({ move c => .Cookies(c) })
+```
+
+```blood
+.Cookies(c) => s.said = if c.get("session") is .Some(_) { "Signed in" } else { "Not signed in" }
+```
+
+- The iPhone keeps the cookies of requests in every app. **Android keeps them only in an app that uses one of these calls.** If you want nothing but that, write `cmds.cookies_keep()`.
+- They go along with `fetch`, pictures, transfers and WebSockets. Web pages in the app have their own.
+- A cookie with an end stays after the app was closed. One without an end goes with the app, so do not count on it for signing in.
+- `cmds.cookies_clear(url)` clears those of one address, `cmds.cookies_clear(url, "session")` one of them, and without anything all.
+- A value has plain letters, numbers and signs, without `;`, `,` and quotes.
+- On Android a cookie that comes with the answer to a WebSocket is not kept.
+
+## Only the keys of your server
+
+An app takes every certificate that the phone trusts. With `BonePins` in `Info.plist` it takes only those with a key that you know:
+
+```xml
+<key>BonePins</key>
+<dict>
+  <key>api.example.com</key>
+  <dict>
+    <key>Keys</key>
+    <array>
+      <string>the key in use, 44 letters</string>
+      <string>the spare key, 44 letters</string>
+    </array>
+  </dict>
+</dict>
+```
+
+**Think twice. This can lock everybody out of your app.** When the server gets a key that is not in the list, no installed app can reach it any more, and only a new version from the store helps. An update without a store cannot change this list, and may not even arrive. Many servers change their key by themselves every few months. Most apps are safe enough without this.
+
+- Two different keys are required, and the build stops without them. Make the spare one now, keep it somewhere other than the server, and use it when the first one is lost.
+- This prints the key of a server that runs, and the second one that of a spare key you have made with `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out spare.pem`:
+
+```sh
+openssl s_client -connect api.example.com:443 -servername api.example.com </dev/null | openssl x509 -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | openssl base64
+openssl pkey -in spare.pem -pubout -outform der | openssl dgst -sha256 -binary | openssl base64
+```
+
+- `<key>Authority</key><true/>` beside `Keys` says that they are keys of the authority that signs your certificates, and not of the server itself. Then the server may change its own key.
+- `<key>Subdomains</key><true/>` is for the servers below this one too.
+- iOS and Android do the checking, in addition to their usual one. All other servers are as before. Do not count on it for web pages in the app.
+- A request to a server with another key fails, as with a wrong certificate.

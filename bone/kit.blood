@@ -477,6 +477,22 @@ pub extern service Kit {
     @c_symbol("bone_refresh_start") fn fresh_on_start() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> u64>;
     @c_symbol("bone_refresh_do") fn fresh_on_do() -> std.ffi.CFn<fn(u64, u64) -> ()>;
     @c_symbol("bone_refresh_came") fn fresh_on_came() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    // Cookies, see `cookies_phone.blood`.
+    @objc("sharedHTTPCookieStorage") fn cookie_store(class: Obj) -> Obj;
+    @objc("cookies") fn cookie_all(o: Obj) -> u64;
+    @objc("cookiesForURL:") fn cookie_for(o: Obj, url: Obj) -> u64;
+    @objc("deleteCookie:") fn cookie_drop(o: Obj, cookie: Obj);
+    @objc("cookiesWithResponseHeaderFields:forURL:") fn cookie_parse(class: Obj, heads: Obj, url: Obj) -> Obj;
+    @objc("setCookies:forURL:mainDocumentURL:") fn cookie_put(o: Obj, list: Obj, url: Obj, page: u64);
+    @objc("name") fn cookie_name(o: Obj) -> Obj;
+    @objc("value") fn cookie_value(o: Obj) -> Obj;
+    @objc("domain") fn cookie_domain(o: Obj) -> Obj;
+    @objc("path") fn cookie_path(o: Obj) -> Obj;
+    @objc("expiresDate") fn cookie_end(o: Obj) -> u64;
+    @objc("isSecure") fn cookie_safe(o: Obj) -> bool;
+    @objc("isHTTPOnly") fn cookie_hidden(o: Obj) -> bool;
+    // Random bytes, see `hash_phone.blood`. In the C library of iOS.
+    fn hash_dice(@ptr mut out: [u8], n: u64) -> i32 = "CCRandomGenerateBytes";
     // Crash reports, see `crash.blood`. `crash_guarded` is in entry/entry.blood.
     fn crash_open() = "bone_crash_open";
     fn crash_stop(why: u64) = "bone_crash_stop";
