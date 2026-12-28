@@ -1,0 +1,77 @@
+/// Room around a view for fingers, and views that let them through: the iPhone's part.
+///
+/// iOS asks each box what is under a finger, in the middle of its own work, so this must not touch the app. What it needs to know hangs on the views.
+namespace bone
+
+/// The lower half of the note is the room around the view, as the bits of an `f32`.
+priv const REACH_TAKES: u64 = 1 << 32
+priv const REACH_INSIDE: u64 = 1 << 33
+priv const REACH_SHUT: u64 = 1 << 34
+
+/// Called once by `moves_open`.
+pub fn touches_open() needs { Kit, MovesKit } {
+    if !HAS_AREA && !HAS_TOUCHES { return }
+    let _ = Kit.add_method(Kit.class(c"BoneBox"), Kit.sel(c"hitTest:withEvent:"), MovesKit.on_hit().raw(), c"@@:{CGPoint=dd}@")
+}
+
+/// Writes down on the view what the style and `View.touches` say about fingers.
+pub fn Host.dress_touches<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64) needs { Kit } {
+    if !HAS_AREA && !HAS_TOUCHES { return }
+    let t = h.app.view.tree
+    let node = i.to_u32()
+    let how = t.attr_bits(node, K_POINTER_EVENTS)
+    let room = t.press_room(i)
+    let note = (if room > 0.0 { room.to_bits().to_u64() } else { 0 }) | (if t.nodes[i].flags & F_PRESS != 0 || t.nodes[i].wants != 0 { REACH_TAKES } else { 0 }) | (if how == S_BOX_NONE { REACH_INSIDE } else { 0 }) | (if t.untouched(node) { REACH_SHUT } else { 0 })
+    let was = h.pieces[slot].reach
+    if note == was { return }
+    h.pieces[slot].reach = note
+    Kit.tie(o, Kit.sel(c"boneReach"), note, 0)
+    let shut = how == S_NONE
+    // Texts and pictures let fingers through anyway, and must go on doing so.
+    if HAS_TOUCHES && shut != h.pieces[slot].shut && t.nodes[i].view != V_TEXT && t.nodes[i].view != V_IMAGE {
+        h.pieces[slot].shut = shut
+        put_switch(o, "userInteractionEnabled", !shut)
+    }
+}
+
+/// `hitTest:withEvent:` of our boxes. The two numbers are the point.
+@c_fn("bone_touches_hit")
+pub fn touches_hit(this: u64, cmd: u64, x: f64, y: f64, event: u64) -> u64 {
+    provide { std.Unsafe } { provide { Kit, MovesKit } {
+        let hit = MovesKit.hit_above(MovesKit.method_of(Kit.class(c"UIView"), Kit.sel(c"hitTest:withEvent:")), this, cmd, x, y, event)
+        if hit == 0 { return 0 }
+        if HAS_AREA {
+            let near = touches_near(this, hit, x, y)
+            if near != 0 { return near }
+        }
+        if HAS_TOUCHES && hit == this && Kit.tied(Obj { raw: this }, Kit.sel(c"boneReach")) & REACH_INSIDE != 0 { return 0 }
+        hit
+    } }
+}
+
+/// The child of `this` that has room where the finger is, or 0. `hit` is what iOS found, which wins when it can be touched itself.
+priv fn touches_near(this: u64, hit: u64, x: f64, y: f64) -> u64 needs { Kit, MovesKit } {
+    let key = Kit.sel(c"boneReach")
+    let box = Kit.class(c"BoneBox").raw
+    let at = hit
+    while at != 0 && at != this {
+        if Kit.class_of(Obj { raw: at }).raw != box || Kit.tied(Obj { raw: at }, key) & REACH_TAKES != 0 { return 0 }
+        at = Kit.above(Obj { raw: at })
+    }
+    if at == 0 { return 0 }
+    let list = MovesKit.children(Obj { raw: this })
+    if list == 0 { return 0 }
+    let n = Kit.count(Obj { raw: list })
+    // The one that is drawn later wins.
+    while n > 0 {
+        n -= 1
+        let child = Kit.item(Obj { raw: list }, n)
+        let note = Kit.tied(child, key)
+        let room = std.f32.from_bits((note & 0xFFFF_FFFF).to_u32()).to_f64()
+        if room <= 0.0 || note & REACH_SHUT != 0 { continue }
+        let p = Kit.convert(Obj { raw: this }, Four { a: x, b: y, c: 0.0, d: 0.0 }, child)
+        let b = Kit.bounds(child)
+        if p.a >= b.a - room && p.a <= b.a + b.c + room && p.b >= b.b - room && p.b <= b.b + b.d + room { return child.raw }
+    }
+    0
+}

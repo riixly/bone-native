@@ -26,6 +26,15 @@ priv struct Piece {
     wants: u32 = 0
     hidden: bool = false
     above: f32 = 0.0
+    /// What is written on it about fingers, and whether they go through it.
+    reach: u64 = 0
+    shut: bool = false
+    /// Whether a screen reader was told a hint, a value, or whether it is open.
+    helps: bool = false
+    said: bool = false
+    opens: bool = false
+    /// It is a text that can be marked.
+    marks: bool = false
     /// The two labels of a text with looks: what lies behind, and the letters.
     behind: u64 = 0
     letters: u64 = 0
@@ -48,6 +57,8 @@ pub struct Host<S, Msg> {
     replies: Wire = Wire {}
     env: Env = Env {}
     started: bool = false
+    /// The app is out of sight.
+    away: bool = false
     last: f64 = 0.0
     sound: Sounder = Sounder {}
     night: Night = Night {}
@@ -193,7 +204,6 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         let picked = Kit.big_number_of(Obj { raw: a })
         say_reply(mut w, (picked & 0xFFFF_FFFF).to_u32(), true, (picked >> 32).to_u32(), "")
     } else if what >= AT_REFRESH {
-        if HAS_KEEP && what == AT_SLEEP { h.keep_give(draw, on) }
         if HAS_OTA && what == AT_SLEEP { h.ota_run_lived() }
         if !h.phone_news(mut w, what, a) { return }
     } else if what == AT_DONE {
@@ -214,6 +224,11 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         end_work(at)
     }
     h.send(move w, draw, on)
+    if what == AT_SLEEP {
+        // After the app heard of it, so that what it changed is kept too, and what it asked for may finish.
+        if HAS_KEEP { h.keep_give(draw, on) }
+        if h.jobs > 0 { h.begin_stay() }
+    }
     if what == AT_FRAME && !h.moving {
         h.last = 0.0
         Kit.set_paused(Obj { raw: h.link }, true)
@@ -384,7 +399,11 @@ priv fn Host.make<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) needs { Kit
         return
     }
     let many = false
-    let class = if view == V_TEXT {
+    let marks = HAS_SELECT && view == V_TEXT && h.nodes[slot] != NONE && h.app.view.tree.nodes[h.nodes[slot].to_u64()].style.selectable
+    let class = if marks {
+        // A label knows no marking, so this is a text view that nobody can type in.
+        Kit.class(c"UITextView")
+    } else if view == V_TEXT {
         Kit.class(c"UILabel")
     } else if view == V_SCROLL {
         Kit.class(c"BoneScroll")
@@ -428,6 +447,13 @@ priv fn Host.make<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) needs { Kit
         Kit.set_delegate(o, root)
         Kit.set_adjust(o, 2)
     }
+    if marks {
+        Kit.set_editable(o, false)
+        // Without this it would not say how high its text is.
+        Kit.set_rolls(o, false)
+        Kit.set_insides(o, Four { a: 0.0, b: 0.0, c: 0.0, d: 0.0 })
+        Kit.set_letter_gap(Kit.letter_box(o), 0.0)
+    }
     if view == V_INPUT && many { Kit.set_delegate(o, root) }
     if view == V_INPUT && !many {
         // Every change, coming, going, and the return key.
@@ -436,7 +462,7 @@ priv fn Host.make<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) needs { Kit
         Kit.on(o, root, Kit.sel(c"boneLeave:"), 1 << 18)
         Kit.on(o, root, Kit.sel(c"boneSubmit:"), 1 << 19)
     }
-    h.pieces[slot] = Piece { obj: o.raw, view, changed: true, many }
+    h.pieces[slot] = Piece { obj: o.raw, view, changed: true, many, marks }
 }
 
 priv fn Host.adopt<S, Msg>(mut h: Host<S, Msg>, slot: u64, kids: Vec<u64>) needs { Kit } {
@@ -581,6 +607,7 @@ priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit, 
     h.voice(o, i, view)
     h.dress_moves(o, i, slot)
     if view == V_TEXT { h.dress_text(o, i, slot, s) }
+    if view == V_SLIDER || view == V_SWITCH || is_wheel(view) { Kit.set_enabled(o, !h.app.view.tree.attr_false(node, K_ENABLED)) }
     if view == V_SLIDER {
         let v = h.app.view.tree.attr_num(node, K_VALUE)
         if (Kit.value(o) - v).abs() > 0.0005 { Kit.set_value(o, v) }
@@ -615,7 +642,7 @@ priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit, 
     if is_more(view) { h.more_dress(o, i, slot, view) }
 }
 
-priv fn Host.dress_field<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, i: u64, s: Style) needs { Kit } {
+priv fn Host.dress_field<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, i: u64, s: Style) needs { Kit, std.Unsafe } {
     let node = i.to_u32()
     let t = h.app.view.tree
     let many = h.pieces[slot].many
@@ -658,6 +685,8 @@ priv fn Host.dress_field<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, i: u64,
         _ => 0
     })
     Kit.set_correct(o, if t.attr_true(node, K_AUTO_CORRECT) { 2 } else { 1 })
+    if HAS_FILL { fill_phone(o, t.attr_num(node, K_TEXT_CONTENT_TYPE).to_u32()) }
+    if HAS_CLEAR && !many { Kit.set_clear(o, if t.attr_true(node, K_CLEAR_BUTTON_MODE) { 1 } else { 0 }) }
     let tint = t.attr_bits(node, K_SELECTION_COLOR)
     if tint != 0 { Kit.set_tint(o, paint(Color { argb: tint })) }
     if h.pieces[slot].told == 0 {
@@ -670,7 +699,7 @@ priv fn Host.dress_field<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, i: u64,
             Kit.set_left_mode(o, 3)
             Kit.release(gap)
         }
-        if HAS_RTL && !many && s.text_align is .Right { rtl_field_gap(o, right) }
+        if HAS_RTL && !many && s.text_align is .Right && !t.attr_true(node, K_CLEAR_BUTTON_MODE) { rtl_field_gap(o, right) }
         Kit.set_text(o, words(t.attr_str(node, K_TEXT)))
         if t.attr_true(node, K_AUTO_FOCUS) { let _ = Kit.focus(o) }
     }
@@ -741,7 +770,13 @@ priv fn Host.dress_letters<S, Msg>(mut h: Host<S, Msg>, o: Obj, s: Style) -> boo
 
 priv fn Host.dress_text<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64, s: Style) needs { Kit } {
     let slant = h.dress_letters(o, s)
-    Kit.set_lines(o, h.app.view.tree.attr_num(i.to_u32(), K_NUMBER_OF_LINES).to_i64())
+    let lines = h.app.view.tree.attr_num(i.to_u32(), K_NUMBER_OF_LINES).to_i64()
+    if HAS_SELECT && h.pieces[slot].marks {
+        Kit.set_most_lines(Kit.letter_box(o), lines)
+        Kit.set_break(Kit.letter_box(o), if lines > 0 { 4 } else { 0 })
+    } else {
+        Kit.set_lines(o, lines)
+    }
     if !h.dress_runs(o, i, slot, s, slant) { Kit.set_text(o, words(h.app.view.tree.words_in(i))) }
 }
 

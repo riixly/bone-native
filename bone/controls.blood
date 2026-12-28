@@ -23,6 +23,10 @@ pub struct Field {
     pub keep_focus: bool = false
     pub max_length: u32 = 0
     pub tint: Color = Color { argb: 0 }
+    /// What it is for, so that the phone can fill it in. It does not choose the keyboard, nor hide the letters of a password.
+    pub purpose: Purpose = .None
+    /// A cross that empties the field, while something is in it. An iPhone shows it only while the person types. Not with `multiline`.
+    pub clear_button: bool = false
 }
 
 pub fn View.field<Msg>(mut v: View<Msg>, key: str, value: str, f: Field, s: Style, send: |move str| -> Msg) {
@@ -61,7 +65,9 @@ pub fn View.field<Msg>(mut v: View<Msg>, key: str, value: str, f: Field, s: Styl
     v.set_bool(i, K_AUTO_CORRECT, f.autocorrect)
     v.set_bool(i, K_SECURE_TEXT_ENTRY, f.secure)
     v.set_bool(i, K_MULTILINE, f.multiline)
-    v.set_bool(i, K_EDITABLE, f.editable)
+    if f.purpose != .None { v.set_num(i, K_TEXT_CONTENT_TYPE, f.purpose.number().to_f32()) }
+    if f.clear_button && !f.multiline { v.set_bool(i, K_CLEAR_BUTTON_MODE, true) }
+    v.set_bool(i, K_EDITABLE, f.editable && !v.tree.is_off(i))
     if f.autofocus { v.set_bool(i, K_AUTO_FOCUS, true) }
     if f.max_length > 0 { v.set_num(i, K_MAX_LENGTH, f.max_length.to_f32()) }
     if f.tint.argb != 0 {
@@ -104,7 +110,7 @@ pub fn View.switch<Msg>(mut v: View<Msg>, key: str, on: bool, tint: Color, send:
     v.tree.nodes[i.to_u64()].flags |= F_SWITCH
     if android {
         v.set_bool(i, K_ON, on)
-        v.set_bool(i, K_ENABLED, true)
+        v.set_bool(i, K_ENABLED, !v.tree.is_off(i))
         let off = if v.env.dark { WHITE.fade(0.3) } else { BLACK.fade(0.26) }
         v.set_color(i, K_TRACK_COLOR_FOR_FALSE, off)
         if !on { v.set_color(i, K_TRACK_TINT_COLOR, off) }
@@ -116,6 +122,7 @@ pub fn View.switch<Msg>(mut v: View<Msg>, key: str, on: bool, tint: Color, send:
     } else {
         v.set_bool(i, K_VALUE, on)
         if tint.argb != 0 { v.set_color(i, K_ON_TINT_COLOR, tint) }
+        if v.tree.is_off(i) { v.set_bool(i, K_ENABLED, false) }
     }
     v.set_bool(i, K_ACCESSIBLE, true)
     v.set_name(i, K_ACCESSIBILITY_ROLE, S_SWITCH)
@@ -128,6 +135,7 @@ pub fn View.slider<Msg>(mut v: View<Msg>, key: str, value: f32, tint: Color, s: 
     let i = v.leaf(key, V_SLIDER, s)
     v.tree.nodes[i.to_u64()].flags |= F_SLIDER
     v.set_num(i, K_VALUE, value)
+    if v.tree.is_off(i) { v.set_bool(i, K_ENABLED, false) }
     if tint.argb != 0 { v.set_color(i, K_TINT_COLOR, tint) }
     v.set_bool(i, K_ACCESSIBLE, true)
     if v.probing(id, P_NUM) { v.reply = .Some(send(v.probe.x)) }
@@ -152,6 +160,7 @@ priv fn View.wheel<Msg>(mut v: View<Msg>, key: str, view: u32, at: i64, s: Style
     let i = v.leaf(key, view, s)
     v.tree.nodes[i.to_u64()].flags |= F_SLIDER
     v.set_num(i, K_VALUE, at.to_f32())
+    if v.tree.is_off(i) { v.set_bool(i, K_ENABLED, false) }
     if v.probing(id, P_NUM) { v.reply = .Some(send(v.probe.x.round().to_i64())) }
 }
 

@@ -30,6 +30,19 @@ priv struct Part {
     clicks: bool = false
     hidden: bool = false
     above: f32 = 0.0
+    /// A screen reader was told how it stands.
+    said: bool = false
+    /// A text that can be marked.
+    marks: bool = false
+    /// A field: the color of its cross or 0, whether it hears of fingers for that, and whether one is on the cross.
+    cross: u32 = 0
+    crosses: bool = false
+    on_cross: bool = false
+    /// What it is for, as `Purpose.number`.
+    fills: u32 = 0
+    /// Whether it hears of fingers beside its children, and whether they go through it.
+    spares: bool = false
+    through: bool = false
     /// Who paints the letters of a text with looks.
     brush: u64 = 0
 }
@@ -49,6 +62,8 @@ pub struct DroidHost<S, Msg> {
     replies: Wire = Wire {}
     env: Env = Env {}
     started: bool = false
+    /// The app is out of sight.
+    away: bool = false
     last: f64 = 0.0
     waiting: bool = false
     sound: Sounder = Sounder {}
@@ -61,6 +76,8 @@ pub struct DroidHost<S, Msg> {
     pull: Tug = Tug {}
     /// Whose finger it is, as `Runtime` says: `TELL_FREE` and the others.
     grip: u32 = 0
+    /// Fingers beside a view that has room around it: the view that hears them, and the one that they are for.
+    areas: Vec<(u32, u32)> = []
     /// All views are new, though the app is not.
     fresh: bool = false
     pic: PicState = PicState {}
@@ -218,7 +235,17 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
     } else if what == AT_TOUCH {
         let e = d.item(args, 1)
         if d.first_finger(e) { h.grip = TELL_FREE }
-        if h.grip != TELL_FREE || !h.tug(mut w, slot, e) { h.touch(mut w, slot, e) }
+        let near = if HAS_AREA { h.area_of(slot, e) } else { NONE }
+        let on_it = if near == NONE { slot } else { near }
+        if h.grip != TELL_FREE || !h.tug(mut w, on_it, e) { h.touch(mut w, on_it, e) }
+    } else if HAS_AREA && what == AT_AREA {
+        let e = d.item(args, 1)
+        let near = h.area_of(slot, e)
+        if near == NONE { return }
+        // It is ours now, so Android goes on telling about this finger.
+        d.set(D_PULL, 1)
+        if d.first_finger(e) { h.grip = TELL_FREE }
+        if h.grip != TELL_FREE || !h.tug(mut w, near, e) { h.touch(mut w, near, e) }
     } else if what == AT_PULL {
         // The finger is on a scroll view itself. It scrolls only when this is not taken for something else.
         let e = d.item(args, 1)
@@ -238,10 +265,16 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         w.word(EV_BACK)
     } else if what == AT_RESUME {
         h.night_wake()
+        if h.away { say_sight(mut w, false) }
+        h.away = false
         w.word(EV_REDRAW)
         h.alarm_answer(mut w)
         h.notes_look(mut w)
         h.more_look(mut w, false)
+    } else if what == AT_SLEEP {
+        if h.away { return }
+        h.away = true
+        say_sight(mut w, true)
     } else if what == AT_ALARM {
         h.alarm_look(mut w)
     } else if what == AT_SLIDE {
@@ -273,7 +306,11 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
             (d.int(d.obj(o, CHILD_AT, [0]), HEIGHT, [0]).to_f32() / k).to_f64()
         ])
     } else if what == AT_TYPE {
-        view_says(mut w, slot, d.str(d.item(args, 0)))
+        let text = d.str(d.item(args, 0))
+        if HAS_CLEAR { h.dress_cross(slot.to_u64(), text.len() > 0) }
+        view_says(mut w, slot, text)
+    } else if HAS_CLEAR && what == AT_CLEAR {
+        h.cross_touch(mut w, slot, d.item(args, 1))
     } else if what == AT_SUBMIT || what == AT_FOCUS {
         view_did(mut w, if what == AT_SUBMIT { E_SUBMIT_EDITING } else if d.yes(d.item(args, 1), TRUTH, [0]) { E_FOCUS } else { E_BLUR }, slot)
     } else if what == AT_PICK || what == AT_PICK_ROW {
@@ -437,7 +474,7 @@ pub fn DroidHost.make<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, view: u32) ne
         h.parts[slot] = Part { obj: made, note: about, view, changed: true }
         return
     }
-    let o = d.hold(d.make(match view {
+    let o = d.hold(if view_is_box(view) { d.new_box() } else { d.make(match view {
         V_TEXT => NEW_TEXT
         V_SCROLL => NEW_SCROLL
         V_HSCROLL_ANDROID => NEW_STRIP
@@ -447,9 +484,8 @@ pub fn DroidHost.make<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, view: u32) ne
         V_SWITCH_ANDROID => NEW_SWITCH
         V_SPINNER_ANDROID => NEW_SPINNER
         V_INPUT_ANDROID => NEW_FIELD
-        V_IMAGE => NEW_IMAGE
-        _ => NEW_BOX
-    }, [me]))
+        _ => NEW_IMAGE
+    }, [me]) })
     if view == V_TEXT { d.run(o, TEXT_PADDING, [0]) }
     if view == V_SLIDER {
         d.run(o, SEEK_MAX, [ji(10000)])
@@ -650,8 +686,9 @@ priv fn DroidHost.dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) nee
     h.parts[slot].stale = true
     h.dress_box(o, slot, s)
     d.place_moves(o, s, k)
+    h.dress_touches(o, i, slot)
     // A page keeps touches away from the page below it.
-    if h.app.view.tree.nodes[i].flags & F_SCREEN != 0 { d.run(o, SET_CLICKABLE, [1]) }
+    if h.app.view.tree.nodes[i].flags & F_SCREEN != 0 && h.app.view.tree.attr_bits(node, K_POINTER_EVENTS) != S_BOX_NONE { d.run(o, SET_CLICKABLE, [1]) }
     h.voice(o, i, slot)
     let press = h.app.view.tree.nodes[i].flags & F_PRESS != 0
     if (press || h.app.view.tree.nodes[i].wants != 0) && !h.parts[slot].hears {
@@ -668,6 +705,12 @@ priv fn DroidHost.dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) nee
         h.dress_text(o, i, s)
         // Measuring leaves the letters in a box of their own width. `dress_all` gives them the whole again.
         h.parts[slot].frame = Frame { w: -1.0 }
+    }
+    if view == V_SLIDER || view == V_SWITCH_ANDROID || is_wheel(view) {
+        let on = !h.app.view.tree.attr_false(node, K_ENABLED)
+        d.run(o, ENABLED, [jb(on)])
+        // The parts of a wheel do not follow by themselves.
+        if is_wheel(view) { for part in 0..d.int(o, COUNT, [0]) { d.run(d.obj(o, CHILD_AT, [ji(part)]), ENABLED, [jb(on)]) } }
     }
     if view == V_SLIDER {
         let v = (h.app.view.tree.attr_num(node, K_VALUE) * 10000.0).round().to_i32()
@@ -789,6 +832,13 @@ priv fn DroidHost.dress_field<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u6
         d.run(o, INPUT_KIND, [ji(kind)])
         d.run(o, IME, [ji(button)])
     }
+    if HAS_FILL {
+        let purpose = t.attr_num(node, K_TEXT_CONTENT_TYPE).to_u32()
+        if purpose != h.parts[slot].fills {
+            h.parts[slot].fills = purpose
+            d.fill(o, purpose)
+        }
+    }
     d.run(o, HINT, [d.words(t.attr_str(node, K_PLACEHOLDER))])
     d.run(o, HINT_COLOR, [t.attr_bits(node, K_PLACEHOLDER_TEXT_COLOR).to_u64()])
     d.run(o, ENABLED, [jb(t.attr_true(node, K_EDITABLE))])
@@ -802,6 +852,7 @@ priv fn DroidHost.dress_field<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u6
         d.run(o, SET_TEXT, [d.words(t.attr_str(node, K_TEXT))])
         if t.attr_true(node, K_AUTO_FOCUS) { let _ = d.yes(o, FOCUS, [0]) }
     }
+    if HAS_CLEAR { h.dress_cross(slot, d.str(d.obj(o, GET_TEXT, [0])).len() > 0) }
 }
 
 priv fn DroidHost.dress_image<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u64, node: u32) needs { Vm, std.Unsafe } {
@@ -869,6 +920,7 @@ priv fn DroidHost.dress_letters<S, Msg>(h: DroidHost<S, Msg>, o: u64, s: Style) 
 
 priv fn DroidHost.dress_text<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, s: Style) needs { Vm, std.Unsafe } {
     let d = h.d
+    let slot = h.app.view.tree.nodes[i].slot.to_u64()
     h.dress_letters(o, s)
     if HAS_LOOKS { h.dress_looks(o, i, h.app.view.tree.nodes[i].slot.to_u64()) }
     let align: i32 = match s.text_align {
@@ -881,6 +933,10 @@ priv fn DroidHost.dress_text<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, s
     let lines = h.app.view.tree.attr_num(i.to_u32(), K_NUMBER_OF_LINES).to_i32()
     d.run(o, TEXT_LINES, [ji(if lines > 0 { lines } else { 0x7FFF_FFFF })])
     d.dots(o, lines > 0)
+    if HAS_SELECT && s.selectable && !h.parts[slot].marks {
+        h.parts[slot].marks = true
+        d.run(o, TEXT_MARKS, [1])
+    }
     d.run(o, SET_TEXT, [h.rich_words(i, s)])
 }
 
@@ -908,6 +964,7 @@ priv fn DroidHost.command<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, name: u32
             let long: i32 = 0
             for c: u32 in texts[0].chars() { long += if c >= 0x10000 { 2 } else { 1 } }
             h.d.run(o, SELECT, [ji(long)])
+            if HAS_CLEAR { h.dress_cross(slot, long > 0) }
         }
     }
 }

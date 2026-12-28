@@ -139,6 +139,8 @@ pub struct Style {
     pub line: Line = .None
     pub tabular: bool = false
     pub text_align: TextAlign = .Auto
+    /// The person can hold a finger on the text to mark a part of it and copy it. Not for a text inside something that can be pressed: it keeps the finger.
+    pub selectable: bool = false
     pub dir: Dir = .Auto
     pub wrap: bool = false
     pub align: Align = .Auto
@@ -150,4 +152,6 @@ pub struct Style {
     pub press_opacity: f32 = UNSET
     pub press_scale: f32 = UNSET
     pub press_background: Color = Color { argb: 0 }
+    /// So many points around a view that can be pressed belong to it too, on every side. Nothing looks or stands different.
+    pub press_area: f32 = UNSET
 }

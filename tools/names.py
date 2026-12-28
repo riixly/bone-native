@@ -101,6 +101,9 @@ def parts():
     write("bone/wordbook.blood", words.blood())
     # Asking the internet is a call of "http" or a picture's address. Looks of texts are fields of a style, and small sounds a single call.
     for name, sign in (("NET", r"\.fetch\(|\.image\(|\.updates\(|\bpicture(?:_on)?:|\"http\""), ("LOOKS", r"\b(?:color_to|outline|glow):"), ("BLIP", r"\.blip\("), ("KEEP", r"\.keep_state\("),
+                       # Room around a view for fingers, views that let them through, the cross in a field, who fills it in, and texts to select.
+                       ("AREA", r"\bpress_area:"), ("TOUCHES", r"\.touches\("), ("CLEAR", r"\bclear_button:"),
+                       ("FILL", r"\bpurpose:"), ("SELECT", r"\bselectable:"),
                        ("RTL", r"\.(?:rtl|is_rtl)\b|\b(?:padding|margin)_(?:start|end):")):
         out.append(f"pub const HAS_{name}: bool = " + ("true" if re.search(sign, code) else "false"))
     # Pictures from an address. Those of the app itself, `asset:`, need none of it when the code says so in the same place.

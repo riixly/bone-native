@@ -70,6 +70,16 @@ pub fn DroidHost.draw_ink<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64, f
     d.end_frame()
 }
 
+/// Shapes as a picture that is `size` points wide and high, for places that want one.
+pub fn Droid.small_picture(d: Droid, shapes: Vec<InkShape>, size: f32, k: f32) -> u64 needs { Vm, std.Unsafe } {
+    let picture = d.make(NEW_PICTURE, [0])
+    let canvas = d.obj(picture, PICTURE_BEGIN, [ji(px(size, k)), ji(px(size, k))])
+    let brush = d.make(NEW_PAINT, [1])
+    for shape in shapes { d.draw_shape(canvas, brush, shape, k, Frame { w: size, h: size }) }
+    d.run(picture, PICTURE_END, [0])
+    d.make(NEW_PICTURE_VIEW, [picture])
+}
+
 priv fn Droid.draw_shape(d: Droid, canvas: u64, brush: u64, s: InkShape, k: f32, f: Frame) needs { Vm, std.Unsafe } {
     d.frame()
     let path = d.make(NEW_PATH, [0])

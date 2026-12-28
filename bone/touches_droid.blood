@@ -1,0 +1,99 @@
+/// Room around a view for fingers, and views that let them through: Android's part.
+///
+/// The view around hears what nobody in it wanted, and looks which of its children has room there. Android asks the children first, so a view that is
+/// really under the finger always wins. A view that lets everything through is the class `Box` of tools/classes.blood, because no setting of Android's
+/// own views does that.
+namespace bone
+
+/// A finger is on a view, beside those of its children that have room around them.
+pub const AT_AREA: u32 = 62
+
+/// The kept class `bone.Box`, and how one is made. 1 in the first when the app has none.
+priv const D_BOX: u64 = 4064
+priv const D_BOX_NEW: u64 = 4065
+
+/// An ordinary box. In an app that calls `View.touches` it can also let fingers through.
+pub fn Droid.new_box(d: Droid) -> u64 needs { Vm, std.Unsafe } {
+    let me = d.get(D_ACTIVITY)
+    if HAS_TOUCHES {
+        if d.get(D_BOX) == 0 {
+            let class = d.hold(d.load("bone.Box"))
+            let make = d.maker(class, c"(Landroid/content/Context;)V")
+            d.set(D_BOX_NEW, make)
+            d.set(D_BOX, if make != 0 { class } else { 1 })
+        }
+        if d.get(D_BOX) != 1 {
+            let o = d.make_own(d.get(D_BOX), d.get(D_BOX_NEW), [me])
+            if o != 0 { return o }
+        }
+    }
+    d.make(NEW_BOX, [me])
+}
+
+/// What the style and `View.touches` say about fingers.
+pub fn DroidHost.dress_touches<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    if HAS_TOUCHES {
+        let through = h.app.view.tree.attr_bits(i.to_u32(), K_POINTER_EVENTS) == S_NONE
+        if through != h.parts[slot].through && view_is_box(h.parts[slot].view) {
+            h.parts[slot].through = through
+            // `Box` lets go of every touch while its number is 1.
+            d.run(o, SET_TAG, [ji(if through { 1 } else { -1 })])
+        }
+    }
+    if !HAS_AREA || h.app.view.tree.press_room(i) <= 0.0 { return }
+    let around = h.app.view.tree.nodes[i].parent
+    if around == NONE { return }
+    let up = h.app.view.tree.nodes[around.to_u64()].slot.to_u64()
+    if h.parts[up].obj == 0 || h.parts[up].hears || h.parts[up].spares { return }
+    h.parts[up].spares = true
+    d.run(h.parts[up].obj, ON_TOUCH, [d.listener(c"android/view/View$$OnTouchListener", AT_AREA, up)])
+}
+
+/// The views that `make` builds with `new_box`: all that Android has no view of its own for.
+pub fn view_is_box(view: u32) -> bool {
+    view != V_TEXT && view != V_SCROLL && view != V_HSCROLL_ANDROID && view != V_SLIDER && !is_wheel(view) && view != V_SWITCH_ANDROID && view != V_SPINNER_ANDROID && view != V_INPUT_ANDROID && view != V_IMAGE
+}
+
+/// Whose touch this is, when the finger came down beside a child of the view in `slot` that has room there. NONE when there is no such child. It stays
+/// the same one until the finger leaves.
+pub fn DroidHost.area_of<S, Msg>(mut h: DroidHost<S, Msg>, slot: u32, e: u64) -> u32 needs { Vm, std.Unsafe } {
+    let act = h.d.int(e, ACTION, [0])
+    if act == 0 {
+        h.areas.retain { a => a.0 != slot }
+        let to = h.area_under(slot, e)
+        if to != NONE { h.areas.push((slot, to)) }
+        return to
+    }
+    let to = NONE
+    for a in h.areas { if a.0 == slot { to = a.1 } }
+    if to == NONE { return NONE }
+    if act == 1 || act == 3 { h.areas.retain { a => a.0 != slot } }
+    // The child may be gone by now. That the finger left must still be told.
+    if to.to_u64() >= h.nodes.len() || h.nodes[to.to_u64()] == NONE { slot } else { to }
+}
+
+priv fn DroidHost.area_under<S, Msg>(h: DroidHost<S, Msg>, slot: u32, e: u64) -> u32 needs { Vm, std.Unsafe } {
+    let node = h.nodes[slot.to_u64()]
+    if node == NONE { return NONE }
+    let t = h.app.view.tree
+    let k = h.env.scale
+    let x = h.d.float(e, X_IN, [0]) / k
+    let y = h.d.float(e, Y_IN, [0]) / k
+    let found = NONE
+    let c = node.to_u64() + 1
+    let end = std.num.min(t.nodes[node.to_u64()].end.to_u64(), h.layout.frames.len())
+    while c < end {
+        let room = t.press_room(c)
+        let s = t.nodes[c].style
+        if room > 0.0 && !s.hidden && !t.untouched(c.to_u32()) {
+            let f = h.layout.frames[c]
+            let left = f.x + s.move_x
+            let top = f.y + s.move_y
+            // The one that is drawn later wins.
+            if x >= left - room && x <= left + f.w + room && y >= top - room && y <= top + f.h + room { found = t.nodes[c].slot }
+        }
+        c = t.nodes[c].end.to_u64()
+    }
+    found
+}

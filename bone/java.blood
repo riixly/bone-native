@@ -515,6 +515,21 @@ pub fn Droid.teller(d: Droid, name: str, kind: u32, what: u64) -> u64 needs { Vm
     if d.calm() { o } else { 0 }
 }
 
+/// One of our classes by its name, or 0 when the app has none.
+pub fn Droid.load(d: Droid, name: str) -> u64 needs { Vm, std.Unsafe } { d.obj_quiet(d.get(D_LOADER), LOAD, [d.words(name)]) }
+
+/// How an object of our own class is made. For `make_own`.
+pub fn Droid.maker(d: Droid, class: u64, sig: std.ffi.CStr) -> u64 needs { Vm, std.Unsafe } {
+    if class == 0 { return 0 }
+    let id = Vm.member(d.f(33), d.env, class, c"<init>", sig)
+    if d.calm() { id } else { 0 }
+}
+
+pub fn Droid.make_own(d: Droid, class: u64, maker: u64, args: [u64]) -> u64 needs { Vm, std.Unsafe } {
+    let o = Vm.call_word(d.f(30), d.env, class, maker, args)
+    if d.calm() { o } else { 0 }
+}
+
 /// Which method of a `teller` was called.
 pub fn Droid.told(d: Droid, args: u64) -> str needs { Vm, std.Unsafe } { d.str(d.item(args, 0)) }
 

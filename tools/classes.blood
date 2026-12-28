@@ -1,5 +1,5 @@
 /// Writes the Java classes that a bone app needs on Android, byte by byte, so there is no Java file and no Java compiler:
-/// blood run tools/classes.blood -- build/classes.dex [alarm] [notes] [face] [camera] [web] [push]
+/// blood run tools/classes.blood -- build/classes.dex [alarm] [notes] [face] [camera] [web] [push] [box]
 ///
 /// They are part of the app and not made when it starts, because Android itself must find them. A method without `code` is `native`,
 /// which means that it is written in Blood. In Java the first five would be:
@@ -143,7 +143,23 @@ fn all(wants: Vec<str>) -> Vec<Class> {
         ]))
     }
     if place_in(wants, "push") { list.push(push_class()) }
+    if place_in(wants, "box") { list.push(box_class()) }
     list
+}
+
+/// A box that lets go of every touch while its number is 1, so that Android asks what lies below: see `View.touches`.
+fn box_class() -> Class {
+    let above = "Landroid/widget/FrameLayout;"
+    Class {
+        name: "Lbone/Box;", above: above.clone()
+        methods: [
+            Method { name: "<init>", gives: "V", takes: ["Landroid/content/Context;"], code: "direct p0 p1 : $above.<init>(Context) void\nreturn" }
+            Method {
+                name: "dispatchTouchEvent", gives: "Z", takes: ["Landroid/view/MotionEvent;"], room: 1
+                code: "virtual p0 : $above.getId() int to v0\nplus_small v0 v0 -1\nis_zero v0 through\nsuper p0 p1 : $above.dispatchTouchEvent(Landroid/view/MotionEvent;) boolean to v0\nreturn v0\nlabel through\nint v0 0\nreturn v0"
+            }
+        ]
+    }
 }
 
 const EAR: str = "Ljava/lang/reflect/InvocationHandler;"

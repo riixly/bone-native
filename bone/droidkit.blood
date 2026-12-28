@@ -36,6 +36,10 @@ pub const MEASURED_H: Java = Java { at: 49, on: c"android/view/View", name: c"ge
 pub const WIDTH: Java = Java { at: 50, on: c"android/view/View", name: c"getWidth", sig: c"()I" }
 pub const HEIGHT: Java = Java { at: 51, on: c"android/view/View", name: c"getHeight", sig: c"()I" }
 pub const SET_MIN_H: Java = Java { at: 52, on: c"android/view/View", name: c"setMinimumHeight", sig: c"(I)V" }
+pub const TEXT_MARKS: Java = Java { at: 3005, on: c"android/widget/TextView", name: c"setTextIsSelectable", sig: c"(Z)V" }
+/// Android 11 and later.
+pub const SET_STATE: Java = Java { at: 3000, on: c"android/view/View", name: c"setStateDescription", sig: c"(Ljava/lang/CharSequence;)V" }
+pub const INFO_ENABLED: Java = Java { at: 3001, on: c"android/view/accessibility/AccessibilityNodeInfo", name: c"setEnabled", sig: c"(Z)V" }
 pub const SET_LABEL: Java = Java { at: 53, on: c"android/view/View", name: c"setContentDescription", sig: c"(Ljava/lang/CharSequence;)V" }
 pub const SET_CLICKABLE: Java = Java { at: 54, on: c"android/view/View", name: c"setClickable", sig: c"(Z)V" }
 pub const ON_TOUCH: Java = Java { at: 55, on: c"android/view/View", name: c"setOnTouchListener", sig: c"(Landroid/view/View$$OnTouchListener;)V" }

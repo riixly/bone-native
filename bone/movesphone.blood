@@ -10,12 +10,17 @@ pub extern service MovesKit {
     @indirect fn ask_above(f: u64, this: u64, sel: u64, g: u64) -> u64;
     @objc("panGestureRecognizer") fn pan(o: Obj) -> u64;
     @objc("numberOfTouches") fn fingers(o: Obj) -> u64;
+    @c_symbol("bone_touches_hit") fn on_hit() -> std.ffi.CFn<fn(u64, u64, f64, f64, u64) -> u64>;
+    /// A point travels as its two numbers.
+    @indirect fn hit_above(f: u64, this: u64, sel: u64, x: f64, y: f64, event: u64) -> u64;
+    @objc("subviews") fn children(o: Obj) -> u64;
     @objc("hitTest:withEvent:") fn hit(o: Obj, move p: Pair, event: u64) -> u64;
 }
 
 /// The front door calls this once, before there is a scroll view.
 pub fn moves_open() needs { Kit, MovesKit } {
     let _ = Kit.add_method(Kit.class(c"BoneScroll"), Kit.sel(c"gestureRecognizerShouldBegin:"), MovesKit.may_begin().raw(), c"B@:@")
+    touches_open()
 }
 
 /// iOS asks whether a scroll view may take the finger, in the middle of its own work: this must not touch the app. All that it needs to
@@ -79,6 +84,7 @@ pub fn Host.dress_moves<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64) 
         h.pieces[slot].above = above
         put_setting(Kit.layer(o), "zPosition", Kit.real(Kit.class(c"NSNumber"), above.to_f64()))
     }
+    h.dress_touches(o, i, slot)
     if t.nodes[i].flags & F_TAB_BAR != 0 {
         // Then VoiceOver says "tab, 2 of 4" for what is in it.
         let tabs = Kit.symbol(-2, c"UIAccessibilityTraitTabBar")
