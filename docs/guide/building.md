@@ -54,6 +54,8 @@ It is the app's card for both phones:
 | `CFBundleName`, `CFBundleDisplayName` | the name below the icon |
 | `CFBundleIdentifier` | the id in the stores, such as `com.example.shopping`. It cannot change after the first release |
 | `CFBundleShortVersionString` | the version that people see in the App Store, such as `1.2`. The number of the build is made by `tools/testflight.sh` |
+| `BoneNoBackup` | keeps the data out of the person's backup, see [Saving](saving.md#no-backup) |
+| `BoneParts` | parts that the build does not see in your code, see [Seeing changes](developing.md#a-part-that-was-left-out) |
 | `Bone...` | switches parts on, see [The phone's features](phone.md) |
 
 ## The App Store

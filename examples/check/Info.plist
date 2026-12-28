@@ -50,6 +50,7 @@
 <key>BoneIconMenu</key><array><dict><key>id</key><string>new</string><key>title</key><string>New note</string><key>symbol</key><string>square.and.pencil</string></dict></array>
 <key>BoneReceive</key><array><string>text</string><string>link</string></array>
 <key>LSRequiresIPhoneOS</key><true/>
+<key>BoneNoBackup</key><true/>
 <key>MinimumOSVersion</key><string>17.4</string>
 <key>UIDeviceFamily</key><array><integer>1</integer></array>
 <key>UILaunchScreen</key><dict/>

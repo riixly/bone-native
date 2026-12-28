@@ -1,0 +1,15 @@
+/// `BoneNoBackup` in Info.plist on the iPhone: what the app keeps goes into no backup, neither iCloud's nor that of a computer. On Android a line in the manifest
+/// does it, see tools/features.py.
+namespace bone
+
+/// The mark is on the folders and not on the files: a file that is written anew loses its mark, and what lies in a marked folder is left out with it.
+pub fn backup_never() needs { Kit } {
+    let home = Kit.utf8(Kit.pic_home()) ?? ""
+    if home.len() == 0 { return }
+    for name in ["Library/Application Support", "Library/Preferences", "Documents"] {
+        let folder = words("$home/$name")
+        // iOS makes the first one only when an app does.
+        let _ = Kit.pic_folder(Kit.pic_files(Kit.class(c"NSFileManager")), folder, true, 0, 0)
+        let _ = Kit.ota_url_fact(Kit.file_url(Kit.class(c"NSURL"), folder), Kit.number(Kit.class(c"NSNumber"), 1), words("NSURLIsExcludedFromBackupKey"), 0)
+    }
+}

@@ -321,6 +321,7 @@ Other features ask in the same way, so that no app carries permissions or librar
 | `BoneAudio`, `BoneMic` | sound files with the screen off, recording | `NSMicrophoneUsageDescription` for recording |
 | `BoneSave`, `BonePhotos` | saving to the photo library, reading all of it | see [the guide](docs/guide/phone.md) |
 | `BoneMail`, `BoneReview`, `BoneAddress`, `BoneScreenshots`, `BoneTrack` | mail and messages, a review, addresses, screenshots, Apple's question about tracking | see [the guide](docs/guide/phone.md) |
+| `BoneNoBackup` | the app's data in no backup | see [the guide](docs/guide/saving.md#no-backup) |
 | `BonePins` | only the keys of your own server | a spare key. Read [the guide](docs/guide/internet.md) first: a lost key locks everybody out |
 | `BonePush` | notifications from a server | Android: `google-services.json` in the app's folder. iPhone: push switched on for the App ID |
 
