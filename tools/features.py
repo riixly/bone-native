@@ -1,6 +1,7 @@
 """What an app may use, from its Info.plist.
 
-    python tools/features.py android INFO.plist MANIFEST.xml   takes out of the manifest what the app does not ask for, and puts its links in
+    python tools/features.py android INFO.plist MANIFEST.xml RES   takes out of the manifest what the app does not ask for, puts its links in, and
+                                                              writes the keys of BonePins into the folder RES
     python tools/features.py iphone INFO.plist                 prints the frameworks to link
     python tools/features.py plist INFO.plist BUILT.plist      writes into the iPhone app's own Info.plist what Apple wants for some of our keys
     python tools/features.py classes INFO.plist                prints which Java classes tools/classes.blood should write
@@ -10,7 +11,7 @@
 
 An app asks with a key that is true: BoneCamera, BoneLocation, BoneFace, BoneMaps, BoneVideo, BoneWeb, BoneShop, BonePush, BoneApple, BoneBackground, BoneOnline, BoneAudio, BoneMic, BoneRefresh. Links that open the
 app are its CFBundleURLTypes, as on every iPhone app, and BoneDomain for one of its web site."""
-import pathlib, plistlib, re, sys
+import base64, os, pathlib, plistlib, re, sys
 
 import addons
 
@@ -21,6 +22,34 @@ FRAMES = {"BoneCamera": ["PhotosUI", "UniformTypeIdentifiers", "AVFoundation"], 
 
 CLASSES = {"BoneAlarm": "alarm", "BoneNotify": "notes", "BoneFace": "face", "BoneCamera": "camera", "BoneWeb": "web", "BonePush": "push", "BoneBackground": "later", "BoneOnline": "online", "BoneRefresh": "later"}
 LIBS = {"BoneShop": "shop", "BonePush": "push"}
+
+
+
+def pins(info):
+    """BonePins: the only keys that the app takes from some servers, as {server: (keys, are they of an authority, also for what is below it)}. Both phones do the
+    checking themselves. Whatever is not clear stops the build: a wrong key locks everybody out, and one that is left out by mistake protects nobody."""
+    out = {}
+    said = info.get("BonePins", {})
+    if not isinstance(said, dict):
+        sys.exit("BonePins in Info.plist is a dictionary with a server on the left, such as api.example.com, and a dictionary on the right.")
+    for server, one in said.items():
+        if not re.fullmatch(r"(?!-)[a-z0-9-]+(\.[a-z0-9-]+)+", server) or re.fullmatch(r"[0-9.]+", server):
+            sys.exit(f"BonePins in Info.plist: {server} is no name of a server. It has small letters, no https:// and no path.")
+        if not isinstance(one, dict) or set(one) - {"Keys", "Authority", "Subdomains"} or not all(isinstance(one.get(k, False), bool) for k in ("Authority", "Subdomains")):
+            sys.exit(f"BonePins in Info.plist: {server} takes Keys, and perhaps Authority and Subdomains, which are true or false.")
+        keys = one.get("Keys", [])
+        for key in keys if isinstance(keys, list) else [keys]:
+            try:
+                good = isinstance(key, str) and len(base64.b64decode(key, validate=True)) == 32
+            except ValueError:
+                good = False
+            if not good:
+                sys.exit(f"BonePins in Info.plist: {key} is no key of {server}. It is the SHA-256 of a public key in base64, with 44 letters. docs/guide/internet.md says how to make it.")
+        if len(set(keys)) < 2:
+            sys.exit(f"BonePins in Info.plist: {server} needs two different keys at least. The second one is the spare: without it, everybody is locked out on the day the first one is lost or changed.")
+        out[server] = (list(dict.fromkeys(keys)), one.get("Authority", False), one.get("Subdomains", False))
+    return out
+
 
 phone, info = sys.argv[1], plistlib.loads(pathlib.Path(sys.argv[2]).read_bytes())
 if phone == "iphone":
@@ -40,7 +69,12 @@ if phone == "plist":
         tasks = built.setdefault("BGTaskSchedulerPermittedIdentifiers", [])
         if (name := info["CFBundleIdentifier"] + ".bone.refresh") not in tasks:
             tasks.append(name)
-    if more or info.get("BoneRefresh"):
+    kept = pins(info)
+    if kept:
+        there = built.setdefault("NSAppTransportSecurity", {}).setdefault("NSPinnedDomains", {})
+        for server, (keys, authority, below) in kept.items():
+            there[server] = {"NSIncludesSubdomains": below, "NSPinnedCAIdentities" if authority else "NSPinnedLeafIdentities": [{"SPKI-SHA256-BASE64": k} for k in keys]}
+    if more or kept or info.get("BoneRefresh"):
         to.write_bytes(plistlib.dumps(built))
     sys.exit()
 
@@ -88,4 +122,19 @@ links = "".join(link(f'<data android:scheme="{s}"/>') for kind in info.get("CFBu
 if info.get("BoneDomain"):
     links += link(f'<data android:scheme="https" android:host="{info["BoneDomain"]}"/>', ' android:autoVerify="true"')
 text = text.replace("      <!-- links -->\n", links)
+kept = pins(info)
+if kept:
+    if len(sys.argv) < 5 or "networkSecurityConfig" in text:
+        sys.exit("BonePins needs a folder for its file, and no other networkSecurityConfig in the manifest.")
+    rules = ""
+    for server, (keys, authority, below) in kept.items():
+        rules += (f'  <domain-config cleartextTrafficPermitted="false">\n    <domain includeSubdomains="{str(below).lower()}">{server}</domain>\n    <pin-set>\n'
+                  + "".join(f'      <pin digest="SHA-256">{k}</pin>\n' for k in keys) + "    </pin-set>\n  </domain-config>\n")
+    # With this file Android looks no more at usesCleartextTraffic, which tools/android.sh sets for trying updates from this computer.
+    if os.environ.get("BONE_UPDATE_LOCAL"):
+        rules = '  <base-config cleartextTrafficPermitted="true"/>\n' + rules
+    to = pathlib.Path(sys.argv[4]) / "xml/bone_net.xml"
+    to.parent.mkdir(parents=True, exist_ok=True)
+    to.write_bytes(('<?xml version="1.0" encoding="utf-8"?>\n<network-security-config>\n' + rules + "</network-security-config>\n").encode())
+    text = text.replace("<application ", '<application android:networkSecurityConfig="@xml/bone_net" ', 1)
 path.write_bytes(text.encode())

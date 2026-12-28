@@ -133,7 +133,7 @@ pub fn Sound.step(mut s: Sound, knobs: [f32; 64]) -> (f32, f32) { (0.0, 0.0) }
 
 ## `Info.plist` switches parts on
 
-Without its key a part does not work, and mostly says so in a news text that ends in `missing`: `BoneNotify`, `BoneAlarm`, `BoneBackground`, `BoneOnline`, `BoneAudio`, `BoneMic`, `BoneRefresh`, `BoneCamera`, `BoneLocation`, `BoneFace`, `BoneVideo`, `BoneWeb`, `BoneMaps`, `BoneShop`, `BonePush`. The iPhone also
+Without its key a part does not work, and mostly says so in a news text that ends in `missing`: `BoneNotify`, `BoneAlarm`, `BoneBackground`, `BoneOnline`, `BoneAudio`, `BoneMic`, `BoneRefresh`, `BonePins`, `BoneCamera`, `BoneLocation`, `BoneFace`, `BoneVideo`, `BoneWeb`, `BoneMaps`, `BoneShop`, `BonePush`. The iPhone also
 wants a sentence for the person, such as `NSCameraUsageDescription`. See `{bone}/docs/guide/phone.md`.
 
 ## Before you say that it is done

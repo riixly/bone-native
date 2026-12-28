@@ -78,7 +78,7 @@ if [ -n "$alarm" ]; then
 else
   without alarm
 fi
-python3 tools/features.py android "$app/Info.plist" "$out/$name/AndroidManifest.xml"
+python3 tools/features.py android "$app/Info.plist" "$out/$name/AndroidManifest.xml" "$out/$name.res"
 python3 tools/addons.py manifest "$out/$name/AndroidManifest.xml"
 # Updates from this computer, for trying them: Android wants to know of an address without https.
 if [ -n "${BONE_UPDATE_LOCAL:-}" ]; then
