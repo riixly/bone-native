@@ -175,6 +175,7 @@ pub fn DroidHost.look_answer<S: std.Storable + LiveWhole, Msg: std.Clone + std.S
 /// The new code has taken over: the views and the sound of the old one go.
 pub fn DroidHost.live_leave<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Vm, std.Unsafe } {
     let d = h.d
+    if REUSE { h.pool_empty() }
     for slot in 0..h.parts.len() {
         let p = h.parts[slot]
         if p.obj != 0 && is_more(p.view) { h.more_drop(p.obj, slot, p.view) }

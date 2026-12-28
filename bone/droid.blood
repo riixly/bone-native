@@ -7,6 +7,9 @@ namespace bone
 priv struct Part {
     /// All that was ever written on its node can be put back: see `reuse.blood`.
     plain: bool = true
+    /// A box without a view, and one that has moved and so keeps its view: see `flat.blood`.
+    flat: bool = false
+    lively: bool = false
     /// The change that it was made in, how it goes, and whether something moves it: see `looks_comes.blood`.
     born: u32 = 0
     goes: Comes = Comes { ms: 0.0 }
@@ -132,6 +135,7 @@ pub struct DroidHost<S, Msg> {
     /// Heavy work of the app beside the main thread.
     work: WorkList = WorkList {}
     pool: ViewPool = ViewPool {}
+    flat: FlatDesk = FlatDesk {}
     addon: AddonDesk = AddonDesk {}
     sign: SignDesk = SignDesk {}
     money: MoneyDroid = MoneyDroid {}
@@ -461,12 +465,13 @@ priv fn DroidHost.read_env<S, Msg>(h: DroidHost<S, Msg>) -> Env needs { Vm, std.
     if HAS_READER { d.sense(e, config) } else { e }
 }
 
-priv fn DroidHost.touch<S, Msg>(h: DroidHost<S, Msg>, mut w: Wire, slot: u32, e: u64) needs { Vm, std.Unsafe } {
+priv fn DroidHost.touch<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, slot: u32, e: u64) needs { Vm, std.Unsafe } {
     let d = h.d
     let act = d.int(e, ACTION, [0])
     let lift = act == 1 || act == 6
     let all = d.int(e, FINGERS, [0])
     let down = if act == 3 { 0 } else if lift { all - 1 } else { all }
+    if LESS_VIEWS { h.flat.fingers = down.to_u32() }
     // A move is about all fingers, everything else about one.
     let first = if act == 2 { 0 } else { d.int(e, ACTION_INDEX, [0]) }
     let last = if act == 2 { all } else { first + 1 }
@@ -488,18 +493,19 @@ priv fn DroidHost.apply<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: D
     while c.change(w) is .Some(change) {
         match move change {
             .Make { slot, view, kids } => {
-                h.make(slot, view)
+                if LESS_VIEWS && h.nodes[slot] != NONE && h.app.view.tree.is_flat(h.nodes[slot].to_u64()) { h.parts[slot] = Part { view, flat: true, changed: true } } else { h.make(slot, view) }
                 h.parts[slot].born = h.come.turn
                 h.resized = true
-                h.adopt(slot, kids)
+                if LESS_VIEWS { h.flat.adopt(slot) } else { h.adopt(slot, kids) }
             }
             .Dress { slot, does, kids } => {
                 h.parts[slot].changed = true
                 h.parts[slot].does |= does
                 if does & CHANGE_REST != 0 { h.resized = true }
-                if kids is .Some(list) { h.adopt(slot, list) }
+                if kids is .Some(list) { if LESS_VIEWS { h.flat.adopt(slot) } else { h.adopt(slot, list) } }
             }
             .Root { slot } => {
+                if LESS_VIEWS && !drawn { h.flat_fit() }
                 if !drawn { h.dress_all() }
                 drawn = true
                 h.put(h.d.get(D_ROOT), h.parts[slot].obj, 0)
@@ -535,13 +541,21 @@ priv fn DroidHost.measure<S, Msg>(mut h: DroidHost<S, Msg>, slot: u32) needs { V
     if i == NONE { return }
     let o = h.parts[slot.to_u64()].obj
     let f = h.layout.frames[i.to_u64()]
+    // One without a view is told by the view around it.
+    let by: (f32, f32) = (0.0, 0.0)
+    if LESS_VIEWS && h.parts[slot.to_u64()].flat && i.to_u64() < h.flat.shift.len() {
+        let up = h.flat_around(i.to_u64())
+        if up == NONE { return }
+        o = h.parts[h.app.view.tree.nodes[up.to_u64()].slot.to_u64()].obj
+        by = (f.x + h.flat.shift[i.to_u64()].0, f.y + h.flat.shift[i.to_u64()].1)
+    }
     let spot = h.d.ints([0, 0])
     h.d.run(o, ON_SCREEN, [spot])
     let (x, y) = h.d.two(spot)
     h.replies.word(EV_RECT)
     h.replies.word(slot)
-    h.replies.num(x.to_f32() / h.env.scale)
-    h.replies.num(y.to_f32() / h.env.scale)
+    h.replies.num(x.to_f32() / h.env.scale + by.0)
+    h.replies.num(y.to_f32() / h.env.scale + by.1)
     h.replies.num(f.w)
     h.replies.num(f.h)
 }
@@ -605,7 +619,7 @@ pub fn DroidHost.put<S, Msg>(h: DroidHost<S, Msg>, o: u64, child: u64, place: i3
     d.run(o, ADD_AT, [child, ji(std.num.min(place, d.int(o, COUNT, [0])))])
 }
 
-priv fn DroidHost.adopt<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, kids: Vec<u64>) needs { Vm, std.Unsafe } {
+pub fn DroidHost.adopt<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, kids: Vec<u64>) needs { Vm, std.Unsafe } {
     let list: Vec<u64> = []
     for at in kids {
         let child = h.parts[at].obj
@@ -666,7 +680,7 @@ priv fn DroidHost.dress_all<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Rul
     for i in 0..n {
         let slot = h.app.view.tree.nodes[i].slot.to_u64()
         let o = h.parts[slot].obj
-        let f = h.layout.frames[i]
+        let f = if LESS_VIEWS { h.flat_shift(i) } else { h.layout.frames[i] }
         if HAS_PIC && h.parts[slot].view == V_IMAGE { h.pic_fit(i, slot, f) }
         if HAS_PAINT && o != 0 && (h.parts[slot].stale || f != h.parts[slot].frame) {
             if h.paints_again(i, slot) { h.dress_box(o, slot, h.app.view.tree.nodes[i].style) }
@@ -788,7 +802,7 @@ priv fn DroidHost.dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) nee
         return
     }
     h.layout.forget(slot)
-    if REUSE && h.parts[slot].plain { h.parts[slot].plain = h.app.view.tree.is_plain(i) }
+    if (REUSE || LESS_VIEWS) && h.parts[slot].plain { h.parts[slot].plain = h.app.view.tree.is_plain(i) }
     h.parts[slot].stale = true
     h.dress_box(o, slot, s)
     if HAS_ANIMATE { h.glide_ends(o, slot) }

@@ -1,0 +1,133 @@
+/// Boxes without a view on the iPhone. See `flat.blood`.
+namespace bone
+
+/// All views of a change are made and nothing is dropped yet: gives and takes the views of boxes, and puts everything into the right view.
+pub fn Host.flat_fit<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameKit, PersonKit, ShopKit, LiveKit, std.Unsafe } {
+    let n = h.app.view.tree.nodes.len()
+    let left: Vec<(u64, Piece)> = []
+    h.flat.turned.clear()
+    for i in 0..n {
+        let up = h.app.view.tree.nodes[i].parent
+        if up == NONE { continue }
+        // It depends on the node itself, the one around it and those in it.
+        let around = h.app.view.tree.nodes[up.to_u64()].slot.to_u64()
+        if h.pieces[h.app.view.tree.nodes[i].slot.to_u64()].changed {
+            h.flat_look(i, mut left)
+            h.flat_look(up.to_u64(), mut left)
+        } else if h.pieces[around].changed { h.flat_look(i, mut left) }
+    }
+    if !h.flat.turned.is_empty() { h.resized = true }
+    // What is inside comes first, as in the list of changes.
+    let i = n
+    while i > 0 {
+        i -= 1
+        let slot = h.app.view.tree.nodes[i].slot.to_u64()
+        if !h.flat.takes(slot) { continue }
+        if h.pieces[slot].flat {
+            let up = h.app.view.tree.nodes[i].parent
+            if up != NONE { h.flat.adopt(h.app.view.tree.nodes[up.to_u64()].slot.to_u64()) }
+        } else {
+            let kids = h.flat_kids(i)
+            h.flat_adopt(slot, kids)
+        }
+    }
+    // They have another view around them now, so their old place means nothing.
+    for at in std.mem.take(mut h.flat.turned) { for slot in h.flat_kids(at) { h.pieces[slot].frame.w = -1.0 } }
+    for (slot, was) in left {
+        let o = Obj { raw: was.obj }
+        Kit.leave(o)
+        if !REUSE || !h.pool_put(o, slot, was) { Kit.release(o) }
+    }
+}
+
+priv fn Host.flat_look<S, Msg>(mut h: Host<S, Msg>, i: u64, mut left: Vec<(u64, Piece)>) needs { Kit, PickKit, FrameKit, PersonKit, ShopKit, LiveKit, std.Unsafe } {
+    let slot = h.app.view.tree.nodes[i].slot.to_u64()
+    let up = h.app.view.tree.nodes[i].parent
+    let p = h.pieces[slot]
+    if p.view != V_VIEW || up == NONE { return }
+    if h.app.view.tree.is_flat(i) {
+        if p.flat || p.lively || !p.plain || h.flat.fingers > 0 || h.hand.to_u64() == slot { return }
+        left.push((slot, p))
+        h.pieces[slot] = Piece { view: V_VIEW, flat: true, born: p.born }
+    } else if p.flat {
+        h.make(slot, V_VIEW)
+        h.pieces[slot].born = p.born
+        h.pieces[slot].frame.w = -1.0
+        h.pieces[slot].lively = h.app.view.tree.nodes[i].style.is_lively()
+    } else {
+        if h.app.view.tree.nodes[i].style.is_lively() { h.pieces[slot].lively = true }
+        return
+    }
+    h.flat.turned.push(i)
+    h.flat.adopt(slot)
+    h.flat.adopt(h.app.view.tree.nodes[up.to_u64()].slot.to_u64())
+}
+
+/// The slots of what is in a node and in the flat boxes in it.
+pub fn Host.flat_kids<S, Msg>(h: Host<S, Msg>, i: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let c = i + 1
+    while c < h.app.view.tree.nodes[i].end.to_u64() {
+        let slot = h.app.view.tree.nodes[c].slot.to_u64()
+        if h.pieces[slot].flat {
+            c += 1
+        } else {
+            out.push(slot)
+            c = h.app.view.tree.nodes[c].end.to_u64()
+        }
+    }
+    out
+}
+
+/// Like `adopt`, but those that already stand in the right order stay untouched: more views are beside each other now, and some may be under a finger.
+priv fn Host.flat_adopt<S, Msg>(mut h: Host<S, Msg>, slot: u64, kids: Vec<u64>) needs { Kit } {
+    let o = Obj { raw: h.pieces[slot].obj }
+    if o.raw == 0 { return }
+    let there: Vec<u64> = []
+    let list = Kit.views_in(o)
+    if list != 0 { for k in 0..Kit.count(Obj { raw: list }) { there.push(Kit.item(Obj { raw: list }, k).raw) } }
+    let at: u64 = 0
+    let rest: Vec<u64> = []
+    for kid in kids {
+        let child = h.pieces[kid].obj
+        if child == 0 { continue }
+        if rest.is_empty() {
+            let k = at
+            while k < there.len() && there[k] != child { k += 1 }
+            if k < there.len() {
+                at = k + 1
+                continue
+            }
+            // A wheel to refresh with stands where iOS puts it.
+            if h.pieces[kid].view == V_REFRESH && h.pieces[kid].told != 0 { continue }
+        }
+        rest.push(kid)
+    }
+    // From the first one that is not in its place on, all go to the end in their order.
+    h.adopt(slot, rest)
+}
+
+/// How far the flat boxes around node `i` move it. Nodes come after what is around them.
+pub fn Host.flat_shift<S, Msg>(mut h: Host<S, Msg>, i: u64) -> Frame {
+    let f = h.layout.frames[i]
+    if i == 0 { h.flat.shift.clear() }
+    let up = h.app.view.tree.nodes[i].parent
+    let by: (f32, f32) = (0.0, 0.0)
+    if up != NONE && h.pieces[h.app.view.tree.nodes[up.to_u64()].slot.to_u64()].flat {
+        let (x, y) = h.flat.shift[up.to_u64()]
+        by = (x + h.layout.frames[up.to_u64()].x, y + h.layout.frames[up.to_u64()].y)
+    }
+    h.flat.shift.push(by)
+    Frame { x: f.x + by.0, y: f.y + by.1, ..f }
+}
+
+/// Where a flat box is: the view around it, and its place in there.
+pub fn Host.flat_place<S, Msg>(h: Host<S, Msg>, node: u32) -> (u64, Frame) {
+    let i = node.to_u64()
+    if i >= h.flat.shift.len() || i >= h.layout.frames.len() { return (0, Frame {}) }
+    let up = h.app.view.tree.nodes[i].parent
+    while up != NONE && h.pieces[h.app.view.tree.nodes[up.to_u64()].slot.to_u64()].flat { up = h.app.view.tree.nodes[up.to_u64()].parent }
+    if up == NONE { return (0, Frame {}) }
+    let f = h.layout.frames[i]
+    (h.pieces[h.app.view.tree.nodes[up.to_u64()].slot.to_u64()].obj, Frame { x: f.x + h.flat.shift[i].0, y: f.y + h.flat.shift[i].1, ..f })
+}
