@@ -238,7 +238,9 @@ pub fn OtaReader.attrs(mut r: OtaReader, w: Vec<u32>, mut t: Tree) {
         seen += 1
         let head = r.word(w)
         let (key, kind) = (head & 0xFFFF, head >> 16)
-        if key >= NAME_COUNT || kind > T_BRUSH { r.bad = true }
+        let long = value_words(kind, if r.at < w.len() { w[r.at] } else { 0 })
+        if key >= NAME_COUNT || long == NONE || r.at + long.to_u64() > r.end { r.bad = true }
+        let end = r.at + long.to_u64()
         if kind == T_STR || kind == T_JSON || kind == T_ASSET {
             let from = t.text.len()
             r.text(w, mut t.text)
@@ -259,6 +261,7 @@ pub fn OtaReader.attrs(mut r: OtaReader, w: Vec<u32>, mut t: Tree) {
         } else {
             r.bad = true
         }
+        if r.at != end { r.bad = true }
     }
 }
 

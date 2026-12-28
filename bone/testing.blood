@@ -36,22 +36,7 @@ pub struct Mirror {
     strange: str = ""
 }
 
-priv struct Ops { at: u64 = 0 }
-
-priv fn Ops.next(mut o: Ops, w: Vec<u32>) -> u32 {
-    o.at += 1
-    w[o.at - 1]
-}
-
-priv fn Ops.str(mut o: Ops, w: Vec<u32>) -> str {
-    let len = o.next(w).to_u64()
-    let out = std.bytes.Bytes.new()
-    for i in 0..len { out.push_byte(((w[o.at + i / 4] >> ((i % 4) * 8).to_u32()) & 255).to_u8()) }
-    o.at += (len + 3) / 4
-    out.into_str_lossy()
-}
-
-priv fn Mirror.value(m: Mirror, mut o: Ops, w: Vec<u32>, kind: u32) -> str {
+priv fn Mirror.value(m: Mirror, mut o: Cut, w: Vec<u32>, kind: u32) -> str {
     if kind == T_NUM { return "${std.f32.from_bits(o.next(w)) + 0.0}" }
     if kind == T_PCT { return "${std.f32.from_bits(o.next(w))}%" }
     if kind == T_TRUE { return "true" }
@@ -62,7 +47,9 @@ priv fn Mirror.value(m: Mirror, mut o: Ops, w: Vec<u32>, kind: u32) -> str {
     if kind == T_COLOR || kind == T_COLORS || kind == T_BRUSH { return "#${o.next(w)}" }
     if kind == T_BRUSH_NONE { return "none" }
     if kind == T_BRUSH_CURRENT { return "currentColor" }
-    let count = if kind == T_TRANSFORM { 4 } else if kind == T_NAME_LIST { o.next(w) } else { 3 }
+    let long = value_words(kind, w[o.at])
+    if long == NONE { unknown_value(kind) }
+    let count = if kind == T_NAME_LIST { o.next(w) } else { long }
     let out = ""
     for _ in 0..count {
         let bits = o.next(w)
@@ -74,19 +61,22 @@ priv fn Mirror.value(m: Mirror, mut o: Ops, w: Vec<u32>, kind: u32) -> str {
 
 priv fn drop_prop(mut props: Vec<(str, str)>, key: str) { props.retain { p => p.0 != key } }
 
-priv fn Mirror.set(mut m: Mirror, mut o: Ops, w: Vec<u32>, shot: u64) {
+priv fn Mirror.set(mut m: Mirror, mut o: Cut, w: Vec<u32>, shot: u64) {
     let count = o.next(w)
     for _ in 0..count {
         let head = o.next(w)
         let key = m.names[(head & 0xFFFF).to_u64()].clone()
         let kind = head >> 16
+        let end = o.at + value_words(kind, if o.at < w.len() { w[o.at] } else { 0 }).to_u64()
         let value = if kind == T_NULL { "" } else { m.value(mut o, w, kind) }
+        // What was read is as long as the phones take it to be.
+        assert o.at == end
         drop_prop(mut m.shots[shot].props, key)
         if kind != T_NULL { m.shots[shot].props.push((move key, move value)) }
     }
 }
 
-priv fn Mirror.adopt(mut m: Mirror, mut o: Ops, w: Vec<u32>, shot: u64) {
+priv fn Mirror.adopt(mut m: Mirror, mut o: Cut, w: Vec<u32>, shot: u64) {
     m.shots[shot].kids.clear()
     let count = o.next(w)
     for _ in 0..count { m.shots[shot].kids.push(m.table[o.next(w).to_u64()]) }
@@ -103,7 +93,7 @@ priv fn Mirror.again(mut m: Mirror, slot: u32) -> u64 { m.table[slot.to_u64()] }
 pub fn Mirror.run(mut m: Mirror, w: Vec<u32>) {
     // Only tests read names. The phone knows the numbers, so an app does not carry the list.
     if m.names.is_empty() { for part in NAMES.split("\n") { m.names.push(part.clone()) } }
-    let o = Ops {}
+    let o = Cut {}
     while o.at < w.len() {
         let op = o.next(w) & 255
         m.ops += 1
@@ -172,6 +162,7 @@ pub fn Mirror.run(mut m: Mirror, w: Vec<u32>) {
         } else if op == OP_BACK {
             m.back = o.next(w) != 0
         } else {
+            unknown_order(op)
             break
         }
     }

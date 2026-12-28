@@ -44,6 +44,35 @@ pub const T_BRUSH_NONE: u32 = 16
 pub const T_BRUSH_CURRENT: u32 = 17
 pub const T_BRUSH: u32 = 18
 
+/// How many words a value takes behind the word with its key and kind. `next` is the first of them: a text and a list of names begin with their length. A new kind of
+/// value belongs in here, and all that read values ask this: `cut.blood` for both phones, `ota_wire.blood`, and `testing.blood`. NONE for a kind that nobody knows.
+pub fn value_words(kind: u32, next: u32) -> u32 {
+    if kind == T_NUM || kind == T_NAME || kind == T_PCT || kind == T_COLOR || kind == T_COLORS || kind == T_BRUSH { return 1 }
+    if kind == T_STR || kind == T_JSON || kind == T_ASSET { return next / 4 + (if next % 4 == 0 { 1 } else { 2 }) }
+    if kind == T_NULL || kind == T_TRUE || kind == T_FALSE || kind == T_AUTO || kind == T_BRUSH_NONE || kind == T_BRUSH_CURRENT { return 0 }
+    if kind == T_TRANSFORM { return 4 }
+    if kind == T_SHADOW || kind == T_GRADIENT { return 3 }
+    if kind == T_NAME_LIST { return if next == NONE { NONE } else { next + 1 } }
+    NONE
+}
+
+// Development builds and tests end with one of these when the two sides of the messages no longer speak of the same. Blood says which function stopped and at which
+// number: "bounds_check in bone.unknown_order: index 31 out of bounds". A released app leaves out what it does not know.
+pub fn unknown_order(order: u32) {
+    let known: Vec<u32> = []
+    let _ = known[order.to_u64()]
+}
+
+pub fn unknown_news(news: u32) {
+    let known: Vec<u32> = []
+    let _ = known[news.to_u64()]
+}
+
+pub fn unknown_value(kind: u32) {
+    let known: Vec<u32> = []
+    let _ = known[kind.to_u64()]
+}
+
 pub struct Wire { pub words: Vec<u32> = [] }
 
 pub fn Wire.word(mut w: Wire, v: u32) { w.words.push(v) }

@@ -245,6 +245,8 @@ pub fn Runtime.hear<S: std.Storable, Msg: std.Clone + std.Storable>(
         } else if OTA_INSIDE && kind == EV_LEARN {
             r.ota_learnt(mut src, input)
         } else {
+            // Nobody knows how long it is, so what follows cannot be read either.
+            if DEV { unknown_news(kind) }
             break
         }
     }
