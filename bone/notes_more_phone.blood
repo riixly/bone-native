@@ -1,0 +1,191 @@
+/// Days, pictures, buttons and the list of planned notifications on the iPhone. See `notes_more.blood`.
+///
+/// iOS knows buttons only as a category, which must be told before the notification comes, and always all of them together. So the app keeps what it has
+/// told in its defaults, up to 40 kinds of buttons. A notification for chosen days is one for each day, with the day behind its name.
+namespace bone
+
+/// Between the name and the day.
+priv const NOTICE_DAY: str = "\u{2}"
+
+pub extern service NoticeKit {
+    @objc("setWeekday:") fn set_weekday(o: Obj, n: i64);
+    @objc("setBadge:") fn set_badge(o: Obj, n: Obj);
+    @objc("setCategoryIdentifier:") fn set_kind(o: Obj, s: Obj);
+    @objc("setThreadIdentifier:") fn set_thread(o: Obj, s: Obj);
+    @objc("setAttachments:") fn set_pictures(o: Obj, list: Obj);
+    @objc("attachmentWithIdentifier:URL:options:error:") fn picture(class: Obj, id: Obj, url: Obj, options: u64, error: u64) -> u64;
+    @objc("copyItemAtPath:toPath:error:") fn copy_file(o: Obj, from: Obj, to: Obj, error: u64) -> bool;
+    @objc("actionWithIdentifier:title:options:") fn button(class: Obj, id: Obj, title: Obj, options: u64) -> Obj;
+    @objc("actionWithIdentifier:title:options:textInputButtonTitle:textInputPlaceholder:")
+    fn field(class: Obj, id: Obj, title: Obj, options: u64, send: Obj, hint: Obj) -> Obj;
+    @objc("categoryWithIdentifier:actions:intentIdentifiers:options:") fn kind(class: Obj, id: Obj, list: Obj, none: Obj, options: u64) -> Obj;
+    @objc("setNotificationCategories:") fn set_kinds(o: Obj, all: Obj);
+    @objc("setWithArray:") fn set_of(class: Obj, list: Obj) -> Obj;
+    @objc("getPendingNotificationRequestsWithCompletionHandler:") fn waiting(o: Obj, block: u64);
+    @objc("content") fn content(o: Obj) -> Obj;
+    @objc("title") fn title(o: Obj) -> u64;
+    @objc("body") fn body(o: Obj) -> u64;
+    @objc("trigger") fn trigger(o: Obj) -> u64;
+    @objc("nextTriggerDate") fn next(o: Obj) -> u64;
+    @objc("actionIdentifier") fn pressed(o: Obj) -> Obj;
+    @objc("userText") fn typed(o: Obj) -> u64;
+    /// iOS 16 and later. Before that the app itself has the number.
+    @objc("setBadgeCount:withCompletionHandler:") fn count(o: Obj, n: i64, block: u64);
+    @objc("setApplicationIconBadgeNumber:") fn old_count(o: Obj, n: i64);
+    @c_symbol("bone_notice_waiting") fn on_waiting() -> std.ffi.CFn<fn(u64, u64) -> ()>;
+}
+
+priv fn notice_text(o: u64) -> str needs { Kit } { if o == 0 { "" } else { Kit.utf8(Obj { raw: o }) ?? "" } }
+
+/// The name that the app gave.
+priv fn notice_id(id: str) -> str {
+    let n = id.len()
+    if n > 2 && id.byte(n - 2) == 2 { id[0..n - 2].clone() } else { id.clone() }
+}
+
+/// All that still wait, on any thread.
+@c_fn("bone_notice_waiting")
+pub fn notice_waiting(block: u64, list: u64) {
+    provide { std.Unsafe } { provide { Kit, NoticeKit } {
+        let out: Vec<NoticePlan> = []
+        let n = if list == 0 { 0u64 } else { Kit.count(Obj { raw: list }) }
+        for i in 0..n {
+            let one = Kit.item(Obj { raw: list }, i)
+            let when = NoticeKit.trigger(one)
+            // Those of a server and those for a place have no time.
+            if when == 0 || !Kit.knows_how(Obj { raw: when }, Kit.sel(c"nextTriggerDate")) { continue }
+            let date = NoticeKit.next(Obj { raw: when })
+            if date == 0 { continue }
+            let what = NoticeKit.content(one)
+            out.push(NoticePlan {
+                id: notice_id(Kit.utf8(Kit.note_id(one)) ?? ""), title: notice_text(NoticeKit.title(what)), text: notice_text(NoticeKit.body(what))
+                at: (Kit.pic_time(Obj { raw: date }) * 1000.0).to_i64()
+            })
+        }
+        tell_page(notice_planned(out))
+    } }
+}
+
+/// What the app hears of a tap, as a text of iOS, or 0 for nothing.
+pub fn notice_tapped(response: u64) -> u64 needs { Kit, NoticeKit } {
+    let o = Obj { raw: response }
+    let id = notice_id(Kit.utf8(Kit.note_id(Kit.note_asked(Kit.note_shown(o)))) ?? "")
+    let button = Kit.utf8(NoticeKit.pressed(o)) ?? ""
+    if button == "com.apple.UNNotificationDefaultActionIdentifier" { return words("opened $id").raw }
+    if button == "com.apple.UNNotificationDismissActionIdentifier" { return 0 }
+    let types = Kit.knows_how(o, Kit.sel(c"userText"))
+    words(notice_pressed(id, button, types, if types { notice_text(NoticeKit.typed(o)) } else { "" })).raw
+}
+
+/// The category for these buttons, which iOS knows once this returns. `t` is what `Cmds.notice` wrote.
+priv fn notice_kind(t: Vec<str>) -> str needs { Kit, NoticeKit } {
+    let mine: Vec<str> = []
+    for i in 9..t.len() { mine.push(t[i].clone()) }
+    let one = off_list(mine)
+    let store = Kit.defaults(Kit.class(c"NSUserDefaults"))
+    let kinds = list_words(notice_text(Kit.load(store, words("bone.note.buttons"))))
+    if !kinds.any({ k => k == one }) {
+        kinds.push(one.clone())
+        while kinds.len() > 40 { let _ = kinds.remove(0) catch { _ => "" } }
+        Kit.save(store, words(off_list(kinds)), words("bone.note.buttons"))
+    }
+    let all: Vec<Obj> = []
+    let none = Kit.array(Kit.class(c"NSArray"), [], 0)
+    for k in kinds {
+        let b = list_words(k)
+        let buttons: Vec<Obj> = []
+        let i: u64 = 0
+        while i + 3 < b.len() {
+            // 1 needs an unlocked phone, 2 is red, 4 opens the app.
+            let options: u64 = (if b[i + 2].contains("q") { 0u64 } else { 4u64 }) + (if b[i + 2].contains("d") { 2u64 } else { 0u64 })
+            buttons.push(if b[i + 2].contains("a") {
+                NoticeKit.field(Kit.class(c"UNTextInputNotificationAction"), words(b[i]), words(b[i + 1]), options, words(b[i + 1]), words(b[i + 3]))
+            } else {
+                NoticeKit.button(Kit.class(c"UNNotificationAction"), words(b[i]), words(b[i + 1]), options)
+            })
+            i += 4
+        }
+        all.push(NoticeKit.kind(Kit.class(c"UNNotificationCategory"), words(notice_kind_name(k)), Kit.array(Kit.class(c"NSArray"), buttons, buttons.len()), none, 0))
+    }
+    NoticeKit.set_kinds(center(), NoticeKit.set_of(Kit.class(c"NSSet"), Kit.array(Kit.class(c"NSArray"), all, all.len())))
+    notice_kind_name(one)
+}
+
+priv fn notice_kind_name(buttons: str) -> str { "bone${std.hash.fnv1a(buttons)}" }
+
+/// A copy of the picture, which iOS then moves to a place of its own. 0 when it can not show it.
+priv fn notice_picture(name: str, mark: str) -> u64 needs { Kit, NoticeKit } {
+    let path = device_file(name)
+    if path.len() == 0 { return 0 }
+    let folder = "${files_folder(.Parts)}_notes"
+    files_make_folder(folder)
+    let to = "$folder/${std.hash.fnv1a("$mark ${Kit.unix()}")}.${pick_ending(name)}"
+    if !NoticeKit.copy_file(files_manager(), words(path), words(to), 0) { return 0 }
+    let made = NoticeKit.picture(Kit.class(c"UNNotificationAttachment"), words("picture"), Kit.file_url(Kit.class(c"NSURL"), words(to)), 0, 0)
+    if made == 0 { let _ = Kit.pic_drop(files_manager(), words(to), 0) }
+    made
+}
+
+/// The person allows it: gives it to iOS.
+priv fn notice_plan(args: str) needs { Kit, NoticeKit } {
+    let .Some(n) = read_plan(args) else { return }
+    let t = list_words(args)
+    let kind = if t.len() > 9 { notice_kind(t) } else { "" }
+    let badge = std.num.parse_i64(t[8]) ?? -1
+    // Without days there is one, which comes each day or once.
+    let days: Vec<i64> = []
+    if n.minute >= 0 { for i in 0..t[5].len() { days.push((t[5].byte(i) - '0').to_i64()) } }
+    if days.is_empty() { days.push(0) }
+    for day in days {
+        let id = if day > 0 { "${n.id}$NOTICE_DAY$day" } else { n.id.clone() }
+        let what = Kit.make(Kit.class(c"UNMutableNotificationContent"))
+        Kit.set_title(what, words(n.title))
+        Kit.set_note_text(what, words(n.text))
+        Kit.set_note_sound(what, Kit.default_sound(Kit.class(c"UNNotificationSound")))
+        if badge >= 0 { NoticeKit.set_badge(what, Kit.big_number(Kit.class(c"NSNumber"), badge.to_u64())) }
+        if kind.len() > 0 { NoticeKit.set_kind(what, words(kind)) }
+        if t[6].len() > 0 { NoticeKit.set_thread(what, words(t[6])) }
+        let picture = if t[7].len() > 0 { notice_picture(t[7], id) } else { 0 }
+        if picture != 0 { NoticeKit.set_pictures(what, Kit.array(Kit.class(c"NSArray"), [Obj { raw: picture }], 1)) }
+        let time: u64 = 0
+        if n.minute >= 0 {
+            let parts = Kit.make(Kit.class(c"NSDateComponents"))
+            if day > 0 { NoticeKit.set_weekday(parts, day) }
+            Kit.set_hour(parts, n.minute / 60)
+            Kit.set_minute(parts, n.minute % 60)
+            time = Kit.note_daily(Kit.class(c"UNCalendarNotificationTrigger"), parts, true).raw
+            Kit.release(parts)
+        } else if n.seconds >= 0.1 {
+            time = Kit.note_after(Kit.class(c"UNTimeIntervalNotificationTrigger"), n.seconds, false).raw
+        }
+        Kit.add_note(center(), Kit.note(Kit.class(c"UNNotificationRequest"), words(id), what, time), 0)
+        Kit.release(what)
+    }
+}
+
+/// `method` and `args` are texts of iOS.
+pub fn notice_go(method_at: u64, args_at: u64) -> u64 needs { Kit, NoticeKit, std.Unsafe } {
+    let method = notice_text(method_at)
+    let args = notice_text(args_at)
+    if method == "plan" { notice_plan(args) }
+    if method == "plans" {
+        let home = Kit.class(c"BoneApp")
+        let block = Kit.tied(home, Kit.sel(c"boneWaiting"))
+        if block == 0 {
+            block = plain_block(page_now(), NoticeKit.on_waiting().raw())
+            // It is never freed, and kept as its address alone.
+            Kit.tie(home, Kit.sel(c"boneWaiting"), block, 0)
+        }
+        NoticeKit.waiting(center(), block)
+    }
+    if method == "badge" {
+        let t = list_words(args)
+        let n = if t.len() == 1 { std.num.parse_i64(t[0]) ?? 0 } else { 0 }
+        if Kit.knows_how(center(), Kit.sel(c"setBadgeCount:withCompletionHandler:")) {
+            NoticeKit.count(center(), n, 0)
+        } else {
+            NoticeKit.old_count(Kit.phone(Kit.class(c"UIApplication")), n)
+        }
+    }
+    1
+}

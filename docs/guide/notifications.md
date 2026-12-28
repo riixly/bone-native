@@ -15,6 +15,39 @@ cmds.notify_daily("walk", "A walk?", "The day is still long.", 18, 30)
 - `v.on_news` hears `opened tea` when it is tapped, and `notify denied` when the person does not want any.
 - On Android they may come some minutes late while the phone sleeps.
 
+### Days, pictures, buttons and answers
+
+```blood
+cmds.notice(bone.Notice {
+    id: "water", title: "The plants", text: "They are thirsty.", days: [.Monday, .Thursday], hour: 18, minute: 30
+    picture: "file:picked/1.jpg", channel: "plants", badge: 1
+    buttons: [bone.NoticeButton { id: "done", title: "Done", quiet: true }, bone.NoticeButton { id: "note", title: "Write", answer: true, hint: "How are they?" }]
+})
+cmds.notice_plans()
+```
+
+```blood
+v.on_notice({ move n => .Notice(move n) })
+```
+
+```blood
+.Notice(n) => {
+    match move n {
+        .Pressed { id, button } => s.said = "$id $button"
+        .Answered { id, button, text } => s.said = "$id $button $text"
+        .Planned { list } => s.plans = list
+        _ => {}
+    }
+}
+```
+
+- With `hour` it comes at that time again and again, on `days` or on all of them. Without it, once after so many `seconds`.
+- A button opens the app, unless it is `quiet`. With `answer` the person types in the notification itself. The app hears of quiet ones when it is opened the next time, or at once when it is open.
+- `cmds.notice_plans()` asks for the list of those that are still to come, the next one first.
+- `cmds.notice_channel(bone.Channel { id: "plants", name: "Plants", loud: .Normal })` makes a channel. Android shows them in its settings, and the person can switch off each by itself. The iPhone only puts the notifications of one channel together.
+- `badge` is the number on the icon, and `cmds.notice_badge(0)` takes it away. Android has no such number of its own: many phones show a dot, some count.
+- Android shows three buttons, the iPhone four.
+
 ## Sent by a server
 
 They need `BonePush` in `Info.plist`, on Android `google-services.json` in the app's folder, and on the iPhone push switched on for the App ID.

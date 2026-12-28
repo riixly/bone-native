@@ -96,6 +96,7 @@ pub struct Host<S, Msg> {
     sock: SockList = SockList {}
     files: Off = Off {}
     db: Off = Off {}
+    photos: Off = Off {}
     transfer: TransferPhone = TransferPhone {}
     later: LaterList = LaterList {}
     eye: NetEye = NetEye {}
@@ -285,6 +286,7 @@ priv fn Host.read_env<S, Msg>(h: Host<S, Msg>) -> Env needs { Kit } {
         keyboard: h.keyboard
         full_day: full_day()
         tongue
+        marks: if HAS_MONEY { money_marks() } else { Marks {} }
         rtl: HAS_RTL && (if HAS_WORDS { tongue.from_right() } else { rtl_phone() })
         update: if HAS_OTA { h.far.number } else { 0 }
     }

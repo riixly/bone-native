@@ -184,6 +184,9 @@ pub fn Runtime.step<S: std.Storable, Msg: std.Clone + std.Storable>(
         } else if HAS_KEEP && kind == EV_KEPT {
             let text = src.str(input)
             r.ask_view(Probe { kind: P_KEPT, text: move text }, draw, on)
+        } else if HAS_MONEY && kind == EV_SAID {
+            let text = src.str(input)
+            r.said_heard(text)
         } else if OTA_INSIDE && kind == EV_LEARN {
             r.ota_learnt(mut src, input)
         } else {
@@ -241,7 +244,7 @@ pub fn Runtime.dispatch<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: R
     let turns: u32 = 0
     while !queue.is_empty() && turns < 1000 {
         turns += 1
-        let cmds = Cmds<Msg> { now: r.now, offset: r.offset, tongue: r.env.tongue }
+        let cmds = Cmds<Msg> { now: r.now, offset: r.offset, tongue: r.env.tongue, marks: r.env.marks }
         for m in move queue { on(mut r.state, move m, mut cmds) }
         queue = []
         for c in move cmds.list {
@@ -775,6 +778,12 @@ pub fn Runtime.ask_view<S: std.Storable, Msg: std.Clone + std.Storable>(
     r.spare.finish()
     let reply = std.mem.replace(mut r.spare.reply, .None)
     r.spare.probe = Probe {}
+    r.take_back()
+    if move reply is .Some(msg) { r.dispatch(move msg, on) }
+}
+
+/// What `lend` gave, back from a drawing that is not shown.
+pub fn Runtime.take_back<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
     r.view.scrolls = std.mem.take(mut r.spare.scrolls)
     r.view.springs = std.mem.take(mut r.spare.springs)
     r.view.asides = std.mem.take(mut r.spare.asides)
@@ -782,7 +791,7 @@ pub fn Runtime.ask_view<S: std.Storable, Msg: std.Clone + std.Storable>(
     r.view.tabbed = std.mem.take(mut r.spare.tabbed)
     r.view.inputs = std.mem.take(mut r.spare.inputs)
     r.view.fonts = std.mem.take(mut r.spare.fonts)
-    if move reply is .Some(msg) { r.dispatch(move msg, on) }
+    if HAS_MONEY { r.view.said = std.mem.take(mut r.spare.said) }
 }
 
 priv fn Runtime.lend<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
@@ -793,6 +802,10 @@ priv fn Runtime.lend<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runt
     r.spare.tabbed = std.mem.take(mut r.view.tabbed)
     r.spare.inputs = std.mem.take(mut r.view.inputs)
     r.spare.fonts = std.mem.take(mut r.view.fonts)
+    if HAS_MONEY {
+        r.spare.said = std.mem.take(mut r.view.said)
+        r.spare.said.fit(r.env)
+    }
     r.spare.now = r.now
     r.spare.offset = r.offset
     r.spare.pressed = r.view.pressed
@@ -839,6 +852,7 @@ priv fn Runtime.render<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Ru
     r.spare.start(r.env)
     draw(r.state, mut r.spare)
     r.spare.finish()
+    if HAS_MONEY && r.said_first() { return }
     if HAS_RTL { r.spare.rtl_settle() }
     r.spare.scale_letters()
     r.spare.rest_tabs()
@@ -851,11 +865,13 @@ priv fn Runtime.render<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Ru
     } else {
         let _ = reconcile(r.view.tree, mut r.spare.tree, mut r.slots, mut r.scratch, mut r.out, r.env.platform)
     }
+    if HAS_DEVICE_SCREEN { r.hide_now() }
     r.sync_tasks()
     std.mem.swap(mut r.view, mut r.spare)
     r.view.drop_springs()
     r.view.drop_scrolls()
     r.view.drop_rows()
+    if HAS_MONEY { r.view.said.tidy(r.view.turn) }
     if r.listening & N_FIELD != 0 { r.sync_inputs() }
     if !r.flips.is_empty() { r.sync_switches() }
     if !r.pulls.is_empty() { r.sync_pulls() }

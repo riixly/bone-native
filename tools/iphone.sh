@@ -33,6 +33,7 @@ if grep -q 'HAS_OTA: bool = true' bone/parts.blood; then frameworks+=(-framework
 # Sound files, for an app that plays some.
 if grep -q 'HAS_PLAYER: bool = true' bone/parts.blood; then frameworks+=(-framework AVFoundation -framework CoreMedia); fi
 # SQLite is in iOS itself.
+if grep -q 'HAS_PHOTO: bool = true' bone/parts.blood; then frameworks+=(-framework ImageIO); fi
 if grep -q 'HAS_DB: bool = true' bone/parts.blood; then frameworks+=(-lsqlite3); fi
 # Signing in through a web page, for an app that calls `sign_in`.
 if grep -q 'HAS_SIGN: bool = true' bone/parts.blood; then frameworks+=(-framework AuthenticationServices); fi

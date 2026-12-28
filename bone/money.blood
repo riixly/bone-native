@@ -1,0 +1,654 @@
+/// Dates, times, numbers and money as this person writes them, and names in the order of the person's language.
+///
+///     v.date_text(ms)                      28 Dec 2026, 28.12.2026, 2026年12月28日
+///     v.time_text(ms)                      19:30 or 7:30 PM
+///     v.ago_text(ms)                       3 days ago
+///     v.number_text(1234.5, 1u32)          1,234.5 or 1.234,5
+///     v.percent_text(0.25)                 25% or 25 %
+///     v.money_text(bone.Money { units: 1299, currency: "EUR" })
+///     cmds.read_money(typed, "EUR")        the way back, from a field
+///     v.sort_names(names)                  the places of the names in their order
+///
+/// The phone's own formatters write all of it, in the language of the app and with the region and the settings of the person. `draw` cannot ask
+/// the phone, so it notes what it lacks. The phone answers in the same moment, before anything of it is on the screen, and `draw` runs once more.
+/// Each text is asked for once and then kept until the language, the region, the time zone or the clock of 24 hours change.
+///
+/// In a test nobody answers. There a text is always the same plain English: "28 Dec 2026", "7:30 PM", "3 days ago", "1,234.5", "25%",
+/// "EUR 12.99".
+namespace bone
+
+/// How much of a date is written. The phone chooses the order and the signs between.
+@derive(Copy, Eq)
+pub enum DateForm {
+    /// 12/28/2026
+    Short
+    /// 28 Dec 2026
+    Medium
+    /// 28 December 2026
+    Long
+    /// Monday, 28 December 2026
+    Full
+    /// 28 December
+    DayMonth
+    /// December 2026
+    MonthYear
+    /// December
+    Month
+    /// Monday
+    Weekday
+    /// Mon
+    WeekdayShort
+}
+
+/// An amount of money, counted in the smallest coin of its currency and never as a fraction: 1299 is 12.99 euros, 1299 yen and 1.299 dinars of
+/// Kuwait. So nothing is lost when many are added.
+pub struct Money {
+    pub units: i64 = 0
+    /// Three letters: "EUR", "USD", "JPY".
+    pub currency: str = "EUR"
+}
+
+/// How many digits stand behind the point in this currency (ISO 4217).
+pub fn currency_places(currency: str) -> u32 {
+    match currency.upper() {
+        "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "PYG" | "RWF" | "UGX" | "UYI" | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => 0u32
+        "BHD" | "IQD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => 3u32
+        "CLF" | "UYW" => 4u32
+        _ => 2u32
+    }
+}
+
+/// Both together. None when they are of two currencies, or too large to be counted.
+pub fn Money.plus(a: Money, b: Money) -> Option<Money> {
+    if a.currency != b.currency { return .None }
+    if b.units > 0 && a.units > MONEY_MOST - b.units || b.units < 0 && a.units < -MONEY_MOST - b.units { return .None }
+    .Some(Money { units: a.units + b.units, currency: a.currency.clone() })
+}
+
+/// So many times as much, such as the price of three. None when that is too large to be counted.
+pub fn Money.times(a: Money, n: i64) -> Option<Money> {
+    if n != 0 && a.units != 0 && (n.abs() > MONEY_MOST || a.units.abs() > MONEY_MOST / n.abs()) { return .None }
+    .Some(Money { units: a.units * n, currency: a.currency.clone() })
+}
+
+/// Shares it among so many, so that nothing is lost: 1000 among three is 334, 333 and 333.
+pub fn Money.split(a: Money, among: u64) -> Vec<Money> {
+    let out: Vec<Money> = []
+    if among == 0 { return out }
+    let n = among.to_i64()
+    let each = a.units / n
+    let rest = a.units % n
+    for i in 0..among {
+        let more: i64 = if i.to_i64() < rest.abs() { if rest < 0 { -1 } else { 1 } } else { 0 }
+        out.push(Money { units: each + more, currency: a.currency.clone() })
+    }
+    out
+}
+
+/// Eighteen digits, which is as far as whole numbers of 64 bits always go.
+priv const MONEY_MOST: i64 = 999_999_999_999_999_999
+
+// ---------------------------------------------------------------- in `draw`
+
+/// The date of a moment, in milliseconds since 1970 as `v.time()` gives it, in the time zone of the phone.
+pub fn View.date_text<Msg>(mut v: View<Msg>, ms: i64, form: DateForm = .Medium) -> str { v.said_date(ms, form.skeleton(), false) }
+
+/// The time of a moment: "19:30" or "7:30 PM", as this person reads it.
+pub fn View.time_text<Msg>(mut v: View<Msg>, ms: i64) -> str { v.said_date(ms, "", true) }
+
+/// The date and the time of a moment.
+pub fn View.when_text<Msg>(mut v: View<Msg>, ms: i64, form: DateForm = .Medium) -> str { v.said_date(ms, form.skeleton(), true) }
+
+/// A day of the calendar, which belongs to no time zone, such as a birthday.
+pub fn View.day_text<Msg>(mut v: View<Msg>, day: Day, form: DateForm = .Medium) -> str { v.said_day(day, form.skeleton(), false) }
+
+/// The same with its time.
+pub fn View.day_time_text<Msg>(mut v: View<Msg>, day: Day, form: DateForm = .Medium) -> str { v.said_day(day, form.skeleton(), true) }
+
+/// How long ago a moment is, or in how long it comes: "now", "5 minutes ago", "in 3 days". It is right when it is drawn; for a page that stays
+/// open, let `v.every` draw it again each minute.
+pub fn View.ago_text<Msg>(mut v: View<Msg>, ms: i64) -> str {
+    let (unit, count) = said_ago((ms - v.now) / 1000)
+    v.said_text(["a", unit.clone(), "$count"], said_ago_plain(unit, count))
+}
+
+/// A number, with so many digits behind the point.
+pub fn View.number_text<Msg>(mut v: View<Msg>, n: f64, places: u32 = 0) -> str {
+    let most = std.num.min(places, 9u32)
+    v.said_text(["n", "$n", "$most"], said_number_plain(n, most))
+}
+
+/// A part of the whole: 0.25 is "25%".
+pub fn View.percent_text<Msg>(mut v: View<Msg>, part: f64, places: u32 = 0) -> str {
+    let most = std.num.min(places, 9u32)
+    v.said_text(["p", "$part", "$most"], "${said_number_plain(part * 100.0, most)}%")
+}
+
+/// An amount with the sign of its currency, where this person expects it.
+pub fn View.money_text<Msg>(mut v: View<Msg>, m: Money) -> str {
+    let places = currency_places(m.currency)
+    v.said_text(["m", "${m.units}", m.currency.upper(), "$places"], "${m.currency.upper()} ${money_plain(m.units, places, 46, 44)}")
+}
+
+/// Where each name belongs in the order of the person's language: the first number is the place in `names` of the name that comes first. Large and
+/// small letters count alike, "ä" stands where the language wants it, and "File 9" comes before "File 10".
+///
+///     for i in v.sort_names(names) { v.text(names[i], names[i], bone.BODY) }
+pub fn View.sort_names<Msg>(mut v: View<Msg>, names: [str]) -> Vec<u64> {
+    let key = said_key("s", names)
+    if v.said.find(key, v.turn) is .Some(text) { return said_places(text, names.len) }
+    let words: Vec<str> = ["s"]
+    for n in names { words.push(n.clone()) }
+    let order = said_sort_plain(names)
+    v.said.wish(key, move words, said_row(order), v.turn)
+    order
+}
+
+/// Which names have in them what was typed, in the order they have. Large and small letters and accents do not matter: "jose" finds "José". All of
+/// them when nothing was typed.
+pub fn View.find_names<Msg>(mut v: View<Msg>, names: [str], typed: str) -> Vec<u64> {
+    let look = typed.trim().clone()
+    let all: Vec<u64> = []
+    if look.len() == 0 {
+        for i in 0..names.len { all.push(i) }
+        return all
+    }
+    let key = said_key("f$look", names)
+    if v.said.find(key, v.turn) is .Some(text) { return said_places(text, names.len) }
+    let words: Vec<str> = ["f", look.clone()]
+    let low = look.lower()
+    for i in 0..names.len {
+        words.push(names[i].clone())
+        if names[i].lower().contains(low) { all.push(i) }
+    }
+    v.said.wish(key, move words, said_row(all), v.turn)
+    all
+}
+
+// ---------------------------------------------------------------- what the person typed
+
+/// The number in a text that somebody typed, with the signs of this person's region: "1.234,5" in Germany, "1,234.5" in Britain. Digits of other
+/// scripts are read too. None when it is no number, or when it could mean two.
+///
+/// Many Android keyboards have only the point. So "12.5" is twelve and a half also where people write a comma, for the point stands where it can
+/// not be between thousands.
+pub fn Cmds.read_number<Msg>(c: Cmds<Msg>, text: str) -> Option<f64> { said_read_number(text, c.marks) }
+
+/// The amount in a text that somebody typed, with or without the sign of the currency. None when it is none, or has more digits behind the point
+/// than the currency.
+pub fn Cmds.read_money<Msg>(c: Cmds<Msg>, text: str, currency: str) -> Option<Money> { said_read_money(text, currency, c.marks) }
+
+/// The same in `draw`, to show at once whether it can be read.
+pub fn View.read_number<Msg>(v: View<Msg>, text: str) -> Option<f64> { said_read_number(text, v.env.marks) }
+
+pub fn View.read_money<Msg>(v: View<Msg>, text: str, currency: str) -> Option<Money> { said_read_money(text, currency, v.env.marks) }
+
+/// A number to begin with in a field where it can be changed: with this person's sign before the fraction, and nothing between the thousands.
+pub fn View.number_typed<Msg>(v: View<Msg>, n: f64, places: u32 = 0) -> str {
+    let most = std.num.min(places, 9u32)
+    let text = std.text.fmt_f64_fixed(n, most.to_u64())
+    if v.env.marks.point == 46 { text } else { text.replace(".", said_sign(v.env.marks.point)) }
+}
+
+/// The same for money, without its currency.
+pub fn View.money_typed<Msg>(v: View<Msg>, m: Money) -> str { money_plain(m.units, currency_places(m.currency), v.env.marks.point, 0) }
+
+/// The signs of this person's region, which `Env` carries. `stamp` tells apart one set of settings from another, and is 0 in a test.
+@derive(Copy, Eq)
+pub struct Marks { point: u32 = 46, group: u32 = 44, stamp: u32 = 0 }
+
+/// A number as it was typed: its digits, and how many of them stand behind the point.
+priv struct Typed { minus: bool, digits: str, places: u64 }
+
+/// The digit that a sign is, in whichever script, or 10.
+priv fn typed_digit(c: u32) -> u32 {
+    if c >= 48 && c <= 57 { return c - 48 }
+    if c < 0x660 { return 10 }
+    for from in [0x660u32, 0x6F0, 0x966, 0x9E6, 0xA66, 0xAE6, 0xB66, 0xBE6, 0xC66, 0xCE6, 0xD66, 0xE50, 0xED0, 0xF20, 0x1040, 0x17E0, 0xFF10] {
+        if c >= from && c < from + 10 { return c - from }
+    }
+    10
+}
+
+/// What may stand between digits and means nothing: spaces, the signs that turn the direction of writing, and the apostrophes of Switzerland.
+priv fn typed_empty(c: u32) -> bool {
+    match c {
+        32 | 9 | 0xA0 | 0x2009 | 0x202F | 0x200E | 0x200F | 0x61C | 0x2066 | 0x2067 | 0x2068 | 0x2069 | 39 | 0x2019 => true
+        _ => false
+    }
+}
+
+priv fn typed_minus(c: u32) -> bool { c == 45 || c == 0x2212 || c == 0xFF0D }
+
+/// Whether signs at these places, counted in digits, stand between thousands: 1,234,567, or 12,34,567 as in India.
+priv fn typed_groups(places: Vec<u64>, end: u64) -> bool {
+    if places.is_empty() { return true }
+    if places[0] == 0 || places[0] > 3 || end != places[places.len() - 1] + 3 { return false }
+    for i in 1..places.len() {
+        let wide = places[i] - places[i - 1]
+        if wide != 2 && wide != 3 { return false }
+    }
+    true
+}
+
+priv fn typed_read(text: str, marks: Marks) -> Option<Typed> {
+    let digits = std.bytes.Bytes.new()
+    let count: u64 = 0
+    let minus = false
+    let signs: Vec<(u32, u64)> = []
+    for c: u32 in text.chars() {
+        if typed_empty(c) { continue }
+        let d = typed_digit(c)
+        if d < 10 {
+            digits.push_byte('0' + d.to_u8())
+            count += 1
+        } else if (typed_minus(c) || c == 43) && count == 0 && !minus && signs.is_empty() {
+            minus = c != 43
+        } else if c == 0x66B {
+            signs.push((marks.point, count))
+        } else if c == 0x66C {
+            signs.push((marks.group, count))
+        } else if c == 46 || c == 44 || c == marks.point || c == marks.group {
+            signs.push((c, count))
+        } else {
+            return .None
+        }
+    }
+    if count == 0 || count > 40 { return .None }
+    let all = digits.into_str_lossy()
+    if signs.is_empty() { return .Some(Typed { minus, digits: all, places: 0 }) }
+    let (last, at) = signs[signs.len() - 1]
+    // The other signs must all be one and the same, and stand between thousands.
+    let others: Vec<u64> = []
+    let other: u32 = 0
+    let again = false
+    for i in 0..signs.len() - 1 {
+        let (c, p) = signs[i]
+        if c == last { again = true } else if other != 0 && other != c { return .None } else { other = c }
+        others.push(p)
+    }
+    if again || last != marks.point {
+        // No fraction, only thousands. The person's own point is never between them.
+        if last != marks.point && other == 0 {
+            others.push(at)
+            if typed_groups(others, count) { return .Some(Typed { minus, digits: all, places: 0 }) }
+        }
+        if again { return .None }
+    }
+    if !typed_groups(others, at) { return .None }
+    .Some(Typed { minus, digits: all, places: count - at })
+}
+
+priv fn said_read_number(text: str, marks: Marks) -> Option<f64> {
+    let .Some(t) = typed_read(text, marks) else { return .None }
+    let whole = t.digits.len() - t.places
+    let (n, _) = read_number("${t.digits[0..whole]}.${t.digits[whole..t.digits.len()]}", 0)
+    .Some(if t.minus { -n } else { n })
+}
+
+priv fn said_read_money(text: str, currency: str, marks: Marks) -> Option<Money> {
+    // The name or the sign of the currency stands before or behind the number.
+    let signs: Vec<u32> = []
+    for c: u32 in text.chars() { signs.push(c) }
+    let from: u64 = 0
+    let minus = false
+    let letters: u64 = 0
+    while from < signs.len() && typed_digit(signs[from]) > 9 {
+        let c = signs[from]
+        // ".50" is a number, and "Rs. 50" is a name.
+        if (c == 46 || c == marks.point) && from + 1 < signs.len() && typed_digit(signs[from + 1]) < 10 && letters == 0 { break }
+        if typed_minus(c) { minus = true } else if c != 43 && !typed_empty(c) { letters += 1 }
+        from += 1
+    }
+    let end = signs.len()
+    while end > from && typed_digit(signs[end - 1]) > 9 {
+        if !typed_empty(signs[end - 1]) { letters += 1 }
+        end -= 1
+    }
+    if letters > 8 { return .None }
+    let inner = ""
+    for i in from..end { inner.push(said_sign(signs[i])) }
+    let .Some(t) = typed_read(inner, marks) else { return .None }
+    let places = currency_places(currency).to_u64()
+    let units: i64 = 0
+    let kept: u64 = 0
+    let whole = t.digits.len() - t.places
+    for i in 0..whole + std.num.max(t.places, places) {
+        let d: i64 = if i < t.digits.len() { (t.digits.byte(i) - '0').to_i64() } else { 0 }
+        // Smaller than the smallest coin.
+        if i >= whole + places {
+            if d != 0 { return .None }
+            continue
+        }
+        if units > 0 { kept += 1 }
+        if kept > 17 { return .None }
+        units = units * 10 + d
+    }
+    .Some(Money { units: if minus || t.minus { -units } else { units }, currency: currency.upper() })
+}
+
+/// One sign as a text.
+priv fn said_sign(c: u32) -> str {
+    let out = std.bytes.Bytes.new()
+    push_sign(mut out, c)
+    out.into_str_lossy()
+}
+
+// ---------------------------------------------------------------- the plain English of tests, and until the phone has answered
+
+/// Units as an amount. `group` 0 leaves the thousands together.
+priv fn money_plain(units: i64, places: u32, point: u32, group: u32) -> str {
+    // The smallest number has no positive twin.
+    let all: u64 = if units < 0 { (-(units + 1)).to_u64() + 1 } else { units.to_u64() }
+    let digits = "$all"
+    while digits.len() <= places.to_u64() { digits = "0$digits" }
+    let whole = digits.len() - places.to_u64()
+    let out = if units < 0 { "-" } else { "" }
+    for i in 0..whole {
+        if group != 0 && i > 0 && (whole - i) % 3 == 0 { out.push(said_sign(group)) }
+        out.push(digits[i..i + 1])
+    }
+    if places > 0 {
+        out.push(said_sign(point))
+        out.push(digits[whole..digits.len()])
+    }
+    out
+}
+
+priv fn said_number_plain(n: f64, places: u32) -> str {
+    let step: f64 = 1.0
+    for _ in 0u32..places { step *= 10.0 }
+    if !(n.abs() * step < 9.0e17) { return "$n" }
+    money_plain((n * step).round().to_i64(), places, 46, 44)
+}
+
+priv fn said_digits(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+priv const SAID_MONTHS: [str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+priv const SAID_DAYS: [str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+/// `skeleton` is what `DateForm.skeleton` gives, or "" for the time alone.
+priv fn said_date_plain(c: Clock, skeleton: str, time: bool, full_day: bool) -> str {
+    let month = SAID_MONTHS[(c.month - 1).to_u64() % 12].clone()
+    let turn: u64 = match c.weekday {
+        .Sunday => 0
+        .Monday => 1
+        .Tuesday => 2
+        .Wednesday => 3
+        .Thursday => 4
+        .Friday => 5
+        .Saturday => 6
+    }
+    let weekday = SAID_DAYS[turn].clone()
+    let out = match skeleton {
+        "" => ""
+        "yMd" => "${c.month}/${c.day}/${c.year}"
+        "yMMMd" => "${c.day} ${month[0..3]} ${c.year}"
+        "yMMMMd" => "${c.day} $month ${c.year}"
+        "yMMMMEEEEd" => "$weekday, ${c.day} $month ${c.year}"
+        "MMMMd" => "${c.day} $month"
+        "yMMMM" => "$month ${c.year}"
+        "LLLL" => month
+        "EEEE" => weekday
+        _ => weekday[0..3].clone()
+    }
+    if !time { return out }
+    if out.len() > 0 { out.push(", ") }
+    if full_day {
+        out.push("${said_digits(c.hour)}:${said_digits(c.minute)}")
+    } else {
+        out.push("${if c.hour % 12 == 0 { 12 } else { c.hour % 12 }}:${said_digits(c.minute)} ${if c.hour < 12 { "AM" } else { "PM" }}")
+    }
+    out
+}
+
+/// The unit that fits so many seconds, and how many of it. Below 0 is in the past.
+priv fn said_ago(seconds: i64) -> (str, i64) {
+    let s = seconds.abs()
+    if s < 45 { return ("now", 0) }
+    let (unit, long): (str, i64) = if s < 3570 {
+        ("minute", 60)
+    } else if s < 86_400 - 1800 {
+        ("hour", 3600)
+    } else if s < 7 * 86_400 {
+        ("day", 86_400)
+    } else if s < 30 * 86_400 {
+        ("week", 604_800)
+    } else if s < 365 * 86_400 {
+        ("month", 2_629_746)
+    } else {
+        ("year", 31_556_952)
+    }
+    // Short lengths to the nearest one, long ones only when they are over: nobody is two years old after twenty months.
+    let count = std.num.max(if long <= 3600 { (s + long / 2) / long } else { s / long }, 1)
+    (unit, if seconds < 0 { -count } else { count })
+}
+
+priv fn said_ago_plain(unit: str, count: i64) -> str {
+    if unit == "now" { return "now" }
+    let n = count.abs()
+    let words = "$n $unit${if n == 1 { "" } else { "s" }}"
+    if count < 0 { "$words ago" } else { "in $words" }
+}
+
+priv fn said_sort_plain(names: [str]) -> Vec<u64> {
+    let low: Vec<str> = []
+    let order: Vec<u64> = []
+    for i in 0..names.len {
+        low.push(names[i].lower())
+        order.push(i)
+    }
+    order.sort_by { (a: u64, b: u64) -> std.Ordering => low[a].cmp(low[b]) }
+    order
+}
+
+// ---------------------------------------------------------------- what the phone said
+
+/// What the letters of Unicode want to have in a date. The phone puts them into the order of its language.
+priv fn DateForm.skeleton(f: DateForm) -> str {
+    match f {
+        .Short => "yMd"
+        .Medium => "yMMMd"
+        .Long => "yMMMMd"
+        .Full => "yMMMMEEEEd"
+        .DayMonth => "MMMMd"
+        .MonthYear => "yMMMM"
+        .Month => "LLLL"
+        .Weekday => "EEEE"
+        .WeekdayShort => "EEE"
+    }
+}
+
+/// A text of the phone, and the drawing that last used it.
+priv struct SaidText { key: u64, text: str, turn: u32 }
+
+priv struct SaidWish { key: u64, words: Vec<str> }
+
+/// What the phone said so far, in the order of the keys, and what it is still to be asked. `View` carries it from one drawing to the next.
+@derive(std.Default)
+pub struct Said {
+    texts: Vec<SaidText> = []
+    wishes: Vec<SaidWish> = []
+    marks: Marks = Marks {}
+    full_day: bool = false
+    tongue: Tongue = Tongue {}
+}
+
+/// The phone's answers: a list of keys, each with its text behind it.
+pub const EV_SAID: u32 = 46
+
+/// More than this is only kept while it is drawn.
+priv const SAID_MOST: u64 = 600
+
+/// Only digits, so that it travels in a text and is read back by `pick_number`.
+priv fn said_key(kind: str, words: [str]) -> u64 {
+    let h = std.hash.fnv1a(kind)
+    for w in words { h = std.hash.fnv1a_from(std.hash.fnv1a_from(h, w), "\u{1}") }
+    h & 0x1FFF_FFFF_FFFF_FFFF
+}
+
+/// Where a key is, or where it belongs.
+priv fn Said.place(s: Said, key: u64) -> u64 {
+    let (low, high) = (0u64, s.texts.len())
+    while low < high {
+        let mid = (low + high) / 2
+        if s.texts[mid].key < key { low = mid + 1 } else { high = mid }
+    }
+    low
+}
+
+priv fn Said.find(mut s: Said, key: u64, turn: u32) -> Option<str> {
+    let at = s.place(key)
+    if at == s.texts.len() || s.texts[at].key != key { return .None }
+    s.texts[at].turn = turn
+    .Some(s.texts[at].text.clone())
+}
+
+/// Until the phone has answered, `plain` stands there.
+priv fn Said.wish(mut s: Said, key: u64, move words: Vec<str>, plain: str, turn: u32) {
+    let at = s.place(key)
+    s.texts.push(SaidText { key, text: plain.clone(), turn })
+    let i = s.texts.len() - 1
+    while i > at {
+        s.texts.swap(i, i - 1)
+        i -= 1
+    }
+    s.wishes.push(SaidWish { key, words: move words })
+}
+
+priv fn View.said_text<Msg>(mut v: View<Msg>, move words: Vec<str>, plain: str) -> str {
+    let key = said_key("t", words)
+    if v.said.find(key, v.turn) is .Some(text) { return text }
+    v.said.wish(key, move words, plain, v.turn)
+    plain.clone()
+}
+
+priv fn View.said_date<Msg>(mut v: View<Msg>, ms: i64, skeleton: str, time: bool) -> str {
+    let clock = if v.env.full_day { "Hm" } else { "hm" }
+    v.said_text(["d", if time { "$skeleton$clock" } else { skeleton.clone() }, "$ms"], said_date_plain(Clock.at(ms, v.offset), skeleton, time, v.env.full_day))
+}
+
+/// A day has no time zone, so the phone writes it as one of Greenwich.
+priv fn View.said_day<Msg>(mut v: View<Msg>, day: Day, skeleton: str, time: bool) -> str {
+    let clock = if v.env.full_day { "Hm" } else { "hm" }
+    let ms = day.stamp() * 60_000
+    v.said_text(["c", if time { "$skeleton$clock" } else { skeleton.clone() }, "$ms"], said_date_plain(Clock.at(ms, 0), skeleton, time, v.env.full_day))
+}
+
+/// Places as a text: "2 0 1".
+priv fn said_row(order: Vec<u64>) -> str {
+    let out = ""
+    for i in 0..order.len() { out.push(if i == 0 { "${order[i]}" } else { " ${order[i]}" }) }
+    out
+}
+
+/// And back. What lies outside the list is left out.
+priv fn said_places(text: str, most: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let n: u64 = 0
+    let open = false
+    for i in 0..text.len() + 1 {
+        let c = if i < text.len() { text.byte(i) } else { 32 }
+        if c >= '0' && c <= '9' && n < 1_000_000_000 {
+            n = n * 10 + (c - '0').to_u64()
+            open = true
+        } else {
+            if open && n < most { out.push(n) }
+            n = 0
+            open = false
+        }
+    }
+    out
+}
+
+/// Other settings: all that the phone said may be written in another way now.
+pub fn Said.fit(mut s: Said, env: Env) {
+    if s.marks == env.marks && s.full_day == env.full_day && s.tongue == env.tongue { return }
+    s.marks = env.marks
+    s.full_day = env.full_day
+    s.tongue = env.tongue
+    s.texts.clear()
+    s.wishes.clear()
+}
+
+/// After a drawing: lets go of texts that nobody draws any more, when there are many.
+pub fn Said.tidy(mut s: Said, turn: u32) {
+    if s.texts.len() > SAID_MOST { s.texts.retain { t => t.turn == turn } }
+}
+
+/// After `draw`: asks the phone for the texts that it lacks. True when the answer comes at once, as from a phone: then this drawing is given up and the
+/// next one, in the same moment, has all of them.
+pub fn Runtime.said_first<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) -> bool {
+    if r.spare.said.wishes.is_empty() { return false }
+    let out = std.bytes.Bytes.new()
+    out.push_str("[")
+    for w in std.mem.take(mut r.spare.said.wishes) {
+        if out.len() > 1 { out.push_str(",") }
+        out.push_str("\"${w.key}\",\"${w.words.len()}\"")
+        for one in w.words {
+            out.push_str(",")
+            quote(mut out, one)
+        }
+    }
+    out.push_str("]")
+    r.out.word(OP_CALL)
+    r.out.word(0)
+    r.out.str("money")
+    r.out.str("say")
+    r.out.str(out.into_str_lossy())
+    if r.env.marks.stamp == 0 { return false }
+    r.take_back()
+    r.dirty = true
+    true
+}
+
+/// The phone has answered.
+pub fn Runtime.said_heard<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, text: str) {
+    let t = list_words(text)
+    let i: u64 = 0
+    while i + 1 < t.len() {
+        let key = pick_number(t[i])
+        let at = r.view.said.place(key)
+        if at < r.view.said.texts.len() && r.view.said.texts[at].key == key && r.view.said.texts[at].text != t[i + 1] {
+            r.view.said.texts[at].text = t[i + 1].clone()
+            r.dirty = true
+        }
+        i += 2
+    }
+}
+
+/// For the hosts: the wishes in the arguments of the call.
+priv fn said_wishes(args: str) -> Vec<SaidWish> {
+    let t = list_words(args)
+    let out: Vec<SaidWish> = []
+    let i: u64 = 0
+    while i + 1 < t.len() {
+        let n = pick_number(t[i + 1])
+        let words: Vec<str> = []
+        for k in i + 2..std.num.min(i + 2 + n, t.len()) { words.push(t[k].clone()) }
+        if words.len() == n && n > 0 { out.push(SaidWish { key: pick_number(t[i]), words }) }
+        i += 2 + n
+    }
+    out
+}
+
+/// For the hosts: a number that says which settings these are, never 0.
+priv fn said_stamp(text: str) -> u32 {
+    let h = std.hash.fnv1a(text)
+    ((h ^ h >> 32) & 0xFFFF_FFFF).to_u32() | 1
+}
+
+/// The first sign of a text, or another one when it is empty.
+priv fn said_mark(text: str, other: u32) -> u32 {
+    for c: u32 in text.chars() { return c }
+    other
+}
+
+/// In a test: what the person's region writes between the whole and the fraction, and between thousands: `t.region(",", ".")` for Germany. A test begins
+/// with "." and ",". Only what is typed and read is written with them; the texts of the phone stay the plain ones.
+pub fn Test.region<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, point: str, group: str) {
+    let w = Wire {}
+    w.word(EV_ENV)
+    Env { marks: Marks { point: said_mark(point, 46), group: said_mark(group, 44) }, ..t.app.env }.write(mut w)
+    t.feed(w)
+}

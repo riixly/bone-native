@@ -29,6 +29,14 @@ None of this has run on a phone, a simulator or an emulator yet. It is only comp
 - **Cookies:** `cmds.cookies_look`, `cookie_set` and `cookies_clear`. With one of them Android keeps cookies too, also after the app was closed.
 - **Only the keys of your server:** `BonePins` in `Info.plist` lets the app trust only certain public keys. It wants a spare key, and the guide says what can go wrong.
 - **Hashes and encryption:** `bone.sha256`, `bone.hmac_sha256`, random bytes from the phone, and `cmds.seal` with `bone.open_sealed` (AES-256-GCM), which takes a fresh nonce by itself.
+- **Dates, numbers and money:** `v.date_text`, `time_text`, `ago_text`, `number_text`, `percent_text` and `money_text` write them as the person does, `cmds.read_number` and `read_money` read them back, and `v.sort_names` and `find_names` go by the language. Money is counted in whole coins.
+- **Mail, messages, paper and reviews:** `cmds.write_mail`, `write_sms`, `print_text`, `print_picture`, `print_pdf`, `ask_review` and `open_store`. On Android `ask_review` opens the store's page.
+- **Notifications:** `cmds.notice` plans them for chosen days of the week, with a picture, buttons and an answer that is typed in the notification. `notice_plans` lists those to come, `notice_channel` makes Android's channels, `notice_badge` sets the number on the iPhone's icon.
+- **Photos:** `cmds.photo_edit` cuts, turns, mirrors and shrinks a photo and writes JPEG or PNG, without the place it was taken unless asked. `save_photo` and `save_film` put files into the phone's library, `photo_list` and `photo_get` read it for apps that switch that on.
+- **Battery and phone:** `cmds.battery_now`, `battery_follow`, `brightness_now` and `device_facts`, with nothing that follows a person.
+- **Addresses:** `cmds.find_address` gives the place of an address, `address_at` the address of a place.
+- **Screenshots:** `v.hide_page` keeps a page out of recordings and the app switcher, and on Android out of screenshots. `v.on_screenshot` hears of them.
+- **Tracking:** `cmds.track_ask` asks Apple's question, `track_look` only looks.
 
 ## 0.1.0 - 27 December 2026
 

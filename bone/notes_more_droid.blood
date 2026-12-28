@@ -1,0 +1,162 @@
+/// Days, pictures, buttons and the list of planned notifications on Android. See `notes_more.blood`. Its Java methods have the places 1680 to 1719, its news
+/// are 1650.
+///
+/// A notification comes when the app is gone, so what belongs to it is in a small file, "bone.note.more", and the class `Notes` in tools/classes.blood reads it
+/// there. A key is the name of the notification and one of the endings below. What was pressed is in "bone.note.pressed" until the app has heard it.
+namespace bone
+
+/// Something was pressed while the app is open.
+priv const AT_NOTICE_PRESSED: u32 = 1650
+
+/// The same as in `notes_class` in tools/classes.blood.
+priv const NOTICE_ENDS: [str; 5] = ["/days", "/channel", "/picture", "/text", "/number"]
+priv const NOTICE_SLOTS: [str; 4] = [".title", ".word", ".hint", ".quiet"]
+
+priv const NOTICE_HAS_CHANNEL: Java = Java { at: 1680, on: c"android/app/NotificationManager", name: c"getNotificationChannel", sig: c"(Ljava/lang/String;)Landroid/app/NotificationChannel;" }
+priv const NOTICE_CHANNEL: Java = Java { at: 1681, on: c"android/app/NotificationChannel", name: c"<init>", sig: c"(Ljava/lang/String;Ljava/lang/CharSequence;I)V" }
+priv const NOTICE_ABOUT: Java = Java { at: 1682, on: c"android/app/NotificationChannel", name: c"setDescription", sig: c"(Ljava/lang/String;)V" }
+priv const NOTICE_SET_CHANNEL: Java = Java { at: 1683, on: c"android/app/NotificationManager", name: c"createNotificationChannel", sig: c"(Landroid/app/NotificationChannel;)V" }
+priv const NOTICE_ALL: Java = Java { at: 1684, on: c"android/content/SharedPreferences", name: c"getAll", sig: c"()Ljava/util/Map;" }
+priv const NOTICE_KEYS: Java = Java { at: 1685, on: c"java/util/Map", name: c"keySet", sig: c"()Ljava/util/Set;" }
+priv const NOTICE_LIST: Java = Java { at: 1686, on: c"java/util/Set", name: c"toArray", sig: c"()[Ljava/lang/Object;" }
+priv const NOTICE_LONG: Java = Java { at: 1687, on: c"android/content/SharedPreferences", name: c"getLong", sig: c"(Ljava/lang/String;J)J" }
+priv const NOTICE_CLEAR: Java = Java { at: 1688, on: c"android/content/SharedPreferences$$Editor", name: c"clear", sig: c"()Landroid/content/SharedPreferences$$Editor;" }
+priv const NOTICE_HEAR: Java = Java {
+    at: 1689, on: c"android/content/SharedPreferences", name: c"registerOnSharedPreferenceChangeListener"
+    sig: c"(Landroid/content/SharedPreferences$$OnSharedPreferenceChangeListener;)V"
+}
+
+priv fn Droid.notice_box(d: Droid, name: str) -> u64 needs { Vm, std.Unsafe } { d.obj(d.whole(), PREFS, [d.words(name), 0]) }
+
+/// The keys of such a file.
+priv fn Droid.notice_keys(d: Droid, box: u64) -> Vec<str> needs { Vm, std.Unsafe } {
+    let list = d.obj(d.obj(d.obj(box, NOTICE_ALL, [0]), NOTICE_KEYS, [0]), NOTICE_LIST, [0])
+    let out: Vec<str> = []
+    for i in 0..d.count_bytes(list) {
+        let one = d.item(list, i)
+        out.push(d.str(one))
+        d.drop_local(one)
+    }
+    out
+}
+
+/// Where the pictures of planned notifications are.
+priv fn Droid.notice_folder(d: Droid) -> str needs { Vm, std.Unsafe } { "${d.files_folder(.Own)}_notes" }
+
+/// Notes down what `Notes` will need, before the notification itself is given to Android. Also for one without any of it, whose name may have had some.
+pub fn Droid.notice_write(d: Droid, n: Note) needs { Vm, std.Unsafe } {
+    let box = d.notice_box("bone.note.more")
+    let edit = d.obj(box, PREF_EDIT, [0])
+    let ends: Vec<str> = []
+    for e in NOTICE_ENDS { ends.push(e.clone()) }
+    for i in 1..4 { for s in NOTICE_SLOTS { ends.push("/$i$s") } }
+    for e in ends { let _ = d.obj(edit, PREF_DROP, [d.words("${n.id}$e")]) }
+    let t = list_words(n.more)
+    if t.len() >= 9 {
+        let facts: Vec<(str, str)> = []
+        if n.minute >= 0 { facts.push(("/days", t[5].clone())) }
+        if t[6].len() > 0 {
+            facts.push(("/channel", t[6].clone()))
+            // Android shows nothing on a channel that it does not know.
+            if d.obj(d.system("notification"), NOTICE_HAS_CHANNEL, [d.words(t[6])]) == 0 { d.notice_channel(t[6], t[6], "", 3) }
+        }
+        if t[7].len() > 0 { if d.notice_picture(n.id, t[7]) is .Some(path) { facts.push(("/picture", path)) } }
+        facts.push(("/text", n.text.clone()))
+        if (std.num.parse_i64(t[8]) ?? -1) >= 0 { facts.push(("/number", t[8].clone())) }
+        let slot: u64 = 1
+        let i: u64 = 9
+        while i + 3 < t.len() && slot < 4 {
+            facts.push(("/$slot.title", t[i + 1].clone()))
+            // What comes back when it is pressed.
+            facts.push(("/$slot.word", off_list([n.id.clone(), t[i].clone(), if t[i + 2].contains("a") { "a" } else { "" }])))
+            if t[i + 2].contains("a") { facts.push(("/$slot.hint", t[i + 3].clone())) }
+            if t[i + 2].contains("q") { facts.push(("/$slot.quiet", "1")) }
+            i += 4
+            slot += 1
+        }
+        for (end, value) in facts { if value.len() > 0 || end.ends_with(".hint") { let _ = d.obj(edit, PREF_PUT, [d.words("${n.id}$end"), d.words(value)]) } }
+    }
+    let _ = d.yes(edit, PREF_SURE, [0])
+    d.notice_sweep(box)
+}
+
+/// A small copy of the picture, which stays when the app throws away its own.
+priv fn Droid.notice_picture(d: Droid, id: str, name: str) -> Option<str> needs { Vm, std.Unsafe } {
+    let .Some(place) = files_place(name, false) else { return .None }
+    let picture = d.photo_open("${d.files_folder(place.0)}/${place.1}", 1024)
+    if picture == 0 { return .None }
+    let folder = d.notice_folder()
+    d.files_make_folder(folder)
+    let to = "$folder/${std.hash.fnv1a("$id ${d.still_long(CLOCK, [0])}")}.jpg"
+    let ok = d.photo_write(picture, to, false, 85)
+    d.photo_end(picture)
+    if ok { .Some(to) } else { .None }
+}
+
+/// Deletes the pictures of those that have come, or were taken back.
+priv fn Droid.notice_sweep(d: Droid, box: u64) needs { Vm, std.Unsafe } {
+    let folder = d.notice_folder()
+    let there = d.files_names(folder)
+    if there.is_empty() { return }
+    let kept: Vec<str> = []
+    for key in d.notice_keys(box) { if key.ends_with("/picture") { kept.push(d.str(d.obj(box, PREF_GET, [d.words(key), 0]))) } }
+    for name in there { if !kept.any({ k => k == "$folder/$name" }) { let _ = d.files_drop("$folder/$name") } }
+}
+
+priv fn Droid.notice_channel(d: Droid, id: str, name: str, about: str, level: i64) needs { Vm, std.Unsafe } {
+    let one = d.make(NOTICE_CHANNEL, [d.words(id), d.words(name), level.to_u64()])
+    if about.len() > 0 { d.run(one, NOTICE_ABOUT, [d.words(about)]) }
+    d.run(d.system("notification"), NOTICE_SET_CHANNEL, [one])
+}
+
+/// `Cmds.notice_channel`, `notice_plans` and `notice_badge`.
+pub fn Droid.notice_ask(d: Droid, mut w: Wire, method: str, args: str) -> bool needs { Vm, std.Unsafe } {
+    let t = list_words(args)
+    if method == "channel" && t.len() == 4 {
+        d.notice_channel(t[0], t[1], t[2], std.num.parse_i64(t[3]) ?? 3)
+        return true
+    }
+    if method != "plans" { return false }
+    let times = d.notice_box("bone.note.at")
+    let titles = d.notice_box("bone.note.title")
+    let texts = d.notice_box("bone.note.text")
+    let out: Vec<NoticePlan> = []
+    let now = d.still_long(CLOCK, [0]).to_i64()
+    for id in d.notice_keys(times) {
+        d.frame()
+        let at = d.long(times, NOTICE_LONG, [d.words(id), 0])
+        // One that is just coming, or was lost by a phone that was off, is late by less than a minute or comes now.
+        out.push(NoticePlan { id: id.clone(), title: d.str(d.obj(titles, PREF_GET, [d.words(id), 0])), text: d.str(d.obj(texts, PREF_GET, [d.words(id), 0])), at: std.num.max(at, now) })
+        d.end_frame()
+    }
+    say_news(mut w, notice_planned(out))
+    true
+}
+
+/// Tells the app what was pressed, once. From now on it also hears of it while it is open.
+pub fn DroidHost.notice_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let box = d.notice_box("bone.note.pressed")
+    if h.notes.ear == 0 {
+        // Android itself holds it only loosely.
+        h.notes.ear = d.hold(d.listener(c"android/content/SharedPreferences$$OnSharedPreferenceChangeListener", AT_NOTICE_PRESSED, 0))
+        d.run(box, NOTICE_HEAR, [h.notes.ear])
+    }
+    let keys = d.notice_keys(box)
+    if keys.is_empty() { return }
+    for key in keys {
+        let t = list_words(key)
+        // It begins with a sign of its own, because Android takes an empty text for none.
+        let text = d.str(d.obj(box, PREF_GET, [d.words(key), 0]))
+        if t.len() == 3 { say_news(mut w, notice_pressed(t[0], t[1], t[2] == "a", if text.len() > 1 { text[1..text.len()].clone() } else { "" })) }
+    }
+    let edit = d.obj(d.obj(box, PREF_EDIT, [0]), NOTICE_CLEAR, [0])
+    let _ = d.yes(edit, PREF_SURE, [0])
+}
+
+pub fn DroidHost.notice_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32) -> bool needs { Vm, std.Unsafe } {
+    if what != AT_NOTICE_PRESSED { return false }
+    // It comes for every change, also for that of `notice_look`: then nothing is there.
+    h.notice_look(mut w)
+    !w.words.is_empty()
+}

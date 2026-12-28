@@ -9,16 +9,19 @@
     python tools/features.py rights INFO.plist production     prints the entitlements with which the iPhone app must be signed, or nothing;
                                                               `development` is for apps that do not come from TestFlight or the App Store
 
-An app asks with a key that is true: BoneCamera, BoneLocation, BoneFace, BoneMaps, BoneVideo, BoneWeb, BoneShop, BonePush, BoneApple, BoneBackground, BoneOnline, BoneAudio, BoneMic, BoneRefresh. Links that open the
+An app asks with a key that is true: BoneCamera, BoneLocation, BoneFace, BoneMaps, BoneVideo, BoneWeb, BoneShop, BonePush, BoneApple, BoneBackground, BoneOnline, BoneAudio, BoneMic, BoneRefresh,
+BoneMail, BoneReview, BoneSave, BonePhotos, BoneAddress, BoneScreenshots, BoneTrack. Links that open the
 app are its CFBundleURLTypes, as on every iPhone app, and BoneDomain for one of its web site."""
 import base64, os, pathlib, plistlib, re, sys
 
 import addons
 
-SECTIONS = {"BoneCamera": "camera", "BoneLocation": "location", "BoneFace": "face", "BoneShop": "shop", "BonePush": "push", "BoneBackground": "later", "BoneOnline": "online", "BoneMic": "mic", "BoneRefresh": "refresh"}
+SECTIONS = {"BoneCamera": "camera", "BoneLocation": "location", "BoneFace": "face", "BoneShop": "shop", "BonePush": "push", "BoneBackground": "later", "BoneOnline": "online", "BoneMic": "mic", "BoneRefresh": "refresh", "BoneSave": "save", "BonePhotos": "photos", "BoneScreenshots": "screenshots"}
 FRAMES = {"BoneCamera": ["PhotosUI", "UniformTypeIdentifiers", "AVFoundation"], "BoneLocation": ["CoreLocation"], "BoneFace": ["LocalAuthentication"], "BoneMaps": ["MapKit", "CoreLocation"],
           "BoneVideo": ["AVKit", "AVFoundation", "CoreMedia"], "BoneWeb": ["WebKit"], "BoneShop": ["StoreKit"], "BonePush": ["UserNotifications"],
-          "BoneApple": ["AuthenticationServices"], "BoneOnline": ["Network"], "BoneRefresh": ["BackgroundTasks"]}
+          "BoneApple": ["AuthenticationServices"], "BoneOnline": ["Network"], "BoneRefresh": ["BackgroundTasks"], "BoneMail": ["MessageUI"],
+          "BoneReview": ["StoreKit"], "BoneSave": ["Photos"], "BonePhotos": ["Photos"], "BoneAddress": ["CoreLocation"],
+          "BoneTrack": ["AppTrackingTransparency"]}
 
 CLASSES = {"BoneAlarm": "alarm", "BoneNotify": "notes", "BoneFace": "face", "BoneCamera": "camera", "BoneWeb": "web", "BonePush": "push", "BoneBackground": "later", "BoneOnline": "online", "BoneRefresh": "later"}
 LIBS = {"BoneShop": "shop", "BonePush": "push"}

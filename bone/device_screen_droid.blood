@@ -1,0 +1,71 @@
+/// Screenshots and hidden pages on Android. See `device_screen.blood`. Its news are 1610 and 1611, its Java methods have the places 1760 to 1779.
+namespace bone
+
+priv const AT_SCREEN_TAKEN: u32 = 1610
+priv const AT_SCREEN_RECORDED: u32 = 1611
+
+/// Our two listeners, while the app wants news.
+pub struct ScreenDroid { taken: u64 = 0, recorded: u64 = 0, on: bool = false }
+
+/// Android 14 and later.
+priv const SCREEN_HEAR: Java = Java {
+    at: 1760, on: c"android/app/Activity", name: c"registerScreenCaptureCallback"
+    sig: c"(Ljava/util/concurrent/Executor;Landroid/app/Activity$$ScreenCaptureCallback;)V"
+}
+priv const SCREEN_DEAF: Java = Java { at: 1761, on: c"android/app/Activity", name: c"unregisterScreenCaptureCallback", sig: c"(Landroid/app/Activity$$ScreenCaptureCallback;)V" }
+/// Android 15 and later. It answers with how it is now.
+priv const SCREEN_FILM: Java = Java {
+    at: 1762, on: c"android/view/WindowManager", name: c"addScreenRecordingCallback"
+    sig: c"(Ljava/util/concurrent/Executor;Ljava/util/function/Consumer;)I"
+}
+priv const SCREEN_NO_FILM: Java = Java { at: 1763, on: c"android/view/WindowManager", name: c"removeScreenRecordingCallback", sig: c"(Ljava/util/function/Consumer;)V" }
+
+pub fn DroidHost.screens_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
+    let d = h.d
+    let me = d.get(D_ACTIVITY)
+    let on = list_numbers(args) == [1.0]
+    if method == "hide" {
+        // FLAG_SECURE. It counts for the whole window, and so for the app switcher as well.
+        d.run(d.obj(me, WINDOW, [0]), if on { FLAGS_ON } else { FLAGS_OFF }, [ji(8192)])
+        return .Yes
+    }
+    if method != "watch" { return .No }
+    let main = d.obj(me, MAIN_THREAD, [0])
+    let windows = d.obj(me, SERVICE, [d.words("window")])
+    if on && h.screens.taken == 0 && d.get(D_SDK) >= 34 && allow_has(d, "android.permission.DETECT_SCREEN_CAPTURE") {
+        h.screens.taken = d.hold(d.listener(c"android/app/Activity$$ScreenCaptureCallback", AT_SCREEN_TAKEN, 0))
+        d.run(me, SCREEN_HEAR, [main, h.screens.taken])
+    }
+    if on && h.screens.recorded == 0 && d.get(D_SDK) >= 35 && allow_has(d, "android.permission.DETECT_SCREEN_RECORDING") {
+        h.screens.recorded = d.hold(d.listener(c"java/util/function/Consumer", AT_SCREEN_RECORDED, 0))
+        h.screens.on = d.int(windows, SCREEN_FILM, [main, h.screens.recorded]) == 1
+        if h.screens.on { h.reply_news("screen recorded") }
+    }
+    if !on && h.screens.taken != 0 {
+        d.run(me, SCREEN_DEAF, [h.screens.taken])
+        d.let_go(h.screens.taken)
+        h.screens.taken = 0
+    }
+    if !on && h.screens.recorded != 0 {
+        d.run(windows, SCREEN_NO_FILM, [h.screens.recorded])
+        d.let_go(h.screens.recorded)
+        h.screens.recorded = 0
+        h.screens.on = false
+    }
+    .Yes
+}
+
+pub fn DroidHost.screens_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, args: u64) -> bool needs { Vm, std.Unsafe } {
+    if what == AT_SCREEN_TAKEN {
+        if h.screens.taken == 0 { return false }
+        say_news(mut w, "screen taken")
+        return true
+    }
+    if what != AT_SCREEN_RECORDED || h.screens.recorded == 0 { return false }
+    // 1 is that the app is seen in a recording.
+    let on = h.d.int(h.d.item(args, 0), NUMBER, [0]) == 1
+    if on == h.screens.on { return false }
+    h.screens.on = on
+    say_news(mut w, if on { "screen recorded" } else { "screen free" })
+    true
+}

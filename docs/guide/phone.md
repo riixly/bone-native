@@ -15,6 +15,13 @@ What needs a permission or a library is switched on in `Info.plist`, so an app w
 | `BoneFace` | face, finger or PIN | `NSFaceIDUsageDescription` |
 | `BoneWeb`, `BoneMaps`, `BoneVideo` | web pages, maps, films | |
 | `BoneShop` | purchases | your products in the stores |
+| `BoneMail` | on the iPhone, mails and messages inside the app | |
+| `BoneReview` | on the iPhone, Apple's question for a review | |
+| `BoneSave` | saving pictures and films to the phone's library | `NSPhotoLibraryAddUsageDescription` |
+| `BonePhotos` | reading the whole library | `NSPhotoLibraryUsageDescription` |
+| `BoneAddress` | on the iPhone, addresses and their places | |
+| `BoneScreenshots` | on Android, news of screenshots | |
+| `BoneTrack` | Apple's question about tracking | `NSUserTrackingUsageDescription` |
 
 The long names are Apple's. Their text tells the person why you ask.
 
@@ -40,6 +47,34 @@ cmds.take_photo()
 
 `v.image` shows a link like that. `v.camera` is the live picture of the camera.
 
+## Cutting, turning and saving photos
+
+```blood
+cmds.photo_edit(bone.PhotoEdit { file: "file:picked/1.jpg", most: 1600, turn: 90, cut: bone.PhotoCut { x: 0.1, y: 0.1, width: 0.8, height: 0.8 } })
+cmds.save_photo("file:picked/1.jpg")
+```
+
+```blood
+v.on_photo({ move p => .Photo(move p) })
+```
+
+```blood
+.Photo(p) => {
+    match move p {
+        .Edited { file, to, wide, high } => s.photo = to
+        .Saved { file } => s.said = "Saved."
+        .Denied => s.said = "Not allowed."
+        _ => {}
+    }
+}
+```
+
+- A photo is put upright first, then cut, turned and mirrored. `most` is the longest side in dots. `form: .Png` keeps what can be seen through, `quality` is for JPEG.
+- The work is done off the main thread. The new file has nothing in it of what the camera noted. With `keep_place` the place stays in a JPEG.
+- Without `to` the result is in a file that the phone may delete later.
+- `save_photo` and `save_film` need `BoneSave`. The iPhone asks for a permission that only lets the app add. Android asks nobody from Android 10 on.
+- `cmds.photo_list(0, 60)` and `cmds.photo_get(id, 400)` read the library itself. They need `BonePhotos` and the permission for it, for which both stores want a good reason. `pick_photos` needs neither.
+
 ## Where the phone is
 
 ```blood
@@ -64,6 +99,29 @@ cmds.open_url("https://example.com")
 cmds.copy_text("4 km")
 ```
 
+## Mail, messages, paper and reviews
+
+```blood
+cmds.write_mail(bone.Mail { to: ["help@example.com"], subject: "A question", text: s.typed.clone() })
+cmds.write_sms(["+4912345"], "Hello")
+cmds.print_text("Notes", s.typed)
+cmds.print_picture("Photo", "file:picked/1.jpg")
+cmds.print_pdf("Bill", "bill.pdf")
+cmds.ask_review()
+cmds.open_store("1234567")
+```
+
+```blood
+v.on_out({ move o => .Out(move o) })
+```
+
+- The pages are filled in, and the person sends or prints. So none of this needs a permission.
+- `o.what` is `.Mail`, `.Sms`, `.Print` or `.Review`. `o.how` is `.Sent`, `.Saved` or `.Cancelled` on the iPhone; Android tells only `.Opened`, that the page is there. `.Missing` means that the phone or the `Info.plist` lacks something.
+- Without `BoneMail` a mail opens in the person's mail app, and a message is `.Missing` on the iPhone.
+- `ask_review` shows Apple's question, when Apple thinks it is time. Call it after something went well, not from a button. On Android it opens the app's page in the store, because Google's question needs a library that is not built in. So there it belongs behind a button: ask `v.env.platform`.
+
+## Links that open the app
+
 An app that is opened by links lists its own scheme under `CFBundleURLTypes`. `bone.read_link(text)` then has `path` and `questions`.
 
 ## Web pages and maps
@@ -76,6 +134,71 @@ v.map("town", bone.MapLook { lat: 48.8584, lon: 2.2945, zoom: 14.0 }, bone.Style
 ## The screen
 
 `cmds.keep_awake(true)` keeps it on, `cmds.dim(0.1)` makes it dark, and `cmds.dim(-1.0)` gives back what the person had.
+
+## The battery and the phone
+
+```blood
+cmds.device_facts()
+cmds.battery_follow(true)
+cmds.brightness_now()
+```
+
+```blood
+v.on_device({ move d => .Device(move d) })
+```
+
+```blood
+.Device(d) => {
+    match move d {
+        .Facts { facts } => s.said = "${facts.model}, ${facts.system} ${facts.version}"
+        .Power { battery } => s.battery = battery
+        .Brightness { level } => s.said = "$level"
+    }
+}
+```
+
+- `battery.level` goes from 0 to 1 and is below 0 when the phone does not know it. `plugged` and `saving` say whether it hangs on power and whether the person saves power. `cmds.battery_now()` asks once.
+- `facts` also has the app's version, its number and its id. There is nothing in it that tells one person from another.
+
+## Addresses
+
+```blood
+cmds.find_address("office", "Alexanderplatz 1, Berlin")
+cmds.address_at("here", 52.5219, 13.4132)
+```
+
+```blood
+v.on_address({ move a => .Address(move a) })
+```
+
+`.Found { id, list }` has the places with `lat`, `lon`, `street`, `number`, `postcode`, `city`, `state` and `country`; the list is empty when nobody knows the address. `.Failed` means no internet or too many questions. No permission is needed, but the text goes to Apple or Google. The iPhone needs `BoneAddress`. An Android phone without Google's services may say `.Missing`.
+
+## Screenshots
+
+```blood
+if s.secret { v.hide_page() }
+v.on_screenshot({ n => .Shot(n) })
+```
+
+```blood
+cmds.watch_screenshots(true)
+```
+
+- As long as `draw` calls `v.hide_page()`, the app is covered in recordings and in the app switcher.
+- Android makes screenshots black as well. **The iPhone does not:** Apple gives apps no way to stop a screenshot, only news after it was taken.
+- `.Taken` comes on every iPhone, on Android from 14 on. `.Recorded { on }` comes on Android from 15 on. Android needs `BoneScreenshots` for both.
+
+## Apple's question about tracking
+
+```blood
+cmds.track_ask()
+```
+
+```blood
+v.on_track({ may => .Track(may) })
+```
+
+Only an app that joins what it knows with data of other companies for advertising, or passes it on, must ask this. It needs `BoneTrack` and `NSUserTrackingUsageDescription`. Ask while the app is in front, and not in its first moment. The answer is `.Yes`, `.No`, `.Ask`, `.Barred` or `.Missing`, and `.Unknown` on Android, which has no such question.
 
 ## Purchases
 

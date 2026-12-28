@@ -106,8 +106,11 @@ fn all(wants: Vec<str>) -> Vec<Class> {
         list.push(ring_class())
     }
     if place_in(wants, "notes") {
-        list.push(notes_class())
-        list.push(tap_class())
+        let more = place_in(wants, "notes_more")
+        let notes = notes_class(more)
+        if more { for m in notes_more() { notes.methods.push(m.clone()) } }
+        list.push(move notes)
+        list.push(tap_class(more))
     }
     if place_in(wants, "face") {
         list.push(teller("Unlock", "Landroid/hardware/biometrics/BiometricPrompt$$AuthenticationCallback;", [
@@ -155,6 +158,18 @@ fn all(wants: Vec<str>) -> Vec<Class> {
         list.push(teller("Online", "Landroid/net/ConnectivityManager$$NetworkCallback;", [
             told("onCapabilitiesChanged", "V", ["Landroid/net/Network;", "Landroid/net/NetworkCapabilities;"])
             told("onLost", "V", ["Landroid/net/Network;"])
+        ]))
+    }
+    if place_in(wants, "paper") {
+        list.push(teller("Paper", "Landroid/print/PrintDocumentAdapter;", [
+            told("onLayout", "V", [
+                "Landroid/print/PrintAttributes;", "Landroid/print/PrintAttributes;", "Landroid/os/CancellationSignal;"
+                "Landroid/print/PrintDocumentAdapter$$LayoutResultCallback;", "Landroid/os/Bundle;"
+            ])
+            told("onWrite", "V", [
+                "[Landroid/print/PageRange;", "Landroid/os/ParcelFileDescriptor;", "Landroid/os/CancellationSignal;"
+                "Landroid/print/PrintDocumentAdapter$$WriteResultCallback;"
+            ])
         ]))
     }
     list
@@ -271,6 +286,8 @@ fn full(name: str) -> str {
         ("Use", "Landroid/media/AudioAttributes;"), ("UseBuilder", "Landroid/media/AudioAttributes$$Builder;"), ("Player", "Landroid/media/MediaPlayer;")
         ("Shaper", "Landroid/media/VolumeShaper;"), ("Shape", "Landroid/media/VolumeShaper$$Configuration;"), ("ShapeBuilder", "Landroid/media/VolumeShaper$$Configuration$$Builder;")
         ("Operation", "Landroid/media/VolumeShaper$$Operation;"), ("Notes", "Lbone/Notes;"), ("Activity", "Landroid/app/Activity;"), ("NativeActivity", "Landroid/app/NativeActivity;"), ("Bundle", "Landroid/os/Bundle;"), ("Map", "Ljava/util/Map;"), ("Set", "Ljava/util/Set;"), ("Iterator", "Ljava/util/Iterator;")
+        ("Bitmap", "Landroid/graphics/Bitmap;"), ("PictureStyle", "Landroid/app/Notification$$BigPictureStyle;"), ("NoticeAction", "Landroid/app/Notification$$Action;")
+        ("ActionBuilder", "Landroid/app/Notification$$Action$$Builder;"), ("AnswerField", "Landroid/app/RemoteInput;"), ("AnswerBuilder", "Landroid/app/RemoteInput$$Builder;")
         ("LongText", "Landroid/app/Notification$$BigTextStyle;"), ("NoticeStyle", "Landroid/app/Notification$$Style;"), ("Alarm", "Lbone/Alarm;"), ("Ring", "Lbone/Ring;")
     ]
     for k in known { if k.0 == name { return k.1.clone() } }
@@ -778,7 +795,7 @@ fn ring_class() -> Class {
 /// The notifications that the app plans. Each has an id, and four small files hold what belongs to it: its title, its text, when it is
 /// due, and for a daily one its minute since midnight, else -1. Android forgets alarms when the phone restarts, then `all` tells it again.
 /// They need not be exact, so nobody is asked for that: Android may bring one some minutes late while the phone sleeps.
-fn notes_class() -> Class {
+fn notes_class(more: bool) -> Class {
     Class {
         name: "Lbone/Notes;", above: "Landroid/content/BroadcastReceiver;"
         methods: [
@@ -802,7 +819,7 @@ fn notes_class() -> Class {
                 interface v0 : Editor.commit() boolean
                 return
                 """)
-            step("forget", "void", ["Context", "String"], 1, """
+            step("forget", "void", ["Context", "String"], 2, """
                 text v0 bone.note.title
                 static p0 v0 p1 : Notes.drop(Context, String, String) void
                 text v0 bone.note.text
@@ -811,6 +828,7 @@ fn notes_class() -> Class {
                 static p0 v0 p1 : Notes.drop(Context, String, String) void
                 text v0 bone.note.daily
                 static p0 v0 p1 : Notes.drop(Context, String, String) void
+                ${if more { "static p0 p1 : Notes.clear(Context, String) void" } else { "" }}
                 return
                 """)
             step("set", "void", ["Context", "String", "String", "String", "long", "int"], 1, """
@@ -889,6 +907,7 @@ fn notes_class() -> Class {
                 virtual v3 v4 v5 : Calendar.add(int, int) void
                 virtual v3 : Calendar.getTimeInMillis() long to v6
                 label keep
+                ${if more { "static p0 p1 v3 : Notes.day(Context, String, Calendar) void\nvirtual v3 : Calendar.getTimeInMillis() long to v6" } else { "" }}
                 interface v0 : Prefs.edit() Editor to v1
                 interface v1 p1 v6 v7 : Editor.putLong(String, long) Editor
                 interface v1 : Editor.commit() boolean
@@ -934,6 +953,7 @@ fn notes_class() -> Class {
                 virtual v4 v6 : NoticeBuilder.setAutoCancel(boolean) NoticeBuilder
                 static p0 p1 : Notes.page(Context, String) PendingIntent to v6
                 virtual v4 v6 : NoticeBuilder.setContentIntent(PendingIntent) NoticeBuilder
+                ${if more { "static p0 p1 v4 : Notes.more(Context, String, NoticeBuilder) void" } else { "" }}
                 virtual v4 : NoticeBuilder.build() Notice to v4
                 int v6 3
                 virtual v0 p1 v6 v4 : Notices.notify(String, int, Notice) void
@@ -993,7 +1013,7 @@ fn notes_class() -> Class {
                 return v1
                 """)
             Method {
-                name: "onReceive", gives: "V", takes: types(["Context", "Intent"]), room: 2
+                name: "onReceive", gives: "V", takes: types(["Context", "Intent"]), room: 4
                 code: """
                 virtual p2 : Intent.getAction() String to v0
                 text v1 bone.note
@@ -1004,6 +1024,7 @@ fn notes_class() -> Class {
                 static p1 v0 : Notes.show(Context, String) void
                 return
                 label other
+                ${if more { NOTES_PRESSED } else { "" }}
                 static p1 : Notes.all(Context) void
                 return
                 """
@@ -1012,8 +1033,187 @@ fn notes_class() -> Class {
     }
 }
 
+/// What `onReceive` does with a button that was pressed, and with what was typed.
+const NOTES_PRESSED: str = """
+text v1 bone.pressed
+virtual v1 v0 : Object.equals(Object) boolean to v1
+is_zero v1 rest
+int v3 0
+static p2 : AnswerField.getResultsFromIntent(Intent) Bundle to v0
+is_zero v0 send
+text v1 answer
+virtual v0 v1 : Bundle.getCharSequence(String) CharSequence to v0
+is_zero v0 send
+virtual v0 : Object.toString() String to v3
+label send
+text v1 id
+virtual p2 v1 : Intent.getStringExtra(String) String to v1
+text v2 word
+virtual p2 v2 : Intent.getStringExtra(String) String to v2
+static p1 v1 v2 v3 : Notes.press(Context, String, String, String) void
+return
+label rest
+"""
+
+/// For apps that call `Cmds.notice`: chosen days, a picture, a channel, a number and buttons. All of it is in one more small file, where a key is the id and an
+/// ending, see bone/notes_more_droid.blood.
+fn notes_more() -> Vec<Method> {
+    let clear = "text v0 bone.note.more\nstatic p0 v0 : Notes.box(Context, String) Prefs to v0\ninterface v0 : Prefs.edit() Editor to v0\n"
+    let ends: Vec<str> = ["/days", "/channel", "/picture", "/text", "/number"]
+    for i in 1..4 { for s in [".title", ".word", ".hint", ".quiet"] { ends.push("/$i$s") } }
+    for e in ends { clear.push("text v1 $e\nvirtual p1 v1 : String.concat(String) String to v1\ninterface v0 v1 : Editor.remove(String) Editor\n") }
+    clear.push("interface v0 : Editor.commit() boolean\nreturn")
+    let read = "static p0 p1 v0 : Notes.read(Context, String, String) String to v0"
+    [
+        step("clear", "void", ["Context", "String"], 2, clear)
+        step("read", "String", ["Context", "String", "String"], 3, """
+            virtual p1 p2 : String.concat(String) String to v0
+            text v1 bone.note.more
+            static p0 v1 : Notes.box(Context, String) Prefs to v1
+            int v2 0
+            interface v1 v0 v2 : Prefs.getString(String, String) String to v0
+            return v0
+            """)
+        // Goes on to the next chosen day. The days are digits, and Sunday is 1.
+        step("day", "void", ["Context", "String", "Calendar"], 3, """
+            text v0 /days
+            $read
+            is_zero v0 end
+            label next
+            int v1 7
+            virtual p2 v1 : Calendar.get(int) int to v1
+            static v1 : String.valueOf(int) String to v1
+            virtual v0 v1 : String.contains(CharSequence) boolean to v1
+            some v1 end
+            int v1 5
+            int v2 1
+            virtual p2 v1 v2 : Calendar.add(int, int) void
+            int v1 0
+            is_zero v1 next
+            label end
+            return
+            """)
+        step("more", "void", ["Context", "String", "NoticeBuilder"], 3, """
+            text v0 /channel
+            $read
+            is_zero v0 picture
+            virtual p2 v0 : NoticeBuilder.setChannelId(String) NoticeBuilder
+            label picture
+            text v0 /picture
+            $read
+            is_zero v0 number
+            static v0 : Landroid/graphics/BitmapFactory;.decodeFile(String) Bitmap to v2
+            is_zero v2 number
+            virtual p2 v2 : NoticeBuilder.setLargeIcon(Bitmap) NoticeBuilder
+            new v1 PictureStyle
+            direct v1 : PictureStyle.<init>() void
+            virtual v1 v2 : PictureStyle.bigPicture(Bitmap) PictureStyle
+            text v0 /text
+            $read
+            virtual v1 v0 : PictureStyle.setSummaryText(CharSequence) PictureStyle
+            virtual p2 v1 : NoticeBuilder.setStyle(NoticeStyle) NoticeBuilder
+            label number
+            text v0 /number
+            $read
+            is_zero v0 buttons
+            static v0 : Integer.parseInt(String) int to v0
+            virtual p2 v0 : NoticeBuilder.setNumber(int) NoticeBuilder
+            label buttons
+            text v0 /1
+            static p0 p1 p2 v0 : Notes.button(Context, String, NoticeBuilder, String) void
+            text v0 /2
+            static p0 p1 p2 v0 : Notes.button(Context, String, NoticeBuilder, String) void
+            text v0 /3
+            static p0 p1 p2 v0 : Notes.button(Context, String, NoticeBuilder, String) void
+            return
+            """)
+        // One that opens the app goes to `Tap`, because Android 12 opens no page from here. All others come back to `onReceive`. What is typed is put into
+        // their Intent by Android, so that one must be open to changes.
+        step("button", "void", ["Context", "String", "NoticeBuilder", "String"], 8, """
+            text v0 .title
+            virtual p3 v0 : String.concat(String) String to v0
+            $read
+            is_zero v0 end
+            text v1 .word
+            virtual p3 v1 : String.concat(String) String to v1
+            static p0 p1 v1 : Notes.read(Context, String, String) String to v1
+            is_zero v1 end
+            text v2 .hint
+            virtual p3 v2 : String.concat(String) String to v2
+            static p0 p1 v2 : Notes.read(Context, String, String) String to v2
+            text v3 .quiet
+            virtual p3 v3 : String.concat(String) String to v3
+            static p0 p1 v3 : Notes.read(Context, String, String) String to v3
+            some v3 quiet
+            new v4 Intent
+            text v5 bone.open
+            direct v4 v5 : Intent.<init>(String) void
+            text v5 bone.Tap
+            virtual v4 p0 v5 : Intent.setClassName(Context, String) Intent
+            virtual v4 v1 : Intent.addCategory(String) Intent
+            text v5 word
+            virtual v4 v5 v1 : Intent.putExtra(String, String) Intent
+            text v5 id
+            virtual v4 v5 p1 : Intent.putExtra(String, String) Intent
+            int v5 268435456
+            virtual v4 v5 : Intent.addFlags(int) Intent
+            int v5 3
+            int v6 201326592
+            static p0 v5 v4 v6 : PendingIntent.getActivity(Context, int, Intent, int) PendingIntent to v4
+            int v5 0
+            is_zero v5 ready
+            label quiet
+            new v4 Intent
+            text v5 bone.pressed
+            direct v4 v5 : Intent.<init>(String) void
+            text v5 bone.Notes
+            virtual v4 p0 v5 : Intent.setClassName(Context, String) Intent
+            virtual v4 v1 : Intent.addCategory(String) Intent
+            text v5 word
+            virtual v4 v5 v1 : Intent.putExtra(String, String) Intent
+            text v5 id
+            virtual v4 v5 p1 : Intent.putExtra(String, String) Intent
+            int v5 4
+            int v6 167772160
+            static p0 v5 v4 v6 : PendingIntent.getBroadcast(Context, int, Intent, int) PendingIntent to v4
+            label ready
+            new v5 ActionBuilder
+            int v6 0
+            direct v5 v6 v0 v4 : ActionBuilder.<init>(int, CharSequence, PendingIntent) void
+            is_zero v2 plain
+            new v6 AnswerBuilder
+            text v7 answer
+            direct v6 v7 : AnswerBuilder.<init>(String) void
+            virtual v6 v2 : AnswerBuilder.setLabel(CharSequence) AnswerBuilder
+            virtual v6 : AnswerBuilder.build() AnswerField to v6
+            virtual v5 v6 : ActionBuilder.addRemoteInput(AnswerField) ActionBuilder
+            label plain
+            virtual v5 : ActionBuilder.build() NoticeAction to v5
+            virtual p2 v5 : NoticeBuilder.addAction(NoticeAction) NoticeBuilder
+            label end
+            return
+            """)
+        // Kept until the app reads it. Android does not take the notification away by itself after a button.
+        step("press", "void", ["Context", "String", "String", "String"], 2, """
+            text v0 bone.note.pressed
+            text v1 +
+            is_zero p3 none
+            virtual v1 p3 : String.concat(String) String to v1
+            label none
+            static p0 v0 p2 v1 : Notes.put(Context, String, String, String) void
+            text v0 notification
+            virtual p0 v0 : Context.getSystemService(String) Object to v0
+            cast v0 Notices
+            int v1 3
+            virtual v0 p1 v1 : Notices.cancel(String, int) void
+            return
+            """)
+    ]
+}
+
 /// A tap on a notification comes here first, because the page that is already open would not hear which one it was. It has nothing to show.
-fn tap_class() -> Class {
+/// With `more` it may also be a button that was pressed.
+fn tap_class(more: bool) -> Class {
     Class {
         name: "Lbone/Tap;", above: "Landroid/app/Activity;"
         methods: [
@@ -1023,11 +1223,14 @@ fn tap_class() -> Class {
                 code: """
                 super p0 p1 : Activity.onCreate(Bundle) void
                 virtual p0 : Activity.getIntent() Intent to v0
+                ${if more { "text v1 word\nvirtual v0 v1 : Intent.getStringExtra(String) String to v3" } else { "" }}
                 text v1 id
                 virtual v0 v1 : Intent.getStringExtra(String) String to v0
+                ${if more { "is_zero v3 plain\nint v4 0\nstatic p0 v0 v3 v4 : Notes.press(Context, String, String, String) void\nis_zero v4 open\nlabel plain" } else { "" }}
                 text v1 bone.note
                 text v2 opened
                 static p0 v1 v2 v0 : Notes.put(Context, String, String, String) void
+                ${if more { "label open" } else { "" }}
                 new v0 Intent
                 text v1 android.intent.action.MAIN
                 direct v0 v1 : Intent.<init>(String) void

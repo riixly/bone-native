@@ -23,6 +23,7 @@ pub fn Droid.off_work(d: Droid, kind: u32, box: u64) needs { Vm, std.Unsafe } {
     let text = ""
     if HAS_FILES && j.part == OFF_FILES { text = d.files_work(j) }
     if HAS_DB && j.part == OFF_DB { text = d.db_work(j) }
+    if HAS_PHOTO && j.part == OFF_PHOTO { text = d.photo_work(j) }
     d.later(AT_OFF_SAID, std.hot.box_new_shared<OffSaid>(OffSaid { part: j.part, serial: j.serial, text: move text }), 0)
     d.end_frame()
 }
@@ -31,7 +32,7 @@ pub fn Droid.off_work(d: Droid, kind: u32, box: u64) needs { Vm, std.Unsafe } {
 pub fn DroidHost.off_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, box: u64) -> bool needs { Vm, std.Unsafe } {
     if what != AT_OFF_SAID { return false }
     let said = std.hot.box_into_inner<OffSaid>(box)
-    let all = if said.part == OFF_DB { h.db.comes(move said) } else { h.files.comes(move said) }
+    let all = if said.part == OFF_DB { h.db.comes(move said) } else if said.part == OFF_PHOTO { h.photos.comes(move said) } else { h.files.comes(move said) }
     for one in all { if HAS_SHARE && one.starts_with(FILES_SHARES) { h.d.files_share(mut w, one) } else { say_news(mut w, one) } }
     !w.words.is_empty()
 }

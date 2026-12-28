@@ -40,6 +40,8 @@ pub fn Host.phone_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, what: u32, a: u
         h.away = false
         // The time went on, and the settings may be others.
         w.word(EV_REDRAW)
+        // So may the region, the clock and the time zone, which come with the next layout.
+        if HAS_MONEY { Kit.lay_again(Obj { raw: h.root }) }
     } else if what == AT_SLEEP {
         // iOS stops an app a moment after it leaves the screen. Requests on their way may finish first.
         if h.jobs > 0 { h.begin_stay() }

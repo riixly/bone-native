@@ -49,6 +49,17 @@
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
   <!-- end of refresh -->
+  <!-- save: only for apps with BoneSave, and only before Android 10. Later nobody is asked -->
+  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>
+  <!-- end of save -->
+  <!-- photos: only for apps with BonePhotos, which read the whole library -->
+  <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+  <!-- end of photos -->
+  <!-- screenshots: only for apps with BoneScreenshots. Android gives both without a question -->
+  <uses-permission android:name="android.permission.DETECT_SCREEN_CAPTURE"/>
+  <uses-permission android:name="android.permission.DETECT_SCREEN_RECORDING"/>
+  <!-- end of screenshots -->
   <application android:enableOnBackInvokedCallback="true" android:label="{name}" android:extractNativeLibs="false" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
     <activity android:name="bone.Main" android:launchMode="singleTask" android:exported="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboard|keyboardHidden|fontScale|density" android:windowSoftInputMode="adjustResize">
       <meta-data android:name="android.app.lib_name" android:value="app"/>

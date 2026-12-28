@@ -1,0 +1,104 @@
+/// From an address to its place on the map, and back. What an app writes, the same for both phones. No permission is needed, because this does not ask where
+/// the person is. The phone asks a server of Apple or Google, so it needs the internet, and neither wants more than a few questions at a time.
+///
+///     cmds.find_address("office", "Alexanderplatz 1, Berlin")
+///     cmds.address_at("here", 52.5219, 13.4132)
+///     v.on_address({ move a => .Address(a) })
+///
+/// For the iPhone `BoneAddress` must be in the Info.plist, which links Apple's library for it.
+namespace bone
+
+/// What the phone does not know is empty.
+pub struct Address {
+    pub lat: f64 = 0.0
+    pub lon: f64 = 0.0
+    pub street: str = ""
+    pub number: str = ""
+    pub postcode: str = ""
+    pub city: str = ""
+    /// A state or a province.
+    pub state: str = ""
+    pub country: str = ""
+    /// Two letters: "DE".
+    pub country_code: str = ""
+}
+
+/// `id` is the one that the app gave.
+pub enum AddressNews {
+    /// The best one first. None at all when there is no such address.
+    Found { id: str, list: Vec<Address> }
+    /// No internet, or too many questions.
+    Failed { id: str }
+    /// The Info.plist lacks `BoneAddress`, or this Android has no such service, as phones without Google's.
+    Missing { id: str }
+}
+
+/// Where an address is.
+pub fn Cmds.find_address<Msg>(mut c: Cmds<Msg>, id: str, text: str) {
+    let args = off_list([id.clone(), text.clone()])
+    c.call("address", "find", args)
+}
+
+/// Which address is there.
+pub fn Cmds.address_at<Msg>(mut c: Cmds<Msg>, id: str, lat: f64, lon: f64) {
+    let args = off_list([id.clone(), "$lat", "$lon"])
+    c.call("address", "at", args)
+}
+
+/// Hears of them, from `draw`: `v.on_address({ move a => .Address(a) })`.
+pub fn View.on_address<Msg>(mut v: View<Msg>, send: |move AddressNews| -> Msg) {
+    if v.probe.kind != P_NEWS || !(v.reply is .None) { return }
+    if read_address(v.probe.text) is .Some(a) { v.reply = .Some(send(move a)) }
+}
+
+/// The same from `View.on_news`: None for all other news.
+pub fn read_address(news: str) -> Option<AddressNews> {
+    if !news.starts_with("address ") { return .None }
+    let (word, rest) = pick_split(news[8..news.len()])
+    let t = list_words(rest)
+    if t.is_empty() { return .None }
+    let id = t[0].clone()
+    if word == "failed" { return .Some(.Failed { id }) }
+    if word == "missing" { return .Some(.Missing { id }) }
+    if word != "found" { return .None }
+    let list: Vec<Address> = []
+    let i: u64 = 1
+    while i + 8 < t.len() {
+        list.push(Address {
+            lat: address_number(t[i]), lon: address_number(t[i + 1]), street: t[i + 2].clone(), number: t[i + 3].clone(), postcode: t[i + 4].clone(), city: t[i + 5].clone()
+            state: t[i + 6].clone(), country: t[i + 7].clone(), country_code: t[i + 8].clone()
+        })
+        i += 9
+    }
+    .Some(.Found { id, list })
+}
+
+/// In a test: answers the oldest question with these.
+pub fn Test.address<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, list: Vec<Address>) {
+    let c = t.oldest("address")
+    t.news(address_found(list_words(c.args)[0], list))
+}
+
+priv fn address_number(text: str) -> f64 {
+    if text.len() == 0 { return 0.0 }
+    let (n, _) = read_number(text, 0)
+    n
+}
+
+priv fn address_found(id: str, list: Vec<Address>) -> str {
+    let t: Vec<str> = [id.clone()]
+    for a in list {
+        t.push("${a.lat}")
+        t.push("${a.lon}")
+        t.push(a.street.clone())
+        t.push(a.number.clone())
+        t.push(a.postcode.clone())
+        t.push(a.city.clone())
+        t.push(a.state.clone())
+        t.push(a.country.clone())
+        t.push(a.country_code.clone())
+    }
+    "address found ${off_list(t)}"
+}
+
+priv fn address_says(word: str, id: str) -> str { "address $word ${off_list([id.clone()])}" }

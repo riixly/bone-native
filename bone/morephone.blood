@@ -39,6 +39,13 @@ pub fn Host.more_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, meth
     if HAS_COOKIES && module == "cookies" { did = h.cookies_call(method, args) }
     if HAS_HASH && module == "hash" { did = h.hash_call(method, args) }
     if HAS_ONLINE && module == "online" { did = h.net_look() }
+    if HAS_MONEY && module == "money" { did = h.money_call(args) }
+    if HAS_DEVICE_OUT && module == "out" { did = h.out_call(method, args) }
+    if HAS_PHOTO && module == "photo" { did = h.photo_call(method, args) }
+    if HAS_DEVICE && module == "device" { did = h.device_call(method, args) }
+    if HAS_DEVICE_PLACE && module == "address" { did = h.address_call(method, args) }
+    if HAS_DEVICE_SCREEN && module == "screens" { did = h.screens_call(method, args) }
+    if HAS_DEVICE_TRACK && module == "track" { did = h.track_call(method) }
     if HAS_ALLOW && module == "allow" { did = h.allow_call(method, args) }
     if HAS_ADDON && module == "addon" { did = h.addon_call(token, method, args) }
     if HAS_SIGN && module == "sign" { did = h.sign_call(token, method, args) }
@@ -62,13 +69,14 @@ pub fn Host.more_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) -> bo
     if rest.starts_with("net ") { h.net_news(mut w, rest[4..rest.len()]) }
     if HAS_OTA && rest.starts_with("ota ") { h.ota_ship_news(mut w, rest[4..rest.len()]) }
     if HAS_SOCK && rest.starts_with("sock ") { h.sock_news(mut w, rest[5..rest.len()]) }
-    if (HAS_FILES || HAS_DB) && rest.starts_with("off ") { h.off_news(mut w, rest[4..rest.len()]) }
+    if (HAS_FILES || HAS_DB || HAS_PHOTO) && rest.starts_with("off ") { h.off_news(mut w, rest[4..rest.len()]) }
     if HAS_NETSEND && rest.starts_with("transfer ") { h.transfer_news(mut w, rest[9..rest.len()]) }
     if HAS_LATER && rest.starts_with("later ") { h.later_news(mut w, rest[6..rest.len()]) }
     if HAS_PLAYER && rest.starts_with("player ") { h.player_news(mut w, rest[7..rest.len()]) }
     if HAS_RECORD && rest.starts_with("record ") { h.record_news(mut w, rest[7..rest.len()]) }
     if HAS_REFRESH && rest.starts_with("refresh ") { h.refresh_look(mut w) }
     if HAS_ONLINE && rest.starts_with("online ") { h.net_changed(mut w, rest[7..rest.len()].clone()) }
+    if HAS_DEVICE && rest == "device power" { h.device_news(mut w) }
     if HAS_ALLOW && rest.starts_with("allow ") { h.allow_news(rest[6..rest.len()]) }
     if HAS_ADDON && rest.starts_with("addon ") { h.addon_news(mut w, rest[6..rest.len()]) }
     if HAS_SIGN && rest.starts_with("sign ") { h.sign_news(mut w, rest[5..rest.len()]) }

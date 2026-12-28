@@ -199,6 +199,7 @@ pub const JAVA_TRUTH: u64 = 39
 pub const JAVA_LONG: u64 = 54
 /// The same for `still_attempt`.
 pub const JAVA_STILL_OBJECT: u64 = 116
+pub const JAVA_STILL_LONG: u64 = 134
 
 /// A call that may well fail, and whose error tells why. It comes back in `fault`, and nothing is written into the phone's log. An int is in
 /// the lower half of the answer.

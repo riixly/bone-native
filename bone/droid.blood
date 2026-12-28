@@ -92,6 +92,10 @@ pub struct DroidHost<S, Msg> {
     sock: SockList = SockList {}
     files: Off = Off {}
     db: Off = Off {}
+    photos: Off = Off {}
+    photo: PhotoDroid = PhotoDroid {}
+    device: DeviceDroid = DeviceDroid {}
+    screens: ScreenDroid = ScreenDroid {}
     transfer: TransferDroid = TransferDroid {}
     later: LaterList = LaterList {}
     eye: NetEye = NetEye {}
@@ -100,6 +104,8 @@ pub struct DroidHost<S, Msg> {
     ota: OtaShip = OtaShip {}
     addon: AddonDesk = AddonDesk {}
     sign: SignDesk = SignDesk {}
+    money: MoneyDroid = MoneyDroid {}
+    out: OutDroid = OutDroid {}
 }
 
 /// News that only Android has.
@@ -281,6 +287,8 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         if h.away { say_sight(mut w, false) }
         h.away = false
         w.word(EV_REDRAW)
+        // The region, the clock or the time zone may be others now.
+        if HAS_MONEY { d.later(AT_LAYOUT, 0, 0) }
         h.alarm_answer(mut w)
         h.notes_look(mut w)
         h.more_look(mut w, false)
@@ -380,6 +388,7 @@ priv fn DroidHost.read_env<S, Msg>(h: DroidHost<S, Msg>) -> Env needs { Vm, std.
     let tongue = if HAS_WORDS { d.tongue(config) } else { Tongue {} }
     Env {
         tongue
+        marks: if HAS_MONEY { d.money_marks() } else { Marks {} }
         platform: .Android
         width: d.int(root, WIDTH, [0]).to_f32() / scale
         height: d.int(root, HEIGHT, [0]).to_f32() / scale

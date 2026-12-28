@@ -33,6 +33,13 @@ pub fn DroidHost.more_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module:
     if HAS_COOKIES && module == "cookies" { did = h.cookies_call(method, args) }
     if HAS_HASH && module == "hash" { did = h.hash_call(method, args) }
     if HAS_ONLINE && module == "online" { did = h.net_look() }
+    if HAS_MONEY && module == "money" { did = h.money_call(args) }
+    if HAS_DEVICE_OUT && module == "out" { did = h.out_call(method, args) }
+    if HAS_PHOTO && module == "photo" { did = h.photo_call(method, args) }
+    if HAS_DEVICE && module == "device" { did = h.device_call(method, args) }
+    if HAS_DEVICE_PLACE && module == "address" { did = h.address_call(method, args) }
+    if HAS_DEVICE_SCREEN && module == "screens" { did = h.screens_call(method, args) }
+    if HAS_DEVICE_TRACK && module == "track" { did = h.track_call() }
     if HAS_ALLOW && module == "allow" { did = h.allow_call(method, args) }
     if HAS_ADDON && module == "addon" { did = h.addon_call(token, method, args) }
     if HAS_SIGN && module == "sign" { did = h.sign_call(token, method, args) }
@@ -55,6 +62,7 @@ pub fn DroidHost.more_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
         if HAS_FRAME && request / 100 == 500 / 100 { h.frame_result(mut w, what, request, code, args) }
         if HAS_PERSON && request / 100 == 200 / 100 { h.person_result(mut w, what, request, code, args) }
         if HAS_SHOP && request / 100 == 300 / 100 { h.shop_result(mut w, what, request, code, args) }
+        if HAS_PHOTO && request == 1700 { h.photo_result(what) }
         if HAS_ALLOW && what == AT_ANSWERED && request / 100 == 28 { h.allow_result(mut w, request, args) }
         if HAS_RECORD && what == AT_ANSWERED && request == RECORD_ASKS { h.record_result(mut w) }
         if request / 100 == 400 / 100 { h.live_result(mut w, what, request, code, args) }
@@ -66,11 +74,22 @@ pub fn DroidHost.more_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
         2 => if HAS_PERSON { h.person_event(mut w, what, about, args) } else { false }
         3 => if HAS_SHOP { h.shop_event(mut w, what, about, args) } else { false }
         4 => h.live_event(mut w, what, about, args)
+        16 => if HAS_NOTES_MORE && what == 1650 {
+            h.notice_event(mut w, what)
+        } else if HAS_DEVICE && what == 1600 {
+            h.device_event(mut w)
+        } else if HAS_DEVICE_SCREEN {
+            h.screens_event(mut w, what, args)
+        } else {
+            false
+        }
+        19 => if HAS_DEVICE_PLACE { h.address_event(mut w, what, about) } else { false }
+        18 => if HAS_DEVICE_OUT { h.out_event(mut w, what, about, args) } else { false }
         21 => if HAS_PIC { h.pic_event(what, args) } else { false }
         6 => h.net_event(mut w, what, about)
         7 => if HAS_SOCK { h.sock_event(mut w, what, about) } else { false }
         23 => if HAS_OTA { h.ota_ship_event(mut w, what, about) } else { false }
-        24 => if HAS_FILES || HAS_DB { h.off_event(mut w, what, about) } else { false }
+        24 => if HAS_FILES || HAS_DB || HAS_PHOTO { h.off_event(mut w, what, about) } else { false }
         26 => if HAS_NETSEND { h.transfer_event(mut w, what, about) } else { false }
         27 => if HAS_CRASH { h.crash_event(mut w, what, about) } else { false }
         35 => if HAS_ADDON || HAS_OWN_JAVA { h.addon_event(mut w, what, about) } else { false }
@@ -121,11 +140,12 @@ pub fn Droid.more_work(d: Droid, kind: u32, about: u64, args: u64) -> bool needs
         2 => if HAS_PERSON { d.person_work(kind, about, args) } else {  }
         3 => if HAS_SHOP { d.shop_work(kind, about, args) } else {  }
         4 => d.live_work(kind, about, args)
+        19 => if HAS_DEVICE_PLACE { d.address_work(kind, about) } else {  }
         21 => if HAS_PIC { d.pic_sweeps(about) } else {  }
         6 => d.net_work(kind, about)
         7 => if HAS_SOCK { d.sock_work(kind, about) } else {  }
         23 => if HAS_OTA { d.ota_ship_work(kind, about) } else {  }
-        24 => if HAS_FILES || HAS_DB { d.off_work(kind, about) } else {  }
+        24 => if HAS_FILES || HAS_DB || HAS_PHOTO { d.off_work(kind, about) } else {  }
         26 => if HAS_NETSEND { d.transfer_work(kind, about) } else {  }
         27 => if HAS_CRASH { d.crash_work(kind, about, args) } else {  }
         36 => if HAS_SIGN { d.sign_work(kind, about) } else {  }

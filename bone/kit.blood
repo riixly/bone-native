@@ -499,6 +499,8 @@ pub extern service Kit {
     fn crash_guarded(page: u64, what: u64, a: u64, b: u64) -> u64 = "bone_guarded";
     fn crash_why() -> u64 = "blood_last_trap_msg";
     fn crash_copy(text: u64) -> u64 = "strdup";
+    /// Parts with services of their own, see `device_door.blood`.
+    fn device_door(what: u64, a: u64, b: u64) -> u64 = "bone_device_door";
     // What the person allows, see `allow_phone.blood`.
     fn allow_look(what: u64, ask: u64, near: u64, block: u64) -> u64 = "bone_allow_look";
     @c_symbol("bone_allow_camera") fn allow_on_camera() -> std.ffi.CFn<fn(u64, u64) -> ()>;

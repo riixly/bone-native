@@ -96,7 +96,8 @@ def ota_words(info):
 def parts():
     """Which of the larger parts the app uses: those of which it calls something, or that its Info.plist asks for. The others stay out."""
     keys = {"pick": ["BoneCamera"], "frame": ["BoneVideo", "BoneWeb", "BoneMaps"], "person": ["BoneLocation", "BoneFace", "BoneDomain", "CFBundleURLTypes"],
-            "shop": ["BoneShop", "BonePush"], "sock": [], "files": [], "db": [], "netsend": [], "crash": [], "allow": [], "player": [], "record": [], "refresh": [], "cookies": [], "hash": [], "sign": ["BoneApple"]}
+            "shop": ["BoneShop", "BonePush"], "sock": [], "files": [], "db": [], "netsend": [], "crash": [], "allow": [], "player": [], "record": [], "refresh": [], "cookies": [], "hash": [], "sign": ["BoneApple"],
+            "money": [], "device_out": [], "notes_more": [], "photo": [], "device": [], "device_place": [], "device_screen": [], "device_track": []}
     info = plistlib.loads((source / "Info.plist").read_bytes()) if (source / "Info.plist").is_file() else {}
     # The app's own code, and that of packages beside it which it names.
     folders, code = [source], ""
@@ -113,6 +114,9 @@ def parts():
         offers = "\n".join(p.read_text("utf-8") for p in [root / f"bone/{part}.blood"])
         calls = re.findall(r"^pub fn (?:View|Cmds)\.(\w+)", offers, re.M)
         others = re.findall(r"^pub (?:fn|struct|enum) (\w+)\b(?!\.)", offers, re.M)
+        if part == "pick":
+            # A day of the calendar is only a value, which `View.day_text` takes too.
+            others = [name for name in others if name not in ("Day", "read_day")]
         used = any(info.get(k) for k in wants) or re.search(r"\.(?:" + "|".join(calls) + r")\b", code) or re.search(r"\bbone\.(?:" + "|".join(others) + r")\b", code)
         out.append(f"pub const HAS_{part.upper()}: bool = {'true' if used else 'false'}")
     # Work without the app is a question of Info.plist, because Android gets a service for it. It serves transfers.
@@ -149,6 +153,8 @@ def parts():
     out.append("pub const HAS_PIC: bool = " + ("true" if re.search(sign, code) else "false"))
     # A class of its own, and a line in the manifest, only for an app that shares a file.
     out.append("pub const HAS_SHARE: bool = " + ("true" if re.search(r"\.share_file\(", code) else "false"))
+    # Printing a PDF needs a class of its own too.
+    out.append("pub const HAS_PAPER: bool = " + ("true" if re.search(r"\.print_pdf\(", code) else "false"))
     # Add-ons. An app that asks for one it does not have hears so. Its own class `BoneAddon` in Java or Kotlin is another thing.
     out.append("pub const HAS_ADDON: bool = " + ("true" if extras or re.search(r"\.(?:ask|on)_addon\(|\"addon\"", code) else "false"))
     out.append("pub const HAS_OWN_JAVA: bool = " + ("true" if addons.own_java(source) else "false"))
