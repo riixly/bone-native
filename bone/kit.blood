@@ -246,6 +246,38 @@ pub extern service Kit {
     @objc("sublayers") fn layers(o: Obj) -> u64;
     @objc("setMaskedCorners:") fn set_corners(o: Obj, which: u64);
 
+    // Shaders, see `shade_phone.blood`: Metal, and room that belongs to an object.
+    @c_symbol("bone_shade_tick") fn shade_on_tick() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    fn shade_device() -> u64 = "MTLCreateSystemDefaultDevice";
+    fn shade_show(o: u64) = "CFShow";
+    @objc("newLibraryWithSource:options:error:") fn shade_library(device: Obj, code: Obj, how: u64, error: u64) -> u64;
+    @objc("newFunctionWithName:") fn shade_function(library: Obj, name: Obj) -> u64;
+    @objc("setVertexFunction:") fn shade_set_corner(o: Obj, f: u64);
+    @objc("setFragmentFunction:") fn shade_set_dot(o: Obj, f: u64);
+    @objc("colorAttachments") fn shade_targets(o: Obj) -> Obj;
+    @objc("objectAtIndexedSubscript:") fn shade_target(o: Obj, i: u64) -> Obj;
+    @objc("setPixelFormat:") fn shade_set_format(o: Obj, format: u64);
+    @objc("newRenderPipelineStateWithDescriptor:error:") fn shade_pipe(device: Obj, how: Obj, error: u64) -> u64;
+    @objc("newCommandQueue") fn shade_queue(device: Obj) -> u64;
+    @objc("setDevice:") fn shade_set_device(layer: Obj, device: Obj);
+    @objc("setDrawableSize:") fn shade_set_dots(layer: Obj, move size: Pair);
+    @objc("setOpaque:") fn shade_set_solid(layer: Obj, on: bool);
+    @objc("nextDrawable") fn shade_next(layer: Obj) -> u64;
+    @objc("texture") fn shade_texture(o: Obj) -> Obj;
+    @objc("renderPassDescriptor") fn shade_pass(class: Obj) -> Obj;
+    @objc("setTexture:") fn shade_set_texture(o: Obj, t: Obj);
+    @objc("commandBuffer") fn shade_orders(queue: Obj) -> u64;
+    @objc("renderCommandEncoderWithDescriptor:") fn shade_writer(orders: Obj, pass: Obj) -> u64;
+    @objc("setRenderPipelineState:") fn shade_set_pipe(o: Obj, pipe: Obj);
+    @objc("setFragmentBytes:length:atIndex:") fn shade_set_facts(o: Obj, @ptr list: [f32], n: u64, at: u64);
+    @objc("drawPrimitives:vertexStart:vertexCount:") fn shade_triangle(o: Obj, kind: u64, from: u64, n: u64);
+    @objc("endEncoding") fn shade_end(o: Obj);
+    @objc("presentDrawable:") fn shade_present(orders: Obj, drawable: Obj);
+    @objc("commit") fn shade_go(orders: Obj);
+    @objc("invalidate") fn shade_stop(clock: Obj);
+    @objc("superlayer") fn shade_over(layer: Obj) -> u64;
+    @objc("dataWithBytes:length:") fn shade_room(class: Obj, @ptr words: [u32], n: u64) -> Obj;
+    @objc("mutableBytes") fn shade_inside(o: Obj) -> u64;
     // A free canvas, see `sketch_phone.blood`. The rest of what it needs is among the menus.
     @objc("setContents:") fn sketch_put(layer: Obj, picture: u64);
     fn sketch_fill_color(canvas: u64, color: Obj) = "CGContextSetFillColorWithColor";

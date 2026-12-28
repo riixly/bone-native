@@ -51,6 +51,7 @@ pub fn DroidHost.draw_ink<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64, f
     if p.obj == 0 || !p.stale && f == p.frame { return }
     h.parts[slot].stale = false
     let s = h.app.view.tree.nodes[i].style
+    if HAS_SHADE && (p.shade != 0 || h.app.view.tree.attr(i.to_u32(), K_SHADE) != NONE) { h.shade_draw(i, slot, f) }
     let svg = is_svg(p.view)
     let sketched = HAS_SKETCH && h.app.view.tree.attr(i.to_u32(), K_SKETCH) != NONE
     if !svg && !s.has_edges() && !p.inked && !sketched { return }

@@ -62,6 +62,8 @@ priv struct Part {
     through: bool = false
     /// Who paints the letters of a text with looks.
     brush: u64 = 0
+    /// The number of its shader, see `shade_droid.blood`.
+    shade: u64 = 0
 }
 
 pub struct DroidHost<S, Msg> {
@@ -132,6 +134,7 @@ pub struct DroidHost<S, Msg> {
     money: MoneyDroid = MoneyDroid {}
     out: OutDroid = OutDroid {}
     sketch: SketchDesk = SketchDesk {}
+    shade: ShadeDroid = ShadeDroid {}
 }
 
 /// News that only Android has.

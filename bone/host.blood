@@ -22,6 +22,8 @@ priv struct Piece {
     stale: bool = false
     /// The layer of its canvas, see `sketch_phone.blood`.
     sketch: u64 = 0
+    /// That of its shader, see `shade_phone.blood`.
+    shade: u64 = 0
     frame: Frame = Frame {}
     content: Frame = Frame {}
     changed: bool = false
@@ -75,6 +77,7 @@ pub struct Host<S, Msg> {
     night: Night = Night {}
     shine: Shine = Shine {}
     come: ComeState = ComeState {}
+    shade: ShadeDesk = ShadeDesk {}
     /// The slot that a finger touched last.
     hand: u32 = NONE
     serial: u64 = 0

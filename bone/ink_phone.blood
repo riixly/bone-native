@@ -2,11 +2,12 @@
 namespace bone
 
 /// Draws the shapes of an svg, or borders on single sides, when they or the size changed. All of them live in one layer.
-pub fn Host.draw_ink<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64, f: Frame) needs { Kit } {
+pub fn Host.draw_ink<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64, f: Frame) needs { Kit, std.Unsafe } {
     let p = h.pieces[slot]
     if !p.stale && f == p.frame { return }
     h.pieces[slot].stale = false
     if HAS_SKETCH { h.sketch_draw(i, slot, f) }
+    if HAS_SHADE && (h.pieces[slot].shade != 0 || h.app.view.tree.attr(i.to_u32(), K_SHADE) != NONE) { h.shade_draw(i, slot, f) }
     let s = h.app.view.tree.nodes[i].style
     let svg = is_svg(p.view)
     if !svg && !s.has_edges() && p.ink == 0 { return }

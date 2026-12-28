@@ -60,6 +60,7 @@ pub const HAS_PAGES: bool = false
 pub const HAS_ZOOM: bool = false
 pub const HAS_FOLLOW: bool = false
 pub const HAS_SKETCH: bool = false
+pub const HAS_SHADE: bool = false
 pub const HAS_RTL: bool = false
 pub const HAS_PIC: bool = false
 pub const HAS_SHARE: bool = false

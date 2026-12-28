@@ -100,6 +100,10 @@ pub fn DroidHost.more_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
         36 => if HAS_SIGN { h.sign_event(mut w, what, about) } else { false }
         37 => h.background_event(mut w, what, about, args)
         38 => if HAS_RECORD && what >= 3820 { h.record_event(mut w, what, about) } else if HAS_PLAYER { h.player_event(mut w, what, about, args) } else { false }
+        45 => {
+            if HAS_SHADE && what == AT_SHADE { h.shade_event() }
+            false
+        }
         41 => h.look_event(mut w, what, about, args)
         _ => false
     }
@@ -114,6 +118,7 @@ pub fn DroidHost.more_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, first:
     if HAS_SIGN { h.sign_look(mut w, first) }
     if HAS_LATER && first { h.later_open(mut w) }
     if HAS_PLAYER && !first { h.player_wakes() }
+    if HAS_SHADE && !first { h.shade_event() }
     if HAS_SOCK && !first { h.sock_wakes() }
     if HAS_REFRESH && first { h.refresh_look(mut w) }
     if HAS_ONLINE && first { h.net_open(mut w) }

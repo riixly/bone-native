@@ -1,0 +1,77 @@
+/// Shaders: a small program that says the color of every dot of an area, run by the graphics card. See `shade_phone.blood` and `shade_droid.blood`.
+///
+///     v.shade("waves", "", bone.Shader {
+///         code: "float w = sin(at.x / 20.0 + time * 2.0) * 0.5 + 0.5; return float4(0.1, w * n[0], 0.9, 1.0);"
+///         numbers: [0.6], runs: true, instead: bone.rgb(0x2050E0)
+///     }, bone.Style { height: 120.0, radius: 12.0 })
+///
+/// The iPhone reads the code as Metal, and Android from version 13 as AGSL. Both know `float2` to `float4`, `sin`, `cos`, `mix`, `clamp`, `smoothstep`, `length`,
+/// `dot`, `fract`, `floor`, `pow`, `abs`, `min` and `max`, so mostly the same text does for both.
+namespace bone
+
+pub struct Shader {
+    /// What stands in the function. It knows `at`, the dot in points from the upper left corner, `size`, the width and the height, `time` in seconds, and the numbers
+    /// `n[0]` to `n[7]`. It returns a `float4`: red, green, blue and how solid, each from 0 to 1. In the brackets of `n` must stand a plain number.
+    pub code: str = ""
+    /// Functions of its own, which stand before it.
+    pub helpers: str = ""
+    /// For Android alone, where the two differ: there `mod` and `atan(y, x)` are `fmod` and `atan2(y, x)` of the iPhone. Empty takes `code`.
+    pub android: str = ""
+    pub android_helpers: str = ""
+    /// At most eight. When they change, the shader is not made anew.
+    pub numbers: Vec<f32> = []
+    /// The time goes on, and the phone draws every frame without asking the app. It stands still when the person wants less motion.
+    pub runs: bool = false
+    /// Shown by a phone that cannot run it: Android before 13, and everywhere when there is a mistake in the code. The mistake is then in the phone's log.
+    pub instead: Color = Color { argb: 0xFF80_8080 }
+}
+
+/// An area drawn by a shader. `label` is for a screen reader, as for `v.sketch`: "" when the area is only for the looks.
+pub fn View.shade<Msg>(mut v: View<Msg>, key: str, label: str, move what: Shader, s: Style) { v.shade_with(key, label, move what, s) { mut v => } }
+
+/// The same with something in front of it.
+pub fn View.shade_with<Msg>(mut v: View<Msg>, key: str, label: str, move what: Shader, s: Style, body: |mut View<Msg>| -> ()) {
+    let android = v.env.platform is .Android
+    let i = v.begin(key, V_VIEW, Style { background: what.instead, ..s })
+    if v.probe.kind == P_NONE {
+        let out = std.bytes.Bytes.new()
+        sketch_word(mut out, if what.runs && !v.env.reduce_motion { 1 } else { 0 })
+        for n in 0u64..SHADE_NUMBERS { sketch_num(mut out, if n < what.numbers.len() { what.numbers[n] } else { 0.0 }) }
+        let own = what.android.len() > 0
+        if android && own { sketch_words(mut out, what.android_helpers) } else { sketch_words(mut out, what.helpers) }
+        if android && own { sketch_words(mut out, what.android) } else { sketch_words(mut out, what.code) }
+        let text = out.into_str_lossy()
+        v.set_str(i, K_SHADE, text)
+    }
+    if label.len() > 0 {
+        v.role(.Image)
+        v.label(label)
+    }
+    if !v.skips() { body(mut v) }
+    v.close()
+}
+
+pub const SHADE_NUMBERS: u64 = 8
+
+/// What the phone reads.
+pub struct ShadeRead { runs: bool, numbers: Vec<f32>, helpers: str, code: str }
+
+pub fn shade_read(text: str) -> ShadeRead {
+    let r = SketchReader {}
+    let runs = r.word(text) == 1
+    let numbers: Vec<f32> = []
+    for _ in 0..SHADE_NUMBERS { numbers.push(r.num(text)) }
+    let helpers = r.words(text)
+    let code = r.words(text)
+    ShadeRead { runs, numbers, helpers, code }
+}
+
+/// The whole program for the iPhone. A triangle larger than the area covers it.
+pub fn ShadeRead.metal(s: ShadeRead) -> str {
+    "#include <metal_stdlib>\nusing namespace metal;\nstruct BoneSize { float4 facts; float n[8]; };\n${s.helpers}\nstatic float4 bone_shade(float2 at, float2 size, float time, constant float* n) {\n${s.code}\n}\nvertex float4 bone_corner(uint i [[vertex_id]]) { return float4(i == 1 ? 3.0 : -1.0, i == 2 ? 3.0 : -1.0, 0.0, 1.0); }\nfragment float4 bone_dot(float4 p [[position]], constant BoneSize& b [[buffer(0)]]) {\nfloat4 c = clamp(bone_shade(p.xy / b.facts.w, b.facts.xy, b.facts.z, b.n), 0.0, 1.0);\nreturn float4(c.rgb * c.a, c.a);\n}\n"
+}
+
+/// The whole program for Android.
+pub fn ShadeRead.agsl(s: ShadeRead) -> str {
+    "uniform float4 bone_facts;\nuniform float n[8];\n${s.helpers}\nfloat4 bone_shade(float2 at, float2 size, float time) {\n${s.code}\n}\nhalf4 main(float2 p) {\nfloat4 c = clamp(bone_shade(p / bone_facts.w, bone_facts.xy, bone_facts.z), 0.0, 1.0);\nreturn half4(c.rgb * c.a, c.a);\n}\n"
+}

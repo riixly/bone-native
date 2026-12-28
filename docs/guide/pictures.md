@@ -96,3 +96,20 @@ v.sketch("chart", "Sales rise over five months", bone.Style { height: 170.0 }) {
 - `v.sketch_with(.., draw, more)` has a second block for gestures on the canvas.
 
 In your tests `t.size("page/chart", 320.0, 170.0)` tells how large the canvas is, and `t.drawn("page/chart")` lists what is on it.
+
+## Shaders
+
+A shader is a small program that says the color of every dot. `v.shade` fills an area with one, and with `runs: true` the phone draws it again for every frame without asking the app.
+
+```blood
+v.shade("waves", "", bone.Shader {
+    code: "float w = sin(at.x / 24.0 + time * 2.0) * 0.5 + 0.5; return float4(0.1, w * n[0], 0.9, 1.0);"
+    numbers: [0.6], runs: true, instead: BLUE
+}, bone.Style { height: 100.0, radius: 12.0 })
+```
+
+- The code knows `at` (the dot, in points), `size`, `time` in seconds, and your numbers `n[0]` to `n[7]`. It returns red, green, blue and how solid, each from 0 to 1.
+- The iPhone reads it as Metal, Android from version 13 as AGSL. Where the two differ, give Android its own text in `android`.
+- An older Android shows the color `instead`. So does every phone when the code has a mistake, and then the phone's log says which.
+- `v.shade_with(.., body)` puts views in front of it. When the person wants less motion, it stands still.
+
