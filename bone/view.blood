@@ -129,6 +129,8 @@ pub struct View<Msg> {
     /// The look of the app, see theme.blood, and whether it gave one.
     suit: Theme = Theme {}
     suited: bool = false
+    /// The menus of this drawing, see menu.blood.
+    menus: Vec<MenuSpot> = []
 }
 
 pub fn View.new<Msg>() -> View<Msg> { View<Msg> { tree: Tree { text: std.bytes.Bytes.new() } } }
@@ -152,6 +154,7 @@ pub fn View.start<Msg>(mut v: View<Msg>, env: Env) {
     v.bar = .Auto
     v.top_bar = .None
     v.suited = false
+    v.menus.clear()
     v.turn += 1
     v.tree.nodes.push(Node { id: ROOT, scope: ROOT, view: V_ROOT, parent: NONE, style: Style { height_pct: 100.0, background: v.paper() } })
     v.open.push(0)

@@ -129,6 +129,8 @@ def parts():
                        ("AREA", r"\bpress_area:"), ("TOUCHES", r"\.touches\("), ("CLEAR", r"\bclear_button:"),
                        ("FILL", r"\bpurpose:"), ("SELECT", r"\bselectable:"),
                        # The look of the whole app, see bone/theme.blood.
+                       # The phone's menus and choices from below, see bone/menu.blood.
+                       ("MENU", r"\.(?:menu|hold_menu|action_sheet|dropdown)\("),
                        ("THEME", r"\.theme\("),
                        ("RTL", r"\.(?:rtl|is_rtl)\b|\b(?:padding|margin)_(?:start|end):")):
         out.append(f"pub const HAS_{name}: bool = " + ("true" if re.search(sign, code) or signs and name == "NET" else "false"))

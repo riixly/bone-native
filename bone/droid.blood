@@ -1004,7 +1004,7 @@ priv fn DroidHost.call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module: str
         h.begin_job(token, 0, 0, list_words(args))
         return
     } else if module == "alert" {
-        h.ask(token, list_words(args))
+        if HAS_MENU && method == "sheet" { h.sheet_ask(token, list_words(args)) } else { h.ask(token, list_words(args)) }
         return
     } else if module == "linking" || module == "share" || module == "clipboard" || module == "console" {
         let texts = list_words(args)

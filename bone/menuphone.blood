@@ -1,0 +1,139 @@
+/// The iPhone's menus. `UIMenu` belongs to a `UIButton`, so for a moment there is one that nobody sees, exactly where the view is.
+/// Only `UIButton.performPrimaryAction` opens a menu without a finger on that button. It came with iOS 17.4, the least that bone needs.
+namespace bone
+
+/// The number that finds the unseen view again. Slots are above 0.
+priv const MENU_TAG: i64 = -2358
+
+pub fn Host.menu_call<S, Msg>(mut h: Host<S, Msg>, token: u32, args: str) -> Did needs { Kit, std.Unsafe } {
+    let n = list_numbers(args)
+    let t = list_words(args)
+    if n.is_empty() || t.len() < 4 { return .No }
+    let slot = n[0].to_u64()
+    let o = if slot < h.pieces.len() { h.pieces[slot].obj } else { 0 }
+    if o == 0 { return .No }
+    let root = Obj { raw: h.root }
+    let old = Kit.menu_find(root, MENU_TAG)
+    if old != 0 { Kit.leave(Obj { raw: old }) }
+    let view = Obj { raw: o }
+    let place = Kit.convert(view, Kit.bounds(view), root)
+    // Fingers and screen readers go through the box and what is in it.
+    let box = Kit.make(Kit.class(c"UIView"))
+    Kit.set_tag(box, MENU_TAG)
+    Kit.menu_set_touchable(box, false)
+    Kit.menu_set_unread(box, true)
+    Kit.set_frame(box, place)
+    let button = Kit.make(Kit.class(c"UIButton"))
+    Kit.set_frame(button, Four { a: 0.0, b: 0.0, c: place.c, d: place.d })
+    let lines = menu_lines(t)
+    let (inside, _) = h.menu_level(lines, 0, 0, token)
+    Kit.menu_set_menu(button, Kit.menu_of(Kit.class(c"UIMenu"), words(t[0]), 0, 0, 0, inside))
+    Kit.menu_set_primary(button, true)
+    Kit.add(box, button)
+    Kit.add(root, box)
+    // The views above hold them now.
+    Kit.release(button)
+    Kit.release(box)
+    Kit.menu_perform(button)
+    .Later
+}
+
+/// The lines from `from` on that are `deep` or deeper, as a list for `UIMenu`, and where they end. Lines between two thin lines are a menu of their
+/// own that is shown in the one around it.
+priv fn Host.menu_level<S, Msg>(h: Host<S, Msg>, lines: Vec<MenuLine>, from: u64, deep: u32, token: u32) -> (Obj, u64) needs { Kit, std.Unsafe } {
+    let groups: Vec<Obj> = []
+    let now: Vec<Obj> = []
+    let i = from
+    while i < lines.len() && lines[i].deep >= deep {
+        if lines[i].line && !now.is_empty() {
+            groups.push(menu_group(now))
+            now = []
+        }
+        let picture = menu_picture(lines[i].icon, h.env.scale)
+        if lines[i].opens {
+            let (inside, end) = h.menu_level(lines, i + 1, deep + 1, token)
+            now.push(Kit.menu_of(Kit.class(c"UIMenu"), words(lines[i].label), picture, 0, if lines[i].danger { 2 } else { 0 }, inside))
+            i = end
+            continue
+        }
+        let block = answer_block(h.root, h.answer, token, lines[i].pick.to_u64())
+        let action = Kit.menu_action(Kit.class(c"UIAction"), words(lines[i].label), picture, 0, block)
+        Kit.drop_block(block)
+        Kit.menu_set_facts(action, (if lines[i].off { 1u64 } else { 0u64 }) | (if lines[i].danger { 2u64 } else { 0u64 }))
+        if lines[i].on { Kit.menu_set_state(action, 1) }
+        now.push(action)
+        i += 1
+    }
+    if groups.is_empty() { return (Kit.array(Kit.class(c"NSArray"), now, now.len()), i) }
+    if !now.is_empty() { groups.push(menu_group(now)) }
+    (Kit.array(Kit.class(c"NSArray"), groups, groups.len()), i)
+}
+
+priv fn menu_group(list: Vec<Obj>) -> Obj needs { Kit } { Kit.menu_of(Kit.class(c"UIMenu"), words(""), 0, 0, 1, Kit.array(Kit.class(c"NSArray"), list, list.len())) }
+
+/// The drawing as a picture that the phone colors itself, or 0.
+priv fn menu_picture(icon: str, scale: f32) -> u64 needs { Kit } {
+    let shapes = menu_ink(icon, 22.0, BLACK)
+    if shapes.is_empty() { return 0 }
+    Kit.begin_picture(Pair { x: 22.0, y: 22.0 }, false, scale.to_f64())
+    let canvas = Kit.canvas()
+    if canvas != 0 {
+        for s in shapes {
+            let p = ink_path(s)
+            Kit.menu_add_path(canvas, p)
+            Kit.path_end(p)
+            Kit.menu_stroke_color(canvas, Kit.core(paint(s.stroke)))
+            Kit.menu_stroke_width(canvas, s.width.to_f64())
+            Kit.menu_stroke_cap(canvas, 1)
+            Kit.menu_stroke_join(canvas, 1)
+            Kit.menu_stroke(canvas)
+        }
+    }
+    let made = Kit.picture()
+    Kit.end_picture()
+    if made == 0 { 0 } else { Kit.menu_template(Obj { raw: made }, 2).raw }
+}
+
+/// The path of a shape, for whoever gives it back with `path_end`.
+priv fn ink_path(s: InkShape) -> u64 needs { Kit } {
+    let p = Kit.path()
+    let at: u64 = 0
+    for step in s.path.steps {
+        match step {
+            .Move => {
+                Kit.path_move(p, 0, s.path.at[at], s.path.at[at + 1])
+                at += 2
+            }
+            .Line => {
+                Kit.path_line(p, 0, s.path.at[at], s.path.at[at + 1])
+                at += 2
+            }
+            .Curve => {
+                Kit.path_curve(p, 0, s.path.at[at], s.path.at[at + 1], s.path.at[at + 2], s.path.at[at + 3], s.path.at[at + 4], s.path.at[at + 5])
+                at += 6
+            }
+            .Close => Kit.path_close(p)
+        }
+    }
+    p
+}
+
+/// The choices from below. `t` is as for `Host.ask`.
+pub fn Host.sheet_ask<S, Msg>(h: Host<S, Msg>, token: u32, t: Vec<str>) needs { Kit, std.Unsafe } {
+    if t.len() < 4 { return }
+    let box = Kit.alert(Kit.class(c"UIAlertController"), words(t[0]), words(t[1]), 0)
+    // An empty line would leave room for itself.
+    if t[0].len() == 0 { sheet_without(box, "title") }
+    if t[1].len() == 0 { sheet_without(box, "message") }
+    for i in 0..(t.len() - 2) / 2 {
+        let kind: i64 = if t[3 + i * 2] == "cancel" { 1 } else if t[3 + i * 2] == "destructive" { 2 } else { 0 }
+        let block = answer_block(h.root, h.answer, token, i)
+        Kit.add_action(box, Kit.action(Kit.class(c"UIAlertAction"), words(t[2 + i * 2]), kind, block))
+        Kit.drop_block(block)
+    }
+    // An iPad stops an app whose sheet does not say where it belongs.
+    h.point_at(box)
+    Kit.present(h.top(), box, true, 0)
+}
+
+priv fn sheet_without(box: Obj, name: str) needs { Kit } { Kit.menu_unset(box, 0, words(name)) }

@@ -854,7 +854,7 @@ priv fn Host.call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: 
         h.begin_work(token, 0, 0, list_words(args))
         return
     } else if module == "alert" {
-        h.ask(token, list_words(args))
+        if HAS_MENU && method == "sheet" { h.sheet_ask(token, list_words(args)) } else { h.ask(token, list_words(args)) }
         return
     } else if module == "linking" || module == "share" || module == "clipboard" {
         let texts = list_words(args)
@@ -881,7 +881,7 @@ priv fn Host.call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: 
 }
 
 /// The controller that is on top, so that a question can show above everything.
-priv fn Host.top<S, Msg>(h: Host<S, Msg>) -> Obj needs { Kit } {
+pub fn Host.top<S, Msg>(h: Host<S, Msg>) -> Obj needs { Kit } {
     let c = Obj { raw: Kit.root_of(Obj { raw: Kit.window(Obj { raw: h.root }) }) }
     let next = Obj { raw: Kit.presented(c) }
     while next.raw != 0 {
