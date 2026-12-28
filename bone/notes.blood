@@ -82,32 +82,35 @@ pub fn Host.notes_allowed<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, yes: bool) n
         }
         return
     }
-    for n in list {
-        if HAS_NOTES_MORE {
-            // One of this name may be there for several days.
-            Kit.drop_waiting(center(), notes_ids(n.id))
-            if n.more.len() > 0 {
-                let _ = Kit.device_door(DOOR_NOTICE, words("plan").raw, words(n.more).raw)
-                continue
-            }
+    for n in list { note_put(n) }
+}
+
+/// Plans one, when the person has allowed it. On any thread.
+priv fn note_put(n: Note) needs { Kit } {
+    if HAS_NOTES_MORE {
+        // One of this name may be there for several days.
+        Kit.drop_waiting(center(), notes_ids(n.id))
+        if n.more.len() > 0 {
+            let _ = Kit.device_door(DOOR_NOTICE, words("plan").raw, words(n.more).raw)
+            return
         }
-        let what = Kit.make(Kit.class(c"UNMutableNotificationContent"))
-        Kit.set_title(what, words(n.title))
-        Kit.set_note_text(what, words(n.text))
-        Kit.set_note_sound(what, Kit.default_sound(Kit.class(c"UNNotificationSound")))
-        let time: u64 = 0
-        if n.minute >= 0 {
-            let parts = Kit.make(Kit.class(c"NSDateComponents"))
-            Kit.set_hour(parts, n.minute / 60)
-            Kit.set_minute(parts, n.minute % 60)
-            time = Kit.note_daily(Kit.class(c"UNCalendarNotificationTrigger"), parts, true).raw
-            Kit.release(parts)
-        } else if n.seconds >= 0.1 {
-            time = Kit.note_after(Kit.class(c"UNTimeIntervalNotificationTrigger"), n.seconds, false).raw
-        }
-        Kit.add_note(center(), Kit.note(Kit.class(c"UNNotificationRequest"), words(n.id), what, time), 0)
-        Kit.release(what)
     }
+    let what = Kit.make(Kit.class(c"UNMutableNotificationContent"))
+    Kit.set_title(what, words(n.title))
+    Kit.set_note_text(what, words(n.text))
+    Kit.set_note_sound(what, Kit.default_sound(Kit.class(c"UNNotificationSound")))
+    let time: u64 = 0
+    if n.minute >= 0 {
+        let parts = Kit.make(Kit.class(c"NSDateComponents"))
+        Kit.set_hour(parts, n.minute / 60)
+        Kit.set_minute(parts, n.minute % 60)
+        time = Kit.note_daily(Kit.class(c"UNCalendarNotificationTrigger"), parts, true).raw
+        Kit.release(parts)
+    } else if n.seconds >= 0.1 {
+        time = Kit.note_after(Kit.class(c"UNTimeIntervalNotificationTrigger"), n.seconds, false).raw
+    }
+    Kit.add_note(center(), Kit.note(Kit.class(c"UNNotificationRequest"), words(n.id), what, time), 0)
+    Kit.release(what)
 }
 
 /// The names under which iOS may have this one: for chosen days it needs one for each.

@@ -1,0 +1,138 @@
+/// Code of the app that runs without a page: after a refresh (`Cmds.refresh_every`) that came while the phone had ended the app. The app has one function for it,
+/// beside `draw` and `on`:
+///
+///     pub fn away(mut a: bone.Away) {
+///         let count = count_new(a.text, a.saved("seen"))
+///         a.save("badge", "$count")
+///         if count > 0 { a.notify("news", "News", "$count new messages", 0.0) }
+///     }
+///
+/// There is no state here, because nobody has opened the app: it has the text of the file that was loaded, and what the app keeps with `Cmds.save`. What it saves
+/// and plans is done when it has returned, all of it or, after a fault of Blood in it, nothing.
+///
+/// When the app is still in memory it is not called, because then `View.on_refresh` says the same to `on`. The app also hears `on_refresh` when it opens next.
+///
+/// It is short work: a phone gives all refreshes together about 20 seconds, loading included, and nobody tells it when they are over. Every name that `saved` asks
+/// for is fetched from the phone after the function has returned, and then it runs once more from the beginning, so ask for all of them at its start.
+///
+/// In an update without a store, `away` stays the one that was installed.
+namespace bone
+
+pub struct Away {
+    /// The name of the refresh.
+    pub name: str
+    /// What was loaded, "" when it is no text.
+    pub text: str
+    saves: Vec<(str, str)> = []
+    notes: Vec<AwayNote> = []
+    /// What the phone had under the names that were asked for, and the names that it was not asked for yet.
+    known: Vec<(str, str)> = []
+    wishes: Vec<str> = []
+}
+
+/// A notification to plan, or to take back.
+priv struct AwayNote { note: Note, off: bool = false }
+
+/// So many rounds at most.
+priv const AWAY_ROUNDS: u32 = 8
+
+/// What `Cmds.save` or `Away.save` kept under this name, or "".
+pub fn Away.saved(mut a: Away, name: str) -> str {
+    let i = a.saves.len()
+    while i > 0 {
+        i -= 1
+        if a.saves[i].0 == name { return a.saves[i].1.clone() }
+    }
+    for k in a.known { if k.0 == name { return k.1.clone() } }
+    if !a.wishes.contains(name) { a.wishes.push(name.clone()) }
+    ""
+}
+
+pub fn Away.save(mut a: Away, name: str, value: str) { a.saves.push((name.clone(), value.clone())) }
+
+/// Like `Cmds.notify`. Nobody can be asked for permission here, so it shows only when the person has said yes in the app before. It needs `BoneNotify`.
+pub fn Away.notify(mut a: Away, id: str, title: str, text: str, seconds: f32) {
+    if id.len() == 0 { return }
+    a.notes.push(AwayNote { note: Note { id: id.clone(), title: title.clone(), text: text.clone(), seconds: std.num.max(seconds, 0.0).to_f64() } })
+}
+
+/// Takes one back, whether it waits or already shows.
+pub fn Away.notify_cancel(mut a: Away, id: str) { a.notes.push(AwayNote { note: Note { id: id.clone(), title: "", text: "" }, off: true }) }
+
+/// For a test: `let a = bone.Away.of("news", "[1,2]", [("seen", "1")])`, then `away(mut a)`, and then `a.saved` and `a.notified` say what it did.
+pub fn Away.of(name: str, text: str, move saved: Vec<(str, str)>) -> Away { Away { name: name.clone(), text: text.clone(), saves: move saved } }
+
+/// The text of the notification that it planned under this name, or "".
+pub fn Away.notified(a: Away, id: str) -> str {
+    let out = ""
+    for n in a.notes { if n.note.id == id { out = n.note.text.clone() } }
+    out
+}
+
+/// Runs it. `box` has an `Away`, the answer is the same one in a box again. A front door calls this behind a function of C, where a fault of Blood ends with a 0.
+pub fn away_does(box: u64, away: |mut Away| -> ()) -> u64 {
+    let a = std.hot.box_into_inner<Away>(box)
+    away(mut a)
+    std.hot.box_new<Away>(move a)
+}
+
+// ---------------------------------------------------------------- the iPhone, on the thread of the refresh
+
+/// The file is there and nobody has opened the app.
+pub fn away_phone(name: str, path: str) needs { Kit } {
+    if page_now() != 0 { return }
+    let text = ota_text_in(Kit.pic_read(Kit.class(c"NSData"), words(path)))
+    let store = Kit.defaults(Kit.class(c"NSUserDefaults"))
+    let known: Vec<(str, str)> = []
+    let a = Away.of(name, text, [])
+    for round in 0..AWAY_ROUNDS {
+        let box = Kit.away_guarded(std.hot.box_new<Away>(Away { name: name.clone(), text: text.clone(), known: known.clone() }))
+        if box == 0 { return }
+        a = std.hot.box_into_inner<Away>(box)
+        if a.wishes.is_empty() { break }
+        if round + 1 == AWAY_ROUNDS { return }
+        for w in a.wishes {
+            let saved = Kit.load(store, words(w))
+            known.push((w.clone(), if saved == 0 { "" } else { (Kit.utf8(Obj { raw: saved }) ?? "").clone() }))
+        }
+    }
+    // The person has opened the app meanwhile. It hears of the file itself.
+    if page_now() != 0 { return }
+    for s in a.saves { Kit.save(store, words(s.1), words(s.0)) }
+    if !may_note() { return }
+    for n in a.notes {
+        if n.off {
+            let ids = notes_ids(n.note.id)
+            Kit.drop_waiting(center(), ids)
+            Kit.drop_shown(center(), ids)
+        } else { note_put(n.note) }
+    }
+}
+
+// ---------------------------------------------------------------- Android, on a thread of the pool
+
+/// The file is there and nobody has opened the app. `d` has the memory of the work.
+pub fn Droid.away_droid(d: Droid, name: str, path: str) needs { Vm, std.Unsafe } {
+    if app_of(d.env) != 0 { return }
+    let store = d.obj(d.get(D_ACTIVITY), PREFS, [d.words("bone"), 0])
+    let text = d.later_read(path)
+    let known: Vec<(str, str)> = []
+    let a = Away.of(name, text, [])
+    for round in 0..AWAY_ROUNDS {
+        let box = Vm.away_guarded(std.hot.box_new<Away>(Away { name: name.clone(), text: text.clone(), known: known.clone() }))
+        if box == 0 { return }
+        a = std.hot.box_into_inner<Away>(box)
+        if a.wishes.is_empty() { break }
+        if round + 1 == AWAY_ROUNDS { return }
+        for w in a.wishes { known.push((w.clone(), d.str(d.obj(store, PREF_GET, [d.words(w), 0])))) }
+    }
+    // The person has opened the app meanwhile. It hears of the file itself.
+    if app_of(d.env) != 0 { return }
+    if !a.saves.is_empty() {
+        let edit = d.obj(store, PREF_EDIT, [0])
+        for s in a.saves { let _ = d.obj(edit, PREF_PUT, [d.words(s.0), d.words(s.1)]) }
+        d.run(edit, PREF_SAVE, [0])
+    }
+    if a.notes.is_empty() || !d.knows(c"bone/Notes") || !d.yes(d.system("notification"), NOTICES_ON, [0]) { return }
+    for n in a.notes { if n.off { d.note_off(n.note.id) } else { d.note_put(n.note) } }
+}

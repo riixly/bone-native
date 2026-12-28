@@ -11,6 +11,7 @@ Package {
             "Java_bone_Later_onStartCommand"
             "Java_bone_Later_onStartJob"
             "Java_bone_Later_onStopJob"
+            "bone_away_guarded"
             "bone_describe"
             "bone_droid_answered"
             "bone_droid_broken"

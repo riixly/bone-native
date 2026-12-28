@@ -114,6 +114,7 @@ priv fn Droid.refresh_one(d: Droid, key: str, p: RefreshPlan) needs { Vm, std.Un
         let _ = d.later_write(d.later_at("fresh", key), refresh_says(p.name, p.into, at))
         let app = app_of(d.env)
         if app != 0 { Droid { env: d.env, at: app }.later(AT_REFRESH_LOOK, 0, 0) }
+        if HAS_AWAY && files_place(p.into, false) is .Some(place) { d.away_droid(p.name, "${d.files_folder(place.0)}/${place.1}") }
     }
     d.end_frame()
 }

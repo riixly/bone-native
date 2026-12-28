@@ -96,9 +96,10 @@ priv fn refresh_one(key: str, p: RefreshPlan, left: f64) -> bool needs { Kit, st
     let status = std.ffi.MutPtr.from_raw<u64>(cell + 16).read()
     Kit.give_back(cell)
     let ok = false
+    let to = ""
     // The app may have stopped it meanwhile.
     if transfer_yes(status.to_u32()) && later_there(later_at("plan", key)) && files_place(p.into, false) is .Some(place) {
-        let to = "${files_folder(place.0)}/${place.1}"
+        to = "${files_folder(place.0)}/${place.1}"
         ok = later_put(to, if data == 0 { Kit.make(Kit.class(c"NSMutableData")) } else { Obj { raw: data } })
     }
     if data != 0 { Kit.release(Obj { raw: data }) }
@@ -107,6 +108,7 @@ priv fn refresh_one(key: str, p: RefreshPlan, left: f64) -> bool needs { Kit, st
     let _ = later_put_text(later_at("last", key), "$now")
     let _ = later_put_text(later_at("fresh", key), refresh_says(p.name, p.into, now))
     tell_page("\u{1}refresh look")
+    if HAS_AWAY { away_phone(p.name, to) }
     true
 }
 

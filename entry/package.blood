@@ -12,6 +12,7 @@ Package {
             "bone_answer"
             "bone_answered"
             "bone_arrives"
+            "bone_away_guarded"
             "bone_cancel"
             "bone_done"
             "bone_drag"

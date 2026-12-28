@@ -146,6 +146,7 @@ Package {
             "bone_allow_look"
             "bone_allow_notes"
             "bone_allow_place"
+            "bone_away_guarded"
             "bone_crash_droid"
             "bone_crash_java"
             "bone_crash_open"

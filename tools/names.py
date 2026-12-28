@@ -101,11 +101,16 @@ def own(kind, code):
             f"fn own_work(job: bone.Work) -> str {{ {'app.work(job)' if has_own('work', code) else chr(34) * 2} }}\n\n"
             "/// A fault of Blood in it gives 0, and then only this piece of work is lost: see bone/heavy.blood.\n"
             '@c_fn("bone_work_guarded")\n'
-            "pub fn work_guarded(job: u64) -> u64 {\n    if !bone.HAS_WORK { return 0 }\n    bone.work_does(job) { w => own_work(w) }\n}\n")
+            "pub fn work_guarded(job: u64) -> u64 {\n    if !bone.HAS_WORK { return 0 }\n    bone.work_does(job) { w => own_work(w) }\n}\n\n"
+            f"fn own_away(mut a: bone.Away) {{ {'app.away(mut a)' if has_own('away', code) else ''} }}\n\n"
+            "/// The same for the code without a page: see bone/away.blood.\n"
+            '@c_fn("bone_away_guarded")\n'
+            "pub fn away_guarded(box: u64) -> u64 {\n    if !bone.HAS_AWAY { return 0 }\n    bone.away_does(box) { mut a => own_away(mut a) }\n}\n")
 
 
 def has_own(name, code):
-    return bool(re.search(rf"^pub fn {name}\(", code, re.M))
+    kind = {"work": r"\w+: bone\.Work", "away": r"mut \w+: bone\.Away"}[name]
+    return bool(re.search(rf"^pub fn {name}\({kind}\)", code, re.M))
 
 
 def parts():
@@ -148,6 +153,7 @@ def parts():
     if re.search(r"\.(?:on_work|work_stop)\(|\b(?:v|c|cmds)\.work\(", code) and not has_own("work", code):
         sys.exit("v.work and cmds.work need a function in the app: pub fn work(job: bone.Work) -> str { .. }")
     out.append(f"pub const HAS_WORK: bool = {'true' if has_own('work', code) else 'false'}")
+    out.append(f"pub const HAS_AWAY: bool = {'true' if has_own('away', code) else 'false'}")
     for door in ("entry", "droid"):
         write(f"{door}/own.blood", own(door, code))
     # Whether there is internet needs a framework of the iPhone and a permission of Android.

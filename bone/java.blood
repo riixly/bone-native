@@ -41,6 +41,8 @@ pub extern service Vm {
     fn crash_why() -> u64 = "blood_last_trap_msg";
     // Heavy work of the app, see `heavy_droid.blood`: in the front door.
     fn work_guarded(job: u64) -> u64 = "bone_work_guarded";
+    // Code of the app without a page, see `away.blood`.
+    fn away_guarded(box: u64) -> u64 = "bone_away_guarded";
     fn crash_copy(text: u64) -> u64 = "strdup";
     // Our own functions in `looks_reader_droid.blood`.
     @c_symbol("bone_reader_describe") fn reader_on_describe() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;

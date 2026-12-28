@@ -471,6 +471,8 @@ pub extern service Kit {
     fn work_threads(how: i64, flags: u64) -> u64 = "dispatch_get_global_queue";
     @c_symbol("bone_work_thread") fn work_on_thread() -> std.ffi.CFn<fn(u64) -> ()>;
     fn work_guarded(job: u64) -> u64 = "bone_work_guarded";
+    // Code of the app without a page, see `away.blood`. In the front door too.
+    fn away_guarded(box: u64) -> u64 = "bone_away_guarded";
     @objc("fileType") fn files_kind(facts: Obj) -> u64;
     @objc("getBytes:length:") fn files_take(data: Obj, @ptr mut out: [u8], n: u64);
     @objc("dataWithContentsOfFile:options:error:") fn files_read(class: Obj, path: Obj, how: u64, error: u64) -> u64;
