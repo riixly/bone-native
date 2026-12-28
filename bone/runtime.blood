@@ -911,6 +911,14 @@ priv fn Runtime.begin_task<S: std.Storable, Msg: std.Clone + std.Storable>(mut r
 
 priv fn Runtime.before_commit<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
     if r.env.reduce_motion { return }
+    if HAS_ANIMATE {
+        let ms = r.view.tree.comers(r.spare.tree)
+        if ms > 0.0 {
+            r.out.word(OP_ANIMATE)
+            r.out.num(ms)
+            r.out.word(0)
+        }
+    }
     for i in 0..r.pending.len() {
         if r.pending[i] is .Animate { ms, bouncy } {
             r.out.word(OP_ANIMATE)

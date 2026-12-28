@@ -5,6 +5,11 @@ namespace bone
 /// The iOS view of one slot.
 @derive(Copy)
 priv struct Piece {
+    /// The change that it was made in, and how it goes: see `looks_comes.blood`.
+    born: u32 = 0
+    goes: Comes = Comes { ms: 0.0 }
+    /// The view that blurs what lies behind.
+    glass: u64 = 0
     obj: u64 = 0
     view: u32 = 0
     gradient: u64 = 0
@@ -63,6 +68,7 @@ pub struct Host<S, Msg> {
     sound: Sounder = Sounder {}
     night: Night = Night {}
     shine: Shine = Shine {}
+    come: ComeState = ComeState {}
     /// The slot that a finger touched last.
     hand: u32 = NONE
     serial: u64 = 0
@@ -339,6 +345,7 @@ priv fn Host.apply<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: Host<S
         match move change {
             .Make { slot, view, kids } => {
                 h.make(slot, view)
+                h.pieces[slot].born = h.come.turn
                 h.resized = true
                 h.adopt(slot, kids)
             }
@@ -361,8 +368,17 @@ priv fn Host.apply<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: Host<S
             .Back { on } => h.hear_back(on)
             .Measure { slot } => h.measure(slot)
             .Cancel { token } => h.net_cancel(token)
+            .Animate { ms, bouncy } => {
+                h.come.ms = ms
+                h.come.bouncy = bouncy
+            }
             .Pass => {}
         }
+    }
+    if HAS_ANIMATE {
+        h.come.ms = 0.0
+        h.come.turn += 1
+        h.come.held.clear()
     }
 }
 
@@ -492,6 +508,11 @@ priv fn Host.drop<S, Msg>(mut h: Host<S, Msg>, slot: u64) needs { Kit, PickKit, 
     let view = h.pieces[slot].view
     if o.raw != 0 && is_more(view) { h.more_drop(o, slot, view) }
     if HAS_GIF && view == V_IMAGE { h.reel_end(slot) }
+    if HAS_ANIMATE && o.raw != 0 && h.go(o, slot) {
+        h.pieces[slot] = Piece {}
+        Kit.release(o)
+        return
+    }
     h.pieces[slot] = Piece {}
     if o.raw == 0 { return }
     Kit.leave(o)
@@ -525,13 +546,16 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameK
         if HAS_LOOKS && o.raw != 0 { h.paint_looks(o, i, slot, f) }
         if HAS_PIC && h.pieces[slot].view == V_IMAGE { h.pic_fit(i, slot, f) }
         if o.raw != 0 { h.draw_ink(i, slot, f) }
+        if HAS_ANIMATE && o.raw != 0 { h.come(o, i, slot) }
         if !resized { continue }
         if o.raw != 0 && f != h.pieces[slot].frame && h.pieces[slot].view != V_REFRESH {
             h.pieces[slot].frame = f
+            let from: (u64, u64) = if HAS_ANIMATE { h.slides_from(o, slot) } else { (0, 0) }
             // The middle and the size, because a frame means nothing while a view is turned or scaled.
             let r = Kit.bounds(o)
             Kit.set_bounds(o, Four { a: r.a, b: r.b, c: f.w.to_f64(), d: f.h.to_f64() })
             Kit.set_center(o, Pair { x: (f.x + f.w / 2.0).to_f64(), y: (f.y + f.h / 2.0).to_f64() })
+            if HAS_ANIMATE { h.slides(o, from) }
             if h.pieces[slot].gradient != 0 { Kit.set_frame(Obj { raw: h.pieces[slot].gradient }, Four { a: 0.0, b: 0.0, c: f.w.to_f64(), d: f.h.to_f64() }) }
         }
         if h.pieces[slot].view == V_SCROLL && i + 1 < n {
@@ -551,7 +575,7 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameK
 priv fn known(v: f32, other: f32) -> f64 { (if v == UNSET { other } else { v }).to_f64() }
 
 /// What an animation changes in every frame.
-priv fn place_moves(o: Obj, s: Style) needs { Kit } {
+pub fn place_moves(o: Obj, s: Style) needs { Kit } {
     Kit.set_alpha(o, known(s.opacity, 1.0))
     let turn = s.rotate.to_f64() * std.f64.PI / 180.0
     let size = s.scale.to_f64()
@@ -581,6 +605,7 @@ priv fn Host.dress_box<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, s: Style)
     } else {
         Kit.set_shadow_alpha(layer, 0.0)
     }
+    if HAS_BLUR { h.dress_glass(o, slot, s) }
 }
 
 priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit, PickKit, FrameKit, PersonKit, ShopKit, LiveKit, std.Unsafe } {

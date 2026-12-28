@@ -1,0 +1,30 @@
+/// Blur behind a view on the iPhone: see `looks_glass.blood`. iOS makes it solid by itself for people who asked for less that shines through.
+namespace bone
+
+/// With `dress_box`.
+pub fn Host.dress_glass<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, s: Style) needs { Kit } {
+    let node = h.nodes[slot]
+    let how = if node == NONE || h.pieces[slot].view != V_VIEW { 0.0 } else { h.app.view.tree.attr_num(node, K_GLASS) }
+    if how == 0.0 {
+        if h.pieces[slot].glass != 0 { Kit.leave(Obj { raw: h.pieces[slot].glass }) }
+        h.pieces[slot].glass = 0
+        return
+    }
+    if h.pieces[slot].glass == 0 {
+        let g = Kit.make(Kit.class(c"UIVisualEffectView"))
+        // The view behind the finger is the box itself.
+        Kit.set_touchable(g, false)
+        Kit.set_frame(g, Kit.bounds(o))
+        // As wide and high as the box, whatever becomes of it.
+        Kit.set_grows(g, 18)
+        Kit.put_under(o, g, 0)
+        // The box holds it now.
+        Kit.release(g)
+        h.pieces[slot].glass = g.raw
+    }
+    let g = Obj { raw: h.pieces[slot].glass }
+    // The three materials of iOS, which follow the dark look.
+    Kit.set_effect(g, Kit.blur_of(Kit.class(c"UIBlurEffect"), if how == 1.0 { 6 } else if how == 2.0 { 8 } else { 9 }))
+    s.round(Kit.layer(g))
+    Kit.set_clips(g, true)
+}

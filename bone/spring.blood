@@ -4,6 +4,26 @@ namespace bone
 pub struct Motion {
     pub stiffness: f32 = 170.0
     pub damping: f32 = 26.0
+    /// It stops where it is meant to go and never swings past it.
+    pub stops: bool = false
+    /// More than 0: no spring, but a curve that takes so many thousandths of a second from wherever it is, with this `ease`.
+    pub ms: f32 = 0.0
+    pub ease: Ease = .InOut
+}
+
+/// How a curve goes: slowly at its beginning, at its end, at both, or evenly.
+@derive(Copy, Eq)
+pub enum Ease { In, Out, InOut, Even }
+
+/// Where a curve is after the part `p` of its time, both from 0 to 1.
+pub fn Ease.at(e: Ease, p: f32) -> f32 {
+    let left = 1.0 - p
+    match e {
+        .In => p * p * p
+        .Out => 1.0 - left * left * left
+        .InOut => if p < 0.5 { 4.0 * p * p * p } else { 1.0 - 4.0 * left * left * left }
+        .Even => p
+    }
 }
 
 pub const SMOOTH: Motion = Motion { stiffness: 170.0, damping: 26.0 }
@@ -17,17 +37,33 @@ pub struct Spring {
     to: f32
     motion: Motion
     turn: u32
+    /// Of a curve: where it began, and how long it has run.
+    from: f32 = 0.0
+    run: f32 = 0.0
 }
 
 priv const STEP: f32 = 0.004
 
 priv fn Spring.advance(mut s: Spring, dt: f32) {
     let left = if dt > 0.064 { 0.064 } else { dt }
+    if s.motion.ms > 0.0 {
+        if s.x == s.to { return }
+        s.run += left * 1000.0
+        s.v = 0.0
+        s.x = if s.run >= s.motion.ms { s.to } else { s.from + (s.to - s.from) * s.motion.ease.at(s.run / s.motion.ms) }
+        return
+    }
+    let below = s.x < s.to
     while left > 0.0 {
         let h = if left < STEP { left } else { STEP }
         let pull = (s.to - s.x) * s.motion.stiffness - s.v * s.motion.damping
         s.v += pull * h
         s.x += s.v * h
+        if s.motion.stops && s.x != s.to && s.x < s.to != below {
+            s.x = s.to
+            s.v = 0.0
+            return
+        }
         left -= h
     }
     if s.rests() {
@@ -37,6 +73,7 @@ priv fn Spring.advance(mut s: Spring, dt: f32) {
 }
 
 priv fn Spring.rests(s: Spring) -> bool {
+    if s.motion.ms > 0.0 { return s.x == s.to }
     let d = s.to - s.x
     d < 0.002 && d > -0.002 && s.v < 0.02 && s.v > -0.02
 }
@@ -45,6 +82,11 @@ pub fn View.spring_at<Msg>(mut v: View<Msg>, id: Id, to: f32, motion: Motion) ->
     for i in 0..v.springs.len() {
         if v.springs[i].id == id {
             if v.probe.kind != P_NONE { return v.springs[i].x }
+            if motion.ms > 0.0 && (v.springs[i].to != to || v.springs[i].motion.ms <= 0.0) {
+                // A curve begins anew from where it is.
+                v.springs[i].from = v.springs[i].x
+                v.springs[i].run = 0.0
+            }
             v.springs[i].to = to
             v.springs[i].motion = motion
             v.springs[i].turn = v.turn
@@ -68,7 +110,7 @@ pub fn View.spring_from<Msg>(mut v: View<Msg>, key: str, from: f32, to: f32, mot
     for s in v.springs {
         if s.id == id { known = true }
     }
-    if !known && v.probe.kind == P_NONE { v.springs.push(Spring { id, x: from, to, motion, turn: v.turn }) }
+    if !known && v.probe.kind == P_NONE { v.springs.push(Spring { id, x: from, to, motion, turn: v.turn, from }) }
     v.spring_at(id, to, motion)
 }
 

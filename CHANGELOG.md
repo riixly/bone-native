@@ -19,6 +19,10 @@ None of this has run on a phone, a simulator or an emulator yet. It is only comp
 - **Screen readers:** hints, values, off, open and closed.
 - **Leaving and coming back:** `v.on_leave` and `v.on_return`.
 - **Fixed:** every Android app had version 0.1 and the number 1. Now both come from `Info.plist`, so that Android takes an update.
+- **Blur behind a view:** `v.blur_behind`. Android from version 12 on, and a plain color before that.
+- **Coming and going:** `v.comes` and `v.goes` fade, slide or grow a view in and out, and its neighbours slide into the free place.
+- **`cmds.animate()` and `cmds.animate_bouncy()` had no effect on the phones** and now do what the guide says. `cmds.animate_for` takes a time.
+- **Curves:** a `Motion` can be a curve with a length of time, or a spring that never swings past its target.
 - **Screen readers:** the roles tab, slider, search and alert, own actions, `v.on_adjust`, the reading order, parts that are left out, and the language of a text. `v.env` says whether a screen reader, bold text, more contrast or less transparency is on.
 - **Less motion on Android:** `v.env.reduce_motion` was always false there. It now follows the phone's setting for animations.
 - **Pictures:** news when they are loaded or failed, stand-ins, fading in, blur, icons in one color, moving GIFs, and loading ahead.

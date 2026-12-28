@@ -43,6 +43,8 @@ pub enum Change {
     /// Whether the app has a use for the back gesture.
     Back { on: bool }
     Measure { slot: u32 }
+    /// What gets another place in the changes that follow slides there.
+    Animate { ms: f32, bouncy: bool }
     /// Nothing for a phone to do.
     Pass
 }
@@ -99,7 +101,8 @@ pub fn Cut.change(mut c: Cut, w: Vec<u32>) -> Option<Change> {
         let _ = c.next(w)
         let _ = c.str(w)
     } else if op == OP_ANIMATE {
-        c.at += 2
+        let ms = std.f32.from_bits(c.next(w))
+        return .Some(.Animate { ms, bouncy: c.next(w) & A_BOUNCY != 0 })
     } else if op == OP_CLEAR_TIMER {
         c.at += 1
     } else {

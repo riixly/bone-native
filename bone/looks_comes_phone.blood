@@ -1,0 +1,100 @@
+/// Coming, going and sliding on the iPhone: see `looks_comes.blood`. A layer is told where it is meant to be at once, and Core Animation shows the way.
+namespace bone
+
+/// Where the layer is seen now, for the way from there. It may be on its way already.
+priv fn seen_at(layer: Obj, key: str) -> u64 needs { Kit } {
+    let now = Kit.layer_seen(layer)
+    Kit.setting_at(if now == 0 { layer } else { Obj { raw: now } }, words(key))
+}
+
+/// From `from` to what the layer says now.
+priv fn glide(layer: Obj, key: str, from: u64, ms: f32, bouncy: bool) needs { Kit } {
+    if from == 0 { return }
+    let a = Kit.motion_of(Kit.class(if bouncy { c"CASpringAnimation" } else { c"CABasicAnimation" }), words(key))
+    Kit.motion_from(a, from)
+    if bouncy {
+        Kit.set_stiff(a, 260.0)
+        Kit.set_damp(a, 14.0)
+        Kit.set_long(a, Kit.settles(a))
+    } else {
+        Kit.set_long(a, ms.to_f64() / 1000.0)
+        Kit.set_timing(a, Kit.timing(Kit.class(c"CAMediaTimingFunction"), words("easeInEaseOut")))
+    }
+    // One of the same name takes the place of the one before.
+    Kit.add_motion(layer, a, words("bone.$key"))
+}
+
+/// Before a view gets another place: where it is seen now. Nothing when it need not slide.
+pub fn Host.slides_from<S, Msg>(h: Host<S, Msg>, o: Obj, slot: u64) -> (u64, u64) needs { Kit } {
+    if h.come.ms <= 0.0 || h.pieces[slot].born == h.come.turn { return (0, 0) }
+    // Letters are drawn once for their size, and stretched ones look bad.
+    let size = if h.pieces[slot].view == V_VIEW || h.pieces[slot].view == V_IMAGE { seen_at(Kit.layer(o), "bounds.size") } else { 0 }
+    (seen_at(Kit.layer(o), "position"), size)
+}
+
+/// After it got it.
+pub fn Host.slides<S, Msg>(h: Host<S, Msg>, o: Obj, from: (u64, u64)) needs { Kit } {
+    glide(Kit.layer(o), "position", from.0, h.come.ms, h.come.bouncy)
+    glide(Kit.layer(o), "bounds.size", from.1, h.come.ms, h.come.bouncy)
+}
+
+/// With `dress_all`, for each view that has its place: a new one comes, and all are told how to go.
+pub fn Host.come<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64) needs { Kit } {
+    let t = h.app.view.tree
+    let node = i.to_u32()
+    h.pieces[slot].goes = t.comes_at(node, K_GOES, h.env.reduce_motion)
+    if h.pieces[slot].born != h.come.turn { return }
+    let up = t.nodes[i].parent
+    if up == NONE || h.pieces[t.nodes[up.to_u64()].slot.to_u64()].born == h.come.turn { return }
+    let c = t.comes_at(node, K_COMES, h.env.reduce_motion)
+    if c.ms <= 0.0 { return }
+    let s = t.nodes[i].style
+    let layer = Kit.layer(o)
+    away(o, s, c)
+    let (clear, way) = (Kit.setting_at(layer, words("opacity")), Kit.setting_at(layer, words("transform")))
+    place_moves(o, s)
+    if c.fade { glide(layer, "opacity", clear, c.ms, false) }
+    glide(layer, "transform", way, c.ms, false)
+}
+
+/// Puts a view where it comes from or goes to.
+priv fn away(o: Obj, s: Style, c: Comes) needs { Kit } {
+    let there = s
+    there.move_x += c.x
+    there.move_y += c.y
+    there.scale *= c.scale
+    if c.fade { there.opacity = 0.0 }
+    place_moves(o, there)
+}
+
+/// A view is dropped. True when it stays for a moment: because it goes with a movement, or because it is in one that does.
+pub fn Host.go<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64) -> bool needs { Kit } {
+    let c = h.pieces[slot].goes
+    let up = Kit.above(o)
+    let inside = up != 0 && h.come.held.contains(up)
+    // One whose page went before it is in no window any more.
+    if !inside && (c.ms <= 0.0 || Kit.window(o) == 0) { return false }
+    h.come.held.push(o.raw)
+    // Its number may soon be that of another view.
+    Kit.set_tag(o, 0)
+    if inside { return true }
+    let layer = Kit.layer(o)
+    let (clear, way) = (seen_at(layer, "opacity"), seen_at(layer, "transform"))
+    Kit.set_touchable(o, false)
+    Kit.set_unheard(o, true)
+    Kit.set_transform(o, c.beside(Kit.transform(o)))
+    if c.fade {
+        Kit.set_alpha(o, 0.0)
+        glide(layer, "opacity", clear, c.ms, false)
+    }
+    glide(layer, "transform", way, c.ms, false)
+    // iOS keeps it until then.
+    Kit.net_later(o, Kit.sel(c"removeFromSuperview"), NIL, c.ms.to_f64() / 1000.0)
+    true
+}
+
+/// The place `now`, moved and scaled.
+priv fn Comes.beside(c: Comes, move now: Six) -> Six {
+    let k = c.scale.to_f64()
+    Six { a: now.a * k, b: now.b * k, c: now.c * k, d: now.d * k, tx: now.tx + c.x.to_f64(), ty: now.ty + c.y.to_f64() }
+}

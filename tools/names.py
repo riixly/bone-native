@@ -130,6 +130,10 @@ def parts():
                        ("FILL", r"\bpurpose:"), ("SELECT", r"\bselectable:"),
                        # Pictures with looks, and GIFs that move.
                        ("PICTURE", r"\.picture(?:_icon)?\("), ("GIF", r"\bmoving:"),
+                       # Blur behind a view.
+                       ("BLUR", r"\.blur_behind\("),
+                       # Views that come and go, and layouts that slide.
+                       ("ANIMATE", r"\.(?:animate(?:_bouncy|_for)?|comes|goes)\("),
                        # More for a screen reader, and what the person has switched on.
                        ("READER", r"\.(?:action|on_adjust|unheard|read_order|language)\(|\brole\(\s*\.(?:Tab|Slider|Search|Alert)\b|(?<=\.)(?:reader|bold_text|more_contrast|less_clear)\b|\b(?:reader|bold_text|more_contrast|less_clear):"),
                        ("RTL", r"\.(?:rtl|is_rtl)\b|\b(?:padding|margin)_(?:start|end):")):

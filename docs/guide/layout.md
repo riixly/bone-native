@@ -60,3 +60,16 @@ v.strip("days", bone.Style { height: 60.0, gap: 8.0 }, bone.ScrollOptions { bars
 ## From the right
 
 For Arabic or Hebrew, begin `draw` with `v.rtl(v.env.rtl)`. Rows and texts then run from the right. `padding_start` and `margin_end` turn with them, `padding_left` does not.
+
+## Blur behind a view
+
+```blood
+v.row("bar", bone.Style { position: .Absolute, left: 0.0, right: 0.0, bottom: 0.0, height: 80.0, background: bone.WHITE.fade(0.4) }) { mut v =>
+    v.blur_behind(.Normal, bone.WHITE.fade(0.92))
+    v.text("name", "Letters", bone.Style {})
+}
+```
+
+What lies behind the bar shines through softly. There is `.Thin`, `.Normal` and `.Thick`. The view's own background goes above the blur, so give it a see-through color or none. Android can blur from version 12 on; before that the
+view gets the plain color in the second place, which should be nearly solid. On Android the blur follows whenever the page changes or scrolls, but not a film or a map that plays behind it. On an iPhone, people who asked for less
+transparency see a solid bar.

@@ -1,0 +1,63 @@
+/// Views that come and go with a movement, and a change of layout that slides: `View.comes`, `View.goes` and `Cmds.animate`.
+/// The phone does it by itself: the app draws only what is there, and hears nothing of it. See `looks_comes_phone.blood` and `looks_comes_droid.blood`.
+namespace bone
+
+/// Where a view comes from, or goes to: beside its place by `x` and `y` points, `scale` times as large, and seen through when `fade`.
+@derive(Copy, Eq)
+pub struct Comes {
+    pub fade: bool = true
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub scale: f32 = 1.0
+    pub ms: f32 = 250.0
+}
+
+/// The view that is open comes with a movement when it is new in a page that was there before. What comes together with its page is simply there.
+/// Its neighbours slide aside. For people who asked for less motion things only fade.
+pub fn View.comes<Msg>(mut v: View<Msg>, how: Comes) { v.set_str(v.parent(), K_COMES, how.write()) }
+
+/// The view that is open goes with a movement when `draw` leaves it out. Nobody can press it any more, and its neighbours move up at once.
+pub fn View.goes<Msg>(mut v: View<Msg>, how: Comes) { v.set_str(v.parent(), K_GOES, how.write()) }
+
+/// As `Cmds.animate`, in so many thousandths of a second.
+pub fn Cmds.animate_for<Msg>(mut c: Cmds<Msg>, ms: f32) { c.list.push(.Animate { ms, bouncy: false }) }
+
+priv fn Comes.write(c: Comes) -> str { "[${if c.fade { "1" } else { "0" }},${c.x},${c.y},${c.scale},${c.ms}]" }
+
+/// What a node says under `K_COMES` or `K_GOES`. A time of 0 when it says nothing.
+pub fn Tree.comes_at(t: Tree, node: u32, key: u32, calm: bool) -> Comes {
+    if t.attr(node, key) == NONE { return Comes { ms: 0.0 } }
+    let n = list_numbers(t.attr_str(node, key))
+    if n.len() != 5 { return Comes { ms: 0.0 } }
+    let ms = std.num.max(n[4].to_f32(), 1.0)
+    if calm { return Comes { ms } }
+    Comes { fade: n[0] == 1.0, x: n[1].to_f32(), y: n[2].to_f32(), scale: n[3].to_f32(), ms }
+}
+
+/// What the hosts remember for it.
+pub struct ComeState {
+    /// Counts the changes. A view with this number was made in the change that is being carried out.
+    turn: u32 = 1
+    /// How long views slide to their new places in this change, 0 when they jump.
+    ms: f32 = 0.0
+    bouncy: bool = false
+    /// Views that are on their way out in this change. What is inside them stays in them.
+    held: Vec<u64> = []
+}
+
+/// How long the neighbours take when something comes or goes: 0 when nothing did. A page that is new altogether does not count.
+pub fn Tree.comers(old: Tree, new: Tree) -> f32 {
+    if old.nodes.is_empty() { return 0.0 }
+    let ms: f32 = 0.0
+    for i in 0..new.nodes.len() {
+        if new.attr(i.to_u32(), K_COMES) == NONE || old.find(new.nodes[i].id) != NONE { continue }
+        let up = new.nodes[i].parent
+        if up != NONE && old.find(new.nodes[up.to_u64()].id) != NONE { ms = std.num.max(ms, new.comes_at(i.to_u32(), K_COMES, false).ms) }
+    }
+    for i in 0..old.nodes.len() {
+        if old.attr(i.to_u32(), K_GOES) == NONE || new.find(old.nodes[i].id) != NONE { continue }
+        let up = old.nodes[i].parent
+        if up != NONE && new.find(old.nodes[up.to_u64()].id) != NONE { ms = std.num.max(ms, old.comes_at(i.to_u32(), K_GOES, false).ms) }
+    }
+    ms
+}

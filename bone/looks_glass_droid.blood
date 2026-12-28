@@ -1,0 +1,162 @@
+/// Blur behind a view on Android: see `looks_glass.blood`.
+///
+/// Android blurs behind whole windows only, not behind a view. So the background of the view is the class `Glass` of tools/classes.blood: when Android
+/// draws it, it draws once more what lies below, into a picture of its own that is blurred. The graphics chip does that, from Android 12 on.
+namespace bone
+
+/// The class `bone.Glass`, and how one is made. 1 in the first when the app has none.
+priv const D_GLASS: u64 = 4067
+priv const D_GLASS_NEW: u64 = 4068
+
+priv const ABOUT: Java = Java { at: 2720, on: c"android/graphics/drawable/Drawable", name: c"getCallback", sig: c"()Landroid/graphics/drawable/Drawable$$Callback;" }
+priv const DRAW_IT: Java = Java { at: 2721, on: c"android/graphics/drawable/Drawable", name: c"draw", sig: c"(Landroid/graphics/Canvas;)V" }
+priv const NEW_PILE: Java = Java { at: 2722, on: c"android/graphics/drawable/LayerDrawable", name: c"<init>", sig: c"([Landroid/graphics/drawable/Drawable;)V" }
+priv const DRAW_AGAIN: Java = Java { at: 2723, on: c"android/view/View", name: c"invalidate", sig: c"()V" }
+priv const BACK_OF: Java = Java { at: 2724, on: c"android/view/View", name: c"getBackground", sig: c"()Landroid/graphics/drawable/Drawable;" }
+priv const LEFT_OF: Java = Java { at: 2725, on: c"android/view/View", name: c"getLeft", sig: c"()I" }
+priv const TOP_OF: Java = Java { at: 2726, on: c"android/view/View", name: c"getTop", sig: c"()I" }
+priv const AT_X: Java = Java { at: 2727, on: c"android/view/View", name: c"getTranslationX", sig: c"()F" }
+priv const AT_Y: Java = Java { at: 2728, on: c"android/view/View", name: c"getTranslationY", sig: c"()F" }
+priv const SEEN: Java = Java { at: 2729, on: c"android/view/View", name: c"getVisibility", sig: c"()I" }
+priv const CLEARNESS: Java = Java { at: 2730, on: c"android/view/View", name: c"getAlpha", sig: c"()F" }
+priv const DRAW_VIEW: Java = Java { at: 2731, on: c"android/view/View", name: c"draw", sig: c"(Landroid/graphics/Canvas;)V" }
+priv const CHIP: Java = Java { at: 2732, on: c"android/graphics/Canvas", name: c"isHardwareAccelerated", sig: c"()Z" }
+priv const KEEP_PLACE: Java = Java { at: 2733, on: c"android/graphics/Canvas", name: c"save", sig: c"()I" }
+priv const PLACE_BACK: Java = Java { at: 2734, on: c"android/graphics/Canvas", name: c"restore", sig: c"()V" }
+priv const GO_TO: Java = Java { at: 2735, on: c"android/graphics/Canvas", name: c"translate", sig: c"(FF)V" }
+priv const CUT_TO: Java = Java { at: 2746, on: c"android/graphics/Canvas", name: c"clipRect", sig: c"(IIII)Z" }
+priv const ROLLS: Java = Java { at: 2747, on: c"android/view/View", name: c"canScrollVertically", sig: c"(I)Z" }
+priv const NEW_NODE: Java = Java { at: 2736, on: c"android/graphics/RenderNode", name: c"<init>", sig: c"(Ljava/lang/String;)V" }
+priv const NODE_PLACE: Java = Java { at: 2737, on: c"android/graphics/RenderNode", name: c"setPosition", sig: c"(IIII)Z" }
+priv const NODE_BEGIN: Java = Java { at: 2738, on: c"android/graphics/RenderNode", name: c"beginRecording", sig: c"(II)Landroid/graphics/RecordingCanvas;" }
+priv const NODE_END: Java = Java { at: 2739, on: c"android/graphics/RenderNode", name: c"endRecording", sig: c"()V" }
+priv const NODE_EFFECT: Java = Java { at: 2740, on: c"android/graphics/RenderNode", name: c"setRenderEffect", sig: c"(Landroid/graphics/RenderEffect;)Z" }
+priv const BLUR_OF: Java = Java { at: 2741, on: c"android/graphics/RenderEffect", name: c"createBlurEffect", sig: c"(FFLandroid/graphics/Shader$$TileMode;)Landroid/graphics/RenderEffect;" }
+priv const DRAW_NODE: Java = Java { at: 2742, on: c"android/graphics/Canvas", name: c"drawRenderNode", sig: c"(Landroid/graphics/RenderNode;)V" }
+priv const CLIP_BACK: Java = Java { at: 2743, on: c"android/view/View", name: c"setClipToOutline", sig: c"(Z)V" }
+/// How soft it is, in dots, as the level of the drawable. Its own class needs no memory for it.
+priv const SET_LEVEL: Java = Java { at: 2744, on: c"android/graphics/drawable/Drawable", name: c"setLevel", sig: c"(I)Z" }
+priv const LEVEL: Java = Java { at: 2745, on: c"android/graphics/drawable/Drawable", name: c"getLevel", sig: c"()I" }
+
+priv fn Droid.new_glass(d: Droid) -> u64 needs { Vm, std.Unsafe } {
+    if d.get(D_GLASS) == 0 {
+        let class = d.learn(d.get(D_LOADER), "bone.Glass", [Behind { name: "draw", types: "(Landroid/graphics/Canvas;)V", call: Vm.glass_on_draw().raw() }])
+        let make = d.maker(class, c"()V")
+        d.set(D_GLASS_NEW, make)
+        d.set(D_GLASS, if make == 0 { 1 } else { class })
+    }
+    if d.get(D_GLASS) == 1 { 0 } else { d.make_own(d.get(D_GLASS), d.get(D_GLASS_NEW), [0]) }
+}
+
+/// With `dress_box`, which has just given the view its ordinary background.
+pub fn DroidHost.dress_glass<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u64, s: Style) needs { Vm, std.Unsafe } {
+    let node = h.nodes[slot]
+    let how = if node == NONE || h.parts[slot].view != V_VIEW { 0.0 } else { h.app.view.tree.attr_num(node, K_GLASS) }
+    h.glasses.retain { g => g != slot }
+    if how == 0.0 { return }
+    let d = h.d
+    let k = h.env.scale
+    let blurs = h.env.os >= 31
+    // Above the blur the view's own color, and without a blur the plain one below it.
+    let shape = d.make(NEW_SHAPE, [0])
+    d.run(shape, SHAPE_COLOR, [(if blurs { s.background.argb } else { h.app.view.tree.attr_bits(node, K_GLASS_PLAIN) }).to_u64()])
+    d.round(shape, s, k)
+    let list: Vec<u64> = [shape]
+    if blurs {
+        let glass = d.new_glass()
+        if glass != 0 {
+            let _ = d.yes(glass, SET_LEVEL, [ji(((if how == 1.0 { 8.0 } else if how == 2.0 { 16.0 } else { 28.0f32 }) * k).to_i32())])
+            list = [glass, shape]
+            h.glasses.push(slot)
+        }
+    }
+    let was = d.obj(o, BACK_OF, [0])
+    // Its gradient and its border stay on top.
+    if was != 0 && (blurs && s.gradient_to.argb != 0 || s.border_width != UNSET) { list.push(was) }
+    d.run(o, SET_BACK, [d.make(NEW_PILE, [d.list(c"android/graphics/drawable/Drawable", list)])])
+    if s.is_round() { d.run(o, CLIP_BACK, [1]) }
+}
+
+/// The page changed or scrolled, so what lies behind may be another picture.
+pub fn DroidHost.glass_again<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    for slot in h.glasses { if slot < h.parts.len() && h.parts[slot].obj != 0 { h.d.run(h.parts[slot].obj, DRAW_AGAIN, [0]) } }
+}
+
+/// Android draws the background of the view. This may come in the middle of anything, so it must not touch the app.
+@c_fn("bone_glass_draw")
+pub fn glass_draws(env: u64, this: u64, canvas: u64) {
+    provide { std.Unsafe } { provide { Vm } {
+        let d = Droid { env, at: app_of(env) }
+        if d.at == 0 { return }
+        d.frame()
+        // It lies in a pile of drawables, and that belongs to the view.
+        let pile = d.obj(this, ABOUT, [0])
+        let view = if pile == 0 { 0 } else { d.obj(pile, ABOUT, [0]) }
+        if view != 0 && d.yes(canvas, CHIP, [0]) { d.glass_draw(view, canvas, d.int(this, LEVEL, [0]).to_f32()) }
+        d.end_frame()
+    } }
+}
+
+priv fn Droid.glass_draw(d: Droid, view: u64, canvas: u64, by: f32) needs { Vm, std.Unsafe } {
+    let (w, h) = (d.int(view, WIDTH, [0]), d.int(view, HEIGHT, [0]))
+    if w <= 0 || h <= 0 { return }
+    // The views around it, from the nearest to the root, each with the child that this view is in, and where it stands as seen from this view.
+    let around: Vec<(u64, u64, f32, f32)> = []
+    let (child, x, y) = (view, 0.0f32, 0.0f32)
+    while !d.same(child, d.get(D_ROOT)) && around.len() < 64 {
+        let up = d.obj(child, PARENT, [0])
+        if up == 0 { break }
+        x += d.int(up, SCROLL_X, [0]).to_f32() - d.int(child, LEFT_OF, [0]).to_f32() - d.float(child, AT_X, [0])
+        y += d.int(up, SCROLL_Y, [0]).to_f32() - d.int(child, TOP_OF, [0]).to_f32() - d.float(child, AT_Y, [0])
+        around.push((up, child, x, y))
+        child = up
+    }
+    let node = d.make(NEW_NODE, [d.words("bone")])
+    if node == 0 { return }
+    let _ = d.yes(node, NODE_PLACE, [0, 0, ji(w), ji(h)])
+    let paper = d.obj(node, NODE_BEGIN, [ji(w), ji(h)])
+    if paper == 0 { return }
+    let n = around.len()
+    while n > 0 {
+        n -= 1
+        let (up, inside, left, top) = around[n]
+        // `left` and `top` are where the scrolled inside of `up` begins. Its background does not scroll.
+        let back = d.obj(up, BACK_OF, [0])
+        if back != 0 {
+            d.glass_at(paper, left - d.int(up, SCROLL_X, [0]).to_f32(), top - d.int(up, SCROLL_Y, [0]).to_f32())
+            d.run(back, DRAW_IT, [paper])
+            d.run(paper, PLACE_BACK, [0])
+        }
+        for k in 0..std.num.max(d.int(up, COUNT, [0]), 0) {
+            let one = d.obj(up, CHILD_AT, [ji(k)])
+            if one == 0 || d.same(one, inside) { break }
+            if d.int(one, SEEN, [0]) == 0 && d.float(one, CLEARNESS, [0]) > 0.01 {
+                let at_x = left + d.int(one, LEFT_OF, [0]).to_f32() + d.float(one, AT_X, [0])
+                let at_y = top + d.int(one, TOP_OF, [0]).to_f32() + d.float(one, AT_Y, [0])
+                // Only what is near enough to show.
+                let far = by * 3.0
+                if at_x < w.to_f32() + far && at_y < h.to_f32() + far && at_x + d.int(one, WIDTH, [0]).to_f32() > 0.0 - far && at_y + d.int(one, HEIGHT, [0]).to_f32() > 0.0 - far {
+                    d.glass_at(paper, at_x, at_y)
+                    let (roll_x, roll_y) = (d.int(one, SCROLL_X, [0]), d.int(one, SCROLL_Y, [0]))
+                    if roll_x != 0 || roll_y != 0 || d.yes(one, ROLLS, [ji(1)]) {
+                        // Who draws a view that scrolls has to move and to cut its inside.
+                        let _ = d.yes(paper, CUT_TO, [0, 0, ji(d.int(one, WIDTH, [0])), ji(d.int(one, HEIGHT, [0]))])
+                        d.run(paper, GO_TO, [jf(0.0 - roll_x.to_f32()), jf(0.0 - roll_y.to_f32())])
+                    }
+                    d.run(one, DRAW_VIEW, [paper])
+                    d.run(paper, PLACE_BACK, [0])
+                }
+            }
+            d.drop_local(one)
+        }
+    }
+    d.run(node, NODE_END, [0])
+    let edge = d.constant(c"android/graphics/Shader$$TileMode", c"CLAMP", c"Landroid/graphics/Shader$$TileMode;")
+    let _ = d.yes(node, NODE_EFFECT, [d.still(BLUR_OF, [jf(std.num.max(by, 1.0)), jf(std.num.max(by, 1.0)), edge])])
+    d.run(canvas, DRAW_NODE, [node])
+}
+
+priv fn Droid.glass_at(d: Droid, paper: u64, x: f32, y: f32) needs { Vm, std.Unsafe } {
+    let _ = d.int(paper, KEEP_PLACE, [0])
+    d.run(paper, GO_TO, [jf(x), jf(y)])
+}

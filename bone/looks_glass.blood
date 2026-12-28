@@ -1,0 +1,18 @@
+/// Blur behind a view: what lies under it shines through softly, as under the bars of the phone. `looks_glass_phone.blood` and
+/// `looks_glass_droid.blood` do it.
+namespace bone
+
+@derive(Copy, Eq)
+pub enum Glass { Thin, Normal, Thick }
+
+/// What lies behind the view that is open shines through it softly. Its own background goes above the blur, so give it a see-through one or none.
+/// Android can do it from version 12 on; before that the view gets the color `plain`, which should be about nine tenths solid.
+pub fn View.blur_behind<Msg>(mut v: View<Msg>, how: Glass, plain: Color) {
+    let i = v.parent()
+    v.set_num(i, K_GLASS, match how {
+        .Thin => 1.0
+        .Normal => 2.0
+        .Thick => 3.0
+    })
+    v.set_color(i, K_GLASS_PLAIN, plain)
+}

@@ -291,6 +291,25 @@ pub extern service Kit {
     @c_symbol("bone_reel_frame") fn reel_on_frame() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
     @c_symbol("bone_reel_look") fn reel_on_look() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
 
+    // Blur behind a view, see `looks_glass_phone.blood`.
+    @objc("setEffect:") fn set_effect(o: Obj, effect: Obj);
+    @objc("effectWithStyle:") fn blur_of(class: Obj, style: i64) -> Obj;
+    @objc("setAutoresizingMask:") fn set_grows(o: Obj, mask: u64);
+    @objc("insertSubview:atIndex:") fn put_under(o: Obj, child: Obj, at: i64);
+
+    // Coming, going and sliding, see `looks_comes_phone.blood`.
+    @objc("presentationLayer") fn layer_seen(o: Obj) -> u64;
+    @objc("valueForKeyPath:") fn setting_at(o: Obj, key: Obj) -> u64;
+    @objc("animationWithKeyPath:") fn motion_of(class: Obj, key: Obj) -> Obj;
+    @objc("setFromValue:") fn motion_from(o: Obj, value: u64);
+    @objc("setStiffness:") fn set_stiff(o: Obj, v: f64);
+    @objc("setDamping:") fn set_damp(o: Obj, v: f64);
+    @objc("settlingDuration") fn settles(o: Obj) -> f64;
+    @objc("setTimingFunction:") fn set_timing(o: Obj, f: Obj);
+    @objc("functionWithName:") fn timing(class: Obj, name: Obj) -> Obj;
+    @objc("transform") fn transform(o: Obj) -> Six;
+    @objc("setUserInteractionEnabled:") fn set_touchable(o: Obj, on: bool);
+
     // More for a screen reader, see `looks_reader_phone.blood`.
     @objc("setAccessibilityElementsHidden:") fn set_unheard(o: Obj, on: bool);
     @objc("setAccessibilityLanguage:") fn set_tongue(o: Obj, code: u64);

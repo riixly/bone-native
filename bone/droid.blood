@@ -5,6 +5,10 @@ namespace bone
 /// The Android view of one slot. `note` is its address for the ruler: the view, and the app's memory.
 @derive(Copy)
 priv struct Part {
+    /// The change that it was made in, how it goes, and whether something moves it: see `looks_comes.blood`.
+    born: u32 = 0
+    goes: Comes = Comes { ms: 0.0 }
+    glides: bool = false
     /// For a screen reader: left out, the sum of what our helper was told, and the number of the view that is read before it.
     unheard: bool = false
     reads: u64 = 0
@@ -78,6 +82,9 @@ pub struct DroidHost<S, Msg> {
     notes: DroidNotes = DroidNotes {}
     serial: u64 = 0
     pull: Tug = Tug {}
+    come: ComeState = ComeState {}
+    /// The slots of the views that blur what lies behind them.
+    glasses: Vec<u64> = []
     /// Whose finger it is, as `Runtime` says: `TELL_FREE` and the others.
     grip: u32 = 0
     /// Fingers beside a view that has room around it: the view that hears them, and the one that they are for.
@@ -310,6 +317,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         w.word(EV_FRAME)
         w.num(ms.to_f32())
     } else if what == AT_SCROLL {
+        if HAS_BLUR { h.glass_again() }
         let o = d.item(args, 0)
         let k = h.env.scale
         view_moved(mut w, E_SCROLL, slot, [
@@ -429,6 +437,7 @@ priv fn DroidHost.apply<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: D
         match move change {
             .Make { slot, view, kids } => {
                 h.make(slot, view)
+                h.parts[slot].born = h.come.turn
                 h.resized = true
                 h.adopt(slot, kids)
             }
@@ -451,9 +460,15 @@ priv fn DroidHost.apply<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: D
             .Back { on } => h.d.hear_back(on)
             .Measure { slot } => h.measure(slot)
             .Cancel { token } => h.net_cancel(token)
+            .Animate { ms, bouncy } => {
+                h.come.ms = ms
+                h.come.bouncy = bouncy
+            }
             .Pass => {}
         }
     }
+    if HAS_ANIMATE { h.come_ends() }
+    if HAS_BLUR { h.glass_again() }
     if frames && !h.waiting {
         h.waiting = true
         h.d.run(h.d.still(CHOREO, [0]), NEXT_FRAME, [h.d.listener(c"android/view/Choreographer$$FrameCallback", AT_FRAME, 0)])
@@ -552,7 +567,7 @@ priv fn DroidHost.adopt<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, kids: Vec<u
             let stays = false
             for one in list { if d.same(there, one) { stays = true } }
             if stays { break }
-            d.run(o, REMOVE, [there])
+            if !HAS_ANIMATE || !h.go(o, there) { d.run(o, REMOVE, [there]) }
         }
         h.put(o, list[i], place)
     }
@@ -561,9 +576,10 @@ priv fn DroidHost.adopt<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, kids: Vec<u
 priv fn DroidHost.drop<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64) needs { Vm, std.Unsafe } {
     let p = h.parts[slot]
     if p.obj != 0 && is_more(p.view) { h.more_drop(p.obj, slot, p.view) }
+    let stays = HAS_ANIMATE && p.obj != 0 && h.stays(p.obj)
     h.parts[slot] = Part {}
     if p.obj == 0 { return }
-    h.d.run(h.d.obj(p.obj, PARENT, [0]), REMOVE, [p.obj])
+    if !stays { h.d.run(h.d.obj(p.obj, PARENT, [0]), REMOVE, [p.obj]) }
     h.d.let_go(p.obj)
     h.d.let_go(p.ball)
     h.d.let_go(p.brush)
@@ -594,6 +610,7 @@ priv fn DroidHost.dress_all<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Rul
         let f = h.layout.frames[i]
         if HAS_PIC && h.parts[slot].view == V_IMAGE { h.pic_fit(i, slot, f) }
         h.draw_ink(i, slot, f)
+        if HAS_ANIMATE && o != 0 { h.come(o, i, slot) }
         if !resized || o == 0 { continue }
         let measured = h.parts[slot].measured
         h.parts[slot].measured = false
@@ -604,6 +621,7 @@ priv fn DroidHost.dress_all<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Rul
         // Letters need all the room they asked for, or the last one moves to a new line.
         let least = if is_measured(h.parts[slot].view) { (f.w * k - 0.01).ceil().to_i32() } else { 0 }
         if f != h.parts[slot].frame {
+            if HAS_ANIMATE { h.slides(o, i, slot, h.parts[slot].frame, f) }
             h.parts[slot].frame = f
             let place = d.make(NEW_PLACE, [ji(std.num.max(px(f.x + f.w, k) - x, least)), ji(px(f.y + f.h, k) - y), ji(51)])
             d.run(place, SET_MARGINS, [ji(x), ji(y), 0, 0])
@@ -643,7 +661,7 @@ priv fn Droid.place_moves(d: Droid, o: u64, s: Style, k: f32) needs { Vm, std.Un
 }
 
 /// Colours, corners, edge and shadow.
-priv fn DroidHost.dress_box<S, Msg>(h: DroidHost<S, Msg>, o: u64, slot: u64, s: Style) needs { Vm, std.Unsafe } {
+priv fn DroidHost.dress_box<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u64, s: Style) needs { Vm, std.Unsafe } {
     let d = h.d
     let k = h.env.scale
     let view = h.parts[slot].view
@@ -669,6 +687,7 @@ priv fn DroidHost.dress_box<S, Msg>(h: DroidHost<S, Msg>, o: u64, slot: u64, s: 
     }
     d.run(o, SET_ELEVATION, [jf(if s.shadow_color.argb != 0 { s.shadow_blur * k / 2.0 } else { 0.0 })])
     if s.shadow_color.argb != 0 { d.run(o, SET_SHADOW, [argb(s.shadow_color)]) }
+    if HAS_BLUR { h.dress_glass(o, slot, s) }
 }
 
 priv fn DroidHost.dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) needs { Vm, std.Unsafe } {
@@ -681,7 +700,10 @@ priv fn DroidHost.dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) nee
     let does = h.parts[slot].does
     h.parts[slot].does = 0
     if does & CHANGE_REST == 0 {
-        if does & CHANGE_MOVES != 0 { d.place_moves(o, s, k) }
+        if does & CHANGE_MOVES != 0 {
+            if HAS_ANIMATE { h.glide_ends(o, slot) }
+            d.place_moves(o, s, k)
+        }
         if does & CHANGE_PAINT != 0 {
             h.dress_box(o, slot, s)
             h.parts[slot].stale = true
@@ -703,6 +725,7 @@ priv fn DroidHost.dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) nee
     h.layout.forget(slot)
     h.parts[slot].stale = true
     h.dress_box(o, slot, s)
+    if HAS_ANIMATE { h.glide_ends(o, slot) }
     d.place_moves(o, s, k)
     h.dress_touches(o, i, slot)
     // A page keeps touches away from the page below it.
