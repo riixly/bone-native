@@ -298,10 +298,10 @@ class Addon:
         text = text_of(self.files, "android/keep.pro") if "android/keep.pro" in self.files else ""
         for line in text.split("\n"):
             rule = line.split("#")[0].strip()
-            for word in re.findall(r"(?:^|\s)-(\w+)", rule):
+            for word in re.findall(r"(?<!\w)-(\w+)", rule):
                 if word not in ("keep", "keepclassmembers", "keepclasseswithmembers", "keepnames", "keepclassmembernames", "keepclasseswithmembernames", "keepattributes", "dontwarn"):
                     raise Wrong(f"android/keep.pro: -{word} does not belong there, only -keep..., -keepattributes and -dontwarn.")
-            if re.match(r"@(?!interface\b)", rule):
+            if re.search(r"(?:^|\})\s*@(?!interface\b)", rule):
                 raise Wrong("android/keep.pro: it may not name other files.")
         return text
 

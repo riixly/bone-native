@@ -40,6 +40,7 @@ Package {
             "bone_resume"
             "bone_scene"
             "bone_scroll"
+            "bone_sign"
             "bone_sleep"
             "bone_slide"
             "bone_sound"

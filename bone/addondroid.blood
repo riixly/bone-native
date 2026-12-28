@@ -93,13 +93,13 @@ priv fn addon_request(me: u32, what: u32) -> i32 { (ADDON_REQUESTS + me * 1000 +
 priv fn addon_mark(me: u32, what: u32) -> u64 { me.to_u64() << 32 | what.to_u64() }
 
 /// Sends a text to the main thread. Java holds it until then.
-priv fn Droid.addon_post(d: Droid, kind: u32, text: str) needs { Vm, std.Unsafe } {
+pub fn Droid.addon_post(d: Droid, kind: u32, text: str) needs { Vm, std.Unsafe } {
     let words = d.words(text)
     d.later(kind, d.hold(words), 0)
 }
 
 /// Takes such a text.
-priv fn Droid.addon_text(d: Droid, about: u64) -> str needs { Vm, std.Unsafe } {
+pub fn Droid.addon_text(d: Droid, about: u64) -> str needs { Vm, std.Unsafe } {
     let text = d.str(about)
     d.let_go(about)
     text

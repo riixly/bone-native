@@ -25,6 +25,7 @@ pub fn DroidHost.more_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module:
     if HAS_OTA && module == "ota" { did = h.ota_ship_call(token, method, args) }
     if HAS_SOCK && module == "sock" { did = h.sock_call(method, args) }
     if HAS_ADDON && module == "addon" { did = h.addon_call(token, method, args) }
+    if HAS_SIGN && module == "sign" { did = h.sign_call(token, method, args) }
     if did == .Unknown { did = h.live_call(token, module, method, args) }
     if HAS_OWN_JAVA && did == .Unknown && h.d.addon_own(module, method, args) { did = .Yes }
     did
@@ -58,6 +59,7 @@ pub fn DroidHost.more_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
         7 => if HAS_SOCK { h.sock_event(mut w, what, about) } else { false }
         23 => if HAS_OTA { h.ota_ship_event(mut w, what, about) } else { false }
         35 => if HAS_ADDON || HAS_OWN_JAVA { h.addon_event(mut w, what, about) } else { false }
+        36 => if HAS_SIGN { h.sign_event(mut w, what, about) } else { false }
         _ => false
     }
 }
@@ -67,6 +69,8 @@ pub fn DroidHost.more_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, first:
     if HAS_FRAME { h.frame_look(mut w, first) }
     if HAS_PERSON { h.person_look(mut w, first) }
     if HAS_SHOP { h.shop_look(mut w, first) }
+    // After the links, which `person_look` has read.
+    if HAS_SIGN { h.sign_look(mut w, first) }
     h.live_look(mut w, first)
     if HAS_OWN_JAVA && first { let _ = h.d.addon_own("app", "ready", "[]") }
 }
@@ -99,6 +103,7 @@ pub fn Droid.more_work(d: Droid, kind: u32, about: u64, args: u64) -> bool needs
         6 => d.net_work(kind, about)
         7 => if HAS_SOCK { d.sock_work(kind, about) } else {  }
         23 => if HAS_OTA { d.ota_ship_work(kind, about) } else {  }
+        36 => if HAS_SIGN { d.sign_work(kind, about) } else {  }
         _ => {}
     }
     true

@@ -75,6 +75,7 @@ pub struct DroidHost<S, Msg> {
     sock: SockList = SockList {}
     ota: OtaShip = OtaShip {}
     addon: AddonDesk = AddonDesk {}
+    sign: SignDesk = SignDesk {}
 }
 
 /// News that only Android has.

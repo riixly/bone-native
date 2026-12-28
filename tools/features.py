@@ -7,7 +7,7 @@
     python tools/features.py rights INFO.plist production     prints the entitlements with which the iPhone app must be signed, or nothing;
                                                               `development` is for apps that do not come from TestFlight or the App Store
 
-An app asks with a key that is true: BoneCamera, BoneLocation, BoneFace, BoneMaps, BoneVideo, BoneWeb, BoneShop, BonePush. Links that open the
+An app asks with a key that is true: BoneCamera, BoneLocation, BoneFace, BoneMaps, BoneVideo, BoneWeb, BoneShop, BonePush, BoneApple. Links that open the
 app are its CFBundleURLTypes, as on every iPhone app, and BoneDomain for one of its web site."""
 import pathlib, plistlib, re, sys
 
@@ -15,7 +15,8 @@ import addons
 
 SECTIONS = {"BoneCamera": "camera", "BoneLocation": "location", "BoneFace": "face", "BoneShop": "shop", "BonePush": "push"}
 FRAMES = {"BoneCamera": ["PhotosUI", "UniformTypeIdentifiers", "AVFoundation"], "BoneLocation": ["CoreLocation"], "BoneFace": ["LocalAuthentication"], "BoneMaps": ["MapKit", "CoreLocation"],
-          "BoneVideo": ["AVKit", "AVFoundation", "CoreMedia"], "BoneWeb": ["WebKit"], "BoneShop": ["StoreKit"], "BonePush": ["UserNotifications"]}
+          "BoneVideo": ["AVKit", "AVFoundation", "CoreMedia"], "BoneWeb": ["WebKit"], "BoneShop": ["StoreKit"], "BonePush": ["UserNotifications"],
+          "BoneApple": ["AuthenticationServices"]}
 
 CLASSES = {"BoneAlarm": "alarm", "BoneNotify": "notes", "BoneFace": "face", "BoneCamera": "camera", "BoneWeb": "web", "BonePush": "push"}
 LIBS = {"BoneShop": "shop", "BonePush": "push"}
@@ -31,6 +32,8 @@ if phone == "rights":
     rights = {}
     if info.get("BonePush"):
         rights["aps-environment"] = "production" if sys.argv[3] == "production" else "development"
+    if info.get("BoneApple"):
+        rights["com.apple.developer.applesignin"] = ["Default"]
     if info.get("BoneDomain"):
         rights["com.apple.developer.associated-domains"] = [f"applinks:{info['BoneDomain']}"]
     # What the add-ons ask for, see tools/addons.py. Two may want the same list, such as the groups of apps.

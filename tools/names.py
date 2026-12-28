@@ -93,7 +93,7 @@ def ota_words(info):
 def parts():
     """Which of the larger parts the app uses: those of which it calls something, or that its Info.plist asks for. The others stay out."""
     keys = {"pick": ["BoneCamera"], "frame": ["BoneVideo", "BoneWeb", "BoneMaps"], "person": ["BoneLocation", "BoneFace", "BoneDomain", "CFBundleURLTypes"],
-            "shop": ["BoneShop", "BonePush"], "sock": []}
+            "shop": ["BoneShop", "BonePush"], "sock": [], "sign": ["BoneApple"]}
     info = plistlib.loads((source / "Info.plist").read_bytes()) if (source / "Info.plist").is_file() else {}
     # The app's own code, and that of packages beside it which it names.
     folders, code = [source], ""
@@ -112,12 +112,16 @@ def parts():
         others = re.findall(r"^pub (?:fn|struct|enum) (\w+)\b(?!\.)", offers, re.M)
         used = any(info.get(k) for k in wants) or re.search(r"\.(?:" + "|".join(calls) + r")\b", code) or re.search(r"\bbone\.(?:" + "|".join(others) + r")\b", code)
         out.append(f"pub const HAS_{part.upper()}: bool = {'true' if used else 'false'}")
+    # Signing in keeps its tokens as `keep_secret` does, hears links and asks a server.
+    signs = "pub const HAS_SIGN: bool = true" in out
+    if signs:
+        out = [line.replace("HAS_PERSON: bool = false", "HAS_PERSON: bool = true") for line in out]
     # Updates without a store bring their own calls of the internet.
     ota = bool(re.search(r"\.updates\(", code))
     # Asking the internet is a call of "http" or a picture's address. Looks of texts are fields of a style, and small sounds a single call.
     for name, sign in (("NET", r"\.fetch\(|\.image\(|\.updates\(|\bpicture(?:_on)?:|\"http\""), ("LOOKS", r"\b(?:color_to|outline|glow):"), ("BLIP", r"\.blip\("), ("KEEP", r"\.keep_state\("),
                        ("RTL", r"\.(?:rtl|is_rtl)\b|\b(?:padding|margin)_(?:start|end):")):
-        out.append(f"pub const HAS_{name}: bool = " + ("true" if re.search(sign, code) else "false"))
+        out.append(f"pub const HAS_{name}: bool = " + ("true" if re.search(sign, code) or signs and name == "NET" else "false"))
     # Pictures from an address. Those of the app itself, `asset:`, need none of it when the code says so in the same place.
     sign = r'\bimage\((?!\s*"[^"]*"\s*,\s*"asset:)|\bpicture(?:_on)?:(?!\s*"asset:)'
     out.append("pub const HAS_PIC: bool = " + ("true" if re.search(sign, code) else "false"))
