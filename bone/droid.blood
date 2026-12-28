@@ -64,6 +64,8 @@ priv struct Part {
     brush: u64 = 0
     /// The number of its shader, see `shade_droid.blood`.
     shade: u64 = 0
+    /// The looks that it had, for one that glides to new ones. See `glide_droid.blood`.
+    moved: Option<Style> = .None
 }
 
 pub struct DroidHost<S, Msg> {
@@ -135,6 +137,7 @@ pub struct DroidHost<S, Msg> {
     out: OutDroid = OutDroid {}
     sketch: SketchDesk = SketchDesk {}
     shade: ShadeDroid = ShadeDroid {}
+    hand_tie: TieHand = TieHand {}
 }
 
 /// News that only Android has.
@@ -257,7 +260,9 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
                 h.parts[i].frame = Frame { w: -1.0 }
             }
         }
+        let keys = h.env.keyboard
         h.env = env
+        if HAS_GLIDE && h.started && keys != env.keyboard { h.tie_keys() }
         if HAS_TYPING { for i in 0..h.app.view.tree.nodes.len() { h.shrink_forget(i, h.app.view.tree.nodes[i].slot.to_u64()) } }
         h.layout.forget_all()
         h.resized = true
@@ -698,6 +703,7 @@ priv fn DroidHost.dress_all<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Rul
     h.speak_around()
     if HAS_READER { h.reader_orders() }
     if HAS_FOLLOW { h.follow_pages(NONE) }
+    if HAS_GLIDE { h.tie_again() }
 }
 
 priv fn or(v: f32, other: f32) -> f32 { if v == UNSET { other } else { v } }
@@ -757,8 +763,12 @@ priv fn DroidHost.dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) nee
     h.parts[slot].does = 0
     if does & CHANGE_REST == 0 {
         if does & CHANGE_MOVES != 0 {
-            if HAS_ANIMATE { h.glide_ends(o, slot) }
-            d.place_moves(o, s, k)
+            if HAS_GLIDE {
+                h.glide_dress(o, i, slot)
+            } else {
+                if HAS_ANIMATE { h.glide_ends(o, slot) }
+                d.place_moves(o, s, k)
+            }
             if HAS_PAINT { h.turn_view(o, i, slot, h.parts[slot].frame) }
         }
         if does & CHANGE_PAINT != 0 {
@@ -783,8 +793,12 @@ priv fn DroidHost.dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) nee
     h.layout.forget(slot)
     h.parts[slot].stale = true
     h.dress_box(o, slot, s)
-    if HAS_ANIMATE { h.glide_ends(o, slot) }
-    d.place_moves(o, s, k)
+    if HAS_GLIDE {
+        h.glide_dress(o, i, slot)
+    } else {
+        if HAS_ANIMATE { h.glide_ends(o, slot) }
+        d.place_moves(o, s, k)
+    }
     h.dress_touches(o, i, slot)
     // A page keeps touches away from the page below it.
     if h.app.view.tree.nodes[i].flags & F_SCREEN != 0 && h.app.view.tree.attr_bits(node, K_POINTER_EVENTS) != S_BOX_NONE { d.run(o, SET_CLICKABLE, [1]) }

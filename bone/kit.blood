@@ -246,6 +246,10 @@ pub extern service Kit {
     @objc("sublayers") fn layers(o: Obj) -> u64;
     @objc("setMaskedCorners:") fn set_corners(o: Obj, which: u64);
 
+    // Movements without the app, see `glide_phone.blood`.
+    @objc("setToValue:") fn glide_to(o: Obj, value: Obj);
+    @objc("removeAnimationForKey:") fn glide_none(layer: Obj, key: Obj);
+    @objc("doubleValue") fn glide_real(o: Obj) -> f64;
     // Shaders, see `shade_phone.blood`: Metal, and room that belongs to an object.
     @c_symbol("bone_shade_tick") fn shade_on_tick() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     fn shade_device() -> u64 = "MTLCreateSystemDefaultDevice";

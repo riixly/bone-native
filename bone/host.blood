@@ -24,6 +24,8 @@ priv struct Piece {
     sketch: u64 = 0
     /// That of its shader, see `shade_phone.blood`.
     shade: u64 = 0
+    /// The looks that it had, for one that glides to new ones. See `glide_phone.blood`.
+    moved: Option<Style> = .None
     frame: Frame = Frame {}
     content: Frame = Frame {}
     changed: bool = false
@@ -78,6 +80,7 @@ pub struct Host<S, Msg> {
     shine: Shine = Shine {}
     come: ComeState = ComeState {}
     shade: ShadeDesk = ShadeDesk {}
+    hand_tie: TieHand = TieHand {}
     /// The slot that a finger touched last.
     hand: u32 = NONE
     serial: u64 = 0
@@ -171,7 +174,9 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         if HAS_OTA && !h.started && h.far.box == 0 { h.ota_run_pick() }
         let env = h.read_env()
         if env.width <= 0.0 || h.started && env == h.env { return }
+        let keys = h.env.keyboard
         h.env = env
+        if HAS_GLIDE && h.started && keys != env.keyboard { h.tie_keys(keys) }
         h.layout.forget_all()
         h.resized = true
         w.word(if h.started { EV_ENV } else { EV_START })
@@ -599,6 +604,7 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameK
     h.speak_top()
     if HAS_READER { h.reader_orders() }
     if HAS_FOLLOW { h.follow_pages(NONE) }
+    if HAS_GLIDE { h.tie_again() }
     Kit.commit(still)
     h.turn_wheels()
 }
@@ -653,7 +659,7 @@ priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit, 
     h.pieces[slot].does = 0
     if does & CHANGE_REST == 0 {
         if does & CHANGE_MOVES != 0 {
-            place_moves(o, s)
+            if HAS_GLIDE { h.glide_dress(o, i, slot) } else { place_moves(o, s) }
             if HAS_PAINT { h.turn_view(o, i, h.pieces[slot].frame) }
         }
         if does & CHANGE_PAINT != 0 {
@@ -673,7 +679,7 @@ priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit, 
     let layer = Kit.layer(o)
     h.pieces[slot].stale = true
     h.dress_box(o, slot, s)
-    place_moves(o, s)
+    if HAS_GLIDE { h.glide_dress(o, i, slot) } else { place_moves(o, s) }
     let node = i.to_u32()
     h.voice(o, i, view)
     h.dress_moves(o, i, slot)

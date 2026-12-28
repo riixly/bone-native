@@ -120,18 +120,21 @@ priv fn View.section_rows<Msg>(
     v.feed_shut()
 }
 
+pub fn ScrollPart.number(p: ScrollPart) -> u32 {
+    match p {
+        .Opacity => 0
+        .MoveX => 1
+        .MoveY => 2
+        .Scale => 3
+        .Rotate => 4
+    }
+}
+
 /// It travels to the phones as numbers in the attribute `K_CONTENT_OFFSET`: the id of the page in two halves, then five for each move, all as bits.
 priv fn View.follow<Msg>(mut v: View<Msg>, node: u32, page: Id, moves: Vec<ScrollMove>) {
     let text = "[${page.bits >> 32},${page.bits & 0xFFFF_FFFF}"
     for m in moves {
-        let part: u32 = match m.part {
-            .Opacity => 0
-            .MoveX => 1
-            .MoveY => 2
-            .Scale => 3
-            .Rotate => 4
-        }
-        text.push(",$part,${m.from.to_bits()},${m.to.to_bits()},${m.start.to_bits()},${m.end.to_bits()}")
+        text.push(",${m.part.number()},${m.from.to_bits()},${m.to.to_bits()},${m.start.to_bits()},${m.end.to_bits()}")
     }
     text.push("]")
     v.set_str(node, K_CONTENT_OFFSET, text)
