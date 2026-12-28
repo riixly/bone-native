@@ -18,7 +18,7 @@ import doctor
 
 ROOT = doctor.ROOT
 # What tools/names.py and `blood pkg lock` write for the app at hand. Afterwards these are as before.
-WRITTEN = ("package.lock", "workspace.blood", "bone/package.blood", "bone/parts.blood", "droid/package.blood", "entry/package.blood")
+WRITTEN = ("package.lock", "workspace.blood", "bone/package.blood", "bone/parts.blood", "bone/wordbook.blood", "droid/package.blood", "entry/package.blood")
 
 
 def is_app(folder):

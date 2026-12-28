@@ -21,8 +21,8 @@ def mark(root, source, has, info):
         h.update(f"{name} {len(data)}\n".encode() + data)
 
     for file in sorted((root / "bone").glob("*.blood")):
-        # parts.blood has addresses and keys in it; what counts of it is in `has`. An update tests nothing. The others are written from these.
-        if file.name in ("parts.blood", "package.blood") or file.name.endswith("_tests.blood"):
+        # parts.blood has addresses and keys in it; what counts of it is in `has`. An update tests nothing, and may bring other words. The others are written from these.
+        if file.name in ("parts.blood", "package.blood", "wordbook.blood") or file.name.endswith("_tests.blood"):
             continue
         add(file.name, plain(file.read_text("utf-8")))
     add("parts", "\n".join(sorted(has)))

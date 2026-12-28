@@ -232,7 +232,7 @@ pub fn Runtime.dispatch<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: R
     let turns: u32 = 0
     while !queue.is_empty() && turns < 1000 {
         turns += 1
-        let cmds = Cmds<Msg> { now: r.now, offset: r.offset }
+        let cmds = Cmds<Msg> { now: r.now, offset: r.offset, tongue: r.env.tongue }
         for m in move queue { on(mut r.state, move m, mut cmds) }
         queue = []
         for c in move cmds.list {

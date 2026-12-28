@@ -24,6 +24,7 @@ pub struct Cmds<Msg> {
     list: Vec<Cmd<Msg>> = []
     now: i64 = 0
     offset: i64 = 0
+    tongue: Tongue = Tongue {}
 }
 
 pub fn Cmds.time<Msg>(c: Cmds<Msg>) -> i64 { c.now }

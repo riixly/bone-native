@@ -1,0 +1,12 @@
+language = Polski
+CFBundleDisplayName = Zakupy
+title = Zakupy
+hello = Cześć, {name}!\nCzego dziś potrzebujesz?
+items.one = {n} rzecz do kupienia
+items.few = {n} rzeczy do kupienia
+items.many = {n} rzeczy do kupienia
+price = Razem około {sum}
+less = Mniej
+more = Więcej
+share = Udostępnij
+phone = Jak telefon

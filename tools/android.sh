@@ -65,6 +65,8 @@ if [ -f "$app/icon-192.png" ]; then
   mkdir -p "$out/$name.res/mipmap-xxxhdpi"; cp "$app/icon-192.png" "$out/$name.res/mipmap-xxxhdpi/icon.png"
   sed -i.old 's/<application /<application android:icon="@mipmap\/icon" /' "$out/$name/AndroidManifest.xml"; rm "$out/$name/AndroidManifest.xml.old"
 fi
+# The languages of the app, when it has a folder `words`: a list for the phone's settings, and the app's name in each of them.
+if [ -d "$app/words" ]; then python3 tools/words.py android "$app" "$out/$name.res" "$out/$name/AndroidManifest.xml"; fi
 if [ -d "$out/$name.res" ]; then
   "$tools/aapt2" compile --dir "$out/$name.res" -o "$out/$name.res.zip"; rm -r "$out/$name.res"
   if [ -n "$libs" ]; then extra+=(-R "$out/$name.res.zip"); else extra+=("$out/$name.res.zip"); fi

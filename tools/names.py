@@ -10,6 +10,7 @@ sys.path.insert(0, str(root / "tools/ota"))
 from mark import mark
 from doctor import VERSION
 from style import write as write_style
+from words import book
 source = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else root / "examples/rain"
 if not (source / "package.blood").is_file():
     sys.exit(f"{source} has no package.blood")
@@ -95,6 +96,8 @@ def parts():
         out.append(f"pub const HAS_{part.upper()}: bool = {'true' if used else 'false'}")
     # Updates without a store bring their own calls of the internet.
     ota = bool(re.search(r"\.updates\(", code))
+    words = book(source, folders)
+    write("bone/wordbook.blood", words.blood())
     # Asking the internet is a call of "http" or a picture's address. Looks of texts are fields of a style, and small sounds a single call.
     for name, sign in (("NET", r"\.fetch\(|\.image\(|\.updates\(|\bpicture(?:_on)?:|\"http\""), ("LOOKS", r"\b(?:color_to|outline|glow):"), ("BLIP", r"\.blip\("), ("KEEP", r"\.keep_state\("),
                        ("RTL", r"\.(?:rtl|is_rtl)\b|\b(?:padding|margin)_(?:start|end):")):
@@ -105,7 +108,7 @@ def parts():
     out.append(f"pub const HAS_OTA: bool = {'true' if ota else 'false'}")
     out += ota_words(info if ota else None)
     # What an update must have been made for. tools/ota_module.py makes the inside of an update, of a copy.
-    has = [line for line in out if line.startswith("pub const HAS_")]
+    has = [line for line in out if line.startswith("pub const HAS_")] + (["words"] if words.tags else [])
     out.append(f'pub const OTA_MARK: str = "{mark(root, source, has, info) if ota else ""}"')
     out.append(f"pub const OTA_INSIDE: bool = {'true' if inside else 'false'}")
     write("bone/parts.blood", "\n".join(out) + "\n")

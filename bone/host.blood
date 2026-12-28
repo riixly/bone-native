@@ -241,6 +241,7 @@ priv fn Host.read_env<S, Msg>(h: Host<S, Msg>) -> Env needs { Kit } {
     let r = Kit.bounds(root)
     let safe = safe_edges(root)
     let window = Obj { raw: Kit.window(root) }
+    let tongue = if HAS_WORDS { tongue_now() } else { Tongue {} }
     let scale: f64 = if window.raw == 0 { 3.0 } else { Kit.scale(Obj { raw: Kit.screen(window) }) }
     Env {
         width: r.c.to_f32()
@@ -255,7 +256,8 @@ priv fn Host.read_env<S, Msg>(h: Host<S, Msg>) -> Env needs { Kit } {
         reduce_motion: Kit.less_motion()
         keyboard: h.keyboard
         full_day: full_day()
-        rtl: HAS_RTL && rtl_phone()
+        tongue
+        rtl: HAS_RTL && (if HAS_WORDS { tongue.from_right() } else { rtl_phone() })
         update: if HAS_OTA { h.far.number } else { 0 }
     }
 }
@@ -800,6 +802,8 @@ priv fn Host.call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: 
         ok = h.alarm_call(method, args)
     } else if module == "notify" {
         ok = h.note_call(method, args)
+    } else if HAS_WORDS && module == "words" {
+        ok = words_call(h.root, args)
     } else if module == "reader" {
         let texts = list_words(args)
         ok = texts.len() == 1

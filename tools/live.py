@@ -416,7 +416,10 @@ class Build:
         return lost
 
     def lock(self):
-        run([sys.executable, "tools/names.py", "app"], cwd=TREE)
+        done = run_all([sys.executable, "tools/names.py", "app"], cwd=TREE)
+        if done.returncode:
+            # Such as a mistake in the app's words.
+            raise Broken((done.stderr or done.stdout).strip())
         done = self.blood("pkg", "lock")
         if done.returncode:
             raise Broken(self.readable(done))
@@ -454,8 +457,12 @@ class Build:
         self.make(lambda: self.blood("check", "--all-errors"))
 
 
+def run_all(words, **more):
+    return subprocess.run([str(w) for w in words], stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", **more)
+
+
 def run(words, **more):
-    done = subprocess.run([str(w) for w in words], stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", **more)
+    done = run_all(words, **more)
     if done.returncode:
         raise RuntimeError(f"{' '.join(str(w) for w in words[:4])}: {(done.stderr or done.stdout).strip()[-1500:]}")
     return done.stdout

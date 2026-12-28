@@ -75,5 +75,7 @@ if [ -f "$app/icon.png" ]; then
     --output-partial-info-plist build/$kind/icon.plist >/dev/null
   /usr/libexec/PlistBuddy -c "Merge build/$kind/icon.plist" "$out/Info.plist"
 fi
+# The languages of the app, when it has a folder `words`: named in Info.plist, with the app's name and its questions in each of them.
+if [ -d "$app/words" ]; then python3 tools/words.py iphone "$app" "$out"; fi
 codesign -s - -f "$out" 2>/dev/null
 ls -l "$out/$name"
