@@ -1,0 +1,469 @@
+/// The calendar on the iPhone: Apple's EventKit and EventKitUI. The page and the permission are on the main thread, reading and writing on another one.
+namespace calendar
+
+pub extern service Days {
+    @objc("authorizationStatusForEntityType:") fn state(class: bone.Obj, what: u64) -> i64;
+    @objc("requestFullAccessToEventsWithCompletion:") fn ask_all(store: bone.Obj, block: u64);
+    @objc("requestWriteOnlyAccessToEventsWithCompletion:") fn ask_write(store: bone.Obj, block: u64);
+    @objc("requestFullAccessToRemindersWithCompletion:") fn ask_reminders(store: bone.Obj, block: u64);
+    @objc("calendarsForEntityType:") fn calendars(store: bone.Obj, what: u64) -> u64;
+    @objc("calendarWithIdentifier:") fn calendar_by(store: bone.Obj, id: bone.Obj) -> u64;
+    @objc("defaultCalendarForNewEvents") fn for_events(store: bone.Obj) -> u64;
+    @objc("defaultCalendarForNewReminders") fn for_reminders(store: bone.Obj) -> u64;
+    @objc("calendarIdentifier") fn calendar_id(o: bone.Obj) -> u64;
+    @objc("allowsContentModifications") fn may_change(o: bone.Obj) -> bool;
+    @objc("CGColor") fn paint(o: bone.Obj) -> u64;
+    @objc("colorWithCGColor:") fn color(class: bone.Obj, paint: u64) -> bone.Obj;
+    @objc("getRed:green:blue:alpha:") fn parts(o: bone.Obj, mut r: f64, mut g: f64, mut b: f64, mut a: f64) -> bool;
+    @objc("predicateForEventsWithStartDate:endDate:calendars:") fn between(store: bone.Obj, from: bone.Obj, to: bone.Obj, calendars: u64) -> bone.Obj;
+    @objc("eventsMatchingPredicate:") fn events(store: bone.Obj, rule: bone.Obj) -> u64;
+    @objc("eventWithIdentifier:") fn event_by(store: bone.Obj, id: bone.Obj) -> u64;
+    @objc("eventWithEventStore:") fn event_new(class: bone.Obj, store: bone.Obj) -> bone.Obj;
+    @objc("saveEvent:span:commit:error:") fn save(store: bone.Obj, e: bone.Obj, span: i64, now: bool, mut error: u64) -> bool;
+    @objc("removeEvent:span:commit:error:") fn remove(store: bone.Obj, e: bone.Obj, span: i64, now: bool, mut error: u64) -> bool;
+    @objc("eventIdentifier") fn event_id(o: bone.Obj) -> u64;
+    @objc("title") fn title(o: bone.Obj) -> u64;
+    @objc("location") fn place(o: bone.Obj) -> u64;
+    @objc("notes") fn notes(o: bone.Obj) -> u64;
+    @objc("startDate") fn start(o: bone.Obj) -> u64;
+    @objc("endDate") fn end(o: bone.Obj) -> u64;
+    @objc("isAllDay") fn all_day(o: bone.Obj) -> bool;
+    @objc("calendar") fn calendar_of(o: bone.Obj) -> u64;
+    @objc("alarms") fn alarms(o: bone.Obj) -> u64;
+    @objc("recurrenceRules") fn rules(o: bone.Obj) -> u64;
+    @objc("setTitle:") fn set_title(o: bone.Obj, s: bone.Obj);
+    @objc("setLocation:") fn set_place(o: bone.Obj, s: u64);
+    @objc("setNotes:") fn set_notes(o: bone.Obj, s: u64);
+    @objc("setStartDate:") fn set_start(o: bone.Obj, date: bone.Obj);
+    @objc("setEndDate:") fn set_end(o: bone.Obj, date: bone.Obj);
+    @objc("setAllDay:") fn set_all_day(o: bone.Obj, on: bool);
+    @objc("setCalendar:") fn set_calendar(o: bone.Obj, calendar: bone.Obj);
+    @objc("setAlarms:") fn set_alarms(o: bone.Obj, list: bone.Obj);
+    @objc("setRecurrenceRules:") fn set_rules(o: bone.Obj, list: bone.Obj);
+    @objc("alarmWithRelativeOffset:") fn alarm(class: bone.Obj, seconds: f64) -> bone.Obj;
+    @objc("relativeOffset") fn before(o: bone.Obj) -> f64;
+    @objc("absoluteDate") fn alarm_date(o: bone.Obj) -> u64;
+    @objc("initRecurrenceWithFrequency:interval:end:") fn rule(o: bone.Obj, how: i64, every: i64, end: u64) -> bone.Obj;
+    @objc("frequency") fn how_often(o: bone.Obj) -> i64;
+    @objc("interval") fn every(o: bone.Obj) -> i64;
+    @objc("recurrenceEnd") fn rule_end(o: bone.Obj) -> u64;
+    @objc("recurrenceEndWithEndDate:") fn end_at(class: bone.Obj, date: bone.Obj) -> bone.Obj;
+    @objc("occurrenceCount") fn times(o: bone.Obj) -> u64;
+    @objc("daysOfTheWeek") fn week_days(o: bone.Obj) -> u64;
+    @objc("daysOfTheMonth") fn month_days(o: bone.Obj) -> u64;
+    @objc("daysOfTheYear") fn year_days(o: bone.Obj) -> u64;
+    @objc("weeksOfTheYear") fn year_weeks(o: bone.Obj) -> u64;
+    @objc("monthsOfTheYear") fn year_months(o: bone.Obj) -> u64;
+    @objc("setPositions") fn positions(o: bone.Obj) -> u64;
+    @objc("secondsFromGMTForDate:") fn ahead(zone: bone.Obj, date: bone.Obj) -> i64;
+    @objc("localizedDescription") fn about(error: bone.Obj) -> u64;
+
+    // Reminders.
+    @objc("reminderWithEventStore:") fn reminder_new(class: bone.Obj, store: bone.Obj) -> bone.Obj;
+    @objc("calendarItemWithIdentifier:") fn item_by(store: bone.Obj, id: bone.Obj) -> u64;
+    @objc("calendarItemIdentifier") fn item_id(o: bone.Obj) -> u64;
+    @objc("predicateForRemindersInCalendars:") fn all_reminders(store: bone.Obj, lists: u64) -> bone.Obj;
+    @objc("predicateForIncompleteRemindersWithDueDateStarting:ending:calendars:") fn open_reminders(store: bone.Obj, from: u64, to: u64, lists: u64) -> bone.Obj;
+    @objc("fetchRemindersMatchingPredicate:completion:") fn fetch(store: bone.Obj, rule: bone.Obj, block: u64) -> u64;
+    @objc("isCompleted") fn is_done(o: bone.Obj) -> bool;
+    @objc("setCompleted:") fn set_done(o: bone.Obj, on: bool);
+    @objc("dueDateComponents") fn due(o: bone.Obj) -> u64;
+    @objc("setDueDateComponents:") fn set_due(o: bone.Obj, parts: u64);
+    @objc("saveReminder:commit:error:") fn save_reminder(store: bone.Obj, o: bone.Obj, now: bool, mut error: u64) -> bool;
+    @objc("removeReminder:commit:error:") fn remove_reminder(store: bone.Obj, o: bone.Obj, now: bool, mut error: u64) -> bool;
+    @objc("year") fn year(o: bone.Obj) -> i64;
+    @objc("month") fn month(o: bone.Obj) -> i64;
+    @objc("day") fn day(o: bone.Obj) -> i64;
+    @objc("hour") fn hour(o: bone.Obj) -> i64;
+    @objc("minute") fn minute(o: bone.Obj) -> i64;
+    @objc("setYear:") fn set_year(o: bone.Obj, n: i64);
+    @objc("setMonth:") fn set_month(o: bone.Obj, n: i64);
+    @objc("setDay:") fn set_day(o: bone.Obj, n: i64);
+    @objc("setHour:") fn set_hour(o: bone.Obj, n: i64);
+    @objc("setMinute:") fn set_minute(o: bone.Obj, n: i64);
+
+    // The page.
+    @objc("setEventStore:") fn page_store(o: bone.Obj, store: bone.Obj);
+    @objc("setEvent:") fn page_event(o: bone.Obj, e: bone.Obj);
+    @objc("setEditViewDelegate:") fn page_ear(o: bone.Obj, ear: bone.Obj);
+    @objc("dismissViewControllerAnimated:completion:") fn close(o: bone.Obj, animated: bool, block: u64);
+
+    @c_symbol("calendar_asked") fn on_asked() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("calendar_edited") fn on_edited() -> std.ffi.CFn<fn(u64, u64, u64, i64) -> ()>;
+    @c_symbol("calendar_reminders") fn on_reminders() -> std.ffi.CFn<fn(u64, u64) -> ()>;
+}
+
+priv const HEARD_ASKED: u32 = 1
+priv const HEARD_EDITED: u32 = 2
+
+priv const ALL_KEY: str = "NSCalendarsFullAccessUsageDescription"
+priv const WRITE_KEY: str = "NSCalendarsWriteOnlyAccessUsageDescription"
+
+@c_fn("calendar_asked")
+pub fn asked(block: u64, yes: u64, error: u64) {
+    provide { std.Unsafe } { provide { bone.Kit } { let _ = bone.addon_tell_phone("calendar", HEARD_ASKED, 0, if bone.addon_block_value(block) == 1 { "reminders" } else { "events" }) } }
+}
+
+/// 0 is closed, 1 saved, 2 deleted. The page does not go away by itself.
+@c_fn("calendar_edited")
+pub fn edited(this: u64, cmd: u64, page: u64, what: i64) {
+    provide { std.Unsafe } { provide { bone.Kit, Days } {
+        if page != 0 { Days.close(bone.obj(page), true, 0) }
+        let _ = bone.addon_tell_phone("calendar", HEARD_EDITED, 0, if what == 1 { "saved" } else { "closed" })
+    } }
+}
+
+priv fn may(what: str) -> bone.AddonMay needs { bone.Kit, Days } {
+    let class = bone.Kit.class_if(c"EKEventStore")
+    let events = what != "reminders"
+    if class == 0 || events && !bone.addon_key(ALL_KEY) && !bone.addon_key(WRITE_KEY) || !events && !bone.addon_key("NSRemindersFullAccessUsageDescription") { return .Missing }
+    let n = Days.state(bone.obj(class), if events { 0 } else { 1 })
+    if n == 3 { .Yes } else if n == 4 { .Partly } else if n == 0 { .Ask } else { .No }
+}
+
+priv fn ask_person(reminders: bool) needs { bone.Kit, Days, std.Unsafe } {
+    let store = bone.Kit.make(bone.Kit.class(c"EKEventStore"))
+    let block = bone.addon_block(Days.on_asked().raw(), if reminders { 1 } else { 0 })
+    if reminders { Days.ask_reminders(store, block) } else if bone.addon_key(ALL_KEY) { Days.ask_all(store, block) } else { Days.ask_write(store, block) }
+    bone.Kit.drop_block(block)
+    bone.Kit.release(store)
+}
+
+/// Why a question is not answered, or "" when it may be done.
+priv fn refused(what: str, m: bone.AddonMay) -> str {
+    if m == .Yes || m == .Partly && what == "add" { return "" }
+    if m == .Missing { return if about_reminders(what) { "The app's Info.plist has no NSRemindersFullAccessUsageDescription." } else { "The app's Info.plist has no $ALL_KEY, which calendar needs on both phones for all but `offer`." } }
+    if m == .Partly { return "The app may add events, but not see any." }
+    "The person does not allow it."
+}
+
+/// The iPhone, on the main thread.
+pub fn Addon.phone(mut it: Addon, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Kit, Days, std.Unsafe } {
+    if ask.what == "offer" { return it.phone_offer(ask) }
+    let asks = ask.what == "ask"
+    let kind = if asks || ask.what == "may" { first_word(ask.args) } else if about_reminders(ask.what) { "reminders" } else if about_events(ask.what) { "events" } else { return .Unknown }
+    let m = may(kind)
+    // Whoever may only add can be asked once more for all of it.
+    let more = m == .Partly && kind == "events" && ask.what != "add" && bone.addon_key(ALL_KEY) && !it.asked_all
+    if ask.what == "may" || asks && m != .Ask && !more { return .Yes(may_text(kind, m)) }
+    if m == .Ask || more {
+        if kind == "events" { it.asked_all = true }
+        let first = !(it.waits.any { w => waits_for(w) == kind })
+        it.waits.push(Waits { id: ask.id, what: ask.what.clone(), args: ask.args.clone() })
+        if first { ask_person(kind == "reminders") }
+        return .Later
+    }
+    let why = refused(ask.what, m)
+    if why.len() > 0 { return .No(why) }
+    bone.addon_job("calendar", ask.id, "${ask.what} ${ask.args}")
+    .Later
+}
+
+priv fn waits_for(w: Waits) -> str { if w.what == "ask" { first_word(w.args) } else if about_reminders(w.what) { "reminders" } else { "events" } }
+
+pub fn Addon.phone_heard(mut it: Addon, heard: bone.AddonPhoneHeard) needs { bone.Kit, Days, std.Unsafe } {
+    if heard.what == HEARD_EDITED {
+        if it.offering != 0 { bone.addon_answer(it.offering, true, "[${bone.quoted(heard.text)}]") }
+        it.offering = 0
+        return
+    }
+    // One question may be answered while the other still shows.
+    let left: Vec<Waits> = []
+    for w in std.mem.take(mut it.waits) {
+        let kind = waits_for(w)
+        let m = may(kind)
+        if kind != heard.text { left.push(w.clone()) } else if w.what == "ask" { bone.addon_answer(w.id, true, may_text(kind, m)) } else {
+            let why = refused(w.what, m)
+            if why.len() > 0 { bone.addon_answer(w.id, false, why) } else { bone.addon_job("calendar", w.id, "${w.what} ${w.args}") }
+        }
+    }
+    it.waits = move left
+}
+
+/// Since iOS 17 this page runs outside of the app, so nobody needs to allow anything.
+priv fn Addon.phone_offer(mut it: Addon, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Kit, Days, std.Unsafe } {
+    let class = bone.Kit.class_if(c"EKEventEditViewController")
+    if class == 0 { return .No("This app has no EventKitUI.") }
+    if it.offering != 0 { bone.addon_answer(it.offering, true, "[\"closed\"]") }
+    it.offering = 0
+    let i = bone.addon_in(ask.args)
+    let _ = i.yes()
+    let e = take_event(mut i)
+    let store = bone.Kit.make(bone.Kit.class(c"EKEventStore"))
+    let o = Days.event_new(bone.Kit.class(c"EKEvent"), store)
+    fill(o, e, moment(e.start), true)
+    let page = bone.Kit.make(bone.obj(class))
+    Days.page_store(page, store)
+    Days.page_event(page, o)
+    Days.page_ear(page, bone.addon_ear(c"CalendarEar", [c"EKEventEditViewDelegate"], [bone.Method { name: c"eventEditViewController:didCompleteWithAction:", call: Days.on_edited().raw(), types: c"v@:@q" }]))
+    let shown = bone.addon_present(page)
+    bone.Kit.release(page)
+    bone.Kit.release(store)
+    if !shown { return .No("The app is not on the screen.") }
+    it.offering = ask.id
+    .Later
+}
+
+priv fn date_of(ms: i64) -> bone.Obj needs { bone.Kit } { bone.Kit.pic_date(bone.Kit.class(c"NSDate"), ms.to_f64() / 1000.0) }
+
+priv fn ms_of(date: u64) -> i64 needs { bone.Kit } { if date == 0 { 0 } else { (bone.Kit.pic_time(bone.obj(date)) * 1000.0).round().to_i64() } }
+
+/// How far the clock on the wall is ahead of UTC at this moment.
+priv fn ahead(ms: i64) -> i64 needs { bone.Kit, Days } { Days.ahead(bone.Kit.zone(bone.Kit.class(c"NSTimeZone")), date_of(ms)) * 1000 }
+
+priv fn moment(d: bone.Day) -> i64 needs { bone.Kit, Days } {
+    let w = wall(d)
+    // The second look is for the hours around a change to summer time.
+    w - ahead(w - ahead(w))
+}
+
+priv fn wall_day(ms: i64) -> bone.Day needs { bone.Kit, Days } { day_at(ms, ahead(ms)) }
+
+priv fn list_of(one: bone.Obj, any: bool) -> bone.Obj needs { bone.Kit } { bone.Kit.array(bone.Kit.class(c"NSArray"), [one], if any { 1 } else { 0 }) }
+
+priv fn words_or_none(s: str) -> u64 needs { bone.Kit } { if s.len() == 0 { 0 } else { bone.words(s).address() } }
+
+/// Writes an event into the object of iOS. `from` is its start, `whole` whether it is all of a repeated event.
+priv fn fill(o: bone.Obj, e: Event, from: i64, whole: bool) needs { bone.Kit, Days, std.Unsafe } {
+    Days.set_title(o, bone.words(e.title))
+    Days.set_place(o, words_or_none(e.place))
+    Days.set_notes(o, words_or_none(e.notes))
+    let last = day_at((wall_day(from).number() + e.end.number() - e.start.number()) * DAY, 0)
+    // Noon of the last day is in that day, whatever happens to the clocks.
+    last.minute = 720
+    let to = if e.all_day { moment(last) } else { from + (moment(e.end) - moment(e.start)) }
+    Days.set_all_day(o, e.all_day)
+    Days.set_start(o, date_of(from))
+    Days.set_end(o, date_of(to))
+    let was = read_event(o)
+    let same = was.alerts.len() == e.alerts.len()
+    if same { for i in 0..e.alerts.len() { if was.alerts[i] != e.alerts[i] { same = false } } }
+    if !same {
+        let all: Vec<bone.Obj> = []
+        for a in e.alerts { all.push(Days.alarm(bone.Kit.class(c"EKAlarm"), a.to_f64() * -60.0)) }
+        Days.set_alarms(o, bone.Kit.array(bone.Kit.class(c"NSArray"), all, all.len()))
+    }
+    if !whole || e.repeat == .Other || e.repeat == was.repeat && e.every == was.every && same_day(e.until, was.until) { return }
+    let end: u64 = 0
+    if e.until is .Some(day) {
+        let final = day
+        // All of that day counts.
+        final.minute = 1439
+        end = Days.end_at(bone.Kit.class(c"EKRecurrenceEnd"), date_of(moment(final))).address()
+    }
+    let how: i64 = if e.repeat == .Daily { 0 } else if e.repeat == .Weekly { 1 } else if e.repeat == .Monthly { 2 } else { 3 }
+    let rule = Days.rule(bone.Kit.alloc(bone.Kit.class(c"EKRecurrenceRule")), how, e.every, end)
+    Days.set_rules(o, list_of(rule, e.repeat != .Never))
+    bone.Kit.release(rule)
+}
+
+priv fn same_day(a: Option<bone.Day>, b: Option<bone.Day>) -> bool {
+    if a is .Some(x) { if b is .Some(y) { x.number() == y.number() } else { false } } else { b is .None }
+}
+
+priv fn count(list: u64) -> u64 needs { bone.Kit } { if list == 0 { 0 } else { bone.Kit.count(bone.obj(list)) } }
+
+priv fn read_event(o: bone.Obj) -> Event needs { bone.Kit, Days } {
+    let from = ms_of(Days.start(o))
+    let to = std.num.max(ms_of(Days.end(o)), from)
+    let e = Event { id: bone.addon_text(Days.event_id(o)), title: bone.addon_text(Days.title(o)), place: bone.addon_text(Days.place(o)), notes: bone.addon_text(Days.notes(o)), start: wall_day(from), end: wall_day(to), all_day: Days.all_day(o) }
+    if e.all_day {
+        // It ends in the last second of its last day, or at the midnight after that.
+        if e.end.minute == 0 && to > from { e.end = wall_day(to - 1000) }
+        e.start.minute = 0
+        e.end.minute = 0
+    }
+    let home = Days.calendar_of(o)
+    if home != 0 {
+        e.calendar = bone.addon_text(Days.calendar_id(bone.obj(home)))
+        e.calendar_name = bone.addon_text(Days.title(bone.obj(home)))
+        e.may_change = Days.may_change(bone.obj(home))
+    }
+    let alarms = Days.alarms(o)
+    for i in 0..count(alarms) {
+        let a = bone.Kit.item(bone.obj(alarms), i)
+        if Days.alarm_date(a) == 0 { e.alerts.push((Days.before(a) / -60.0).round().to_i64()) }
+    }
+    let rules = Days.rules(o)
+    if count(rules) > 0 {
+        e.was = from
+        let r = bone.Kit.item(bone.obj(rules), 0)
+        let how = Days.how_often(r)
+        e.repeat = if how == 0 { .Daily } else if how == 1 { .Weekly } else if how == 2 { .Monthly } else { .Yearly }
+        e.every = std.num.max(Days.every(r), 1)
+        let end = Days.rule_end(r)
+        let times: u64 = 0
+        if end != 0 {
+            times = Days.times(bone.obj(end))
+            let last = Days.end(bone.obj(end))
+            if times == 0 && last != 0 { e.until = .Some(wall_day(ms_of(last))) }
+        }
+        let odd = count(Days.year_days(r)) + count(Days.year_weeks(r)) + count(Days.positions(r))
+        let week = count(Days.week_days(r))
+        // A single day is that of the event itself, but one in a month may be its second Tuesday.
+        if count(rules) > 1 || times > 0 || odd > 0 || week > 1 || week > 0 && how != 1 || count(Days.month_days(r)) > 1 || count(Days.year_months(r)) > 1 { e.repeat = .Other }
+    }
+    e
+}
+
+/// On a thread of its own. `text` is the question.
+pub fn Addon.phone_job(what: u32, text: str) needs { bone.Kit, Days, std.Unsafe } {
+    let (name, args) = bone.addon_cut(text)
+    let store = bone.Kit.make(bone.Kit.class(c"EKEventStore"))
+    let i = bone.addon_in(args)
+    if name == "calendars" {
+        let list = Days.calendars(store, 0)
+        let o = bone.addon_out()
+        o.whole(count(list).to_i64())
+        for n in 0..count(list) {
+            let c = bone.Kit.item(bone.obj(list), n)
+            put_calendar(mut o, bone.addon_text(Days.calendar_id(c)), bone.addon_text(Days.title(c)), color_of(c), Days.may_change(c))
+        }
+        bone.addon_answer(what, true, o.done())
+    } else if name == "days" {
+        let from = take_day(mut i)
+        let to = take_day(mut i)
+        let list = Days.events(store, Days.between(store, date_of(moment(from)), date_of(moment(to)), 0))
+        let events: Vec<Event> = []
+        for n in 0..count(list) { events.push(read_event(bone.Kit.item(bone.obj(list), n))) }
+        events.sort_by_key { e => "${e.start.text()} ${e.title}" }
+        bone.addon_answer(what, true, span_text(from, to, events))
+    } else if name == "reminders" {
+        // The store must live until the answer is there, so the answer lets it go.
+        let rule = if i.yes() { Days.all_reminders(store, 0) } else { Days.open_reminders(store, 0, 0, 0) }
+        let block = bone.addon_block(Days.on_reminders().raw(), std.hot.box_new_shared<Asker>(Asker { id: what, store: bone.Kit.hold(store).address() }))
+        let _ = Days.fetch(store, rule, block)
+        bone.Kit.drop_block(block)
+    } else if about_reminders(name) {
+        write_reminder(store, what, take_reminder(mut i), name)
+    } else {
+        let all = i.yes()
+        write_event(store, what, take_event(mut i), name, all)
+    }
+    bone.Kit.release(store)
+}
+
+priv fn color_of(c: bone.Obj) -> i64 needs { bone.Kit, Days } {
+    let paint = Days.paint(c)
+    if paint == 0 { return 0x808080 }
+    let r: f64 = 0.0
+    let g: f64 = 0.0
+    let b: f64 = 0.0
+    let a: f64 = 0.0
+    let _ = Days.parts(Days.color(bone.Kit.class(c"UIColor"), paint), mut r, mut g, mut b, mut a)
+    part(r) << 16 | part(g) << 8 | part(b)
+}
+
+/// Wide colors go beyond 0 and 1.
+priv fn part(x: f64) -> i64 { (std.num.clamp(x, 0.0, 1.0) * 255.0).round().to_i64() }
+
+priv fn why(error: u64) -> str needs { bone.Kit, Days } { if error == 0 { "iOS did not say why." } else { bone.addon_text(Days.about(bone.obj(error))) } }
+
+priv fn saved(id: u32, ok: bool, name: str, error: u64) needs { bone.Kit, Days } { bone.addon_answer(id, ok, if ok { "[${bone.quoted(name)}]" } else { why(error) }) }
+
+/// The one of a repeated event that began then, or the event itself when it does not repeat. 0 when it is gone.
+priv fn find_event(store: bone.Obj, e: Event, all: bool) -> u64 needs { bone.Kit, Days } {
+    let first = Days.event_by(store, bone.words(e.id))
+    if all || e.was == 0 || first == 0 || ms_of(Days.start(bone.obj(first))) == e.was { return first }
+    let list = Days.events(store, Days.between(store, date_of(e.was - 1000), date_of(e.was + 60_000), 0))
+    for n in 0..count(list) {
+        let o = bone.Kit.item(bone.obj(list), n)
+        if bone.addon_text(Days.event_id(o)) == e.id && ms_of(Days.start(o)) == e.was { return o.address() }
+    }
+    0
+}
+
+priv fn write_event(store: bone.Obj, id: u32, e: Event, name: str, all: bool) needs { bone.Kit, Days, std.Unsafe } {
+    let error: u64 = 0
+    let fresh = name == "add"
+    let there = if fresh { Days.event_new(bone.Kit.class(c"EKEvent"), store).address() } else { find_event(store, e, all) }
+    if there == 0 {
+        bone.addon_answer(id, false, "There is no such event any more.")
+        return
+    }
+    let o = bone.obj(there)
+    // 1: this one and all that follow. The first one stands for all.
+    let span: i64 = if all { 1 } else { 0 }
+    if name == "remove" {
+        let ok = Days.remove(store, o, span, true, mut error)
+        saved(id, ok, e.id, error)
+        return
+    }
+    let home = if e.calendar.len() > 0 { Days.calendar_by(store, bone.words(e.calendar)) } else if fresh { Days.for_events(store) } else { 0 }
+    if home != 0 && (fresh || all || e.was == 0) { Days.set_calendar(o, bone.obj(home)) }
+    let from = moment(e.start)
+    if all && e.was != 0 { from = ms_of(Days.start(o)) + (from - e.was) }
+    fill(o, e, from, all || e.was == 0)
+    let ok = Days.save(store, o, span, true, mut error)
+    saved(id, ok, if ok { bone.addon_text(Days.event_id(o)) } else { "" }, error)
+}
+
+/// Who asked for the reminders.
+pub struct Asker { id: u32, store: u64 }
+
+@c_fn("calendar_reminders")
+pub fn reminders_came(block: u64, list: u64) {
+    provide { std.Unsafe } { provide { bone.Kit, Days } {
+        let pool = bone.Kit.pool()
+        let who = std.hot.box_into_inner<Asker>(bone.addon_block_value(block))
+        let all: Vec<Reminder> = []
+        for n in 0..count(list) { all.push(read_reminder(bone.Kit.item(bone.obj(list), n))) }
+        if list == 0 { bone.addon_answer(who.id, false, "The reminders did not answer.") } else { bone.addon_answer(who.id, true, reminders_text(all)) }
+        bone.Kit.release(bone.obj(who.store))
+        bone.Kit.end_pool(pool)
+    } }
+}
+
+priv fn read_reminder(o: bone.Obj) -> Reminder needs { bone.Kit, Days } {
+    let r = Reminder { id: bone.addon_text(Days.item_id(o)), title: bone.addon_text(Days.title(o)), notes: bone.addon_text(Days.notes(o)), done: Days.is_done(o) }
+    let home = Days.calendar_of(o)
+    if home != 0 { r.list = bone.addon_text(Days.calendar_id(bone.obj(home))) }
+    let due = Days.due(o)
+    if due != 0 {
+        let d = bone.obj(due)
+        // What was not said is the largest number of all.
+        let hour = Days.hour(d)
+        let minute = Days.minute(d)
+        r.timed = hour >= 0 && hour < 24
+        r.due = .Some(bone.Day { year: Days.year(d), month: Days.month(d), day: Days.day(d), minute: if r.timed { hour * 60 + (if minute >= 0 && minute < 60 { minute } else { 0 }) } else { 0 } })
+        if Days.year(d) > 9999 || Days.month(d) > 12 || Days.day(d) > 31 { r.due = .None }
+    }
+    r
+}
+
+priv fn write_reminder(store: bone.Obj, id: u32, r: Reminder, name: str) needs { bone.Kit, Days, std.Unsafe } {
+    let error: u64 = 0
+    let fresh = name == "remind"
+    let there = if fresh { Days.reminder_new(bone.Kit.class(c"EKReminder"), store).address() } else { Days.item_by(store, bone.words(r.id)) }
+    if there == 0 || !bone.Kit.is_a(bone.obj(there), bone.Kit.class(c"EKReminder")) {
+        bone.addon_answer(id, false, "There is no such reminder any more.")
+        return
+    }
+    let o = bone.obj(there)
+    if name == "unremind" {
+        let ok = Days.remove_reminder(store, o, true, mut error)
+        saved(id, ok, r.id, error)
+        return
+    }
+    let home = if r.list.len() > 0 { Days.calendar_by(store, bone.words(r.list)) } else if fresh { Days.for_reminders(store) } else { 0 }
+    if home != 0 { Days.set_calendar(o, bone.obj(home)) }
+    Days.set_title(o, bone.words(r.title))
+    Days.set_notes(o, words_or_none(r.notes))
+    if r.due is .Some(day) {
+        let d = bone.Kit.make(bone.Kit.class(c"NSDateComponents"))
+        Days.set_year(d, day.year)
+        Days.set_month(d, day.month)
+        Days.set_day(d, day.day)
+        if r.timed {
+            Days.set_hour(d, day.minute / 60)
+            Days.set_minute(d, day.minute % 60)
+        }
+        Days.set_due(o, d.address())
+        bone.Kit.release(d)
+    } else {
+        Days.set_due(o, 0)
+    }
+    if Days.is_done(o) != r.done { Days.set_done(o, r.done) }
+    let ok = Days.save_reminder(store, o, true, mut error)
+    saved(id, ok, if ok { bone.addon_text(Days.item_id(o)) } else { "" }, error)
+}
