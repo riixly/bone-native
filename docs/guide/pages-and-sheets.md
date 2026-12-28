@@ -94,6 +94,14 @@ v.screen("photo", bone.Screen { header: false, background: bone.BLACK }) { mut v
 
 Both count while this page is on top, and end with it. Before the first `v.stack` they are for the whole app. `Info.plist` must allow the direction under `UISupportedInterfaceOrientations`. An iPad and large Android screens leave the direction to the person.
 
+### Light or dark signs at the top
+
+```blood
+v.status_bar(.Light)     // for a dark page. Also .Dark, and .Auto for the phone's theme
+```
+
+This is for the time and the battery, on both phones. Inside `v.screen` it counts while that page is on top. In a [screen inside another app](inside.md) on the iPhone, a navigation bar around it may decide instead.
+
 ## Links that open a page
 
 A small table says which link belongs to which page, and which page lies below it:

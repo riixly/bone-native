@@ -234,6 +234,8 @@ def parts():
                        # The look of the whole app, see bone/theme.blood.
                        # The phone's menus and choices from below, see bone/menu.blood.
                        ("MENU", r"\.(?:menu|hold_menu|action_sheet|dropdown)\("),
+                       # Light or dark signs at the top, for which the iPhone asks the page.
+                       ("STATUS", r"\.status_bar\("),
                        # What a page asks of the whole screen, and a search field in its header.
                        ("HOLD", r"\.(?:hide_status_bar|lock_direction)\("), ("SEARCH", r"\.header_search\("), ("SPLIT", r"\.side_by_side\("),
                        ("THEME", r"\.theme\("),
@@ -267,6 +269,8 @@ def parts():
     # Add-ons. An app that asks for one it does not have hears so. Its own class `BoneAddon` in Java or Kotlin is another thing.
     out.append("pub const HAS_ADDON: bool = " + ("true" if extras or re.search(r"\.(?:ask|on)_addon\(|\"addon\"", code) else "false"))
     out.append("pub const HAS_OWN_JAVA: bool = " + ("true" if addons.own_java(source) else "false"))
+    # Parts of the app's own in Swift or Java may have any names, see bone/calls.blood.
+    out.append("pub const OWN_CALLS: bool = " + ("true" if addons.own_java(source) or (source / "ios/build.sh").is_file() else "false"))
     # A development build for a real iPhone has the interpreter too, because new code comes to it as a module. See tools/live.py.
     out.append(f"pub const HAS_OTA: bool = {'true' if ota or module or play else 'false'}")
     out.append(f"pub const HAS_PLAY: bool = {'true' if play else 'false'}")

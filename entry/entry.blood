@@ -50,6 +50,8 @@ extern service Calls {
     @c_symbol("bone_bar") fn on_bar() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_tab") fn on_tab() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
     @c_symbol("bone_told") fn on_told() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_more") fn on_more() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_stopped") fn on_stopped() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_sound") fn sound() -> std.ffi.CFn<fn(u64, u64, u64, u32, u32, u64) -> i32>;
 }
 
@@ -57,31 +59,81 @@ struct App { host: bone.Host<app.State, app.Msg> }
 
 struct Maker { sound: app.Sound }
 
-/// UIKit may call back while the app is still busy with the last call. Those are dropped: nothing is lost, because every one of
-/// them only says that something can be read.
+/// Hands news to the app. UIKit may call back while the app is still at work, and then the news waits for the end of it, see bone/waits.blood. Dropped is only what
+/// comes again, such as the next frame or where a page is scrolled to.
 fn tell(this: u64, what: u32, a: u64, b: u64) needs { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, std.Unsafe } { let _ = reach(this, what, a, b) }
 
-/// The same, and whether the app heard it. What only comes once has to be told again when it did not.
+/// The same, and whether the app has heard it or will. If not, the list was full, and what only comes once has to be told again.
 fn reach(this: u64, what: u32, a: u64, b: u64) -> bool needs { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, std.Unsafe } {
     let page = bone.page_of(this)
     if page == 0 { return true }
-    if !bone.HAS_CRASH { return heard(page, what, a, b) }
-    // A stop in here gives 0 and leaves the app half done, so it is written down and the app ends.
+    // A stop in here gives 0 and leaves the app half done.
     let did = bone.Kit.crash_guarded(page, what.to_u64(), a, b)
-    if did == 0 { bone.Kit.crash_stop(bone.Kit.crash_copy(bone.Kit.crash_why())) }
-    did == 1
+    if did == 0 {
+        stopped(page, bone.Kit.crash_copy(bone.Kit.crash_why()))
+        return true
+    }
+    if did == 2 { return bone.waits_add(what, a, b) }
+    hand_over(page)
+    true
 }
+
+/// The app has time again: what came meanwhile, in its order.
+fn hand_over(page: u64) needs { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, std.Unsafe } {
+    let list = bone.waits_at()
+    for _ in 0..bone.WAITS_MOST {
+        let .Some(n) = bone.waits_next(list) else { return }
+        let did = bone.Kit.crash_guarded(page, n.what.to_u64(), n.a, n.b)
+        if did == 2 {
+            if !bone.waits_put_back(list, n) { n.over() }
+            return
+        }
+        n.over()
+        if did == 0 {
+            stopped(page, bone.Kit.crash_copy(bone.Kit.crash_why()))
+            return
+        }
+    }
+    if bone.waits_count(list) > 0 { bone.again_later(page, c"boneMore:", 0) }
+}
+
+@c_fn("bone_more")
+pub fn hear_more(this: u64, cmd: u64, a: u64) { provide { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, std.Unsafe } { hand_over(this) } }
 
 @c_fn("bone_guarded")
 pub fn guarded(page: u64, what: u64, a: u64, b: u64) -> u64 {
-    if !bone.HAS_CRASH { return 0 }
-    provide { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, std.Unsafe } { if heard(page, what.to_u32(), a, b) { 1 } else { 2 } }
+    provide { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, Calls, std.Unsafe } {
+        if what == bone.AT_BEGIN.to_u64() { return new_page(a) }
+        if heard(page, what.to_u32(), a, b) { 1 } else { 2 }
+    }
 }
+
+/// The app's own code has stopped, so the app ends: see bone/stop.blood. `why` is a copy of what Blood says. On the main thread.
+fn stopped(page: u64, why: u64) needs { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, std.Unsafe } {
+    let text = bone.stop_text(why)
+    bone.waits_clear()
+    bone.log_phone("The app has stopped. $text", true)
+    if live_ended(page, text) || bone.inside_here(page) { bone.Kit.give_back(why) } else { bone.Kit.crash_stop(why) }
+    if !bone.inside_here(page) { return }
+    let box = bone.owner(page)
+    if box != 0 && std.hot.try_box_take<App>(box) is .Some(it) { it.host.inside_end() }
+    bone.inside_lost()
+    // From now on nobody hears this page, and in a turn of its own the other app is told.
+    bone.set_owner(page, 0)
+    bone.inside_ends_with(page, text)
+}
+
+/// Something beside the main thread has stopped. The number is the address of `why`.
+@c_fn("bone_stopped")
+pub fn hear_stopped(this: u64, cmd: u64, why: u64) { provide { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, std.Unsafe } { if bone.page_now() == this { stopped(this, bone.Kit.big_number_of(bone.Obj.at(why))) } } }
 
 fn heard(page: u64, what: u32, a: u64, b: u64) -> bool needs { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, std.Unsafe } {
     let box = bone.owner(page)
-    // A screen inside another app that was closed.
-    if bone.HAS_INSIDE && box == 0 { return true }
+    // A screen inside another app that was closed, or has stopped. Its clock would tick for ever.
+    if bone.HAS_INSIDE && box == 0 {
+        if what == bone.AT_FRAME { bone.Kit.inside_stop_clock(bone.Obj.at(a)) }
+        return true
+    }
     let .Some(it) = std.hot.try_box_take<App>(box) else { return false }
     it.host.event(what, a, b, app.draw, app.on)
     if bone.HAS_OTA { while it.host.far.fresh.len() < bone.OTA_FRESH { it.host.far.fresh.push(app.State {}) } }
@@ -94,7 +146,11 @@ fn heard(page: u64, what: u32, a: u64, b: u64) -> bool needs { bone.Kit, bone.Pi
 pub fn on_scene(this: u64, cmd: u64, scene: u64, session: u64, options: u64) {
     provide { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, Calls, std.Unsafe } {
         provide { bone.MovesKit } { bone.moves_open() }
-        let root = new_page(0)
+        let root = bone.Kit.crash_guarded(0, bone.AT_BEGIN.to_u64(), 0, 0)
+        if root == 0 {
+            stopped(0, bone.Kit.crash_copy(bone.Kit.crash_why()))
+            return
+        }
         bone.listen_notes(root)
         bone.open_window(scene, root)
         if bone.HAS_CRASH { bone.Kit.crash_open() }
@@ -108,6 +164,7 @@ pub fn on_scene(this: u64, cmd: u64, scene: u64, session: u64, options: u64) {
 /// A page with the app behind it, before anybody sees it. `kept` is the memory of a sound that was there before, or 0.
 fn new_page(kept: u64) -> u64 needs { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, Calls, std.Unsafe } {
     let root = bone.new_root()
+    if bone.HAS_INSIDE { bone.waits_clear() }
     let shared = if kept != 0 { kept } else { bone.Kit.memory(1, bone.SHARED_BYTES) }
     if kept == 0 { bone.share_sound(shared, std.hot.box_new_shared<Maker>(Maker { sound: app.Sound.new() })) }
     if bone.HAS_INSIDE { bone.inside_keep_sound(shared) }
@@ -300,9 +357,21 @@ pub fn hear_rest(this: u64, cmd: u64, a: u64) { provide { bone.Kit, bone.PickKit
 /// The audio thread. It never waits: it takes no lock that the screen could hold and asks for no memory.
 @c_fn("bone_sound")
 pub fn on_sound(shared: u64, flags: u64, time: u64, bus: u32, frames: u32, buffers: u64) -> i32 {
+    provide { std.Unsafe } { provide { bone.Kit } {
+        let did = bone.Kit.sound_guarded(shared, frames, buffers)
+        if did == 1 { return 0 }
+        // The app's sound has stopped, which the main thread is told once: from now on nobody finds the sound.
+        if did == 0 { bone.stopped_beside(bone.Kit.crash_copy(bone.Kit.crash_why())) }
+        -1
+    } }
+}
+
+/// 1 when it is done, 2 when there is no sound any more, and 0 when Blood has stopped in it.
+@c_fn("bone_sound_guarded")
+pub fn sound_guarded(shared: u64, frames: u32, buffers: u64) -> u64 {
     provide { std.Unsafe } {
         let box = bone.shared_box(shared)
-        let .Some(m) = std.hot.try_box_take<Maker>(box) else { return -1 }
+        let .Some(m) = std.hot.try_box_take<Maker>(box) else { return 2 }
         let knobs = bone.shared_knobs(shared)
         for i in 0..frames.to_u64() {
             let (l, r) = m.sound.step(knobs)
@@ -310,7 +379,7 @@ pub fn on_sound(shared: u64, flags: u64, time: u64, bus: u32, frames: u32, buffe
         }
         let _ = bone.sound_played(shared)
         std.hot.box_put<Maker>(box, move m)
-        0
+        1
     }
 }
 
@@ -363,6 +432,8 @@ fn page_methods() -> Vec<bone.Method> needs { Calls } {
         bone.Method { name: c"boneAllowed:", call: Calls.on_allowed().raw(), types: c"v@:@" }
         bone.Method { name: c"userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:", call: Calls.on_tapped().raw(), types: c"v@:@@@?" }
         bone.Method { name: c"userNotificationCenter:willPresentNotification:withCompletionHandler:", call: Calls.on_arrives().raw(), types: c"v@:@@@?" }
+        bone.Method { name: c"boneMore:", call: Calls.on_more().raw(), types: c"v@:@" }
+        bone.Method { name: c"boneStopped:", call: Calls.on_stopped().raw(), types: c"v@:@" }
         bone.Method { name: c"accessibilityPerformEscape", call: Calls.on_escape().raw(), types: c"B@:" }
     ]
     if bone.HAS_ADDON {

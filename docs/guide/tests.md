@@ -40,6 +40,8 @@ A path is the name of a view with those of the views around it: `page/new/add`. 
 
 After each step a test also draws the page anew and compares: a change that did not reach the screen makes it fail.
 
+It also fails when the app calls something that no phone knows, such as `cmds.call("sound", "plya", "[]")`, and prints which. An app with parts of its own in Swift or Java may use any name for those.
+
 ## What a screen reader says
 
 ```blood

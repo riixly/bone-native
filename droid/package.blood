@@ -31,6 +31,7 @@ Package {
             "bone_guarded_droid"
             "bone_heard"
             "bone_own_door_droid"
+            "bone_sound_guarded_droid"
             "bone_work_guarded"
             "dlopen"
         ]

@@ -404,6 +404,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
     } else if HAS_CLEAR && what == AT_CLEAR {
         h.cross_touch(mut w, slot, d.item(args, 1))
     } else if what == AT_SUBMIT || what == AT_FOCUS {
+        if !h.still_there(slot, args) { return }
         view_did(mut w, if what == AT_SUBMIT { E_SUBMIT_EDITING } else if d.yes(d.item(args, 1), TRUTH, [0]) { E_FOCUS } else { E_BLUR }, slot)
     } else if what == AT_PICK || what == AT_PICK_ROW {
         say_reply(mut w, slot, true, if what == AT_PICK { (about >> 32).to_u32() } else { d.int(d.item(args, 1), NUMBER, [0]).to_u32() }, "")
@@ -1126,6 +1127,7 @@ priv fn DroidHost.call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module: str
     let d = h.d
     let answer = ""
     let ok = true
+    let known = true
     if module == "haptics" {
         let _ = d.yes(d.get(D_ROOT), HAPTIC, [ji(haptic_droid(haptic_kind(args), d.get(D_SDK)))])
     } else if module == "sound" {
@@ -1174,7 +1176,9 @@ priv fn DroidHost.call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module: str
         let did = h.more_call(token, module, method, args)
         if did == .Later { return }
         ok = did == .Yes
+        known = did != .Unknown
     }
+    if DEV && !ok && (token == 0 || !known) { d.log_bad(call_note(module, method, known)) }
     if token == 0 { return }
     reply_later(mut h.replies, token, ok, answer)
 }

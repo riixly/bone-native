@@ -1,14 +1,14 @@
-/// Reads the list of changes that `Runtime` writes. Both phones use it.
+/// Reads the list of changes that `Runtime` writes. Both phones use it, and the stand-in for one in `testing.blood`.
 namespace bone
 
 pub struct Cut { at: u64 = 0 }
 
-priv fn Cut.next(mut c: Cut, w: Vec<u32>) -> u32 {
+pub fn Cut.next(mut c: Cut, w: Vec<u32>) -> u32 {
     c.at += 1
     w[c.at - 1]
 }
 
-priv fn Cut.str(mut c: Cut, w: Vec<u32>) -> str {
+pub fn Cut.str(mut c: Cut, w: Vec<u32>) -> str {
     let len = c.next(w).to_u64()
     let out = std.bytes.Bytes.new()
     for i in 0..len { out.push_byte(((w[c.at + i / 4] >> ((i % 4) * 8).to_u32()) & 255).to_u8()) }
@@ -106,6 +106,8 @@ pub fn Cut.change(mut c: Cut, w: Vec<u32>) -> Option<Change> {
     } else if op == OP_CLEAR_TIMER {
         c.at += 1
     } else {
+        // Nobody knows how long it is, so what follows cannot be read either.
+        if DEV { unknown_order(op) }
         return .None
     }
     .Some(.Pass)
@@ -136,17 +138,8 @@ priv fn Cut.skip_props(mut c: Cut, w: Vec<u32>) -> u32 {
         let head = c.next(w)
         let kind = head >> 16
         does |= change_of(head & 0xFFFF)
-        if kind == T_STR || kind == T_JSON || kind == T_ASSET {
-            c.at += (w[c.at].to_u64() + 3) / 4 + 1
-        } else if kind == T_TRANSFORM {
-            c.at += 4
-        } else if kind == T_SHADOW || kind == T_GRADIENT {
-            c.at += 3
-        } else if kind == T_NAME_LIST {
-            c.at += w[c.at].to_u64() + 1
-        } else if kind == T_NUM || kind == T_PCT || kind == T_NAME || kind == T_COLOR || kind == T_COLORS || kind == T_BRUSH {
-            c.at += 1
-        }
+        let long = value_words(kind, if c.at < w.len() { w[c.at] } else { 0 })
+        if long != NONE { c.at += long.to_u64() } else if DEV { unknown_value(kind) }
     }
     does
 }

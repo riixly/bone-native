@@ -1,0 +1,48 @@
+/// An app that has stopped, on the iPhone. See `stop.blood`.
+namespace bone
+
+/// Whether the page is a screen of another app. An app that only could be one is not.
+pub fn inside_here(root: u64) -> bool needs { Kit } { HAS_INSIDE && root != 0 && Kit.tied(Obj { raw: root }, Kit.sel(c"boneInside")) != 0 }
+
+/// The other app hears why in a turn of its own: `inside_told`.
+pub fn inside_ends_with(root: u64, why: str) needs { Kit } { again_later(root, c"boneTold:", words("$HOST_ENDED$why").raw) }
+
+/// The app's sound has stopped, on the audio thread. `why` is a copy of the reason, and its address goes to the main thread.
+pub fn stopped_beside(why: u64) needs { Kit } {
+    let pool = Kit.pool()
+    let page = page_now()
+    if page != 0 { again_later(page, c"boneStopped:", Kit.big_number(Kit.class(c"NSNumber"), why).raw) }
+    Kit.end_pool(pool)
+}
+
+/// The app is gone without an `inside_end`: its sound ends here. The next one gets a sound of its own.
+pub fn inside_lost() needs { Kit, std.Unsafe } {
+    let shared = inside_sound()
+    let unit = shared_unit(shared)
+    if unit != 0 {
+        let _ = Kit.stop(unit)
+        let _ = Kit.end_part(unit)
+        set_shared_unit(shared, 0)
+    }
+    inside_keep_sound(0)
+}
+
+/// The other app has heard that its screen stopped. Unless it has closed the screen itself, the screen leaves now: back from where it was pushed, or down when
+/// it was presented. One in a place of its own, such as a tab, can only be hidden.
+pub fn inside_leaves(root: u64) needs { Kit } {
+    let page = Obj { raw: root }
+    let shows = Kit.stop_next(page)
+    if shows == 0 || !Kit.is_a(Obj { raw: shows }, Kit.class(c"UIViewController")) { return }
+    let c = Obj { raw: shows }
+    let around = Kit.stop_around(c)
+    if around != 0 && Kit.stop_top(Obj { raw: around }) == shows && Kit.count(Kit.stop_pages(Obj { raw: around })) > 1 {
+        let _ = Kit.stop_back(Obj { raw: around }, true)
+        return
+    }
+    if Kit.stop_shown_by(c) != 0 {
+        let leaves = Kit.stop_leaving(c) || around != 0 && Kit.stop_leaving(Obj { raw: around })
+        if !leaves { Kit.stop_down(c, true, 0) }
+        return
+    }
+    Kit.stop_hide(page, true)
+}

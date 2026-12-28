@@ -7,4 +7,7 @@ pub fn run(argc: i32, argv: u64) -> i32 { provide { bone.Kit, bone.PickKit, bone
 
 fn live_start(mut h: bone.Host<app.State, app.Msg>) needs { bone.Kit, std.Unsafe } { }
 
+/// True when `bone dev` shows why the app has stopped, so that it need not end.
+fn live_ended(page: u64, why: str) -> bool needs { bone.Kit, std.Unsafe } { false }
+
 fn live_after(mut h: bone.Host<app.State, app.Msg>, what: u32) needs { bone.Kit, std.Unsafe } { }

@@ -93,6 +93,22 @@ Only this computer reaches the page, and only with the key in the address, which
 
 After new code on a real iPhone the views, sizes, styles and the memory go on. State, messages, times and recordings are then those of the installed code only; `b` brings them back.
 
+## The phone's log
+
+```blood
+cmds.log("the server said $status")
+```
+
+| | |
+|---|---|
+| Android | `adb logcat -s bone` |
+| iPhone | Xcode, or the app Console on a Mac: subsystem `bone` |
+| Simulator | `xcrun simctl spawn booted log stream --predicate 'subsystem == "bone"'` |
+
+Released apps write it too, and whoever has the phone at a computer can read it. So no passwords and nothing private.
+
+A build of `bone dev` also writes down each `cmds.call` that did nothing, with its name: `The call lamp.on did nothing: this phone does not know it.` In a [test](tests.md) such a call fails. A released app says nothing about it.
+
 ## Recording a test
 
 1. `r` begins the app anew, as every test does.

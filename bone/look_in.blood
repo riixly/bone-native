@@ -2,6 +2,9 @@
 /// has another file in the place of this one, tools/live/look_in.blood, as with entry/door.blood.
 namespace bone
 
+/// Whether this is a development build, which says more about mistakes. In an app for others all that hangs on it is left out.
+pub const DEV: bool = false
+
 pub struct LookKeys {}
 
 pub struct LookIn<Msg> {}

@@ -2,6 +2,9 @@
 /// bone/look_in.blood. Everything stays in the memory of the app until this computer asks for it, with the key of the build.
 namespace bone
 
+/// Whether this is a development build, which says more about mistakes. In an app for others all that hangs on it is left out.
+pub const DEV: bool = true
+
 pub struct LookKeys { names: Vec<str> = [] }
 
 pub struct LookIn<Msg> {

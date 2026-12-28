@@ -746,6 +746,22 @@ pub extern service Kit {
     fn crash_guarded(page: u64, what: u64, a: u64, b: u64) -> u64 = "bone_guarded";
     fn crash_why() -> u64 = "blood_last_trap_msg";
     fn crash_copy(text: u64) -> u64 = "strdup";
+    fn sound_guarded(shared: u64, frames: u32, buffers: u64) -> u64 = "bone_sound_guarded";
+    // A screen inside another app that stopped, see `stop_phone.blood`.
+    @objc("nextResponder") fn stop_next(o: Obj) -> u64;
+    @objc("navigationController") fn stop_around(o: Obj) -> u64;
+    @objc("topViewController") fn stop_top(o: Obj) -> u64;
+    @objc("viewControllers") fn stop_pages(o: Obj) -> Obj;
+    @objc("popViewControllerAnimated:") fn stop_back(o: Obj, slides: bool) -> u64;
+    @objc("presentingViewController") fn stop_shown_by(o: Obj) -> u64;
+    @objc("isBeingDismissed") fn stop_leaving(o: Obj) -> bool;
+    @objc("dismissViewControllerAnimated:completion:") fn stop_down(o: Obj, slides: bool, done: u64);
+    @objc("setHidden:") fn stop_hide(o: Obj, on: bool);
+    // The log, see `log_phone.blood`.
+    fn log_open(system: std.ffi.CStr, kind: std.ffi.CStr) -> u64 = "os_log_create";
+    fn log_whose(at: u64, @ptr mut about: [u64]) -> i32 = "dladdr";
+    fn log_put(image: u64, log: u64, level: u8, form: std.ffi.CStr, @ptr bytes: [u64], n: u32) = "_os_log_impl";
+    @objc("UTF8String") fn log_text(o: Obj) -> u64;
     /// Parts with services of their own, see `device_door.blood`.
     fn device_door(what: u64, a: u64, b: u64) -> u64 = "bone_device_door";
     /// The add-ons that make views, see `own_view_phone.blood` and entry/addons.blood.
@@ -877,6 +893,7 @@ pub extern service Kit {
 
     // What the page on top asks of the screen, see `nav_hold.blood`.
     @c_symbol("bone_hold_bare") fn hold_on_bare() -> std.ffi.CFn<fn(u64, u64) -> u64>;
+    @c_symbol("bone_hold_style") fn hold_on_style() -> std.ffi.CFn<fn(u64, u64) -> u64>;
     @c_symbol("bone_hold_ways") fn hold_on_ways() -> std.ffi.CFn<fn(u64, u64) -> u64>;
     @objc("currentDevice") fn hold_device(class: Obj) -> Obj;
     @objc("setNeedsStatusBarAppearanceUpdate") fn hold_bar_again(o: Obj);

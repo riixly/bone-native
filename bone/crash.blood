@@ -6,7 +6,7 @@
 /// hears of it once, soon after the next start. Nothing is sent by itself: an app that wants to know asks the person and sends it, such as with
 /// `View.fetch`. It says where the program was and never what was in it, so no text that the person typed is in there.
 ///
-/// With it an app also ends when Blood stops it on a fault of its own code. Without it such an app stays on the screen and hears nothing any more.
+/// An app whose own code stops ends with or without it, see `stop.blood`. With it, the reason is also kept for the next start.
 ///
 /// It does not know of apps that the phone ended, for want of memory or because they did not answer: those are no faults that a program can see.
 ///
@@ -140,9 +140,14 @@ priv fn crash_put(kind: u64, text: str) needs { CrashKit } {
     let _ = CrashKit.write_at(CRASH_FILE, report, 48, CRASH_REPORT)
 }
 
-/// Blood has stopped the app. `why` is a copy of what it says, which this gives back.
+/// Blood has stopped the app, which ends here. `why` is a copy of what Blood says, and the phone's log has it already.
 @c_fn("bone_crash_stop")
 pub fn crash_stop(why: u64) {
+    if !HAS_CRASH {
+        // As below: the phone makes a report of its own.
+        provide { CrashKit } { CrashKit.end() }
+        return
+    }
     provide { std.Unsafe } { provide { CrashKit } {
         let n = if why == 0 { 0 } else { std.num.min(CrashKit.long(why), CRASH_TEXT_MOST) }
         let bytes = Vec.filled<u8>(n, 0u8)

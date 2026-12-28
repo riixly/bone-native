@@ -83,6 +83,9 @@ The field shows what is in the state, and every key sends a message with the who
 `bone.Field` also has `keyboard` (`.Email`, `.Number`, `.Decimal`, `.Phone`, `.Url`, `.Search`), `secure` for passwords, `multiline`, `max_length`, `autofocus` and `editable`. `cmds.focus("page/name")` puts the cursor into a
 field, and `cmds.blur()` closes the keyboard.
 
+`v.focused("name")` says while drawing whether the field has the keyboard. After `cmds.focus` and `autofocus` too: the phone answers right after that step, and the page is drawn once
+more. A test does the same, so after a tap that calls `cmds.focus` it needs no `t.focus`.
+
 `purpose` in `bone.Field` tells the phone what the field is for, so that it can offer to fill it in: `.Email`, `.Password`, `.NewPassword`, `.OneTimeCode`, `.Name`, `.Phone`, `.Address`, `.CardNumber` and more. `clear_button: true` shows a small
 cross that empties the field.
 

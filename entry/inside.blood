@@ -10,7 +10,14 @@ pub fn screen_open(words: u64, hears: u64) -> u64 {
         close_page()
         if !bone.inside_begun() { bone.make_classes(scene_method(), touch_methods(), page_methods(), box_methods()) }
         provide { bone.MovesKit } { bone.moves_open() }
-        bone.inside_open(new_page(bone.inside_sound()), words, hears)
+        let made = bone.Kit.crash_guarded(0, bone.AT_BEGIN.to_u64(), bone.inside_sound(), 0)
+        if made != 0 { return bone.inside_open(made, words, hears) }
+        // It stopped before there was anything to see. The other app gets an empty page and hears why.
+        let why = bone.Kit.crash_copy(bone.Kit.crash_why())
+        let empty = bone.new_root()
+        let shows = bone.inside_open(empty, words, hears)
+        stopped(empty, why)
+        shows
     }
 }
 
