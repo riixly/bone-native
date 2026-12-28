@@ -399,7 +399,7 @@ pub fn View.pressable<Msg>(mut v: View<Msg>, i: u64) {
     if v.role_at(i) == NONE { v.set_name(i.to_u32(), K_ACCESSIBILITY_ROLE, S_BUTTON) }
 }
 
-priv fn View.role_at<Msg>(v: View<Msg>, i: u64) -> u32 {
+pub fn View.role_at<Msg>(v: View<Msg>, i: u64) -> u32 {
     let at = v.tree.nodes[i].attrs
     while at != NONE && v.tree.attrs[at.to_u64()].key != K_ACCESSIBILITY_ROLE { at = v.tree.attrs[at.to_u64()].next }
     at
@@ -474,7 +474,7 @@ pub fn View.selected<Msg>(mut v: View<Msg>, on: bool) { v.set_bool(v.parent(), K
 pub fn View.hold_label<Msg>(mut v: View<Msg>, text: str) { v.set_str(v.parent(), K_HOLD_LABEL, text) }
 
 @derive(Copy, Eq)
-pub enum Role { Button, Link, Header, Image, Switch, Checkbox, Progress }
+pub enum Role { Button, Link, Header, Image, Switch, Checkbox, Progress, Tab, Slider, Search, Alert }
 
 pub fn View.role<Msg>(mut v: View<Msg>, role: Role) {
     let i = v.parent()
@@ -486,6 +486,10 @@ pub fn View.role<Msg>(mut v: View<Msg>, role: Role) {
         .Switch => S_SWITCH
         .Checkbox => S_CHECKBOX
         .Progress => S_PROGRESS
+        .Tab => S_TAB
+        .Slider => S_SLIDER
+        .Search => S_SEARCH
+        .Alert => S_ALERT
     }
     let at = v.role_at(i.to_u64())
     if at == NONE { v.set_name(i, K_ACCESSIBILITY_ROLE, name) } else { v.tree.attrs[at.to_u64()].bits = name }

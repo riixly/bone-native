@@ -130,6 +130,8 @@ def parts():
                        ("FILL", r"\bpurpose:"), ("SELECT", r"\bselectable:"),
                        # Pictures with looks, and GIFs that move.
                        ("PICTURE", r"\.picture(?:_icon)?\("), ("GIF", r"\bmoving:"),
+                       # More for a screen reader, and what the person has switched on.
+                       ("READER", r"\.(?:action|on_adjust|unheard|read_order|language)\(|\brole\(\s*\.(?:Tab|Slider|Search|Alert)\b|(?<=\.)(?:reader|bold_text|more_contrast|less_clear)\b|\b(?:reader|bold_text|more_contrast|less_clear):"),
                        ("RTL", r"\.(?:rtl|is_rtl)\b|\b(?:padding|margin)_(?:start|end):")):
         out.append(f"pub const HAS_{name}: bool = " + ("true" if re.search(sign, code) or signs and name == "NET" else "false"))
     # Pictures from an address. Those of the app itself, `asset:`, need none of it when the code says so in the same place.

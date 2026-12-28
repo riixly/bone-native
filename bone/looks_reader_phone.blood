@@ -1,0 +1,110 @@
+/// More for VoiceOver: see `looks_reader.blood`.
+namespace bone
+
+/// The class of all plain views learns three more things.
+pub fn reader_open(box: Obj) needs { Kit } {
+    let _ = Kit.add_method(box, Kit.sel(c"boneAct:"), Kit.reader_on_act().raw(), c"B@:@")
+    let _ = Kit.add_method(box, Kit.sel(c"accessibilityIncrement"), Kit.reader_on_more().raw(), c"v@:")
+    let _ = Kit.add_method(box, Kit.sel(c"accessibilityDecrement"), Kit.reader_on_less().raw(), c"v@:")
+}
+
+/// These tell the page a moment later, because VoiceOver may ask while the app is busy.
+@c_fn("bone_reader_act")
+pub fn reader_acts(this: u64, cmd: u64, action: u64) -> u64 {
+    provide { Kit } {
+        let name = Kit.name_of(Obj { raw: action })
+        if name == 0 { return 0 }
+        reader_tells(this, Kit.utf8(Obj { raw: name }) ?? "")
+        1
+    }
+}
+
+@c_fn("bone_reader_more")
+pub fn reader_more(this: u64, cmd: u64) { provide { Kit } { reader_tells(this, adjust_name(true)) } }
+
+@c_fn("bone_reader_less")
+pub fn reader_less(this: u64, cmd: u64) { provide { Kit } { reader_tells(this, adjust_name(false)) } }
+
+priv fn reader_tells(this: u64, name: str) needs { Kit } {
+    let tag = Kit.tag(Obj { raw: this })
+    if tag > 0 { tell_page("\u{1}look act ${tag - 1} $name") }
+}
+
+/// What a message for the looks says, behind the word "look".
+pub fn Host.look_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) needs { Kit, std.Unsafe } {
+    if HAS_READER && text.starts_with("act ") {
+        let i: u64 = 4
+        while i < text.len() && text.byte(i) != ' ' { i += 1 }
+        let n = list_numbers(text[4..i])
+        if n.len() == 1 && i + 1 < text.len() { act_news(mut w, n[0].to_u32(), text[i + 1..text.len()]) }
+    }
+}
+
+/// The own actions of a view as iOS wants them. The caller gives them back.
+pub fn Host.reader_list<S, Msg>(h: Host<S, Msg>, o: Obj, node: u32, mut list: Vec<Obj>) needs { Kit } {
+    for name in h.app.view.tree.acts(node) { list.push(Kit.act(Kit.alloc(Kit.class(c"UIAccessibilityCustomAction")), words(name), o, Kit.sel(c"boneAct:"))) }
+}
+
+/// With `voice`, for every view that says something or holds others.
+pub fn Host.reader_dress<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, view: u32) needs { Kit } {
+    let t = h.app.view.tree
+    let node = i.to_u32()
+    // What was once said is taken back too, so a note of it hangs on the view.
+    let key = Kit.sel(c"boneHeard")
+    let code = if view == V_TEXT || view == V_VIEW { t.language_of(i) } else { "" }
+    let now = (if t.attr_true(node, K_UNHEARD) { 1u64 } else { 0u64 }) | (if code.len() > 0 { 2u64 } else { 0u64 })
+    let was = Kit.tied(o, key)
+    if now | was == 0 { return }
+    Kit.tie(o, key, now, 0)
+    if (now | was) & 1 != 0 { Kit.set_unheard(o, now & 1 != 0) }
+    if (now | was) & 2 != 0 { Kit.set_tongue(o, if code.len() > 0 { words(code).raw } else { 0 }) }
+}
+
+/// After each layout, when all views are there: the orders in which things are read.
+pub fn Host.reader_orders<S, Msg>(h: Host<S, Msg>) needs { Kit } {
+    let t = h.app.view.tree
+    let key = Kit.sel(c"boneOrder")
+    for i in 0..t.nodes.len() {
+        let o = Obj { raw: h.pieces[t.nodes[i].slot.to_u64()].obj }
+        if o.raw == 0 || t.nodes[i].view != V_VIEW { continue }
+        let has = t.attr(i.to_u32(), K_ORDER) != NONE
+        if !has {
+            if Kit.tied(o, key) != 0 {
+                Kit.tie(o, key, 0, 0)
+                Kit.set_reading(o, 0)
+            }
+            continue
+        }
+        let list: Vec<Obj> = []
+        for slot in t.reading(i) { if h.pieces[slot].obj != 0 { list.push(Obj { raw: h.pieces[slot].obj }) } }
+        Kit.tie(o, key, 1, 0)
+        Kit.set_reading(o, Kit.array(Kit.class(c"NSArray"), list, list.len()).raw)
+    }
+}
+
+/// An alert is read out when it comes, and again when its words change.
+pub fn Host.reader_alert<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit } {
+    let t = h.app.view.tree
+    let name = t.attr_str(i.to_u32(), K_ACCESSIBILITY_LABEL)
+    let text = if name.len() > 0 { name } else { t.words_in(i) }
+    let sum = std.hash.fnv1a(text)
+    if text.len() == 0 || h.pieces[slot].serial == sum { return }
+    // Only pictures have a serial of their own.
+    h.pieces[slot].serial = sum
+    Kit.announce(1008, words(text).raw)
+}
+
+/// What the person has switched on.
+pub fn sense_phone(e: Env) -> Env needs { Kit } { Env { reader: Kit.sense_reader(), bold_text: Kit.sense_bold(), more_contrast: Kit.sense_contrast(), less_clear: Kit.sense_solid(), ..e } }
+
+/// The page looks at everything anew when one of them changes, as it does for the dark look.
+pub fn sense_listen(root: u64) needs { Kit, std.Unsafe } {
+    let from = Kit.center(Kit.class(c"NSNotificationCenter"))
+    for name in [
+        c"UIAccessibilityVoiceOverStatusDidChangeNotification", c"UIAccessibilityBoldTextStatusDidChangeNotification", c"UIAccessibilityDarkerSystemColorsStatusDidChangeNotification"
+        c"UIAccessibilityReduceTransparencyStatusDidChangeNotification"
+    ] {
+        let news = setting_name(name)
+        if news.raw != 0 { Kit.listen(from, Obj { raw: root }, Kit.sel(c"traitCollectionDidChange:"), news, 0) }
+    }
+}

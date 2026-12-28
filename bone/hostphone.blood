@@ -123,12 +123,15 @@ pub fn Host.voice<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, view: u32) needs 
     let node = i.to_u32()
     let name = t.attr_str(node, K_ACCESSIBILITY_LABEL)
     if name.len() > 0 { Kit.set_label(o, words(name)) }
+    if HAS_READER { h.reader_dress(o, i, view) }
     // The phone's own controls speak for themselves.
     if view != V_VIEW && view != V_TEXT && view != V_IMAGE { return }
     let role = t.attr_bits(node, K_ACCESSIBILITY_ROLE)
     let press = t.nodes[i].flags & F_PRESS != 0
     let traits = voice_traits(role, press)
     if t.attr_true(node, K_DISABLED) { traits |= 0x100 }
+    if HAS_READER && t.attr(node, K_ADJUSTS) != NONE { traits |= 0x1000 }
+    if HAS_READER && role == S_ALERT { h.reader_alert(i, t.nodes[i].slot.to_u64()) }
     if role == S_SWITCH || role == S_CHECKBOX {
         let toggle = Kit.symbol(-2, c"UIAccessibilityTraitToggleButton")
         if toggle != 0 { traits |= std.ffi.MutPtr.from_raw<u64>(toggle).read() }
@@ -163,13 +166,15 @@ pub fn Host.voice<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, view: u32) needs 
         Kit.set_opened(o, if !opens { 0 } else if t.attr_true(node, K_EXPANDED) { 1 } else { 2 })
     }
     let hold = view == V_VIEW && t.nodes[i].long_press != NONE
-    if hold || h.pieces[slot].holds {
-        h.pieces[slot].holds = hold
+    let acts = HAS_READER && view == V_VIEW && t.attr(node, K_ACTS) != NONE
+    if hold || acts || h.pieces[slot].holds {
+        h.pieces[slot].holds = hold || acts
         let list: Vec<Obj> = []
         if hold {
             let label = t.attr_str(node, K_HOLD_LABEL)
             list.push(Kit.act(Kit.alloc(Kit.class(c"UIAccessibilityCustomAction")), words(if label.len() > 0 { label } else { "Long press" }), o, Kit.sel(c"boneHold:")))
         }
+        if acts { h.reader_list(o, node, mut list) }
         Kit.set_acts(o, Kit.array(Kit.class(c"NSArray"), list, list.len()))
         for one in list { Kit.release(one) }
     }
@@ -179,8 +184,8 @@ pub fn Host.voice<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, view: u32) needs 
 /// The numbers of UIKit: a button, a link, a picture, a heading.
 pub fn voice_traits(role: u32, press: bool) -> u64 {
     if role == S_LINK { return 2 }
-    let plain: u64 = if role == S_IMAGE { 4 } else if role == S_HEADER { 0x10000 } else if role == S_PROGRESS { 0x200 } else { 0 }
-    if press || role == S_BUTTON { plain | 1 } else { plain }
+    let plain: u64 = if role == S_IMAGE { 4 } else if role == S_HEADER { 0x10000 } else if role == S_PROGRESS { 0x200 } else if role == S_SEARCH { 0x400 } else if role == S_SLIDER { 0x1000 } else { 0 }
+    if press || role == S_BUTTON || role == S_TAB { plain | 1 } else { plain }
 }
 
 /// A screen reader hears only the page on top, and is told when that is another one.

@@ -5,6 +5,10 @@ namespace bone
 /// The Android view of one slot. `note` is its address for the ruler: the view, and the app's memory.
 @derive(Copy)
 priv struct Part {
+    /// For a screen reader: left out, the sum of what our helper was told, and the number of the view that is read before it.
+    unheard: bool = false
+    reads: u64 = 0
+    after: i32 = 0
     obj: u64 = 0
     note: u64 = 0
     view: u32 = 0
@@ -152,6 +156,7 @@ pub fn Droid.open(d: Droid) needs { Vm, std.Unsafe } {
         d.run(root, FOCUSABLE, [1])
         d.run(root, NO_GLOW, [0])
         d.hear_keys(root)
+        if HAS_READER { d.sense_listen() }
     }
     d.run(me, SET_CONTENT, [root])
     d.bars_open()
@@ -270,6 +275,8 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         w.word(EV_BACK)
     } else if what == AT_RESUME {
         h.night_wake()
+        // The person may come back from the settings.
+        d.later(AT_LAYOUT, 0, 0)
         if h.away { say_sight(mut w, false) }
         h.away = false
         w.word(EV_REDRAW)
@@ -371,9 +378,10 @@ priv fn DroidHost.read_env<S, Msg>(h: DroidHost<S, Msg>) -> Env needs { Vm, std.
     let config = d.obj(d.obj(d.get(D_ACTIVITY), CONTEXT_RES, [0]), RES_CONFIG, [0])
     let bars = d.bars_room()
     let tongue = if HAS_WORDS { d.tongue(config) } else { Tongue {} }
-    Env {
+    let e = Env {
         tongue
         platform: .Android
+        reduce_motion: !d.still_yes(MOTION_ON, [0])
         width: d.int(root, WIDTH, [0]).to_f32() / scale
         height: d.int(root, HEIGHT, [0]).to_f32() / scale
         scale
@@ -390,6 +398,7 @@ priv fn DroidHost.read_env<S, Msg>(h: DroidHost<S, Msg>) -> Env needs { Vm, std.
         rtl: HAS_RTL && (if HAS_WORDS { tongue.from_right() } else { d.int(config, RTL_PHONE, [0]) == 1 })
         update: if HAS_OTA { h.far.number } else { 0 }
     }
+    if HAS_READER { d.sense(e, config) } else { e }
 }
 
 priv fn DroidHost.touch<S, Msg>(h: DroidHost<S, Msg>, mut w: Wire, slot: u32, e: u64) needs { Vm, std.Unsafe } {
@@ -616,6 +625,7 @@ priv fn DroidHost.dress_all<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Rul
     }
     h.speak_top()
     h.speak_around()
+    if HAS_READER { h.reader_orders() }
 }
 
 priv fn or(v: f32, other: f32) -> f32 { if v == UNSET { other } else { v } }

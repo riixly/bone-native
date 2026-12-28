@@ -291,6 +291,18 @@ pub extern service Kit {
     @c_symbol("bone_reel_frame") fn reel_on_frame() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
     @c_symbol("bone_reel_look") fn reel_on_look() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
 
+    // More for a screen reader, see `looks_reader_phone.blood`.
+    @objc("setAccessibilityElementsHidden:") fn set_unheard(o: Obj, on: bool);
+    @objc("setAccessibilityLanguage:") fn set_tongue(o: Obj, code: u64);
+    @objc("setAccessibilityElements:") fn set_reading(o: Obj, list: u64);
+    fn sense_reader() -> bool = "UIAccessibilityIsVoiceOverRunning";
+    fn sense_bold() -> bool = "UIAccessibilityIsBoldTextEnabled";
+    fn sense_contrast() -> bool = "UIAccessibilityDarkerSystemColorsEnabled";
+    fn sense_solid() -> bool = "UIAccessibilityIsReduceTransparencyEnabled";
+    @c_symbol("bone_reader_act") fn reader_on_act() -> std.ffi.CFn<fn(u64, u64, u64) -> u64>;
+    @c_symbol("bone_reader_more") fn reader_on_more() -> std.ffi.CFn<fn(u64, u64) -> ()>;
+    @c_symbol("bone_reader_less") fn reader_on_less() -> std.ffi.CFn<fn(u64, u64) -> ()>;
+
     // The wheel for a time.
     @objc("setPreferredDatePickerStyle:") fn set_wheels(o: Obj, how: i64);
     @objc("setDatePickerMode:") fn set_picks(o: Obj, what: i64);

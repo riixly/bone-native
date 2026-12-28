@@ -40,6 +40,10 @@ pub extern service Vm {
     fn crash_guarded(env: u64, at: u64, kind: u64, what: u64, args: u64) -> u64 = "bone_guarded_droid";
     fn crash_why() -> u64 = "blood_last_trap_msg";
     fn crash_copy(text: u64) -> u64 = "strdup";
+    // Our own functions in `looks_reader_droid.blood`.
+    @c_symbol("bone_reader_describe") fn reader_on_describe() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_reader_does") fn reader_on_act() -> std.ffi.CFn<fn(u64, u64, u64, i32, u64) -> u8>;
+    @indirect fn ask_above(f: u64, env: u64, o: u64, class: u64, m: u64, @ptr args: [u64]) -> u64;
     /// Our own function in `ota_ship_droid.blood`.
     @c_symbol("bone_ota_errand") fn ota_errand() -> std.ffi.CFn<fn(u64, u64, u64) -> u64>;
 }
@@ -294,6 +298,14 @@ pub fn Droid.run_above(d: Droid, o: u64, m: Java, args: [u64]) needs { Vm, std.U
     let _ = d.calm()
 }
 
+/// The same for one that answers yes or no.
+pub fn Droid.yes_above(d: Droid, o: u64, m: Java, args: [u64]) -> bool needs { Vm, std.Unsafe } {
+    let id = d.id(m, false)
+    if o == 0 || id == 0 { return false }
+    let r = Vm.ask_above(d.f(69), d.env, o, d.home(m), id, args)
+    d.calm() && r & 255 != 0
+}
+
 /// Methods that belong to the class itself.
 pub fn Droid.still(d: Droid, m: Java, args: [u64]) -> u64 needs { Vm, std.Unsafe } {
     let id = d.id(m, true)
@@ -494,7 +506,7 @@ pub fn Droid.teach(d: Droid, move bone: Behind, move role: Behind, move keys: Ve
 }
 
 /// One class, for good.
-priv fn Droid.learn(d: Droid, loader: u64, name: str, methods: Vec<Behind>) -> u64 needs { Vm, std.Unsafe } {
+pub fn Droid.learn(d: Droid, loader: u64, name: str, methods: Vec<Behind>) -> u64 needs { Vm, std.Unsafe } {
     let class = d.obj(loader, LOAD, [d.words(name)])
     if class == 0 { return 0 }
     // Three words for each: the name of the method, its types, and the function.

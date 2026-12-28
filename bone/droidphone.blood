@@ -180,7 +180,8 @@ pub fn DroidHost.voice<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u
         let help = t.attr_str(node, K_ACCESSIBILITY_HINT)
         if !place && said.len() > 0 { all.push(", $said") }
         if help.len() > 0 { all.push(", $help") }
-        d.run(o, SET_LABEL, [d.words(all)])
+        let tongue = if HAS_READER { t.language_of(i) } else { "" }
+        d.run(o, SET_LABEL, [if tongue.len() > 0 { d.in_tongue(all, tongue) } else { d.words(all) }])
     }
     if place && (said.len() > 0 || h.parts[slot].said) {
         h.parts[slot].said = said.len() > 0
@@ -201,6 +202,11 @@ pub fn DroidHost.voice<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u
     }
     let state: u32 = if t.attr(node, K_CHECKED) == NONE { 0 } else if t.attr_true(node, K_CHECKED) { 2 } else { 1 }
     let kind = role | state << 16 | (if t.attr_true(node, K_DISABLED) { 1u32 << 19 } else { 0u32 }) | (if label.len() > 0 { 1u32 << 20 } else { 0u32 })
+    if HAS_READER && h.reader_dress(o, i, slot, kind) {
+        if kind != h.parts[slot].role { d.run(o, SET_HEADING, [jb(role == S_HEADER)]) }
+        h.parts[slot].role = kind
+        return
+    }
     let was = h.parts[slot].role
     if kind == was { return }
     h.parts[slot].role = kind

@@ -145,7 +145,19 @@ fn all(wants: Vec<str>) -> Vec<Class> {
     if place_in(wants, "push") { list.push(push_class()) }
     if place_in(wants, "box") { list.push(box_class()) }
     if place_in(wants, "share") { list.push(share_class()) }
+    if place_in(wants, "reader") { list.push(reader_class()) }
     list
+}
+
+/// `Role` for a view with own actions: Android also asks it to do them. See bone/looks_reader_droid.blood.
+fn reader_class() -> Class {
+    Class {
+        name: "Lbone/Reader;", above: "Landroid/view/View$$AccessibilityDelegate;", own: number()
+        methods: [
+            Method { name: "onInitializeAccessibilityNodeInfo", gives: "V", takes: ["Landroid/view/View;", "Landroid/view/accessibility/AccessibilityNodeInfo;"] }
+            Method { name: "performAccessibilityAction", gives: "Z", takes: ["Landroid/view/View;", "I", "Landroid/os/Bundle;"] }
+        ]
+    }
 }
 
 /// A box that lets go of every touch while its number is 1, so that Android asks what lies below: see `View.touches`.

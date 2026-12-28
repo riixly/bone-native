@@ -371,7 +371,7 @@ priv fn Runtime.native<S: std.Storable, Msg: std.Clone + std.Storable>(
     } else if e.name == E_HEADER_HEIGHT_CHANGE {
         r.bar_height(e)
     } else if e.name == E_ACCESSIBILITY_ACTION {
-        r.held(e, draw, on)
+        if HAS_READER && e.text.len() > 0 { r.acted(e.slot, e.text, draw, on) } else { r.held(e, draw, on) }
     } else if e.name == E_REFRESH {
         r.pulls.push(e.slot)
         r.signal(e, on)

@@ -18,7 +18,7 @@ v.col("card", bone.Style { padding: 20.0, press_scale: 0.97 }) { mut v =>
 }
 ```
 
-`v.label` is what a screen reader says, and `v.role` what kind of thing it is: `.Button`, `.Link`, `.Header`, `.Image`, `.Switch`, `.Checkbox`. A button with a word needs neither; one with only a picture needs a label.
+`v.label` is what a screen reader says, and `v.role` what kind of thing it is: `.Button`, `.Link`, `.Header`, `.Image`, `.Switch`, `.Checkbox`, `.Progress`, `.Tab`, `.Slider`, `.Search`, `.Alert`. A button with a word needs neither; one with only a picture needs a label.
 
 A small button is easier to hit with `press_area` in its style: so many points around it count too.
 
@@ -35,6 +35,40 @@ v.col("star", bone.Style { width: 24.0, height: 24.0, press_area: 12.0, opacity:
 
 `v.disabled(true)` stands before what is inside: nothing in the box answers a press, and a screen reader says so. What it looks like then is yours. `v.hint` is said last. `v.value(.Text("Half full"))` says how something stands, and
 `v.expanded(open)` whether a part that opens is open.
+
+### More for a screen reader
+
+```blood
+v.row("mail", bone.Style { padding: 12.0 }) { mut v =>
+    v.label("Letter from Mia")
+    v.action("Archive", .Archive)
+    v.action("Delete", .Delete)
+    v.text("who", "Mia", bone.Style {})
+}
+v.col("volume", bone.Style { height: 40.0 }) { mut v =>
+    v.label("Volume")
+    v.value(.Range(s.level, 0.0, 10.0))
+    v.on_adjust(.Louder, .Quieter)
+}
+v.col("score", bone.Style {}) { mut v =>
+    v.read_order(["points", "title"])
+    v.text("title", "Score", bone.Style {})
+    v.text("points", "120", bone.Style {})
+}
+```
+
+- `v.action` offers what others reach by swiping or in a menu, under a name in the language of the app. It is for a view that is read as one, with nothing in it to press.
+- `v.on_adjust` is for your own slider or counter: a screen reader makes it larger and smaller.
+- `v.read_order` names what is directly inside by its keys. What is not named comes after it.
+- `v.unheard()` leaves out the view and all that is in it. Use it only for decoration, or for what is said elsewhere.
+- `v.language("fr")` says that the texts in the view are French, where that is another language than the app's.
+- The role `.Alert` is read out when it comes, and again when its words change.
+
+### What the person has switched on
+
+`v.env.reader`, `v.env.bold_text`, `v.env.more_contrast` and `v.env.less_clear` say whether a screen reader, bold text, more contrast or less transparency is on, and `v.env.reduce_motion` whether the person wants less motion.
+The page is drawn again when one of them changes. Android tells at once only about the screen reader; the others are read when the app comes back. It knows bold text from version 12 on and more contrast from 14 on, and it has no
+setting for less transparency, so `less_clear` is always false there.
 
 ## Typing
 

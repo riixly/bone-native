@@ -183,8 +183,8 @@ priv fn reel_free(at: u64) needs { Kit, std.Unsafe } {
     reel_put(at, Reel { view: 0, url: 0, frame: 0, state: REEL_FREE, block: r.block })
 }
 
-/// A setting of iOS by its name.
-priv fn reel_name(name: std.ffi.CStr) -> Obj needs { Kit, std.Unsafe } {
+/// A name that iOS keeps, such as that of a setting or of a piece of news. Nothing when this iOS does not have it.
+pub fn setting_name(name: std.ffi.CStr) -> Obj needs { Kit, std.Unsafe } {
     let at = Kit.symbol(-2, name)
     if at == 0 { NIL } else { Obj { raw: std.ffi.MutPtr.from_raw<u64>(at).read() } }
 }
@@ -192,7 +192,7 @@ priv fn reel_name(name: std.ffi.CStr) -> Obj needs { Kit, std.Unsafe } {
 priv fn reel_play(at: u64) needs { Kit, std.Unsafe } {
     let r = reel_at(at)
     let how = Kit.nothing(Kit.class(c"NSMutableDictionary"))
-    let (first, often, always) = (reel_name(c"kCGImageAnimationStartIndex"), reel_name(c"kCGImageAnimationLoopCount"), reel_name(c"kCFNumberPositiveInfinity"))
+    let (first, often, always) = (setting_name(c"kCGImageAnimationStartIndex"), setting_name(c"kCGImageAnimationLoopCount"), setting_name(c"kCFNumberPositiveInfinity"))
     if first.raw != 0 { Kit.save(how, Kit.big_number(Kit.class(c"NSNumber"), r.frame), first) }
     if often.raw != 0 && always.raw != 0 { Kit.save(how, always, often) }
     // Anything that does not move, or is not there.
