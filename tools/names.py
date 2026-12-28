@@ -11,6 +11,7 @@ from mark import mark
 from doctor import VERSION
 from style import write as write_style
 from words import book
+from icons import Start
 source = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else root / "examples/rain"
 if not (source / "package.blood").is_file():
     sys.exit(f"{source} has no package.blood")
@@ -107,6 +108,7 @@ def parts():
     out.append("pub const HAS_PIC: bool = " + ("true" if re.search(sign, code) else "false"))
     out.append(f"pub const HAS_OTA: bool = {'true' if ota else 'false'}")
     out += ota_words(info if ota else None)
+    out += Start(source, info).blood()
     # What an update must have been made for. tools/ota_module.py makes the inside of an update, of a copy.
     has = [line for line in out if line.startswith("pub const HAS_")] + (["words"] if words.tags else [])
     out.append(f'pub const OTA_MARK: str = "{mark(root, source, has, info) if ota else ""}"')

@@ -60,11 +60,8 @@ if [ -n "${BONE_UPDATE_LOCAL:-}" ]; then
 fi
 # Pictures and fonts of the app, if it has any. Fonts belong in assets/fonts.
 extra=(); if [ -d "$app/assets" ]; then extra=(-A "$app/assets"); fi
-# The icon, when the app folder has an icon-192.png.
-if [ -f "$app/icon-192.png" ]; then
-  mkdir -p "$out/$name.res/mipmap-xxxhdpi"; cp "$app/icon-192.png" "$out/$name.res/mipmap-xxxhdpi/icon.png"
-  sed -i.old 's/<application /<application android:icon="@mipmap\/icon" /' "$out/$name/AndroidManifest.xml"; rm "$out/$name/AndroidManifest.xml.old"
-fi
+# The icon, from icon.png or its layers, and the start screen that Info.plist asks for: see tools/icons.py.
+python3 tools/icons.py android "$app" "$out/$name.res" "$out/$name/AndroidManifest.xml"
 # The languages of the app, when it has a folder `words`: a list for the phone's settings, and the app's name in each of them.
 if [ -d "$app/words" ]; then python3 tools/words.py android "$app" "$out/$name.res" "$out/$name/AndroidManifest.xml"; fi
 if [ -d "$out/$name.res" ]; then

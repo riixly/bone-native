@@ -149,6 +149,7 @@ pub extern service Kit {
     @objc("sizeThatFits:") fn fits(o: Obj, move size: Pair) -> Pair;
     @objc("colorWithRed:green:blue:alpha:") fn color(class: Obj, r: f64, g: f64, b: f64, a: f64) -> Obj;
     @objc("CGColor") fn core(color: Obj) -> Obj;
+    @objc("colorNamed:") fn color_named(class: Obj, name: Obj) -> u64;
     @objc("setIsAccessibilityElement:") fn set_readable(o: Obj, on: bool);
     @objc("setAccessibilityLabel:") fn set_label(o: Obj, s: Obj);
     @objc("setAccessibilityTraits:") fn set_traits(o: Obj, traits: u64);

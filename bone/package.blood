@@ -191,6 +191,7 @@ Package {
             "class_getInstanceVariable"
             "class_getMethodImplementation"
             "code"
+            "colorNamed:"
             "colorWithPatternImage:"
             "colorWithRed:green:blue:alpha:"
             "command"

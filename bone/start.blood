@@ -62,6 +62,11 @@ pub fn open_window(scene: u64, root: u64) needs { Kit } {
     Kit.tie(Kit.class(c"BoneApp"), Kit.sel(c"bonePage"), root, 0)
     let window = Kit.make(Kit.class(c"UIWindow"))
     Kit.set_scene(window, Obj { raw: scene })
+    if START_SCREEN {
+        // What the start screen had goes on until the first page is there. tools/icons.py puts this color into the app, for light and dark.
+        let color = Kit.color_named(Kit.class(c"UIColor"), words("BoneStart"))
+        if color != 0 { Kit.set_back(window, Obj { raw: color }) }
+    }
     let page = Kit.make(Kit.class(c"UIViewController"))
     Kit.set_view(page, Obj { raw: root })
     Kit.set_root(window, page)

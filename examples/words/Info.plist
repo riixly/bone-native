@@ -10,6 +10,10 @@
 <key>LSRequiresIPhoneOS</key><true/>
 <key>MinimumOSVersion</key><string>17.4</string>
 <key>UIDeviceFamily</key><array><integer>1</integer></array>
+<key>BoneStartColor</key><string>#FFFFFF</string>
+<key>BoneStartColorDark</key><string>#111111</string>
+<key>BoneStartLogo</key><string>start.png</string>
+<key>BoneStartLogoDark</key><string>start-dark.png</string>
 <key>UILaunchScreen</key><dict/>
 <key>UIApplicationSceneManifest</key><dict>
 <key>UIApplicationSupportsMultipleScenes</key><false/>

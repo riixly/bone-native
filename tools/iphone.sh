@@ -67,13 +67,13 @@ if [[ " $(plutil -extract UIDeviceFamily json -o - "$app/Info.plist" 2>/dev/null
 fi
 # Pictures and fonts of the app, if it has any. Fonts belong in assets/fonts.
 if [ -d "$app/assets" ]; then cp -R "$app/assets/." "$out/"; fi
-# The icon, when the app folder has an icon.png of 1024 by 1024.
-if [ -f "$app/icon.png" ]; then
-  set_=build/$kind/Icon.xcassets/AppIcon.appiconset; rm -rf build/$kind/Icon.xcassets; mkdir -p $set_; cp "$app/icon.png" $set_/icon.png
-  echo '{"images":[{"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}' > $set_/Contents.json
-  xcrun actool build/$kind/Icon.xcassets --compile "$out" --platform $sdk --minimum-deployment-target 17.4 ${devices[@]} --app-icon AppIcon \
+# The icon, when the app folder has an icon.png of 1024 by 1024, and the start screen that Info.plist asks for: see tools/icons.py.
+set_=build/$kind/Icon.xcassets; rm -rf "$set_"
+icon=$(python3 tools/icons.py iphone "$app" "$set_" "$out/Info.plist")
+if [ -d "$set_" ]; then
+  xcrun actool "$set_" --compile "$out" --platform $sdk --minimum-deployment-target 17.4 ${devices[@]} ${icon:+--app-icon AppIcon} \
     --output-partial-info-plist build/$kind/icon.plist >/dev/null
-  /usr/libexec/PlistBuddy -c "Merge build/$kind/icon.plist" "$out/Info.plist"
+  if [ -n "$icon" ]; then /usr/libexec/PlistBuddy -c "Merge build/$kind/icon.plist" "$out/Info.plist"; fi
 fi
 # The languages of the app, when it has a folder `words`: named in Info.plist, with the app's name and its questions in each of them.
 if [ -d "$app/words" ]; then python3 tools/words.py iphone "$app" "$out"; fi

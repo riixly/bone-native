@@ -26,7 +26,7 @@ def mark(root, source, has, info):
             continue
         add(file.name, plain(file.read_text("utf-8")))
     add("parts", "\n".join(sorted(has)))
-    keys = {k: v for k, v in info.items() if k.startswith("Bone") and not k.startswith("BoneUpdate")}
+    keys = {k: v for k, v in info.items() if k.startswith("Bone") and not k.startswith(("BoneUpdate", "BoneStart", "BoneIcon"))}
     add("plist", json.dumps(keys, sort_keys=True, default=str))
     if (source / "ios").is_dir():
         for file in sorted(p for p in (source / "ios").rglob("*") if p.is_file()):

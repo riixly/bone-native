@@ -196,6 +196,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         h.resized = true
         // Dark icons on a light page.
         d.bars_look(env.dark)
+        if START_SCREEN { d.start_over(env.dark) }
         w.word(if h.started { EV_ENV } else { EV_START })
         env.write(mut w)
         if HAS_KEEP && !h.started { h.keep_begin(mut w) }
