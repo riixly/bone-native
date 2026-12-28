@@ -52,8 +52,8 @@ In your tests: `t.shared(bone.Shared { text: "Hi" })`.
 Somebody shares in another app and chooses yours. A plain sheet asks "Save this for APP?", with Save and Cancel. After Save it says "Saved. Open APP to see it." and closes by itself.
 When your app opens next, it gets everything that was saved, the oldest first and each once. An app that is open beside the other one on an iPad gets it at once.
 
-**The sheet cannot open your app.** Apple lets only widgets and iMessage extensions open their app (`NSExtensionContext.open`), and says that there is no supported way for a share
-extension. Some apps reach for the hidden application object instead. This kit does not: Apple can refuse such an app, or end the trick with any version of iOS.
+**The sheet cannot open your app.** By Apple's documentation only Today and iMessage extensions can open an app on iOS (`NSExtensionContext.open`), not a share extension.
+Some apps reach for the hidden application object instead. This kit does not: Apple can refuse such an app, or end the trick with any version of iOS.
 
 The words are English. Put your own into your Info.plist; `{app}` is the name of your app, and what you leave out stays:
 
