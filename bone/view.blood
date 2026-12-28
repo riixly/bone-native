@@ -121,6 +121,9 @@ pub struct View<Msg> {
     /// What the app wants to hear when the sound starts or stops by itself.
     sound_on: u32 = NONE
     sound_off: u32 = NONE
+    /// And when it goes out of sight and comes back.
+    sight_off: u32 = NONE
+    sight_on: u32 = NONE
     /// What the app wrote for `keep_state`.
     kept: str = ""
 }
@@ -140,6 +143,8 @@ pub fn View.start<Msg>(mut v: View<Msg>, env: Env) {
     v.slides = false
     v.sound_on = NONE
     v.sound_off = NONE
+    v.sight_off = NONE
+    v.sight_on = NONE
     v.pull = Pull {}
     v.bar = .Auto
     v.top_bar = .None

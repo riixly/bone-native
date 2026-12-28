@@ -1,0 +1,36 @@
+/// The app goes out of sight, and comes back.
+namespace bone
+
+/// The app is out of sight (1) or in front again (0).
+pub const EV_SIGHT: u32 = 44
+
+/// One message when the app went out of sight: the person went home, to another app, or locked the phone. The place to stop a game, or to cover what
+/// others must not see. What is only laid over it, such as Control Center, the notifications or a question of the phone, does not count.
+///
+/// The phone may end the app at any time from here on. An iPhone lets a request that begins now finish, and then lets everything stand still until the
+/// app is back. What the app changes in its state here is what `keep_state` keeps.
+///
+/// On Android a page of another app that covers the whole screen counts too, such as the camera or the choice of a file that this app asked for.
+pub fn View.on_leave<Msg>(mut v: View<Msg>, move msg: Msg) { v.sight_off = v.keep(move msg) }
+
+/// One message when it is back in front. Not at the start of the app.
+pub fn View.on_return<Msg>(mut v: View<Msg>, move msg: Msg) { v.sight_on = v.keep(move msg) }
+
+pub fn say_sight(mut w: Wire, away: bool) {
+    w.word(EV_SIGHT)
+    w.word(if away { 1 } else { 0 })
+}
+
+/// In a test: the person leaves the app.
+pub fn Test.leave<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>) {
+    let w = Wire {}
+    say_sight(mut w, true)
+    t.feed(w)
+}
+
+/// In a test: the person comes back to it.
+pub fn Test.come_back<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>) {
+    let w = Wire {}
+    say_sight(mut w, false)
+    t.feed(w)
+}

@@ -5,6 +5,7 @@ extern service Calls {
     @c_symbol("bone_heard") fn heard() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> u64>;
     @c_symbol("bone_describe") fn describe() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
     @c_symbol("bone_droid_resume") fn resume() -> std.ffi.CFn<fn(u64) -> ()>;
+    @c_symbol("bone_droid_stop") fn stop() -> std.ffi.CFn<fn(u64) -> ()>;
     @c_symbol("bone_droid_config") fn config() -> std.ffi.CFn<fn(u64) -> ()>;
     @c_symbol("bone_droid_keep") fn kept() -> std.ffi.CFn<fn(u64, u64) -> u64>;
     @c_symbol("bone_droid_sound") fn sound() -> std.ffi.CFn<fn(u64, u64, u64, i32) -> i32>;
@@ -61,6 +62,7 @@ fn wire(d: bone.Droid, activity: u64) needs { Calls, std.Unsafe } {
     std.ffi.MutPtr.from_raw<u64>(activity + 56).write(d.at)
     let calls = std.ffi.MutPtr.from_raw<u64>(activity).read()
     std.ffi.MutPtr.from_raw<u64>(calls + 8).write(Calls.resume().raw())
+    std.ffi.MutPtr.from_raw<u64>(calls + 32).write(Calls.stop().raw())
     std.ffi.MutPtr.from_raw<u64>(calls + 112).write(Calls.config().raw())
     if bone.HAS_KEEP || bone.HAS_OTA { std.ffi.MutPtr.from_raw<u64>(calls + 16).write(Calls.kept().raw()) }
 }
@@ -121,6 +123,17 @@ fn soon(activity: u64, kind: u32) needs { bone.Vm, std.Unsafe } {
 
 @c_fn("bone_droid_resume")
 pub fn on_resume(activity: u64) { provide { std.Unsafe } { provide { bone.Vm } { soon(activity, bone.AT_RESUME) } } }
+
+/// The page is out of sight. At once and not a moment later, because Android asks right after this what to keep.
+@c_fn("bone_droid_stop")
+pub fn on_stop(activity: u64) {
+    provide { std.Unsafe } { provide { bone.Vm, bone.Audio } { provide { bone.DroidRuler } {
+        let d = bone.Droid { env: std.ffi.MutPtr.from_raw<u64>(activity + 16).read(), at: std.ffi.MutPtr.from_raw<u64>(activity + 56).read() }
+        // An old page may stop after a new one has opened. Then the app is not out of sight.
+        if !d.same(std.ffi.MutPtr.from_raw<u64>(activity + 24).read(), d.get(bone.D_ACTIVITY)) { return }
+        if live_newer(d) { soon(activity, bone.AT_SLEEP) } else { tell(d, bone.AT_SLEEP, 0, 0) }
+    } } }
+}
 
 @c_fn("bone_droid_config")
 pub fn on_config(activity: u64) { provide { std.Unsafe } { provide { bone.Vm } { soon(activity, bone.AT_LAYOUT) } } }

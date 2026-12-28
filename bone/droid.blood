@@ -49,6 +49,8 @@ pub struct DroidHost<S, Msg> {
     replies: Wire = Wire {}
     env: Env = Env {}
     started: bool = false
+    /// The app is out of sight.
+    away: bool = false
     last: f64 = 0.0
     waiting: bool = false
     sound: Sounder = Sounder {}
@@ -237,10 +239,16 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         w.word(EV_BACK)
     } else if what == AT_RESUME {
         h.night_wake()
+        if h.away { say_sight(mut w, false) }
+        h.away = false
         w.word(EV_REDRAW)
         h.alarm_answer(mut w)
         h.notes_look(mut w)
         h.more_look(mut w, false)
+    } else if what == AT_SLEEP {
+        if h.away { return }
+        h.away = true
+        say_sight(mut w, true)
     } else if what == AT_ALARM {
         h.alarm_look(mut w)
     } else if what == AT_SLIDE {

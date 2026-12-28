@@ -169,6 +169,9 @@ pub fn Runtime.step<S: std.Storable, Msg: std.Clone + std.Storable>(
         } else if kind == EV_SOUND {
             let at = if src.word(input) != 0 { r.view.sound_on } else { r.view.sound_off }
             if at != NONE { r.dispatch(r.view.msgs[at.to_u64()].clone(), on) }
+        } else if kind == EV_SIGHT {
+            let at = if src.word(input) != 0 { r.view.sight_off } else { r.view.sight_on }
+            if at != NONE { r.dispatch(r.view.msgs[at.to_u64()].clone(), on) }
         } else if kind == EV_NEWS {
             let text = src.str(input)
             r.ask_view(Probe { kind: P_NEWS, text: move text }, draw, on)

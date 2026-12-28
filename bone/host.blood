@@ -48,6 +48,8 @@ pub struct Host<S, Msg> {
     replies: Wire = Wire {}
     env: Env = Env {}
     started: bool = false
+    /// The app is out of sight.
+    away: bool = false
     last: f64 = 0.0
     sound: Sounder = Sounder {}
     night: Night = Night {}
@@ -193,7 +195,6 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         let picked = Kit.big_number_of(Obj { raw: a })
         say_reply(mut w, (picked & 0xFFFF_FFFF).to_u32(), true, (picked >> 32).to_u32(), "")
     } else if what >= AT_REFRESH {
-        if HAS_KEEP && what == AT_SLEEP { h.keep_give(draw, on) }
         if HAS_OTA && what == AT_SLEEP { h.ota_run_lived() }
         if !h.phone_news(mut w, what, a) { return }
     } else if what == AT_DONE {
@@ -214,6 +215,11 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         end_work(at)
     }
     h.send(move w, draw, on)
+    if what == AT_SLEEP {
+        // After the app heard of it, so that what it changed is kept too, and what it asked for may finish.
+        if HAS_KEEP { h.keep_give(draw, on) }
+        if h.jobs > 0 { h.begin_stay() }
+    }
     if what == AT_FRAME && !h.moving {
         h.last = 0.0
         Kit.set_paused(Obj { raw: h.link }, true)

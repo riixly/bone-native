@@ -34,13 +34,17 @@ pub fn Host.phone_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, what: u32, a: u
         h.end_stay()
         h.shine_again()
         let _ = h.wake_sound(mut w)
+        // This comes after Control Center too, which is no return.
+        if h.away { say_sight(mut w, false) }
+        h.away = false
         // The time went on, and the settings may be others.
         w.word(EV_REDRAW)
     } else if what == AT_SLEEP {
         // iOS stops an app a moment after it leaves the screen. Requests on their way may finish first.
         if h.jobs > 0 { h.begin_stay() }
         h.shine_sleep()
-        return false
+        if !h.away { say_sight(mut w, true) }
+        h.away = true
     } else if what == AT_REST {
         h.shine_rest()
         return false
