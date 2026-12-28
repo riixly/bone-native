@@ -97,6 +97,7 @@ pub struct DroidHost<S, Msg> {
     addon: AddonDesk = AddonDesk {}
     sign: SignDesk = SignDesk {}
     money: MoneyDroid = MoneyDroid {}
+    out: OutDroid = OutDroid {}
 }
 
 /// News that only Android has.

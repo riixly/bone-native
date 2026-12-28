@@ -49,6 +49,7 @@ if [[ "$wants" == *" alarm "* ]]; then alarm=alarm; fi
 if [[ "$wants" == *" notes "* ]]; then notes=notes; fi
 # Sharing a file is seen in the code: tools/names.py has written it down.
 if grep -q 'HAS_SHARE: bool = true' bone/parts.blood; then wants="${wants}share "; fi
+if grep -q 'HAS_PAPER: bool = true' bone/parts.blood; then wants="${wants}paper "; fi
 blood run tools/classes.blood -- "$out/$name/classes.dex" $wants
 # The id and the name are in the app's Info.plist, for both phones.
 plist() { python3 -c 'import plistlib,sys; p=plistlib.load(open(sys.argv[1],"rb")); print(p.get(sys.argv[2]) or p["CFBundleName"])' "$app/Info.plist" "$1"; }

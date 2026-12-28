@@ -1,0 +1,179 @@
+/// What goes out of the app through pages of the phone: a mail or a message that is filled in already, paper, and the question for a review. What an app
+/// writes, the same for both phones. The person sends or prints it, never the app, so none of it needs a permission.
+///
+///     cmds.write_mail(bone.Mail { to: ["help@example.com"], subject: "A question", text: s.draft })
+///     v.on_out({ move o => .Out(o) })
+///
+/// The iPhone tells what the person did. Android tells only that the page is open.
+namespace bone
+
+/// A mail that is not sent yet.
+pub struct Mail {
+    pub to: Vec<str> = []
+    pub copies: Vec<str> = []
+    pub subject: str = ""
+    pub text: str = ""
+}
+
+@derive(Copy, Eq)
+pub enum OutWhat { Mail, Sms, Print, Review }
+
+@derive(Copy, Eq)
+pub enum OutHow {
+    /// Sent, or given to the printer. Only the iPhone says so.
+    Sent
+    /// Kept as a draft. Only the iPhone says so.
+    Saved
+    /// The person closed the page. Only the iPhone says so.
+    Cancelled
+    /// The page of the phone is open, and nothing more will be heard. After `ask_review` it also says this when the iPhone decided to show nothing.
+    Opened
+    /// The file to print is not there or can not be printed, or the phone could not send.
+    Failed
+    /// This phone has nobody who can do it, or the app's Info.plist lacks the key.
+    Missing
+}
+
+pub struct OutNews { pub what: OutWhat, pub how: OutHow }
+
+/// Opens a mail that the person may change and send. On the iPhone it is a page inside the app when the Info.plist has `BoneMail` and Apple's own
+/// mail is set up, else the person's mail app.
+pub fn Cmds.write_mail<Msg>(mut c: Cmds<Msg>, m: Mail) {
+    let args = off_list([out_join(m.to), out_join(m.copies), m.subject.clone(), m.text.clone()])
+    c.call("out", "mail", args)
+}
+
+/// Opens a message to one or more phone numbers. On the iPhone it needs `BoneMail` in the Info.plist.
+pub fn Cmds.write_sms<Msg>(mut c: Cmds<Msg>, to: [str], text: str) {
+    let args: Vec<str> = [text.clone()]
+    for one in to { args.push(one.clone()) }
+    let list = off_list(args)
+    c.call("out", "sms", list)
+}
+
+/// Asks for a review. On the iPhone Apple's own question shows above the app, at most three times a year, and Apple decides whether it shows at all: ask
+/// after something went well, and never from a button. It needs `BoneReview` in the Info.plist.
+///
+/// Android has such a question only in a library of Google, which bone does not bring. There this opens the app's page in the store, so there it belongs
+/// behind a button. `v.env.platform` tells the two apart.
+pub fn Cmds.ask_review<Msg>(mut c: Cmds<Msg>) { c.call("out", "review", "[]") }
+
+/// Opens the app's page in the store, on the iPhone where a review is written. `apple_id` is the number in the app's address in the App Store. Android
+/// knows its own page.
+pub fn Cmds.open_store<Msg>(mut c: Cmds<Msg>, apple_id: str) {
+    let args = off_list([apple_id.clone()])
+    c.call("out", "store", args)
+}
+
+/// Opens the phone's page for printing with a plain text. `title` is what the printer's list shows.
+pub fn Cmds.print_text<Msg>(mut c: Cmds<Msg>, title: str, text: str) {
+    let args = off_list([title.clone(), text.clone()])
+    c.call("out", "print_text", args)
+}
+
+/// Prints a picture from a file: one of the app's own, as `Cmds.file_write` names it, or one that the person picked.
+pub fn Cmds.print_picture<Msg>(mut c: Cmds<Msg>, title: str, file: str) {
+    let args = off_list([title.clone(), file.clone()])
+    c.call("out", "print_picture", args)
+}
+
+pub fn Cmds.print_pdf<Msg>(mut c: Cmds<Msg>, title: str, file: str) {
+    let args = off_list([title.clone(), file.clone()])
+    c.call("out", "print_pdf", args)
+}
+
+/// Hears what became of it, from `draw`: `v.on_out({ move o => .Out(o) })`.
+pub fn View.on_out<Msg>(mut v: View<Msg>, send: |move OutNews| -> Msg) {
+    if v.probe.kind != P_NEWS || !(v.reply is .None) { return }
+    if read_out(v.probe.text) is .Some(o) { v.reply = .Some(send(move o)) }
+}
+
+pub fn OutWhat.word(o: OutWhat) -> str {
+    match o {
+        .Mail => "mail"
+        .Sms => "sms"
+        .Print => "print"
+        .Review => "review"
+    }
+}
+
+pub fn OutHow.word(o: OutHow) -> str {
+    match o {
+        .Sent => "sent"
+        .Saved => "saved"
+        .Cancelled => "cancelled"
+        .Opened => "opened"
+        .Failed => "failed"
+        .Missing => "missing"
+    }
+}
+
+priv fn out_says(what: OutWhat, how: OutHow) -> str { "out ${what.word()} ${how.word()}" }
+
+/// The same from `View.on_news`: None for all other news.
+pub fn read_out(news: str) -> Option<OutNews> {
+    let t = std.text.split(news, " ")
+    if t.len() != 3 || t[0] != "out" { return .None }
+    for what in [OutWhat.Mail, OutWhat.Sms, OutWhat.Print, OutWhat.Review] {
+        if what.word() != t[1] { continue }
+        for how in [OutHow.Sent, OutHow.Saved, OutHow.Cancelled, OutHow.Opened, OutHow.Failed, OutHow.Missing] {
+            if how.word() == t[2] { return .Some(OutNews { what, how }) }
+        }
+    }
+    .None
+}
+
+/// In a test: what became of the oldest mail, message, print or question for a review.
+pub fn Test.out<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, how: OutHow) {
+    let c = t.oldest("out")
+    t.news(out_says(if c.method == "mail" { .Mail } else if c.method == "sms" { .Sms } else if c.method.starts_with("print") { .Print } else { .Review }, how))
+}
+
+priv fn out_join(list: Vec<str>) -> str {
+    let out = ""
+    for i in 0..list.len() {
+        if i > 0 { out.push(",") }
+        out.push(list[i].trim())
+    }
+    out
+}
+
+/// And back, without empty ones.
+priv fn out_parts(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for one in std.text.split(text, ",") { if one.trim().len() > 0 { out.push(one.trim().clone()) } }
+    out
+}
+
+/// A text as it may stand in an address: everything but plain letters and digits as numbers.
+priv fn out_plain(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let hex = "0123456789ABCDEF"
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '.' || c == '_' || c == '~' || c == '@' {
+            out.push_byte(c)
+        } else {
+            out.push_byte('%')
+            out.push_byte(hex.byte((c >> 4).to_u64()))
+            out.push_byte(hex.byte((c & 15).to_u64()))
+        }
+    }
+    out.into_str_lossy()
+}
+
+/// The address of a mail that is filled in, which every mail app understands. `t` is what `write_mail` wrote.
+priv fn out_mail_link(t: Vec<str>) -> str {
+    let to: Vec<str> = []
+    for one in out_parts(t[0]) { to.push(out_plain(one)) }
+    let out = "mailto:${out_join(to)}"
+    let sign = "?"
+    let copies: Vec<str> = []
+    for one in out_parts(t[1]) { copies.push(out_plain(one)) }
+    for (name, value) in [("cc", out_join(copies)), ("subject", out_plain(t[2])), ("body", out_plain(t[3]))] {
+        if value.len() == 0 { continue }
+        out.push("$sign$name=$value")
+        sign = "&"
+    }
+    out
+}

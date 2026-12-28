@@ -1,0 +1,221 @@
+/// Mail, messages, paper and reviews on the iPhone. See `device_out.blood`. The frameworks for mail and for the store are linked only when the
+/// Info.plist asks for them, so their classes are looked for by name. All of this runs on the main thread, behind `device_door`.
+namespace bone
+
+pub extern service OutKit {
+    @objc("canSendMail") fn can_mail(class: Obj) -> bool;
+    @objc("canSendText") fn can_text(class: Obj) -> bool;
+    @objc("setMailComposeDelegate:") fn mail_ear(o: Obj, ear: Obj);
+    @objc("setMessageComposeDelegate:") fn text_ear(o: Obj, ear: Obj);
+    @objc("setToRecipients:") fn set_to(o: Obj, list: Obj);
+    @objc("setCcRecipients:") fn set_copies(o: Obj, list: Obj);
+    @objc("setSubject:") fn set_subject(o: Obj, s: Obj);
+    @objc("setMessageBody:isHTML:") fn set_mail(o: Obj, s: Obj, page: bool);
+    @objc("setRecipients:") fn set_numbers(o: Obj, list: Obj);
+    @objc("dismissViewControllerAnimated:completion:") fn close(o: Obj, animated: bool, block: u64);
+    @objc("requestReviewInScene:") fn review(class: Obj, scene: Obj);
+
+    // Paper.
+    @objc("isPrintingAvailable") fn can_print(class: Obj) -> bool;
+    @objc("canPrintURL:") fn can_print_url(class: Obj, url: Obj) -> bool;
+    @objc("sharedPrintController") fn printer(class: Obj) -> Obj;
+    @objc("printInfo") fn print_info(class: Obj) -> Obj;
+    @objc("setJobName:") fn set_job(o: Obj, s: Obj);
+    @objc("setOutputType:") fn set_output(o: Obj, kind: i64);
+    @objc("setPrintInfo:") fn set_info(o: Obj, info: Obj);
+    @objc("setPrintingItem:") fn set_item(o: Obj, item: u64);
+    @objc("setPrintFormatter:") fn set_writer(o: Obj, writer: u64);
+    @objc("initWithText:") fn writer(o: Obj, s: Obj) -> Obj;
+    @objc("setPerPageContentInsets:") fn set_margins(o: Obj, move r: Four);
+    @objc("presentAnimated:completionHandler:") fn print(o: Obj, animated: bool, block: u64) -> bool;
+    @objc("presentFromRect:inView:animated:completionHandler:") fn print_from(o: Obj, move r: Four, view: Obj, animated: bool, block: u64) -> bool;
+
+    @c_symbol("bone_out_mailed") fn on_mailed() -> std.ffi.CFn<fn(u64, u64, u64, i64, u64) -> ()>;
+    @c_symbol("bone_out_texted") fn on_texted() -> std.ffi.CFn<fn(u64, u64, u64, i64) -> ()>;
+    @c_symbol("bone_out_printed") fn on_printed() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+}
+
+/// The person has sent the mail, or not. The page does not go away by itself.
+@c_fn("bone_out_mailed")
+pub fn out_mailed(this: u64, cmd: u64, page: u64, result: i64, error: u64) {
+    provide { std.Unsafe } { provide { Kit, OutKit } {
+        OutKit.close(Obj { raw: page }, true, 0)
+        tell_page(out_says(.Mail, if result == 0 { .Cancelled } else if result == 1 { .Saved } else if result == 2 { .Sent } else { .Failed }))
+    } }
+}
+
+@c_fn("bone_out_texted")
+pub fn out_texted(this: u64, cmd: u64, page: u64, result: i64) {
+    provide { std.Unsafe } { provide { Kit, OutKit } {
+        OutKit.close(Obj { raw: page }, true, 0)
+        tell_page(out_says(.Sms, if result == 0 { .Cancelled } else if result == 1 { .Sent } else { .Failed }))
+    } }
+}
+
+@c_fn("bone_out_printed")
+pub fn out_printed(block: u64, printer: u64, done: u64, error: u64) {
+    provide { std.Unsafe } { provide { Kit } { tell_page(out_says(.Print, if done & 255 != 0 { .Sent } else if error != 0 { .Failed } else { .Cancelled })) } }
+}
+
+/// Our own object that hears of both pages. iOS does not hold it, so the app's class does.
+priv fn out_ear() -> Obj needs { Kit, OutKit } {
+    let home = Kit.class(c"BoneApp")
+    let there = Kit.tied(home, Kit.sel(c"boneOut"))
+    if there != 0 { return Obj { raw: there } }
+    let c = Kit.new_class(Kit.class(c"NSObject"), c"BoneOut", 0)
+    let _ = Kit.add_method(c, Kit.sel(c"mailComposeController:didFinishWithResult:error:"), OutKit.on_mailed().raw(), c"v@:@q@")
+    let _ = Kit.add_method(c, Kit.sel(c"messageComposeViewController:didFinishWithResult:"), OutKit.on_texted().raw(), c"v@:@q")
+    adopt(c, c"MFMailComposeViewControllerDelegate")
+    adopt(c, c"MFMessageComposeViewControllerDelegate")
+    Kit.end_class(c)
+    let made = Kit.make(c)
+    Kit.tie(home, Kit.sel(c"boneOut"), made.raw, 1)
+    Kit.release(made)
+    made
+}
+
+priv fn out_texts(list: Vec<str>) -> Obj needs { Kit } {
+    let all: Vec<Obj> = []
+    for one in list { all.push(words(one)) }
+    Kit.array(Kit.class(c"NSArray"), all, all.len())
+}
+
+/// The page on top of all others, so that one more can show above it. 0 when the app has no window.
+priv fn device_top() -> u64 needs { Kit } {
+    let page = page_now()
+    let window = if page == 0 { 0 } else { Kit.window(Obj { raw: page }) }
+    let c = if window == 0 { 0 } else { Kit.root_of(Obj { raw: window }) }
+    while c != 0 {
+        let next = Kit.presented(Obj { raw: c })
+        if next == 0 { break }
+        c = next
+    }
+    c
+}
+
+/// Opens an address of another app.
+priv fn device_open(link: str) -> bool needs { Kit } {
+    let url = Kit.url(Kit.class(c"NSURL"), words(link))
+    if url == 0 { return false }
+    Kit.open_url(Kit.phone(Kit.class(c"UIApplication")), Obj { raw: url }, Kit.nothing(Kit.class(c"NSDictionary")), 0)
+    true
+}
+
+/// Where a file is that the app names, or nothing.
+priv fn device_file(name: str) -> str needs { Kit } {
+    let .Some(place) = files_place(name, false) else { return "" }
+    "${files_folder(place.0)}/${place.1}"
+}
+
+priv fn out_print(method: str, t: Vec<str>) -> OutHow needs { Kit, OutKit, std.Unsafe } {
+    let class = Kit.class(c"UIPrintInteractionController")
+    if !OutKit.can_print(class) { return .Missing }
+    let p = OutKit.printer(class)
+    let info = OutKit.print_info(Kit.class(c"UIPrintInfo"))
+    OutKit.set_job(info, words(t[0]))
+    // 1 is a photo.
+    OutKit.set_output(info, if method == "print_picture" { 1 } else { 0 })
+    OutKit.set_info(p, info)
+    // There is one printer for the whole app, which may still hold what it had last.
+    OutKit.set_item(p, 0)
+    OutKit.set_writer(p, 0)
+    if method == "print_text" {
+        let w = OutKit.writer(Kit.alloc(Kit.class(c"UISimpleTextPrintFormatter")), words(t[1]))
+        // 2 cm on each side.
+        OutKit.set_margins(w, Four { a: 56.0, b: 56.0, c: 56.0, d: 56.0 })
+        OutKit.set_writer(p, w.raw)
+        Kit.release(w)
+    } else {
+        let path = device_file(t[1])
+        if path.len() == 0 { return .Failed }
+        let url = Kit.file_url(Kit.class(c"NSURL"), words(path))
+        if !OutKit.can_print_url(class, url) { return .Failed }
+        OutKit.set_item(p, url.raw)
+    }
+    let home = Kit.class(c"BoneApp")
+    let block = Kit.tied(home, Kit.sel(c"bonePrinted"))
+    if block == 0 {
+        block = plain_block(page_now(), OutKit.on_printed().raw())
+        // A block that is never freed, kept as its address alone.
+        Kit.tie(home, Kit.sel(c"bonePrinted"), block, 0)
+    }
+    let page = page_now()
+    if page == 0 { return .Failed }
+    let root = Obj { raw: page }
+    let shown = if is_pad(root) {
+        let r = Kit.bounds(root)
+        OutKit.print_from(p, Four { a: r.c / 2.0, b: r.d / 2.0, c: 1.0, d: 1.0 }, root, true, block)
+    } else {
+        OutKit.print(p, true, block)
+    }
+    if shown { .Opened } else { .Failed }
+}
+
+/// `method` and `args` are texts of iOS. 1 when it went well.
+pub fn out_go(method_at: u64, args_at: u64) -> u64 needs { Kit, OutKit, std.Unsafe } {
+    let method = Kit.utf8(Obj { raw: method_at }) ?? ""
+    let t = list_words(Kit.utf8(Obj { raw: args_at }) ?? "")
+    if method == "store" && t.len() == 1 { return if device_open("https://apps.apple.com/app/id${out_plain(t[0])}?action=write-review") { 1 } else { 0 } }
+    if method == "review" {
+        let class = Kit.class_if(c"SKStoreReviewController")
+        let page = page_now()
+        let window = if page == 0 { 0 } else { Kit.window(Obj { raw: page }) }
+        let scene = if window == 0 { 0 } else { Kit.scene_of(Obj { raw: window }) }
+        if class == 0 || !allow_key("BoneReview") {
+            tell_page(out_says(.Review, .Missing))
+            return 0
+        }
+        if scene == 0 {
+            tell_page(out_says(.Review, .Failed))
+            return 0
+        }
+        OutKit.review(Obj { raw: class }, Obj { raw: scene })
+        tell_page(out_says(.Review, .Opened))
+        return 1
+    }
+    if method.starts_with("print_") && t.len() == 2 {
+        let how = out_print(method, t)
+        // What becomes of an open page is told by the page itself.
+        if how != .Opened { tell_page(out_says(.Print, how)) }
+        return if how == .Opened { 1 } else { 0 }
+    }
+    let top = device_top()
+    if method == "mail" && t.len() == 4 {
+        let class = Kit.class_if(c"MFMailComposeViewController")
+        if class == 0 || top == 0 || !OutKit.can_mail(Obj { raw: class }) {
+            let ok = device_open(out_mail_link(t))
+            tell_page(out_says(.Mail, if ok { .Opened } else { .Failed }))
+            return if ok { 1 } else { 0 }
+        }
+        let page = Kit.make(Obj { raw: class })
+        OutKit.mail_ear(page, out_ear())
+        OutKit.set_to(page, out_texts(out_parts(t[0])))
+        OutKit.set_copies(page, out_texts(out_parts(t[1])))
+        OutKit.set_subject(page, words(t[2]))
+        OutKit.set_mail(page, words(t[3]), false)
+        Kit.present(Obj { raw: top }, page, true, 0)
+        Kit.release(page)
+        return 1
+    }
+    if method == "sms" && t.len() > 0 {
+        let class = Kit.class_if(c"MFMessageComposeViewController")
+        if class == 0 || top == 0 || !OutKit.can_text(Obj { raw: class }) {
+            tell_page(out_says(.Sms, .Missing))
+            return 0
+        }
+        let page = Kit.make(Obj { raw: class })
+        OutKit.text_ear(page, out_ear())
+        let to: Vec<str> = []
+        for i in 1..t.len() { to.push(t[i].clone()) }
+        OutKit.set_numbers(page, out_texts(to))
+        Kit.set_note_text(page, words(t[0]))
+        Kit.present(Obj { raw: top }, page, true, 0)
+        Kit.release(page)
+        return 1
+    }
+    0
+}
+
+pub fn Host.out_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> Did needs { Kit } {
+    if Kit.device_door(DOOR_OUT, words(method).raw, words(args).raw) != 0 { .Yes } else { .No }
+}

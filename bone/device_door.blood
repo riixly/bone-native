@@ -4,10 +4,12 @@ namespace bone
 
 pub const DOOR_MARKS: u64 = 1
 pub const DOOR_MONEY: u64 = 2
+pub const DOOR_OUT: u64 = 3
 
 @c_fn("bone_device_door")
 pub fn device_door(what: u64, a: u64, b: u64) -> u64 {
     if HAS_MONEY && what == DOOR_MARKS { provide { std.Unsafe } { provide { Kit, MoneyKit } { return money_marks_now() } } }
     if HAS_MONEY && what == DOOR_MONEY { provide { std.Unsafe } { provide { Kit, MoneyKit } { return money_say(a) } } }
+    if HAS_DEVICE_OUT && what == DOOR_OUT { provide { std.Unsafe } { provide { Kit, OutKit } { return out_go(a, b) } } }
     0
 }

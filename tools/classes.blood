@@ -145,6 +145,18 @@ fn all(wants: Vec<str>) -> Vec<Class> {
     if place_in(wants, "push") { list.push(push_class()) }
     if place_in(wants, "box") { list.push(box_class()) }
     if place_in(wants, "share") { list.push(share_class()) }
+    if place_in(wants, "paper") {
+        list.push(teller("Paper", "Landroid/print/PrintDocumentAdapter;", [
+            told("onLayout", "V", [
+                "Landroid/print/PrintAttributes;", "Landroid/print/PrintAttributes;", "Landroid/os/CancellationSignal;"
+                "Landroid/print/PrintDocumentAdapter$$LayoutResultCallback;", "Landroid/os/Bundle;"
+            ])
+            told("onWrite", "V", [
+                "[Landroid/print/PageRange;", "Landroid/os/ParcelFileDescriptor;", "Landroid/os/CancellationSignal;"
+                "Landroid/print/PrintDocumentAdapter$$WriteResultCallback;"
+            ])
+        ]))
+    }
     list
 }
 

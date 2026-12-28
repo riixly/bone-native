@@ -21,6 +21,7 @@ None of this has run on a phone, a simulator or an emulator yet. It is only comp
 - **Fixed:** every Android app had version 0.1 and the number 1. Now both come from `Info.plist`, so that Android takes an update.
 - **What is allowed:** `cmds.allow_look`, `allow_ask` and `open_settings` for the camera, the place and notifications.
 - **Dates, numbers and money:** `v.date_text`, `time_text`, `ago_text`, `number_text`, `percent_text` and `money_text` write them as the person does, `cmds.read_number` and `read_money` read them back, and `v.sort_names` and `find_names` go by the language. Money is counted in whole coins.
+- **Mail, messages, paper and reviews:** `cmds.write_mail`, `write_sms`, `print_text`, `print_picture`, `print_pdf`, `ask_review` and `open_store`. On Android `ask_review` opens the store's page.
 
 ## 0.1.0 - 27 December 2026
 

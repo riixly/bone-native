@@ -15,6 +15,8 @@ What needs a permission or a library is switched on in `Info.plist`, so an app w
 | `BoneFace` | face, finger or PIN | `NSFaceIDUsageDescription` |
 | `BoneWeb`, `BoneMaps`, `BoneVideo` | web pages, maps, films | |
 | `BoneShop` | purchases | your products in the stores |
+| `BoneMail` | on the iPhone, mails and messages inside the app | |
+| `BoneReview` | on the iPhone, Apple's question for a review | |
 
 The long names are Apple's. Their text tells the person why you ask.
 
@@ -63,6 +65,29 @@ cmds.share("A walk along the harbour")
 cmds.open_url("https://example.com")
 cmds.copy_text("4 km")
 ```
+
+## Mail, messages, paper and reviews
+
+```blood
+cmds.write_mail(bone.Mail { to: ["help@example.com"], subject: "A question", text: s.typed.clone() })
+cmds.write_sms(["+4912345"], "Hello")
+cmds.print_text("Notes", s.typed)
+cmds.print_picture("Photo", "file:picked/1.jpg")
+cmds.print_pdf("Bill", "bill.pdf")
+cmds.ask_review()
+cmds.open_store("1234567")
+```
+
+```blood
+v.on_out({ move o => .Out(move o) })
+```
+
+- The pages are filled in, and the person sends or prints. So none of this needs a permission.
+- `o.what` is `.Mail`, `.Sms`, `.Print` or `.Review`. `o.how` is `.Sent`, `.Saved` or `.Cancelled` on the iPhone; Android tells only `.Opened`, that the page is there. `.Missing` means that the phone or the `Info.plist` lacks something.
+- Without `BoneMail` a mail opens in the person's mail app, and a message is `.Missing` on the iPhone.
+- `ask_review` shows Apple's question, when Apple thinks it is time. Call it after something went well, not from a button. On Android it opens the app's page in the store, because Google's question needs a library that is not built in. So there it belongs behind a button: ask `v.env.platform`.
+
+## Links that open the app
 
 An app that is opened by links lists its own scheme under `CFBundleURLTypes`. `bone.read_link(text)` then has `path` and `questions`.
 
