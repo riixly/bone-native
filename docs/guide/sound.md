@@ -91,3 +91,30 @@ cmds.play_short("asset:hit.wav", 0.5)
 ```
 
 Up to eight at the same time, beside everything else. The second number is how loud, a third one how fast. They are kept in memory, so use files of a few seconds. The very first time a sound comes a moment later. On the iPhone they are silent when the phone is, unless the app plays something longer.
+
+## Recording
+
+```blood
+cmds.record_start(bone.Record { into: "notes/one.m4a", most: 60.0 })
+cmds.record_stop()
+```
+
+```blood
+v.on_record({ move n => .Record(n) })
+```
+
+```blood
+.Record(n) => match move n {
+    .Runs { .. } => s.said = "Speak"
+    .Level { seconds, level } => s.said = "$seconds seconds, $level loud"
+    .Rests { .. } => s.said = "Rests"
+    .Done { file, .. } => cmds.play_files(bone.PlayList { tracks: [bone.Track { link: move file }] })
+    .Failed { why } => { if why == .NotAllowed { cmds.open_settings() } }
+}
+```
+
+- `Info.plist` needs `<key>BoneMic</key><true/>`, and in `NSMicrophoneUsageDescription` a sentence for the person about why. The person is asked at the first recording, or before that with `cmds.allow_ask(.Microphone)`.
+- `cmds.record_rest()` and `cmds.record_go()` make a break in the same file. `cmds.record_drop()` throws it away.
+- A call makes it rest. It does not go on by itself, so that nobody is recorded without knowing it: show a button for `record_go`.
+- It rests too when the person leaves the app. Only on the iPhone, and only with `BoneAudio`, it goes on.
+- The file is M4A (AAC). It has its name only when it was stopped and is whole.

@@ -96,7 +96,7 @@ def ota_words(info):
 def parts():
     """Which of the larger parts the app uses: those of which it calls something, or that its Info.plist asks for. The others stay out."""
     keys = {"pick": ["BoneCamera"], "frame": ["BoneVideo", "BoneWeb", "BoneMaps"], "person": ["BoneLocation", "BoneFace", "BoneDomain", "CFBundleURLTypes"],
-            "shop": ["BoneShop", "BonePush"], "sock": [], "files": [], "db": [], "netsend": [], "crash": [], "allow": [], "player": [], "sign": ["BoneApple"]}
+            "shop": ["BoneShop", "BonePush"], "sock": [], "files": [], "db": [], "netsend": [], "crash": [], "allow": [], "player": [], "record": [], "sign": ["BoneApple"]}
     info = plistlib.loads((source / "Info.plist").read_bytes()) if (source / "Info.plist").is_file() else {}
     # The app's own code, and that of packages beside it which it names.
     folders, code = [source], ""
@@ -117,6 +117,10 @@ def parts():
         out.append(f"pub const HAS_{part.upper()}: bool = {'true' if used else 'false'}")
     # Work without the app is a question of Info.plist, because Android gets a service for it. It serves transfers.
     out.append(f"pub const HAS_LATER: bool = {'true' if info.get('BoneBackground') and 'pub const HAS_NETSEND: bool = true' in out else 'false'}")
+    # The microphone. Without the reason iOS would end the app.
+    if "pub const HAS_RECORD: bool = true" in out and not (info.get("BoneMic") and info.get("NSMicrophoneUsageDescription")):
+        sys.exit("cmds.record_start needs <key>BoneMic</key><true/> in Info.plist, and a reason for the person in NSMicrophoneUsageDescription.")
+    out.append(f"pub const HAS_MIC: bool = {'true' if info.get('BoneMic') else 'false'}")
     # Sound files that go on without the app.
     out.append(f"pub const HAS_AUDIO: bool = {'true' if info.get('BoneAudio') else 'false'}")
     # Whether there is internet needs a framework of the iPhone and a permission of Android.

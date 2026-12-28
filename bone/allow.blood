@@ -1,7 +1,7 @@
 /// What the person allows the app: what an app writes, the same for both phones. The parts that need something ask for it themselves when they are used
 /// (`Cmds.where_now`, `Cmds.notify`, the camera). This is for an app that wants to know before, or to ask at a better moment.
 ///
-/// Choosing photos and files needs no permission on either phone, so there is nothing to ask for. Bone Native has no part that uses the microphone.
+/// Choosing photos and files needs no permission on either phone, so there is nothing to ask for.
 namespace bone
 
 @derive(Copy, Eq)
@@ -12,6 +12,8 @@ pub enum Allow {
     Location
     /// `BoneNotify` or `BonePush`.
     Notifications
+    /// `BoneMic`, see `record.blood`.
+    Microphone
 }
 
 @derive(Copy, Eq)
@@ -58,11 +60,12 @@ pub fn Allow.word(a: Allow) -> str {
         .Camera => "camera"
         .Location => "location"
         .Notifications => "notifications"
+        .Microphone => "microphone"
     }
 }
 
 priv fn allow_of(word: str) -> Option<Allow> {
-    for a in [Allow.Camera, Allow.Location, Allow.Notifications] { if a.word() == word { return .Some(a) } }
+    for a in [Allow.Camera, Allow.Location, Allow.Notifications, Allow.Microphone] { if a.word() == word { return .Some(a) } }
     .None
 }
 

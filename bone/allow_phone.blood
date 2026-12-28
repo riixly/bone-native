@@ -88,6 +88,11 @@ pub fn Host.allow_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> D
 
 /// The answer goes to the page as news, now or later.
 priv fn Host.allow_go<S, Msg>(mut h: Host<S, Msg>, what: Allow, ask: bool) needs { Kit, std.Unsafe } {
+    if what == .Microphone {
+        // Without the key the call is not in the app at all: Apple asks everybody who has it for a reason.
+        if HAS_MIC { h.record_allow(ask) } else { tell_page(allow_says(what, .Missing)) }
+        return
+    }
     let block: u64 = 0
     let n: u64 = 0
     if what == .Camera {

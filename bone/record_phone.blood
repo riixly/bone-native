@@ -1,0 +1,185 @@
+/// Recording on the iPhone, with an AVAudioRecorder. All of this runs on the main thread, except the answers of the person.
+namespace bone
+
+priv const MIC_ASK: i64 = 0x756E_6474
+priv const MIC_YES: i64 = 0x6772_6E74
+
+/// The person has answered, on any thread.
+@c_fn("bone_record_asked")
+pub fn record_asked(block: u64, yes: u64) { provide { std.Unsafe } { provide { Kit } { tell_page("\u{1}record asked") } } }
+
+@c_fn("bone_record_allowed")
+pub fn record_allowed(block: u64, yes: u64) { provide { std.Unsafe } { provide { Kit } { tell_page("\u{1}allow microphone") } } }
+
+/// iOS ends an app that asks without a reason in its Info.plist.
+priv fn record_may() -> bool needs { Kit } { HAS_MIC && allow_key("NSMicrophoneUsageDescription") }
+
+/// `allow_look` and `allow_ask` for the microphone.
+pub fn Host.record_allow<S, Msg>(mut h: Host<S, Msg>, ask: bool) needs { Kit, std.Unsafe } {
+    if !record_may() {
+        tell_page(allow_says(.Microphone, .Missing))
+        return
+    }
+    let state = Kit.mic_state(session())
+    if state == MIC_ASK && ask {
+        if h.record.allow == 0 { h.record.allow = plain_block(0, Kit.mic_on_allowed().raw()) }
+        Kit.mic_ask(session(), h.record.allow)
+        return
+    }
+    tell_page(allow_says(.Microphone, if state == MIC_YES { .Yes } else if state == MIC_ASK { .Ask } else { .No }))
+}
+
+priv fn record_part() -> str needs { Kit } { "${files_folder(.Parts)}_record/part.m4a" }
+
+pub fn Host.record_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> Did needs { Kit, std.Unsafe } {
+    if method == "start" {
+        if h.record.recorder != 0 || h.record.asks {
+            say_news(mut h.replies, record_failed(.Busy))
+            return .Yes
+        }
+        if !h.record.take(args) {
+            say_news(mut h.replies, record_failed(.Name))
+            return .Yes
+        }
+        let state = if record_may() { Kit.mic_state(session()) } else { 0 }
+        if state == MIC_ASK {
+            h.record.asks = true
+            if h.record.block == 0 { h.record.block = plain_block(0, Kit.mic_on_asked().raw()) }
+            Kit.mic_ask(session(), h.record.block)
+        } else if state == MIC_YES {
+            if h.record_begin() is .Some(why) { say_news(mut h.replies, record_failed(why)) }
+        } else {
+            say_news(mut h.replies, record_failed(.NotAllowed))
+        }
+        return .Yes
+    }
+    if method == "drop" && h.record.asks {
+        h.record.asks = false
+        return .Yes
+    }
+    if h.record.recorder == 0 { return .No }
+    if method == "rest" { h.record_rest() }
+    if method == "go" && !h.record.runs && !h.record_go() { say_news(mut h.replies, record_failed(.Busy)) }
+    if method == "stop" {
+        let text = h.record_end(true)
+        say_news(mut h.replies, text)
+    }
+    if method == "drop" { let _ = h.record_end(false) }
+    .Yes
+}
+
+/// The microphone wants another way of the speaker, in which playing goes on. 8: out of the loud speaker and not of the one for the ear. 4: headsets too.
+priv fn record_speaker() -> bool needs { Kit } {
+    if mute() { return true }
+    let _ = Kit.set_category(session(), words("AVAudioSessionCategoryPlayAndRecord"), 12, 0)
+    Kit.set_active(session(), true, 0)
+}
+
+/// What went wrong, or None.
+priv fn Host.record_begin<S, Msg>(mut h: Host<S, Msg>) -> Option<RecordWhy> needs { Kit, std.Unsafe } {
+    h.wire()
+    if !record_speaker() { return .Some(.Busy) }
+    let path = record_part()
+    files_make_folder(files_above(path))
+    let _ = Kit.pic_drop(files_manager(), words(path), 0)
+    let d = Kit.make(Kit.class(c"NSMutableDictionary"))
+    let number = Kit.class(c"NSNumber")
+    // "aac "
+    put_fact(d, c"AVFormatIDKey", Kit.number(number, 0x6161_6320))
+    put_fact(d, c"AVSampleRateKey", Kit.real(number, 44100.0))
+    put_fact(d, c"AVNumberOfChannelsKey", Kit.number(number, h.record.sides))
+    put_fact(d, c"AVEncoderBitRateKey", Kit.number(number, h.record.quality * 1000))
+    let o = Kit.mic_new(Kit.alloc(Kit.class(c"AVAudioRecorder")), Kit.file_url(Kit.class(c"NSURL"), words(path)), d, 0)
+    Kit.release(d)
+    if o == 0 {
+        h.record_quiet()
+        return .Some(.Broken)
+    }
+    h.record.recorder = o
+    Kit.mic_metering(Obj { raw: o }, true)
+    if h.record_go() { return .None }
+    let _ = h.record_end(false)
+    .Some(.Busy)
+}
+
+priv fn Host.record_go<S, Msg>(mut h: Host<S, Msg>) -> bool needs { Kit, std.Unsafe } {
+    if !record_speaker() || !Kit.mic_go(Obj { raw: h.record.recorder }) { return false }
+    h.record.runs = true
+    h.record_soon("runs", 0.0)
+    true
+}
+
+priv fn Host.record_rest<S, Msg>(mut h: Host<S, Msg>) needs { Kit } {
+    if h.record.recorder == 0 || !h.record.runs { return }
+    Kit.play_rest(Obj { raw: h.record.recorder })
+    h.record.runs = false
+    h.record_soon("rests", 0.0)
+}
+
+/// Only the newest clock counts.
+priv fn Host.record_soon<S, Msg>(mut h: Host<S, Msg>, what: str, seconds: f64) needs { Kit } {
+    h.record.clock += 1
+    Kit.net_later(Obj { raw: h.root }, Kit.sel(c"boneNews:"), words("\u{1}record $what ${h.record.clock}"), seconds)
+}
+
+/// Closes the file, and moves it to its place when it is wanted. Gives the news for the app.
+priv fn Host.record_end<S, Msg>(mut h: Host<S, Msg>, keep: bool) -> str needs { Kit, std.Unsafe } {
+    let o = Obj { raw: h.record.recorder }
+    let seconds = Kit.mic_now(o)
+    Kit.mic_stop(o)
+    Kit.release(o)
+    h.record.recorder = 0
+    h.record.runs = false
+    h.record.clock += 1
+    h.record_quiet()
+    let path = record_part()
+    let size = if files_look(path) is .Some(it) { it.0 } else { 0 }
+    if !keep || size == 0 || seconds <= 0.0 {
+        let _ = Kit.pic_drop(files_manager(), words(path), 0)
+        return record_failed(.Broken)
+    }
+    let .Some(place) = files_place(h.record.into, false) else { return record_failed(.Name) }
+    let to = "${files_folder(place.0)}/${place.1}"
+    files_make_folder(files_above(to))
+    if ota_same_name(words(path), words(to)) { record_done(h.record.into, seconds, size) } else { record_failed(.Broken) }
+}
+
+/// The microphone is closed, and the speaker is as it was.
+priv fn Host.record_quiet<S, Msg>(h: Host<S, Msg>) needs { Kit } {
+    if h.sound.playing || HAS_PLAYER && h.player.wants { let _ = h.take_speaker() } else if !mute() { let _ = Kit.leave_speaker(session(), false, 1, 0) }
+}
+
+/// What `more_news` hears for this part.
+pub fn Host.record_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) needs { Kit, std.Unsafe } {
+    if text == "asked" {
+        if !h.record.asks { return }
+        h.record.asks = false
+        let why: Option<RecordWhy> = if Kit.mic_state(session()) == MIC_YES { h.record_begin() } else { .Some(.NotAllowed) }
+        if why is .Some(it) { say_news(mut w, record_failed(it)) }
+        return
+    }
+    let (what, rest) = pick_split(text)
+    if pick_number(rest) != h.record.clock || h.record.recorder == 0 { return }
+    let o = Obj { raw: h.record.recorder }
+    let seconds = Kit.mic_now(o)
+    if what == "level" {
+        if h.record.most > 0.0 && seconds >= h.record.most {
+            let text = h.record_end(true)
+            say_news(mut w, text)
+            return
+        }
+        Kit.mic_look(o)
+        // From -160 to 0 on a scale where 20 more is ten times as much.
+        let level = (Kit.mic_peak(o, 0).to_f64() * 0.115129).exp()
+        say_news(mut w, record_says("level", seconds, play_between(level, 0.0, 1.0)))
+    } else {
+        say_news(mut w, record_says(what, seconds, 0.0))
+    }
+    if h.record.runs { h.record_soon("level", 0.1) }
+}
+
+/// Another sound took the phone, or its sound system began anew: see `night.blood`. iOS has closed the microphone already.
+pub fn Host.record_cut<S, Msg>(mut h: Host<S, Msg>, what: u32) needs { Kit } { if what == CUT || what == RESET { h.record_rest() } }
+
+/// The app goes out of sight. With `BoneAudio` iOS lets it go on.
+pub fn Host.record_sleeps<S, Msg>(mut h: Host<S, Msg>) needs { Kit } { if !HAS_AUDIO { h.record_rest() } }

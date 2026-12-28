@@ -96,6 +96,7 @@ pub struct DroidHost<S, Msg> {
     later: LaterList = LaterList {}
     eye: NetEye = NetEye {}
     player: PlayerDesk = PlayerDesk {}
+    record: RecordDesk = RecordDesk {}
     ota: OtaShip = OtaShip {}
     addon: AddonDesk = AddonDesk {}
     sign: SignDesk = SignDesk {}
@@ -287,6 +288,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         if h.away { return }
         h.away = true
         if HAS_PLAYER { h.player_sleeps() }
+        if HAS_RECORD { h.record_sleeps() }
         say_sight(mut w, true)
     } else if what == AT_ALARM {
         h.alarm_look(mut w)

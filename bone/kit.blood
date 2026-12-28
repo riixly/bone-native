@@ -450,6 +450,18 @@ pub extern service Kit {
     @objc("setEnableRate:") fn play_may_rate(o: Obj, on: bool);
     @objc("isPlaying") fn play_busy(o: Obj) -> bool;
     @objc("play") fn play_begin(o: Obj) -> bool;
+    // The microphone, see `record_phone.blood`.
+    @objc("recordPermission") fn mic_state(o: Obj) -> i64;
+    @objc("requestRecordPermission:") fn mic_ask(o: Obj, block: u64);
+    @objc("initWithURL:settings:error:") fn mic_new(o: Obj, url: Obj, facts: Obj, error: u64) -> u64;
+    @objc("setMeteringEnabled:") fn mic_metering(o: Obj, on: bool);
+    @objc("record") fn mic_go(o: Obj) -> bool;
+    @objc("stop") fn mic_stop(o: Obj);
+    @objc("currentTime") fn mic_now(o: Obj) -> f64;
+    @objc("updateMeters") fn mic_look(o: Obj);
+    @objc("peakPowerForChannel:") fn mic_peak(o: Obj, side: u64) -> f32;
+    @c_symbol("bone_record_asked") fn mic_on_asked() -> std.ffi.CFn<fn(u64, u64) -> ()>;
+    @c_symbol("bone_record_allowed") fn mic_on_allowed() -> std.ffi.CFn<fn(u64, u64) -> ()>;
     // Crash reports, see `crash.blood`. `crash_guarded` is in entry/entry.blood.
     fn crash_open() = "bone_crash_open";
     fn crash_stop(why: u64) = "bone_crash_stop";

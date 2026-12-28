@@ -28,6 +28,7 @@ pub fn DroidHost.more_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module:
     if HAS_DB && module == "db" { did = h.db_call(method, args) }
     if HAS_NETSEND && module == "transfer" { did = h.transfer_call(method, args) }
     if HAS_PLAYER && module == "player" { did = h.player_call(method, args) }
+    if HAS_RECORD && module == "record" { did = h.record_call(method, args) }
     if HAS_ONLINE && module == "online" { did = h.net_look() }
     if HAS_ALLOW && module == "allow" { did = h.allow_call(method, args) }
     if HAS_ADDON && module == "addon" { did = h.addon_call(token, method, args) }
@@ -52,6 +53,7 @@ pub fn DroidHost.more_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
         if HAS_PERSON && request / 100 == 200 / 100 { h.person_result(mut w, what, request, code, args) }
         if HAS_SHOP && request / 100 == 300 / 100 { h.shop_result(mut w, what, request, code, args) }
         if HAS_ALLOW && what == AT_ANSWERED && request / 100 == 28 { h.allow_result(mut w, request, args) }
+        if HAS_RECORD && what == AT_ANSWERED && request == RECORD_ASKS { h.record_result(mut w) }
         if request / 100 == 400 / 100 { h.live_result(mut w, what, request, code, args) }
         return !w.words.is_empty()
     }
@@ -71,7 +73,7 @@ pub fn DroidHost.more_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
         35 => if HAS_ADDON || HAS_OWN_JAVA { h.addon_event(mut w, what, about) } else { false }
         36 => if HAS_SIGN { h.sign_event(mut w, what, about) } else { false }
         37 => h.background_event(mut w, what, about, args)
-        38 => if HAS_PLAYER { h.player_event(mut w, what, about, args) } else { false }
+        38 => if HAS_RECORD && what >= 3820 { h.record_event(mut w, what, about) } else if HAS_PLAYER { h.player_event(mut w, what, about, args) } else { false }
         _ => false
     }
 }

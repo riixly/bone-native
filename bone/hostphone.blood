@@ -44,6 +44,7 @@ pub fn Host.phone_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, what: u32, a: u
         if h.jobs > 0 { h.begin_stay() }
         h.shine_sleep()
         if HAS_PLAYER { h.player_sleeps() }
+        if HAS_RECORD { h.record_sleeps() }
         if !h.away { say_sight(mut w, true) }
         h.away = true
     } else if what == AT_REST {

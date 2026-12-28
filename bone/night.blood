@@ -164,6 +164,8 @@ priv fn Host.sound_halt<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
 /// "Playback" goes on when the phone is locked or set to silent. 1 lets the sound of other apps go on too.
 pub fn Host.take_speaker<S, Msg>(h: Host<S, Msg>) -> bool needs { Kit } {
     if mute() { return true }
+    // While it records, playing must not close the microphone.
+    if HAS_RECORD && h.record.runs { return record_speaker() }
     let _ = Kit.set_category(session(), words("AVAudioSessionCategoryPlayback"), if h.night.beside { 1 } else { 0 }, 0)
     let ok = Kit.set_active(session(), true, 0)
     // iOS has no player for a sound that others may join. The others were stopped a moment ago all the same.
@@ -245,6 +247,7 @@ priv fn Host.tell_sound<S, Msg>(h: Host<S, Msg>, mut w: Wire, was: bool) -> bool
 /// News from `heard_sound` and `heard_button`, on the main thread. True when the app must hear of it.
 pub fn Host.night_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, what: u32) -> bool needs { Kit, std.Unsafe } {
     // The timer may have ended a moment ago.
+    if HAS_RECORD { h.record_cut(what) }
     if HAS_PLAYER && h.player_night(mut w, what) { return !w.words.is_empty() }
     let was = h.sound.playing
     if h.end_night() && (what == CUT || what == LOST || what == RESET || what == PAUSE || what == TOGGLE) { return h.tell_sound(mut w, was) }
