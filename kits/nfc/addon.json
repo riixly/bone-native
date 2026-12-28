@@ -1,0 +1,16 @@
+{
+  "name": "nfc",
+  "version": "1.0.0",
+  "about": "Reads and writes the small tags that one holds to the phone.",
+  "license": "MIT",
+  "iphone": {
+    "min": "17.4",
+    "keys": { "NFCReaderUsageDescription": "What the person reads: for what the app reads tags." },
+    "frameworks": ["CoreNFC"],
+    "rights": { "com.apple.developer.nfc.readersession.formats": ["TAG"] }
+  },
+  "android": {
+    "min": 28,
+    "permissions": { "android.permission.NFC": "Reads and writes tags. Nobody is asked." }
+  }
+}
