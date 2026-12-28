@@ -21,6 +21,7 @@ pub struct Screen {
 pub struct Parts {
     right: u32 = NONE
     left: u32 = NONE
+    buttons: Vec<BarPart> = []
 }
 
 /// A sheet is at most this wide. On a wider screen, such as an iPad's, it stands in the middle. A phone on its side is wide but low:
@@ -112,21 +113,26 @@ priv fn View.header<Msg>(mut v: View<Msg>, s: Screen, parts: Parts, bar: Color, 
     let _ = v.wrap("~header", V_VIEW, Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, height: high, padding_top: v.env.top, background: bar })
     let _ = v.wrap("~bar", V_VIEW, Style { height: row, dir: .Row, align: .Center, padding_left: 8.0 + v.env.left, padding_right: 8.0 + v.env.right })
     // An iPhone has the title in the middle, between two sides of one width. Android has it at the left.
-    let _ = v.wrap("~left", V_VIEW, if android { Style { dir: .Row, align: .Center } } else { Style { dir: .Row, align: .Center, flex: 1.0 } })
+    let words = s.left.len() > 0 || s.right.len() > 0 || back != NONE && s.back.len() > 0
+    let _ = v.wrap("~left", V_VIEW, bar_style(parts.buttons, .Left, android, words))
     if s.left.len() > 0 {
         v.part("left", s.left, parts.left, tint, false)
     } else if back != NONE {
         v.part("back", if turned { rtl_back(android, s.back) } else if android { "\u{2190}" } else if s.back.len() > 0 { "\u{2039} ${s.back}" } else { "\u{2039}" }, back, tint, true)
     }
+    v.bar_buttons(parts.buttons, .Left, tint)
     v.close()
     if !s.large_title {
         let place: TextAlign = if android && turned { .Right } else if android { .Left } else { .Center }
         v.lines("~title", s.title, 1, Style {
             font_size: if android { 20.0 } else { 17.0 }, weight: .Semibold, color: ink, text_align: place
             flex: if android { 1.0 } else { UNSET }, padding_x: UNSET, margin_x: 8.0
+            // Many buttons make it shorter, with dots at its end.
+            shrink: if parts.buttons.is_empty() { UNSET } else { 1.0 }
         })
     }
-    let _ = v.wrap("~right", V_VIEW, if android { Style { dir: .Row, align: .Center } } else { Style { dir: .Row, align: .Center, justify: .End, flex: 1.0 } })
+    let _ = v.wrap("~right", V_VIEW, bar_style(parts.buttons, .Right, android, words))
+    v.bar_buttons(parts.buttons, .Right, tint)
     if s.right.len() > 0 { v.part("right", s.right, parts.right, tint, false) }
     v.close()
     v.close()

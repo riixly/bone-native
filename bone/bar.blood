@@ -1,0 +1,71 @@
+/// Buttons in the bar at the top of a page.
+namespace bone
+
+@derive(Copy, Eq)
+pub enum BarSide { Left, Right }
+
+/// One button: a word, a drawing, or both.
+pub struct BarButton {
+    pub text: str = ""
+    /// The path of an SVG drawing, 24 by 24, as in `Tab`. `lines` draws it as lines.
+    pub icon: str = ""
+    pub lines: bool = false
+    /// What a screen reader says. Without it the text is said, so a drawing alone needs one.
+    pub label: str = ""
+    /// It is pale and does nothing.
+    pub off: bool = false
+    /// Its own color, such as red. Without it that of the page, `Screen.tint`.
+    pub tint: Color = Color { argb: 0 }
+}
+
+pub struct BarPart { key: str, side: BarSide, button: BarButton, msg: u32 }
+
+priv const BAR_ICON: f32 = 24.0
+/// A drawing with the room around it.
+priv const BAR_WIDE: f32 = 44.0
+
+/// Puts a button into the bar of this page: call it inside `screen`, once for each. Those of one side stand from left to right in the order of the calls,
+/// after `Screen.left` or the way back and before `Screen.right`. A sheet and a page without a header have no bar, and show none.
+pub fn View.bar_button<Msg>(mut v: View<Msg>, key: str, side: BarSide, move b: BarButton, move msg: Msg) {
+    let msg = v.keep(move msg)
+    v.parts.buttons.push(BarPart { key: key.clone(), side, button: move b, msg })
+}
+
+/// How the two sides share the bar with the title. An iPhone has the title in the middle as long as the sides are equally wide.
+pub fn bar_style(list: Vec<BarPart>, side: BarSide, android: bool, words: bool) -> Style {
+    let justify: Justify = if side is .Right { .End } else { .Auto }
+    let plain = Style { dir: .Row, align: .Center, justify }
+    if android { return plain }
+    if list.is_empty() { return Style { flex: 1.0, ..plain } }
+    // With words nobody knows the width before it is laid out: each side takes what it needs, and half of the rest.
+    let said = words
+    let left: f32 = 0.0
+    let right: f32 = 0.0
+    for p in list {
+        if p.button.text.len() > 0 { said = true }
+        if p.side is .Left { left += BAR_WIDE } else { right += BAR_WIDE }
+    }
+    if said { Style { grow: 1.0, ..plain } } else { Style { flex: 1.0, min_width: std.num.max(left, right), ..plain } }
+}
+
+/// The buttons of one side.
+pub fn View.bar_buttons<Msg>(mut v: View<Msg>, list: Vec<BarPart>, side: BarSide, tint: Color) {
+    for p in list {
+        if p.side != side { continue }
+        let b = p.button.clone()
+        let own = if b.tint.argb != 0 { b.tint } else { tint }
+        let color = if b.off { own.fade((own.argb >> 24).to_f32() / 255.0 * 0.35) } else { own }
+        // The place for the finger is 44 high, though the bar shows less.
+        let i = v.wrap("~bar-${p.key}", V_VIEW, Style {
+            dir: .Row, align: .Center, justify: .Center, gap: 6.0, height: BAR_WIDE, press_opacity: 0.4
+            min_width: BAR_WIDE, padding_x: if b.text.len() > 0 { 10.0 } else { UNSET }
+        })
+        v.disabled(b.off)
+        v.tree.nodes[i.to_u64()].press = p.msg
+        v.pressable(i.to_u64())
+        if b.label.len() > 0 { v.label(b.label) }
+        if b.icon.len() > 0 { v.small_icon("~icon", b.icon, BAR_ICON, color, b.lines) }
+        if b.text.len() > 0 { v.lines("~label", b.text, 1, Style { font_size: 17.0, weight: .Semibold, color }) }
+        v.close()
+    }
+}
