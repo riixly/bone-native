@@ -1,0 +1,440 @@
+/// Speech on the iPhone: AVSpeechSynthesizer reads, and Apple's Speech understands what an AVAudioEngine hears. The add-on is on the main thread; the sound of
+/// the microphone comes on a thread of its own and goes straight to Apple's request.
+namespace speech
+
+pub extern service Mouth {
+    // Reading.
+    @objc("setUsesApplicationAudioSession:") fn set_shared(o: bone.Obj, on: bool);
+    @objc("speechUtteranceWithString:") fn line(class: bone.Obj, s: bone.Obj) -> bone.Obj;
+    @objc("setRate:") fn set_rate(o: bone.Obj, rate: f32);
+    @objc("setPitchMultiplier:") fn set_pitch(o: bone.Obj, pitch: f32);
+    @objc("setVolume:") fn set_loud(o: bone.Obj, loud: f32);
+    @objc("setVoice:") fn set_voice(o: bone.Obj, voice: bone.Obj);
+    @objc("voiceWithIdentifier:") fn voice_by(class: bone.Obj, id: bone.Obj) -> u64;
+    @objc("voiceWithLanguage:") fn voice_for(class: bone.Obj, language: bone.Obj) -> u64;
+    @objc("speechVoices") fn voices(class: bone.Obj) -> u64;
+    @objc("identifier") fn id(o: bone.Obj) -> u64;
+    @objc("name") fn name(o: bone.Obj) -> u64;
+    @objc("language") fn language(o: bone.Obj) -> u64;
+    @objc("quality") fn quality(o: bone.Obj) -> i64;
+    @objc("speakUtterance:") fn speak(o: bone.Obj, line: bone.Obj);
+    @objc("stopSpeakingAtBoundary:") fn stop(o: bone.Obj, how: i64) -> bool;
+    @objc("pauseSpeakingAtBoundary:") fn rest(o: bone.Obj, how: i64) -> bool;
+    @objc("continueSpeaking") fn go_on(o: bone.Obj) -> bool;
+    @c_symbol("speech_began") fn on_began() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("speech_word") fn on_word() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64) -> ()>;
+    @c_symbol("speech_ended") fn on_ended() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+
+    // Understanding.
+    @objc("authorizationStatus") fn state(class: bone.Obj) -> i64;
+    @objc("requestAuthorization:") fn ask(class: bone.Obj, block: u64);
+    @objc("init") fn begin(o: bone.Obj) -> u64;
+    @objc("initWithLocale:") fn begin_in(o: bone.Obj, locale: bone.Obj) -> u64;
+    @objc("isAvailable") fn is_there(o: bone.Obj) -> bool;
+    @objc("supportsOnDeviceRecognition") fn can_here(o: bone.Obj) -> bool;
+    @objc("setRequiresOnDeviceRecognition:") fn set_here(o: bone.Obj, on: bool);
+    @objc("setShouldReportPartialResults:") fn set_parts(o: bone.Obj, on: bool);
+    @objc("recognitionTaskWithRequest:resultHandler:") fn task(o: bone.Obj, request: bone.Obj, block: u64) -> u64;
+    @objc("appendAudioPCMBuffer:") fn append(o: bone.Obj, sound: bone.Obj);
+    @objc("endAudio") fn end(o: bone.Obj);
+    @objc("cancel") fn cancel(o: bone.Obj);
+    @objc("bestTranscription") fn best(o: bone.Obj) -> bone.Obj;
+    @objc("formattedString") fn text(o: bone.Obj) -> u64;
+    @objc("isFinal") fn is_final(o: bone.Obj) -> bool;
+    @objc("localizedDescription") fn about(error: bone.Obj) -> u64;
+    @objc("inputNode") fn microphone(o: bone.Obj) -> bone.Obj;
+    @objc("outputFormatForBus:") fn format(o: bone.Obj, bus: u64) -> bone.Obj;
+    @objc("sampleRate") fn rate(o: bone.Obj) -> f64;
+    @objc("channelCount") fn sides(o: bone.Obj) -> u32;
+    @objc("installTapOnBus:bufferSize:format:block:") fn tap(o: bone.Obj, bus: u64, size: u32, format: bone.Obj, block: u64);
+    @objc("removeTapOnBus:") fn untap(o: bone.Obj, bus: u64);
+    @objc("prepare") fn prepare(o: bone.Obj);
+    @objc("startAndReturnError:") fn start(o: bone.Obj, mut error: u64) -> bool;
+    @objc("stop") fn quiet(o: bone.Obj);
+    @objc("category") fn category(o: bone.Obj) -> u64;
+    @objc("categoryOptions") fn category_with(o: bone.Obj) -> u64;
+    @c_symbol("speech_asked") fn on_asked() -> std.ffi.CFn<fn(u64, u64) -> ()>;
+    @c_symbol("speech_sound") fn on_sound() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("speech_result") fn on_result() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+}
+
+priv const HEARD_BEGAN: u32 = 1
+priv const HEARD_WORD: u32 = 2
+priv const HEARD_ENDED: u32 = 3
+priv const HEARD_ASKED: u32 = 4
+priv const HEARD_RESULT: u32 = 5
+priv const HEARD_BROKE: u32 = 6
+/// Clocks: nobody has said more, and the last answer is late.
+priv const HEARD_QUIET: u32 = 7
+priv const HEARD_LATE: u32 = 8
+/// Nobody began to listen again at once, so the speaker may go back.
+priv const HEARD_BACK: u32 = 9
+
+// The news name Apple's object for the text by its address, which is only compared with those that the add-on holds.
+
+@c_fn("speech_began")
+pub fn began(this: u64, cmd: u64, reader: u64, line: u64) { provide { std.Unsafe } { provide { bone.Kit } { let _ = bone.addon_tell_phone("speech", HEARD_BEGAN, 0, "$line") } } }
+
+@c_fn("speech_word")
+pub fn word(this: u64, cmd: u64, reader: u64, from: u64, long: u64, line: u64) { provide { std.Unsafe } { provide { bone.Kit } { let _ = bone.addon_tell_phone("speech", HEARD_WORD, 0, "$line $from $long") } } }
+
+@c_fn("speech_ended")
+pub fn ended(this: u64, cmd: u64, reader: u64, line: u64) { provide { std.Unsafe } { provide { bone.Kit } { let _ = bone.addon_tell_phone("speech", HEARD_ENDED, 0, "$line") } } }
+
+@c_fn("speech_asked")
+pub fn asked(block: u64, yes: u64) { provide { std.Unsafe } { provide { bone.Kit } { let _ = bone.addon_tell_phone("speech", HEARD_ASKED) } } }
+
+/// What the microphone hears, on a thread of its own. The block holds the number of the request, which lives until the microphone is closed.
+@c_fn("speech_sound")
+pub fn sound(block: u64, buffer: u64, time: u64) {
+    provide { std.Unsafe } { provide { Mouth } {
+        let request = bone.addon_block_value(block)
+        if request != 0 && buffer != 0 { Mouth.append(bone.obj(request), bone.obj(buffer)) }
+    } }
+}
+
+@c_fn("speech_result")
+pub fn result(block: u64, found: u64, error: u64) {
+    provide { std.Unsafe } { provide { bone.Kit, Mouth } {
+        let run = bone.addon_block_value(block)
+        if found != 0 {
+            let o = bone.obj(found)
+            let _ = bone.addon_tell_phone("speech", HEARD_RESULT, 0, "$run ${if Mouth.is_final(o) { "1" } else { "0" }} ${bone.addon_text(Mouth.text(Mouth.best(o)))}")
+        }
+        if error != 0 { let _ = bone.addon_tell_phone("speech", HEARD_BROKE, 0, "$run ${bone.addon_text(Mouth.about(bone.obj(error)))}") }
+    } }
+}
+
+priv fn session() -> bone.Obj needs { bone.Kit } { bone.Kit.shared_instance(bone.Kit.class(c"AVAudioSession")) }
+
+priv fn tell_said(s: Said) needs { bone.Kit } { bone.addon_say("speech.said", said_text(s)) }
+
+priv fn tell_heard(h: Heard) needs { bone.Kit } { bone.addon_say("speech.heard", heard_text(h)) }
+
+/// The iPhone, on the main thread.
+pub fn Addon.phone(mut it: Addon, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Kit, Mouth, std.Unsafe } {
+    match ask.what {
+        "say" => {
+            it.last += 1
+            it.phone_say(take_line(ask.args, it.last))
+        }
+        "hush" => it.phone_hush()
+        "rest" => if it.reader != 0 { let _ = Mouth.rest(bone.obj(it.reader), 1) }
+        "go_on" => if it.reader != 0 { let _ = Mouth.go_on(bone.obj(it.reader)) }
+        "voices" => return .Yes(phone_voices(ask.args))
+        "enough" => it.phone_enough()
+        "never_mind" => {
+            it.waits.retain { w => w.what != "listen" }
+            if it.hears { it.phone_close() }
+        }
+        "may" => return .Yes(may_text(phone_may()))
+        "ask" => {
+            let m = phone_may()
+            if m != .Ask { return .Yes(may_text(m)) }
+            it.phone_wait(Waits { id: ask.id, what: "ask", args: "" })
+            return .Later
+        }
+        "listen" => {
+            let m = phone_may()
+            if m == .Ask { it.phone_wait(Waits { id: 0, what: "listen", args: ask.args.clone() }) } else if m == .Yes { it.phone_listen(ask.args) } else { tell_heard(.Failed { what: .NotAllowed, why: refused(m) }) }
+        }
+        _ => return .Unknown
+    }
+    .Yes("")
+}
+
+pub fn Addon.phone_heard(mut it: Addon, heard: bone.AddonPhoneHeard) needs { bone.Kit, Mouth, std.Unsafe } {
+    if heard.what == HEARD_ASKED {
+        it.phone_ask()
+        return
+    }
+    let (first, rest) = bone.addon_cut(heard.text)
+    let number = std.num.parse_u64(first) ?? 0
+    if heard.what <= HEARD_ENDED {
+        it.phone_read_on(heard.what, number, rest)
+        return
+    }
+    if heard.what == HEARD_BACK {
+        if !it.hears && number == it.run.to_u64() { bone.addon_speaker_back() }
+        return
+    }
+    // All others are of a time that it listened.
+    if !it.hears || number != it.run.to_u64() { return }
+    if heard.what == HEARD_RESULT {
+        let (final, text) = bone.addon_cut(rest)
+        // A new part may be empty after a longer one.
+        if text.len() > 0 { it.text = text.clone() }
+        if final == "1" {
+            it.phone_finish()
+        } else if text.len() > 0 && !it.ending {
+            tell_heard(.Part { text })
+            it.parts += 1
+            bone.addon_after("speech", HEARD_QUIET, 1.8, "${it.run} ${it.parts}")
+        }
+    } else if heard.what == HEARD_BROKE {
+        if it.text.len() > 0 { it.phone_finish() } else {
+            it.phone_close()
+            // Apple has one word for many things here. Most often nobody spoke.
+            tell_heard(.Failed { what: if it.ending { .Nothing } else { .Broken }, why: rest })
+        }
+    } else if heard.what == HEARD_QUIET {
+        if rest == "${it.parts}" { it.phone_enough() }
+    } else if heard.what == HEARD_LATE {
+        it.phone_finish()
+    }
+}
+
+/// Out of sight nobody should be heard.
+pub fn Addon.phone_sight(mut it: Addon, seen: bool) needs { bone.Kit, Mouth, std.Unsafe } { if !seen && it.hears { it.phone_finish() } }
+
+// Reading.
+
+priv fn Addon.phone_reader(mut it: Addon) -> bone.Obj needs { bone.Kit, Mouth } {
+    if it.reader == 0 {
+        let o = bone.Kit.make(bone.Kit.class(c"AVSpeechSynthesizer"))
+        // iOS then gives the voice a place of its own beside the app's sound. The music of others gets softer while it speaks, and goes on.
+        Mouth.set_shared(o, false)
+        let done = Mouth.on_ended().raw()
+        let ear = bone.addon_ear(c"SpeechEar", [c"AVSpeechSynthesizerDelegate"], [
+            bone.Method { name: c"speechSynthesizer:didStartSpeechUtterance:", call: Mouth.on_began().raw(), types: c"v@:@@" }
+            bone.Method { name: c"speechSynthesizer:willSpeakRangeOfSpeechString:utterance:", call: Mouth.on_word().raw(), types: c"v@:@{_NSRange=QQ}@" }
+            bone.Method { name: c"speechSynthesizer:didFinishSpeechUtterance:", call: done, types: c"v@:@@" }
+        ])
+        bone.Kit.set_delegate(o, ear)
+        it.reader = o.address()
+    }
+    bone.obj(it.reader)
+}
+
+priv fn Addon.phone_say(mut it: Addon, move l: Line) needs { bone.Kit, Mouth, std.Unsafe } {
+    if !l.how.after { it.phone_hush() }
+    if l.text.len() == 0 {
+        tell_said(.Ended { name: l.how.name.clone() })
+        return
+    }
+    if it.hears {
+        tell_said(.Failed { name: l.how.name.clone(), why: "The app is listening." })
+        return
+    }
+    let reader = it.phone_reader()
+    let o = bone.Kit.hold(Mouth.line(bone.Kit.class(c"AVSpeechUtterance"), bone.words(l.text)))
+    let voice = phone_voice(l.how)
+    if voice != 0 { Mouth.set_voice(o, bone.obj(voice)) }
+    if voice == 0 && l.how.voice.len() + l.how.language.len() > 0 {
+        bone.Kit.release(o)
+        tell_said(.Failed { name: l.how.name.clone(), why: "This iPhone has no such voice." })
+        return
+    }
+    // Apple's 0.5 is the usual speed, and above it grows much faster than its number.
+    let rate = if l.how.speed <= 1.0 { l.how.speed * 0.5 } else { std.num.min(0.5 + (l.how.speed - 1.0) * 0.13, 1.0) }
+    Mouth.set_rate(o, rate.to_f32())
+    Mouth.set_pitch(o, l.how.pitch.to_f32())
+    Mouth.set_loud(o, l.how.loud.to_f32())
+    l.object = o.address()
+    it.lines.push(move l)
+    Mouth.speak(reader, o)
+}
+
+priv fn phone_voice(how: How) -> u64 needs { bone.Kit, Mouth } {
+    let class = bone.Kit.class(c"AVSpeechSynthesisVoice")
+    if how.voice.len() > 0 { return Mouth.voice_by(class, bone.words(how.voice)) }
+    if how.language.len() == 0 { return 0 }
+    let there = Mouth.voice_for(class, bone.words(how.language))
+    if there != 0 { return there }
+    // It wants "en-GB" and does not know "en".
+    let all = Mouth.voices(class)
+    if all == 0 { return 0 }
+    for i in 0..bone.Kit.count(bone.obj(all)) {
+        let v = bone.Kit.item(bone.obj(all), i)
+        if speaks(bone.addon_text(Mouth.language(v)), how.language) { return v.address() }
+    }
+    0
+}
+
+/// iOS says "stopped" for each, but late. So the app hears it from here, and the add-on no longer knows them.
+priv fn Addon.phone_hush(mut it: Addon) needs { bone.Kit, Mouth } {
+    let old = std.mem.take(mut it.lines)
+    if it.reader != 0 { let _ = Mouth.stop(bone.obj(it.reader), 0) }
+    for l in old {
+        tell_said(.Stopped { name: l.how.name.clone() })
+        bone.Kit.release(bone.obj(l.object))
+    }
+}
+
+priv fn Addon.phone_read_on(mut it: Addon, what: u32, object: u64, rest: str) needs { bone.Kit } {
+    let at = it.lines.len()
+    for i in 0..it.lines.len() { if it.lines[i].object == object { at = i } }
+    if at == it.lines.len() { return }
+    let name = it.lines[at].how.name.clone()
+    if what == HEARD_BEGAN {
+        tell_said(.Began { name })
+    } else if what == HEARD_WORD {
+        let (from, long) = bone.addon_cut(rest)
+        let a = (std.num.parse_u64(from) ?? 0).to_i64()
+        let b = a + (std.num.parse_u64(long) ?? 0).to_i64()
+        let text = it.lines[at].text
+        let first = byte_at(text, a)
+        let last = byte_at(text, b)
+        tell_said(.Word { name, from: first, to: last })
+    } else {
+        it.lines.retain { l => l.object != object }
+        bone.Kit.release(bone.obj(object))
+        tell_said(.Ended { name })
+    }
+}
+
+priv fn phone_voices(args: str) -> str needs { bone.Kit, Mouth } {
+    let asks = bone.addon_in(args)
+    let want = asks.str()
+    let list: Vec<Voice> = []
+    let all = Mouth.voices(bone.Kit.class(c"AVSpeechSynthesisVoice"))
+    let n = if all == 0 { 0u64 } else { bone.Kit.count(bone.obj(all)) }
+    for i in 0..n {
+        let v = bone.Kit.item(bone.obj(all), i)
+        let language = bone.addon_text(Mouth.language(v))
+        if speaks(language, want) { list.push(Voice { id: bone.addon_text(Mouth.id(v)), name: bone.addon_text(Mouth.name(v)), language, fine: Mouth.quality(v) > 1 }) }
+    }
+    voices_text(list)
+}
+
+// Understanding.
+
+priv const MIC_ASK: i64 = 0x756E_6474
+priv const MIC_YES: i64 = 0x6772_6E74
+
+/// There are two questions: whether Apple's part may understand, and whether the app may use the microphone. iOS ends an app that asks without a reason.
+priv fn phone_may() -> bone.AddonMay needs { bone.Kit, Mouth } {
+    let class = bone.Kit.class_if(c"SFSpeechRecognizer")
+    if class == 0 || !bone.addon_key("NSSpeechRecognitionUsageDescription") || !bone.addon_key("NSMicrophoneUsageDescription") { return .Missing }
+    let n = Mouth.state(bone.obj(class))
+    let mic = bone.Kit.mic_state(session())
+    if n == 3 && mic == MIC_YES { return .Yes }
+    if n != 0 && n != 3 || mic != MIC_ASK && mic != MIC_YES { return .No }
+    .Ask
+}
+
+priv fn Addon.phone_wait(mut it: Addon, move w: Waits) needs { bone.Kit, Mouth, std.Unsafe } {
+    it.waits.push(move w)
+    if it.waits.len() == 1 { it.phone_ask() }
+}
+
+/// Asks what is still to be asked, one after the other, and then does what waited for it.
+priv fn Addon.phone_ask(mut it: Addon) needs { bone.Kit, Mouth, std.Unsafe } {
+    let m = phone_may()
+    if m == .Ask {
+        let class = bone.Kit.class(c"SFSpeechRecognizer")
+        let block = bone.addon_block(Mouth.on_asked().raw(), 0)
+        if Mouth.state(class) == 0 { Mouth.ask(class, block) } else { bone.Kit.mic_ask(session(), block) }
+        bone.Kit.drop_block(block)
+        return
+    }
+    for w in std.mem.take(mut it.waits) {
+        if w.what == "ask" { bone.addon_answer(w.id, true, may_text(m)) } else if m == .Yes { it.phone_listen(w.args) } else { tell_heard(.Failed { what: .NotAllowed, why: refused(m) }) }
+    }
+}
+
+priv fn Addon.phone_listen(mut it: Addon, args: str) needs { bone.Kit, Mouth, std.Unsafe } {
+    let i = bone.addon_in(args)
+    let language = i.str()
+    let may_send = i.yes()
+    it.phone_hush()
+    if it.hears { it.phone_close() }
+    let blank = bone.Kit.alloc(bone.Kit.class(c"SFSpeechRecognizer"))
+    let helper = if language.len() == 0 { Mouth.begin(blank) } else { Mouth.begin_in(blank, bone.Kit.locale_named(bone.Kit.class(c"NSLocale"), bone.words(language))) }
+    if helper == 0 {
+        tell_heard(.Failed { what: .Missing, why: "The iPhone does not understand this language." })
+        return
+    }
+    let here = Mouth.can_here(bone.obj(helper))
+    if !here && !may_send || !here && !Mouth.is_there(bone.obj(helper)) {
+        bone.Kit.release(bone.obj(helper))
+        tell_heard(.Failed { what: .Missing, why: if may_send { "Apple cannot be reached, and this iPhone does not understand the language by itself." } else { "This iPhone does not understand the language by itself. `may_send` lets it ask Apple." } })
+        return
+    }
+    it.run += 1
+    it.hears = true
+    it.ending = false
+    it.parts = 0
+    it.text = ""
+    it.helper = helper
+    let s = session()
+    it.was = bone.addon_text(Mouth.category(s))
+    it.was_with = Mouth.category_with(s)
+    // The music of others gets softer (2). A headset's microphone (4), and out of the loud speaker and not of the one for the ear (8).
+    let _ = bone.Kit.set_category(s, bone.words("AVAudioSessionCategoryPlayAndRecord"), 14, 0)
+    let on = bone.Kit.set_active(s, true, 0)
+    let engine = bone.Kit.make(bone.Kit.class(c"AVAudioEngine"))
+    it.engine = engine.address()
+    let request = bone.Kit.make(bone.Kit.class(c"SFSpeechAudioBufferRecognitionRequest"))
+    it.request = request.address()
+    Mouth.set_parts(request, true)
+    Mouth.set_here(request, here)
+    let mic = Mouth.microphone(engine)
+    let format = Mouth.format(mic, 0)
+    // Without a microphone the next call would end the app.
+    if !on || Mouth.rate(format) <= 0.0 || Mouth.sides(format) == 0 {
+        it.request = 0
+        bone.Kit.release(request)
+        it.phone_close()
+        tell_heard(.Failed { what: .Broken, why: "The microphone is not free." })
+        return
+    }
+    let tap = bone.addon_block(Mouth.on_sound().raw(), request.address())
+    Mouth.tap(mic, 0, 1024, format, tap)
+    bone.Kit.drop_block(tap)
+    let ear = bone.addon_block(Mouth.on_result().raw(), it.run.to_u64())
+    let task = Mouth.task(bone.obj(helper), request, ear)
+    bone.Kit.drop_block(ear)
+    if task != 0 { it.task = bone.Kit.hold(bone.obj(task)).address() }
+    Mouth.prepare(engine)
+    let error: u64 = 0
+    if !Mouth.start(engine, mut error) {
+        let why = if error == 0 { "The microphone did not start." } else { bone.addon_text(Mouth.about(bone.obj(error))) }
+        it.phone_close()
+        tell_heard(.Failed { what: .Broken, why })
+        return
+    }
+    tell_heard(.Begins)
+    // Somebody who says nothing at all.
+    bone.addon_after("speech", HEARD_QUIET, 7.0, "${it.run} 0")
+}
+
+/// Closes the ears, and waits a little for the last answer.
+priv fn Addon.phone_enough(mut it: Addon) needs { bone.Kit, Mouth, std.Unsafe } {
+    if !it.hears || it.ending { return }
+    it.ending = true
+    Mouth.quiet(bone.obj(it.engine))
+    Mouth.untap(Mouth.microphone(bone.obj(it.engine)), 0)
+    Mouth.end(bone.obj(it.request))
+    bone.addon_after("speech", HEARD_LATE, 3.0, "${it.run}")
+}
+
+priv fn Addon.phone_finish(mut it: Addon) needs { bone.Kit, Mouth, std.Unsafe } {
+    let text = it.text.clone()
+    it.phone_close()
+    tell_heard(if text.len() > 0 { .Whole { text } } else { .Failed { what: .Nothing, why: "Nobody said anything." } })
+}
+
+/// Lets go of everything. The sound is as it was, and the music of others is loud again.
+priv fn Addon.phone_close(mut it: Addon) needs { bone.Kit, Mouth, std.Unsafe } {
+    it.hears = false
+    if it.engine != 0 {
+        let engine = bone.obj(it.engine)
+        Mouth.quiet(engine)
+        // Closing twice does no harm.
+        if it.request != 0 { Mouth.untap(Mouth.microphone(engine), 0) }
+        bone.Kit.release(engine)
+    }
+    if it.task != 0 {
+        Mouth.cancel(bone.obj(it.task))
+        bone.Kit.release(bone.obj(it.task))
+    }
+    if it.request != 0 { bone.Kit.release(bone.obj(it.request)) }
+    if it.helper != 0 { bone.Kit.release(bone.obj(it.helper)) }
+    it.engine = 0
+    it.task = 0
+    it.request = 0
+    it.helper = 0
+    if it.was.len() > 0 { let _ = bone.Kit.set_category(session(), bone.words(it.was), it.was_with, 0) }
+    bone.addon_after("speech", HEARD_BACK, 0.1, "${it.run}")
+}

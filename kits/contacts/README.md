@@ -47,10 +47,10 @@ pub fn draw(s: State, mut v: bone.View<Msg>) {
     contacts.on_picked(mut v) { move one => .Picked(move one) }
     contacts.on_found(mut v) { move found => .Found(move found) }
     v.col("page", bone.Style { flex: 1.0, gap: 16.0, padding: 32.0, justify: .Center }) { mut v =>
-        v.text("friend", s.friend)
+        v.text("friend", s.friend, bone.Style {})
         v.button("choose", "Choose a number", .Choose, bone.Style { padding: 14.0 })
         v.button("look", "Search for Ada", .Look, bone.Style { padding: 14.0 })
-        for i in 0..s.names.len() { v.text("name$i", s.names[i]) }
+        for i in 0..s.names.len() { v.text("name$i", s.names[i], bone.Style {}) }
     }
 }
 

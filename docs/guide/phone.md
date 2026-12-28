@@ -225,6 +225,13 @@ v.ask_addon("light", "brightness.get", "[]") { move r => .Addon(move r) }
 
 `r.ok` says whether it worked, `r.why` why not, and `r.numbers()` or `r.texts()` read a list. In your app an add-on can do whatever the app can, so read it before you add it.
 
+Some add-ons we make ourselves. They are called [kits](../../kits/README.md): contacts, calendar, motion and speech so far. A kit has functions and types of its own:
+
+```blood
+contacts.pick(mut cmds, .Phone)                                    // in `on`
+contacts.on_picked(mut v) { move one => .Picked(move one) }        // in `draw`
+```
+
 ## Signing in
 
 ```blood
