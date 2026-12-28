@@ -8,6 +8,7 @@ pub const HAS_SHOP: bool = false
 pub const HAS_SOCK: bool = false
 pub const HAS_FILES: bool = false
 pub const HAS_DB: bool = false
+pub const HAS_NETSEND: bool = false
 pub const HAS_NET: bool = false
 pub const HAS_LOOKS: bool = false
 pub const HAS_BLIP: bool = false

@@ -85,6 +85,7 @@ pub struct Host<S, Msg> {
     sock: SockList = SockList {}
     files: Off = Off {}
     db: Off = Off {}
+    transfer: TransferPhone = TransferPhone {}
     ota: OtaShip = OtaShip {}
 }
 

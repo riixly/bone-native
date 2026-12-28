@@ -22,7 +22,7 @@ priv const FILES_FLAGS: Java = Java { at: 3227, on: c"android/content/Intent", n
 priv const FILES_PUT_URI: Java = Java { at: 3228, on: c"android/content/Intent", name: c"putExtra", sig: c"(Ljava/lang/String;Landroid/os/Parcelable;)Landroid/content/Intent;" }
 priv const FILES_ENCODE: Java = Java { at: 3229, on: c"android/net/Uri", name: c"encode", sig: c"(Ljava/lang/String;)Ljava/lang/String;" }
 
-priv fn Droid.files_folder(d: Droid, room: FileRoom) -> str needs { Vm, std.Unsafe } {
+pub fn Droid.files_folder(d: Droid, room: FileRoom) -> str needs { Vm, std.Unsafe } {
     let me = d.get(D_ACTIVITY)
     match room {
         .Own => "${d.str(d.obj(me, FILES_HOME, [0]))}/bone_files"
@@ -34,11 +34,11 @@ priv fn Droid.files_folder(d: Droid, room: FileRoom) -> str needs { Vm, std.Unsa
     }
 }
 
-priv fn Droid.files_at(d: Droid, path: str) -> u64 needs { Vm, std.Unsafe } { d.make(FILES_AT, [d.words(path)]) }
+pub fn Droid.files_at(d: Droid, path: str) -> u64 needs { Vm, std.Unsafe } { d.make(FILES_AT, [d.words(path)]) }
 
-priv fn Droid.files_path(d: Droid, path: str) -> u64 needs { Vm, std.Unsafe } { d.obj(d.files_at(path), FILES_PATH, [0]) }
+pub fn Droid.files_path(d: Droid, path: str) -> u64 needs { Vm, std.Unsafe } { d.obj(d.files_at(path), FILES_PATH, [0]) }
 
-priv fn Droid.files_make_folder(d: Droid, path: str) needs { Vm, std.Unsafe } { let _ = d.yes(d.files_at(path), FILES_MAKE, [0]) }
+pub fn Droid.files_make_folder(d: Droid, path: str) needs { Vm, std.Unsafe } { let _ = d.yes(d.files_at(path), FILES_MAKE, [0]) }
 
 /// What a Java error says of itself.
 priv fn files_why_fault(text: str) -> FileWhy {
@@ -50,7 +50,7 @@ priv fn files_why_fault(text: str) -> FileWhy {
 }
 
 /// How large it is and whether it is a folder, or None when there is nothing.
-priv fn Droid.files_look(d: Droid, path: str) -> Option<(u64, bool)> needs { Vm, std.Unsafe } {
+pub fn Droid.files_look(d: Droid, path: str) -> Option<(u64, bool)> needs { Vm, std.Unsafe } {
     let f = d.files_at(path)
     if !d.yes(f, FILES_THERE, [0]) { return .None }
     let is_folder = d.yes(f, FILES_IS_FOLDER, [0])
@@ -58,7 +58,7 @@ priv fn Droid.files_look(d: Droid, path: str) -> Option<(u64, bool)> needs { Vm,
 }
 
 /// The names in a folder.
-priv fn Droid.files_names(d: Droid, path: str) -> Vec<str> needs { Vm, std.Unsafe } {
+pub fn Droid.files_names(d: Droid, path: str) -> Vec<str> needs { Vm, std.Unsafe } {
     let out: Vec<str> = []
     let list = d.obj(d.files_at(path), FILES_NAMES, [0])
     for i in 0..d.count_bytes(list) {
@@ -70,7 +70,7 @@ priv fn Droid.files_names(d: Droid, path: str) -> Vec<str> needs { Vm, std.Unsaf
 }
 
 /// A folder goes with all that is in it. Java deletes only empty ones.
-priv fn Droid.files_drop(d: Droid, path: str) -> bool needs { Vm, std.Unsafe } {
+pub fn Droid.files_drop(d: Droid, path: str) -> bool needs { Vm, std.Unsafe } {
     d.frame()
     let is_folder = d.yes(d.files_at(path), FILES_IS_FOLDER, [0]) && !d.still_yes(FILES_IS_LINK, [d.files_path(path)])
     let names = if is_folder { d.files_names(path) } else { [] }
@@ -83,12 +83,12 @@ priv fn Droid.files_drop(d: Droid, path: str) -> bool needs { Vm, std.Unsafe } {
 }
 
 /// In one step, also over a file that is there: whoever looks finds the old one or the new one.
-priv fn Droid.files_move(d: Droid, from: str, to: str, mut fault: u64) -> bool needs { Vm, std.Unsafe } {
+pub fn Droid.files_move(d: Droid, from: str, to: str, mut fault: u64) -> bool needs { Vm, std.Unsafe } {
     let how = d.list(c"java/nio/file/CopyOption", [d.constant(c"java/nio/file/StandardCopyOption", c"ATOMIC_MOVE", c"Ljava/nio/file/StandardCopyOption;")])
     d.still_attempt(FILES_MOVE, JAVA_STILL_OBJECT, [d.files_path(from), d.files_path(to), how], mut fault) != 0
 }
 
-priv fn Droid.files_copy(d: Droid, from: str, to: str, mut fault: u64) -> bool needs { Vm, std.Unsafe } {
+pub fn Droid.files_copy(d: Droid, from: str, to: str, mut fault: u64) -> bool needs { Vm, std.Unsafe } {
     let _ = d.yes(d.files_at(to), FILES_DROP, [0])
     d.still_attempt(FILES_COPY, JAVA_STILL_OBJECT, [d.files_path(from), d.files_path(to), pick_no(d, c"java/nio/file/CopyOption")], mut fault) != 0
 }
