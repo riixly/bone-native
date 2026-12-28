@@ -1,0 +1,62 @@
+# Layout
+
+A screen is boxes in boxes. `v.col` puts what is in it below each other, `v.row` beside each other.
+
+```blood
+v.col("card", bone.Style { padding: 20.0, gap: 12.0, radius: 16.0, background: v.ink().fade(0.06) }) { mut v =>
+    v.row("top", bone.Style { justify: .Between, align: .Center }) { mut v =>
+        v.text("name", "Harbour walk", bone.HEADING)
+        v.text("long", "4 km", bone.CAPTION)
+    }
+    v.text("about", "Flat, with a view of the sea.", bone.BODY)
+}
+```
+
+| In `bone.Style` | It does |
+|---|---|
+| `flex: 1.0` | takes the room that is left, shared with others that have it |
+| `width`, `height`, `min_width`, `max_height` ... | a size in points. `width_pct: 50.0` is half of the box around it |
+| `padding`, `padding_x`, `padding_top` ... | space inside |
+| `margin`, `margin_y`, `margin_left` ... | space outside |
+| `gap` | space between the things in a box |
+| `justify` | where things stand along the box: `.Start`, `.Center`, `.End`, `.Between`, `.Around`, `.Evenly` |
+| `align` | and across it: `.Start`, `.Center`, `.End`, `.Stretch`, `.Baseline` |
+| `wrap: true` | goes on in the next line when a row is full |
+| `position: .Absolute` | stands on its own, at `left`, `top`, `right`, `bottom` of the box around it |
+
+A style can begin with another one: `bone.Style { color: RED, ..card }` is `card` with red letters.
+
+## Around the clock and the keyboard
+
+The page has the whole screen, also under the clock and the line at the bottom. `v.env` says how much of that to leave free:
+
+```blood
+let page = bone.Style {
+    flex: 1.0, background: v.paper()
+    padding_top: v.env.top, padding_bottom: v.env.bottom + v.env.keyboard
+}
+v.col("page", page) { mut v => v.text("hello", "Hello", bone.TITLE) }
+```
+
+`v.env` also has `width`, `height`, `left`, `right`, `dark`, `font_scale`, `reduce_motion` and `platform`. When the phone is turned, the keyboard comes or the person changes to dark, `draw` runs again.
+
+## Pages that scroll
+
+```blood
+v.scroll("page", bone.Style { flex: 1.0, padding: 20.0, gap: 12.0 }) { mut v =>
+    for i in 0u32..30u32 { v.text("line$i", "Line $i", bone.BODY) }
+}
+v.strip("days", bone.Style { height: 60.0, gap: 8.0 }, bone.ScrollOptions { bars: false }) { mut v =>
+    for i in 1u32..15u32 { v.text("day$i", "$i", bone.HEADING) }
+}
+```
+
+`strip` scrolls sideways. With `bone.ScrollOptions { snap: 90.0 }` it stops at every 90 points. For many rows take a [list](lists.md).
+
+## An empty box
+
+`v.space("line", bone.Style { height: 1.0, background: GREY })` draws a line, a dot or a colored field. With `flex: 1.0` it pushes what comes after it to the end.
+
+## From the right
+
+For Arabic or Hebrew, begin `draw` with `v.rtl(v.env.rtl)`. Rows and texts then run from the right. `padding_start` and `margin_end` turn with them, `padding_left` does not.

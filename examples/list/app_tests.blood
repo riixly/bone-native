@@ -1,0 +1,17 @@
+namespace app
+
+test "what is typed comes into the list" {
+    let t = bone.Test.open<State, Msg>(State {}, draw, on)
+    t.type_text("page/new/draft", "Milk")
+    t.tap("page/new/add")
+    assert t.app.state.items.len() == 1
+    assert t.app.state.items[0].name == "Milk"
+    assert t.app.state.draft == ""
+}
+
+test "the list of yesterday is there again" {
+    let t = bone.Test.open<State, Msg>(State {}, draw, on)
+    t.reply("storage", 200, "-Milk\nxBread")
+    assert t.app.state.items.len() == 2
+    assert t.app.state.items[1].done
+}

@@ -1,0 +1,60 @@
+# Lists
+
+## Rows of one height
+
+```blood
+v.list("letters", s.names.len(), 56.0, bone.Style { flex: 1.0 }) { mut v, i =>
+    v.row("line", bone.Style { flex: 1.0, padding_x: 20.0, align: .Center }) { mut v =>
+        v.on_press(.Open(i))
+        v.text("name", s.names[i], bone.BODY)
+    }
+}
+```
+
+You say how many rows there are and how tall each is, and draw the row with the number `i`. Only the rows on the screen exist, so a list may have thousands. The names inside a row may be the same in every row.
+
+## Rows of any height
+
+For a chat, or texts of any length:
+
+```blood
+v.feed("chat", s.names.len(), 70.0, bone.Style { flex: 1.0, gap: 8.0, padding_x: 16.0 }) { mut v, i =>
+    v.text("words", s.names[i], bone.BODY)
+}
+```
+
+70 is only a guess how tall a row is. It helps the scroll bar until a row was seen. `cmds.scroll_to_row("page/chat", 200)` goes to a row, and `cmds.scroll_to_end("page/chat")` to the last one.
+
+## Swiped aside
+
+```blood
+v.list("mail", s.names.len(), 56.0, bone.Style { flex: 1.0 }) { mut v, i =>
+    let delete = bone.RowAction<Msg> { label: "Delete", msg: .Delete(i), full: true, gone: true }
+    let keep = bone.RowAction<Msg> { label: "Keep", msg: .Open(i), color: bone.rgb(0x2F6FDE) }
+    v.swipe_row("row", bone.Style { flex: 1.0 }, [move delete], [move keep]) { mut v =>
+        v.col("cell", bone.Style { flex: 1.0, justify: .Center, padding_x: 20.0, background: v.paper() }) { mut v => v.text("name", s.names[i], bone.BODY) }
+    }
+}
+```
+
+The first list of buttons is for the right side, the second for the left. With `full` a long swipe does it at once. `gone` says that the row is away afterwards.
+
+## Put in order by the finger
+
+```blood
+v.sort_list("order", s.names.len(), 56.0, bone.Style { flex: 1.0 }, { from, to => .Moved(from, to) }) { mut v, i =>
+    v.row("cell", bone.Style { flex: 1.0, padding_x: 20.0, align: .Center, background: v.paper() }) { mut v => v.text("name", s.names[i], bone.BODY) }
+}
+```
+
+The person holds a row and moves it. Then you take it out of your list at `from` and put it in at `to`.
+
+## Pull to refresh
+
+```blood
+v.refresh("pull", s.loading, RED, .Load) { mut v =>
+    v.scroll("all", bone.Style { padding: 20.0 }) { mut v => v.text("first", "Pull me down", bone.BODY) }
+}
+```
+
+It turns for as long as `s.loading` is true.
