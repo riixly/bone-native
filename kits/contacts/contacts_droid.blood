@@ -1,0 +1,379 @@
+/// Contacts on Android: its contacts provider, a table that other apps read too. The page and the permission are on the main thread, the table on another one.
+namespace contacts
+
+priv const BOOK: str = "content://com.android.contacts"
+priv const MAY_READ: str = "android.permission.READ_CONTACTS"
+priv const MAY_WRITE: str = "android.permission.WRITE_CONTACTS"
+priv const IS_NAME: str = "vnd.android.cursor.item/name"
+priv const IS_PHONE: str = "vnd.android.cursor.item/phone_v2"
+priv const IS_MAIL: str = "vnd.android.cursor.item/email_v2"
+priv const IS_COMPANY: str = "vnd.android.cursor.item/organization"
+
+/// The numbers of our requests.
+priv const ASKED_PAGE: u32 = 1
+priv const ASKED_PERSON: u32 = 2
+
+/// Both, because the person is asked only once for them.
+priv fn droid_may(a: bone.AddonDroid, asked: bool) -> bone.AddonMay needs { bone.Vm, std.Unsafe } {
+    let read = a.allowed(MAY_READ, asked)
+    if read == .Yes { a.allowed(MAY_WRITE, asked) } else { read }
+}
+
+/// Android, on the main thread.
+pub fn Addon.droid(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Vm, std.Unsafe } {
+    if ask.what == "pick" { return it.droid_pick(a, ask) }
+    let m = droid_may(a, it.asked)
+    if ask.what == "may" || ask.what == "ask" && m != .Ask { return .Yes(may_text(m)) }
+    if ask.what != "ask" && !needs_may(ask.what) { return .Unknown }
+    if m == .Ask {
+        it.waits.push(Waits { id: ask.id, what: ask.what.clone(), args: ask.args.clone() })
+        if it.waits.len() == 1 { a.ask_person([MAY_READ, MAY_WRITE], ASKED_PERSON) }
+        return .Later
+    }
+    if m != .Yes { return .No(refused(m)) }
+    a.job(ask.id, "${ask.what} ${ask.args}")
+    .Later
+}
+
+priv fn Addon.droid_pick(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    if it.picking != 0 { a.answer(it.picking, true, found_text("", [], false)) }
+    it.picking = 0
+    let i = bone.addon_in(ask.args)
+    it.wants = i.whole()
+    let wish = d.make(bone.java(c"android/content/Intent", c"<init>", c"(Ljava/lang/String;)V"), [d.words("android.intent.action.PICK")])
+    let kind = if it.wants == 1 { "vnd.android.cursor.dir/phone_v2" } else if it.wants == 2 { "vnd.android.cursor.dir/email_v2" } else { "vnd.android.cursor.dir/contact" }
+    let _ = d.obj(wish, bone.java(c"android/content/Intent", c"setType", c"(Ljava/lang/String;)Landroid/content/Intent;"), [d.words(kind)])
+    if !a.try_open(wish, ASKED_PAGE) { return .No("This phone has no app for contacts.") }
+    it.picking = ask.id
+    .Later
+}
+
+pub fn Addon.droid_heard(mut it: Addon, a: bone.AddonDroid, heard: bone.AddonHeard) -> u64 needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    if heard.name == "result" && heard.what == ASKED_PAGE {
+        let id = it.picking
+        it.picking = 0
+        if id == 0 { return 0 }
+        let from = if heard.code == -1 { d.obj(heard.args, bone.java(c"android/content/Intent", c"getData", c"()Landroid/net/Uri;"), [0]) } else { 0 }
+        if from == 0 { a.answer(id, true, found_text("", [], false)) } else { a.job(id, "picked [${it.wants},${bone.quoted(d.str(from))}]") }
+    }
+    if heard.name == "allowed" && heard.what == ASKED_PERSON {
+        it.asked = true
+        let m = droid_may(a, true)
+        for w in std.mem.take(mut it.waits) {
+            if w.what == "ask" {
+                a.answer(w.id, true, may_text(m))
+            } else if m == .Yes {
+                a.job(w.id, "${w.what} ${w.args}")
+            } else {
+                a.answer(w.id, false, refused(m))
+            }
+        }
+    }
+    0
+}
+
+/// On a thread of the pool. `text` is the question.
+pub fn Addon.droid_job(a: bone.AddonDroid, what: u32, text: str) needs { bone.Vm, std.Unsafe } {
+    let (name, args) = bone.addon_cut(text)
+    let i = bone.addon_in(args)
+    if name == "picked" {
+        a.answer(what, true, picked_text(a, i.whole(), i.str()))
+    } else if name == "search" {
+        search_table(a, what, mut i)
+    } else if name == "read" {
+        let from = "$BOOK/contacts/lookup/${i.str()}"
+        a.answer(what, true, found_text("", heads(a, a.query(a.d.uri(from), head_columns()), 0, 1, true).0, false))
+    } else {
+        let p = take_person(mut i)
+        let fault = ""
+        let id = if name == "add" { add_row(a, p, mut fault) } else { change_rows(a, p, mut fault) }
+        a.answer(what, id.len() > 0, if id.len() > 0 { "[${bone.quoted(id)}]" } else { fault })
+    }
+}
+
+/// The columns of a person: those that `heads` reads.
+priv fn head_columns() -> Vec<str> { ["_id", "lookup", "display_name"] }
+
+/// The rows of the table of people from one on, with all that is known of them when `whole`, and whether there are more.
+priv fn heads(a: bone.AddonDroid, rows: u64, from: i64, most: i64, whole: bool) -> (Vec<Person>, bool) needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let people: Vec<Person> = []
+    let ids: Vec<i64> = []
+    if rows == 0 { return (people, false) }
+    if from > 0 { let _ = d.yes(rows, bone.java(c"android/database/Cursor", c"moveToPosition", c"(I)Z"), [bone.ji((from - 1).to_i32())]) }
+    let more = false
+    while d.next_row(rows) {
+        if people.len().to_i64() >= most {
+            more = true
+            d.end_rows(rows)
+            break
+        }
+        let id = d.row_long(rows, 0)
+        ids.push(id)
+        people.push(Person { id: "${d.row_str(rows, 1)}/$id", name: d.row_str(rows, 2) })
+    }
+    if whole && !ids.is_empty() { details(a, ids, mut people) }
+    (people, more)
+}
+
+/// Fills in what stands in a second table: a row for each name, number and address.
+priv fn details(a: bone.AddonDroid, ids: Vec<i64>, mut people: Vec<Person>) needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let list = ""
+    for i in 0..ids.len() { list.push(if i == 0 { "${ids[i]}" } else { ",${ids[i]}" }) }
+    let where = "contact_id IN ($list) AND mimetype IN ('$IS_NAME','$IS_PHONE','$IS_MAIL','$IS_COMPANY')"
+    let rows = a.query(d.uri("$BOOK/data"), ["contact_id", "mimetype", "data1", "data2", "data3", "data4"], where, [], "is_primary DESC, _id")
+    while d.next_row(rows) {
+        let id = d.row_long(rows, 0)
+        let at = ids.len()
+        for i in 0..ids.len() { if ids[i] == id { at = i } }
+        if at == ids.len() { continue }
+        let kind = d.row_str(rows, 1)
+        let one = d.row_str(rows, 2)
+        let two = d.row_str(rows, 3)
+        let three = d.row_str(rows, 4)
+        if kind == IS_NAME {
+            // One person may stand in several accounts.
+            if people[at].given.len() == 0 && people[at].family.len() == 0 {
+                people[at].given = two.clone()
+                people[at].family = three.clone()
+            }
+        } else if kind == IS_COMPANY {
+            if people[at].company.len() == 0 && people[at].job.len() == 0 {
+                people[at].company = one.clone()
+                people[at].job = d.row_str(rows, 5)
+            }
+        } else if kind == IS_PHONE {
+            add_line(mut people[at].phones, Line { label: label_of(two, three, true), text: one.clone() })
+        } else {
+            add_line(mut people[at].mails, Line { label: label_of(two, three, false), text: one.clone() })
+        }
+    }
+}
+
+/// Two accounts often have the same number, perhaps written in another way.
+priv fn add_line(mut list: Vec<Line>, move l: Line) {
+    for have in list { if tight(have.text) == tight(l.text) { return } }
+    list.push(move l)
+}
+
+priv fn tight(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c != ' ' && c != '-' && c != '(' && c != ')' && c != '/' { out.push_byte(c) }
+    }
+    out.into_str_lossy()
+}
+
+/// Android has a number for each kind, which is another one for numbers than for mail, and 0 for the person's own word.
+priv fn label_of(kind: str, own: str, phone: bool) -> str {
+    if kind == "0" && own.len() > 0 { return own.clone() }
+    if kind == "1" { return "home" }
+    if kind == (if phone { "2" } else { "4" }) { return "mobile" }
+    if kind == (if phone { "3" } else { "2" }) { return "work" }
+    if phone && kind == "12" { return "main" }
+    "other"
+}
+
+priv fn kind_of(label: str, phone: bool) -> i32 {
+    if label == "home" { return 1 }
+    if label == "mobile" { return if phone { 2 } else { 4 } }
+    if label == "work" { return if phone { 3 } else { 2 } }
+    if label == "main" && phone { return 12 }
+    if label == "other" || label.len() == 0 { if phone { 7 } else { 3 } } else { 0 }
+}
+
+/// What the page of contacts gave: the address of a row that this app may read just now.
+priv fn picked_text(a: bone.AddonDroid, wants: i64, from: str) -> str needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    if wants == 0 { return found_text("", heads(a, a.query(d.uri(from), head_columns()), 0, 1, a.may(MAY_READ)).0, false) }
+    let people: Vec<Person> = []
+    let rows = a.query(d.uri(from), ["contact_id", "lookup", "display_name", "data1", "data2", "data3"])
+    if d.next_row(rows) {
+        let p = Person { id: "${d.row_str(rows, 1)}/${d.row_long(rows, 0)}", name: d.row_str(rows, 2) }
+        let line = Line { label: label_of(d.row_str(rows, 4), d.row_str(rows, 5), wants == 1), text: d.row_str(rows, 3) }
+        if wants == 1 { p.phones.push(move line) } else { p.mails.push(move line) }
+        people.push(move p)
+        d.end_rows(rows)
+    }
+    found_text("", people, false)
+}
+
+priv fn search_table(a: bone.AddonDroid, id: u32, mut i: bone.AddonIn) needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let words = i.str()
+    let from = i.whole()
+    let most = i.whole()
+    let safe = d.str(d.still(bone.java(c"android/net/Uri", c"encode", c"(Ljava/lang/String;)Ljava/lang/String;"), [d.words(words)]))
+    let rows = a.query(d.uri(if words.len() == 0 { "$BOOK/contacts" } else { "$BOOK/contacts/filter/$safe" }), head_columns(), "", [], "sort_key")
+    if rows == 0 {
+        a.answer(id, false, "Android's contacts did not answer.")
+        return
+    }
+    let (people, more) = heads(a, rows, from, most, true)
+    a.answer(id, true, found_text(words, people, more))
+}
+
+// Writing. All changes to a person are one list of steps, which Android does whole or not at all.
+
+priv const OP: std.ffi.CStr = c"android/content/ContentProviderOperation"
+priv const STEP: std.ffi.CStr = c"android/content/ContentProviderOperation$$Builder"
+
+priv fn step_new(d: bone.Droid) -> u64 needs { bone.Vm, std.Unsafe } { d.still(bone.java(OP, c"newInsert", c"(Landroid/net/Uri;)Landroid/content/ContentProviderOperation$$Builder;"), [d.uri("$BOOK/data")]) }
+
+/// Changes or deletes one row of the second table.
+priv fn step_at(d: bone.Droid, row: i64, delete: bool) -> u64 needs { bone.Vm, std.Unsafe } {
+    d.still(bone.java(OP, if delete { c"newDelete" } else { c"newUpdate" }, c"(Landroid/net/Uri;)Landroid/content/ContentProviderOperation$$Builder;"), [d.uri("$BOOK/data/$row")])
+}
+
+/// `value` is an object of Java, and may be 0.
+priv fn put(d: bone.Droid, step: u64, column: str, value: u64) needs { bone.Vm, std.Unsafe } {
+    let _ = d.obj(step, bone.java(STEP, c"withValue", c"(Ljava/lang/String;Ljava/lang/Object;)Landroid/content/ContentProviderOperation$$Builder;"), [d.words(column), value])
+}
+
+priv fn put_words(d: bone.Droid, step: u64, column: str, s: str) needs { bone.Vm, std.Unsafe } { put(d, step, column, if s.len() == 0 { 0 } else { d.words(s) }) }
+
+priv fn end_step(d: bone.Droid, steps: u64, step: u64) needs { bone.Vm, std.Unsafe } {
+    let _ = d.yes(steps, bone.java(c"java/util/ArrayList", c"add", c"(Ljava/lang/Object;)Z"), [d.obj(step, bone.java(STEP, c"build", c"()Landroid/content/ContentProviderOperation;"), [0])])
+}
+
+/// A new row of the second table for the account with the number `raw`, or for the one that the first step makes when that is 0.
+priv fn row_for(d: bone.Droid, raw: i64, kind: str) -> u64 needs { bone.Vm, std.Unsafe } {
+    let step = step_new(d)
+    if raw == 0 {
+        let _ = d.obj(step, bone.java(STEP, c"withValueBackReference", c"(Ljava/lang/String;I)Landroid/content/ContentProviderOperation$$Builder;"), [d.words("raw_contact_id"), 0])
+    } else {
+        put_words(d, step, "raw_contact_id", "$raw")
+    }
+    put_words(d, step, "mimetype", kind)
+    step
+}
+
+priv fn put_line(d: bone.Droid, steps: u64, raw: i64, l: Line, phone: bool) needs { bone.Vm, std.Unsafe } {
+    if l.text.len() == 0 { return }
+    let step = row_for(d, raw, if phone { IS_PHONE } else { IS_MAIL })
+    let kind = kind_of(l.label, phone)
+    put_words(d, step, "data1", l.text)
+    put(d, step, "data2", d.box_int(kind))
+    if kind == 0 { put_words(d, step, "data3", l.label) }
+    end_step(d, steps, step)
+}
+
+priv fn put_name(d: bone.Droid, steps: u64, step: u64, p: Person) needs { bone.Vm, std.Unsafe } {
+    put_words(d, step, "data2", p.given)
+    put_words(d, step, "data3", p.family)
+    end_step(d, steps, step)
+}
+
+priv fn put_company(d: bone.Droid, steps: u64, step: u64, p: Person) needs { bone.Vm, std.Unsafe } {
+    put_words(d, step, "data1", p.company)
+    put_words(d, step, "data4", p.job)
+    end_step(d, steps, step)
+}
+
+priv fn new_steps(d: bone.Droid) -> u64 needs { bone.Vm, std.Unsafe } { d.make(bone.java(c"java/util/ArrayList", c"<init>", c"()V"), [0]) }
+
+/// The list of what each step gave, or 0.
+priv fn do_steps(a: bone.AddonDroid, steps: u64, mut why: str) -> u64 needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let fault: u64 = 0
+    let done = d.attempt(a.resolver(), bone.java(c"android/content/ContentResolver", c"applyBatch", c"(Ljava/lang/String;Ljava/util/ArrayList;)[Landroid/content/ContentProviderResult;"),
+        bone.JAVA_OBJECT, [d.words("com.android.contacts"), steps], mut fault)
+    if fault != 0 { why = d.str(fault) } else if done == 0 { why = "Android's contacts did not answer." }
+    done
+}
+
+/// The `id` of the person that this row of an account belongs to.
+priv fn id_of_raw(a: bone.AddonDroid, raw: str) -> str needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let rows = a.query(d.uri("$BOOK/raw_contacts/$raw"), ["contact_id"])
+    if !d.next_row(rows) { return "" }
+    let id = d.row_long(rows, 0)
+    d.end_rows(rows)
+    let people = heads(a, a.query(d.uri("$BOOK/contacts/$id"), head_columns()), 0, 1, false).0
+    if people.is_empty() { "" } else { people[0].id.clone() }
+}
+
+priv fn add_row(a: bone.AddonDroid, p: Person, mut why: str) -> str needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let steps = new_steps(d)
+    // No account is named, so Android takes the one that the person has chosen for new contacts.
+    let first = d.still(bone.java(OP, c"newInsert", c"(Landroid/net/Uri;)Landroid/content/ContentProviderOperation$$Builder;"), [d.uri("$BOOK/raw_contacts")])
+    put(d, first, "aggregation_mode", d.box_int(0))
+    end_step(d, steps, first)
+    if p.given.len() + p.family.len() > 0 { put_name(d, steps, row_for(d, 0, IS_NAME), p) }
+    if p.company.len() + p.job.len() > 0 { put_company(d, steps, row_for(d, 0, IS_COMPANY), p) }
+    for l in p.phones { put_line(d, steps, 0, l, true) }
+    for l in p.mails { put_line(d, steps, 0, l, false) }
+    let done = do_steps(a, steps, mut why)
+    if done == 0 { return "" }
+    let at = d.str(d.held(d.item(done, 0), c"android/content/ContentProviderResult", c"uri", c"Landroid/net/Uri;"))
+    let raw = at.clone()
+    for i in 0..at.len() { if at.byte(i) == '/' { raw = at[i + 1..at.len()].clone() } }
+    let id = id_of_raw(a, raw)
+    if id.len() == 0 { why = "It was added, but Android does not say under which id." }
+    id
+}
+
+/// Only rows that differ are touched, so pictures, groups and the other accounts of the person stay as they are.
+priv fn change_rows(a: bone.AddonDroid, p: Person, mut why: str) -> str needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let who = a.query(d.uri("$BOOK/contacts/lookup/${p.id}"), ["_id", "lookup"])
+    if !d.next_row(who) {
+        why = "There is no such person any more."
+        return ""
+    }
+    let contact = d.row_long(who, 0)
+    let id = "${d.row_str(who, 1)}/$contact"
+    d.end_rows(who)
+    let steps = new_steps(d)
+    let raw: i64 = 0
+    let raws = a.query(d.uri("$BOOK/raw_contacts"), ["_id"], "contact_id=? AND deleted=0", ["$contact"], "_id")
+    if d.next_row(raws) {
+        raw = d.row_long(raws, 0)
+        d.end_rows(raws)
+    }
+    if raw == 0 {
+        why = "There is no such person any more."
+        return ""
+    }
+    let named = false
+    let hired = false
+    let phones: Vec<str> = []
+    let mails: Vec<str> = []
+    let rows = a.query(d.uri("$BOOK/data"), ["_id", "mimetype", "data1", "data2", "data3", "data4"], "contact_id=? AND mimetype IN ('$IS_NAME','$IS_PHONE','$IS_MAIL','$IS_COMPANY')", ["$contact"], "is_primary DESC, _id")
+    while d.next_row(rows) {
+        let row = d.row_long(rows, 0)
+        let kind = d.row_str(rows, 1)
+        let one = d.row_str(rows, 2)
+        let two = d.row_str(rows, 3)
+        let three = d.row_str(rows, 4)
+        if kind == IS_NAME {
+            if !named && (two != p.given || three != p.family) { put_name(d, steps, step_at(d, row, false), p) }
+            named = true
+        } else if kind == IS_COMPANY {
+            if !hired && (one != p.company || d.row_str(rows, 5) != p.job) {
+                if p.company.len() + p.job.len() == 0 { end_step(d, steps, step_at(d, row, true)) } else { put_company(d, steps, step_at(d, row, false), p) }
+            }
+            hired = true
+        } else {
+            let phone = kind == IS_PHONE
+            let label = label_of(two, three, phone)
+            let stays = false
+            for l in if phone { p.phones.clone() } else { p.mails.clone() } { if tight(l.text) == tight(one) && l.label == label { stays = true } }
+            if !stays { end_step(d, steps, step_at(d, row, true)) } else if phone { phones.push("$label ${tight(one)}") } else { mails.push("$label ${tight(one)}") }
+        }
+    }
+    if !named && p.given.len() + p.family.len() > 0 { put_name(d, steps, row_for(d, raw, IS_NAME), p) }
+    if !hired && p.company.len() + p.job.len() > 0 { put_company(d, steps, row_for(d, raw, IS_COMPANY), p) }
+    for l in p.phones { if !(phones.any { x => x == "${l.label} ${tight(l.text)}" }) { put_line(d, steps, raw, l, true) } }
+    for l in p.mails { if !(mails.any { x => x == "${l.label} ${tight(l.text)}" }) { put_line(d, steps, raw, l, false) } }
+    if d.int(steps, bone.java(c"java/util/ArrayList", c"size", c"()I"), [0]) == 0 { return id }
+    if do_steps(a, steps, mut why) == 0 { return "" }
+    // A new name may change the id.
+    let now = id_of_raw(a, "$raw")
+    if now.len() == 0 { id } else { now }
+}

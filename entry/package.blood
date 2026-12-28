@@ -11,6 +11,8 @@ Package {
             "BoneScreenOpen"
             "BoneScreenSay"
             "bone_addon"
+            "bone_addon_start"
+            "bone_addon_work"
             "bone_allowed"
             "bone_answer"
             "bone_answered"

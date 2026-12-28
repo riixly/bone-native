@@ -1,0 +1,135 @@
+/// Tags on Android. The phone looks for them while the page is in front, tells of one on a thread of its own, and reading it takes a moment: that is done on
+/// another thread (`droid_job`), which brings the answer.
+namespace nfc
+
+priv const FOUND: u32 = 1
+priv const DONE: u32 = 2
+priv const ADAPTER: std.ffi.CStr = c"android/nfc/NfcAdapter"
+priv const NDEF: std.ffi.CStr = c"android/nfc/tech/Ndef"
+
+priv fn adapter(a: bone.AddonDroid) -> u64 needs { bone.Vm, std.Unsafe } {
+    a.d.still(bone.java(ADAPTER, c"getDefaultAdapter", c"(Landroid/content/Context;)Landroid/nfc/NfcAdapter;"), [a.whole()])
+}
+
+pub fn Addon.droid(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Vm, std.Unsafe } {
+    let nfc = adapter(a)
+    let on = nfc != 0 && a.d.yes(nfc, bone.java(ADAPTER, c"isEnabled", c"()Z"), [0])
+    if ask.what == "look" { return .Yes(ready_text(if on { "on" } else if nfc != 0 { "off" } else { "missing" })) }
+    if ask.what == "stop" {
+        if it.ask != 0 && !it.busy {
+            a.answer(it.ask, false, CLOSED)
+            it.ask = 0
+            look_away(a)
+        }
+        return .Yes("[]")
+    }
+    if ask.what != "read" && ask.what != "write" { return .Unknown }
+    if nfc == 0 { return .No("This phone cannot read tags.") }
+    if !on { return .No("The person has switched off NFC.") }
+    if it.ask != 0 { return .No("It waits for a tag already.") }
+    let i = bone.addon_in(ask.args)
+    let _ = i.str()
+    it.text = i.str()
+    it.writes = ask.what == "write"
+    it.ask = ask.id
+    it.busy = false
+    // 15: all four families of tags.
+    let look = bone.java(ADAPTER, c"enableReaderMode", c"(Landroid/app/Activity;Landroid/nfc/NfcAdapter$$ReaderCallback;ILandroid/os/Bundle;)V")
+    a.d.run(nfc, look, [a.page(), a.listener_any(c"android/nfc/NfcAdapter$$ReaderCallback", FOUND), bone.ji(15), 0])
+    a.say("nfc.waits", "[]")
+    .Later
+}
+
+priv fn look_away(a: bone.AddonDroid) needs { bone.Vm, std.Unsafe } { a.d.run(adapter(a), bone.java(ADAPTER, c"disableReaderMode", c"(Landroid/app/Activity;)V"), [a.page()]) }
+
+pub fn Addon.droid_heard(mut it: Addon, a: bone.AddonDroid, heard: bone.AddonHeard) -> u64 needs { bone.Vm, std.Unsafe } {
+    if heard.what == FOUND && heard.name == "onTagDiscovered" && it.ask != 0 && !it.busy {
+        it.busy = true
+        // Held for the other thread, which lets it go.
+        let tag = a.d.hold(a.d.item(heard.args, 0))
+        let o = bone.addon_out()
+        o.str("$tag")
+        o.yes(it.writes)
+        o.str(it.text)
+        a.job(it.ask, o.done())
+    } else if heard.what == DONE {
+        it.ask = 0
+        it.busy = false
+        look_away(a)
+    }
+    0
+}
+
+/// On another thread: reads or writes, answers, and then tells the main thread that it is over.
+pub fn Addon.droid_job(a: bone.AddonDroid, what: u32, text: str) needs { bone.Vm, std.Unsafe } {
+    let i = bone.addon_in(text)
+    let tag = std.num.parse_u64(i.str()) ?? 0
+    let writes = i.yes()
+    let bytes = unhex(i.str())
+    match if writes { write_tag(a, tag, bytes) } else { read_tag(a, tag) } {
+        .Yes(said) => a.answer(what, true, said)
+        .No(why) => a.answer(what, false, why)
+        _ => {}
+    }
+    a.d.let_go(tag)
+    a.d.run(a.page(), bone.java(c"android/app/Activity", c"runOnUiThread", c"(Ljava/lang/Runnable;)V"), [a.listener(c"java/lang/Runnable", DONE)])
+}
+
+/// Android throws when the tag is taken away in the middle of it.
+priv fn trouble(a: bone.AddonDroid, fault: u64) -> bone.AddonSaid needs { bone.Vm, std.Unsafe } { .No("The tag was taken away too early, or does not answer: ${a.d.str(fault)}") }
+
+priv fn shut(a: bone.AddonDroid, tech: u64) needs { bone.Vm, std.Unsafe } {
+    let fault: u64 = 0
+    let _ = a.d.attempt(tech, bone.java(c"android/nfc/tech/TagTechnology", c"close", c"()V"), bone.JAVA_NOTHING, [0], mut fault)
+}
+
+priv fn open_tag(a: bone.AddonDroid, tech: u64, mut fault: u64) needs { bone.Vm, std.Unsafe } { let _ = a.d.attempt(tech, bone.java(c"android/nfc/tech/TagTechnology", c"connect", c"()V"), bone.JAVA_NOTHING, [0], mut fault) }
+
+priv fn read_tag(a: bone.AddonDroid, tag: u64) -> bone.AddonSaid needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let ndef = d.still(bone.java(NDEF, c"get", c"(Landroid/nfc/Tag;)Landroid/nfc/tech/Ndef;"), [tag])
+    if ndef == 0 { return .No("This tag has no notes of the common form (NDEF).") }
+    let fault: u64 = 0
+    open_tag(a, ndef, mut fault)
+    if fault != 0 { return trouble(a, fault) }
+    // None for an empty tag.
+    let message = d.attempt(ndef, bone.java(NDEF, c"getNdefMessage", c"()Landroid/nfc/NdefMessage;"), bone.JAVA_OBJECT, [0], mut fault)
+    let writable = d.yes(ndef, bone.java(NDEF, c"isWritable", c"()Z"), [0])
+    let room = d.int(ndef, bone.java(NDEF, c"getMaxSize", c"()I"), [0])
+    shut(a, ndef)
+    if fault != 0 { return trouble(a, fault) }
+    let bytes = d.obj(message, bone.java(c"android/nfc/NdefMessage", c"toByteArray", c"()[B"), [0])
+    .Yes(read_text(writable, std.num.max(room, 0).to_u64(), d.read_bytes(bytes, d.count_bytes(bytes))))
+}
+
+priv fn write_tag(a: bone.AddonDroid, tag: u64, bytes: Vec<u8>) -> bone.AddonSaid needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let message = d.make(bone.java(c"android/nfc/NdefMessage", c"<init>", c"([B)V"), [d.bytes(bytes)])
+    if message == 0 { return .No("Android does not take these notes.") }
+    let fault: u64 = 0
+    let ndef = d.still(bone.java(NDEF, c"get", c"(Landroid/nfc/Tag;)Landroid/nfc/tech/Ndef;"), [tag])
+    if ndef == 0 {
+        // A new one that was never written may be made ready.
+        let fresh = d.still(bone.java(c"android/nfc/tech/NdefFormatable", c"get", c"(Landroid/nfc/Tag;)Landroid/nfc/tech/NdefFormatable;"), [tag])
+        if fresh == 0 { return .No("This tag has no notes of the common form (NDEF).") }
+        open_tag(a, fresh, mut fault)
+        if fault != 0 { return trouble(a, fault) }
+        let _ = d.attempt(fresh, bone.java(c"android/nfc/tech/NdefFormatable", c"format", c"(Landroid/nfc/NdefMessage;)V"), bone.JAVA_NOTHING, [message], mut fault)
+        shut(a, fresh)
+        return if fault == 0 { .Yes("[]") } else { trouble(a, fault) }
+    }
+    open_tag(a, ndef, mut fault)
+    if fault != 0 { return trouble(a, fault) }
+    let room = d.int(ndef, bone.java(NDEF, c"getMaxSize", c"()I"), [0])
+    if !d.yes(ndef, bone.java(NDEF, c"isWritable", c"()Z"), [0]) {
+        shut(a, ndef)
+        return .No("This tag can only be read.")
+    }
+    if bytes.len().to_i64() > room.to_i64() {
+        shut(a, ndef)
+        return .No("It does not fit: ${bytes.len()} bytes, and the tag has $room.")
+    }
+    let _ = d.attempt(ndef, bone.java(NDEF, c"writeNdefMessage", c"(Landroid/nfc/NdefMessage;)V"), bone.JAVA_NOTHING, [message], mut fault)
+    shut(a, ndef)
+    if fault == 0 { .Yes("[]") } else { trouble(a, fault) }
+}

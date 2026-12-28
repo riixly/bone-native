@@ -1,0 +1,269 @@
+/// The sensors of the iPhone: Apple's CoreMotion. Everything is on the main thread but the answers about steps.
+namespace motion
+
+@repr(C) @derive(Copy)
+pub struct Three { x: f64, y: f64, z: f64 }
+
+pub extern service Moves {
+    @objc("isDeviceMotionAvailable") fn has_motion(o: bone.Obj) -> bool;
+    @objc("availableAttitudeReferenceFrames") fn frames(class: bone.Obj) -> u64;
+    @objc("setDeviceMotionUpdateInterval:") fn set_every(o: bone.Obj, seconds: f64);
+    @objc("startDeviceMotionUpdatesUsingReferenceFrame:toQueue:withHandler:") fn go(o: bone.Obj, frame: u64, queue: bone.Obj, block: u64);
+    @objc("stopDeviceMotionUpdates") fn rest(o: bone.Obj);
+    @objc("userAcceleration") fn push(o: bone.Obj) -> Three;
+    @objc("gravity") fn gravity(o: bone.Obj) -> Three;
+    @objc("rotationRate") fn turning(o: bone.Obj) -> Three;
+    @objc("heading") fn heading(o: bone.Obj) -> f64;
+    @objc("timestamp") fn time(o: bone.Obj) -> f64;
+    @objc("isRelativeAltitudeAvailable") fn has_height(class: bone.Obj) -> bool;
+    @objc("startRelativeAltitudeUpdatesToQueue:withHandler:") fn height_go(o: bone.Obj, queue: bone.Obj, block: u64);
+    @objc("stopRelativeAltitudeUpdates") fn height_rest(o: bone.Obj);
+    @objc("pressure") fn pressure(o: bone.Obj) -> u64;
+    @objc("isStepCountingAvailable") fn has_steps(class: bone.Obj) -> bool;
+    @objc("authorizationStatus") fn state(class: bone.Obj) -> i64;
+    @objc("startPedometerUpdatesFromDate:withHandler:") fn walk(o: bone.Obj, from: bone.Obj, block: u64);
+    @objc("stopPedometerUpdates") fn walk_rest(o: bone.Obj);
+    @objc("queryPedometerDataFromDate:toDate:withHandler:") fn walked(o: bone.Obj, from: bone.Obj, to: bone.Obj, block: u64);
+    @objc("numberOfSteps") fn steps(o: bone.Obj) -> u64;
+    @objc("distance") fn far(o: bone.Obj) -> u64;
+    @objc("doubleValue") fn real(o: bone.Obj) -> f64;
+    @objc("secondsFromGMTForDate:") fn ahead(zone: bone.Obj, date: bone.Obj) -> i64;
+    @objc("localizedDescription") fn about(error: bone.Obj) -> u64;
+    @c_symbol("motion_came") fn on_came() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("motion_day") fn on_day() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+}
+
+/// What the blocks of iOS bring.
+priv const CAME_MOTION: u64 = 1
+priv const CAME_HEIGHT: u64 = 2
+priv const CAME_STEPS: u64 = 3
+priv const CAME_ASKED: u64 = 4
+
+/// On the main thread for the first two, and on any for steps.
+@c_fn("motion_came")
+pub fn came(block: u64, data: u64, error: u64) {
+    provide { std.Unsafe } { provide { bone.Kit, Moves } {
+        let what = bone.addon_block_value(block)
+        if data != 0 {
+            let kept = bone.Kit.hold(bone.obj(data))
+            if !bone.addon_tell_phone("motion", what.to_u32(), kept.address()) { bone.Kit.release(kept) }
+        } else {
+            let _ = bone.addon_tell_phone("motion", what.to_u32(), 0, if error == 0 { "" } else { bone.addon_text(Moves.about(bone.obj(error))) })
+        }
+    } }
+}
+
+/// The steps of a day, on any thread. The block knows who asked and for which day.
+@c_fn("motion_day")
+pub fn day_came(block: u64, data: u64, error: u64) {
+    provide { std.Unsafe } { provide { bone.Kit, Moves } {
+        let pool = bone.Kit.pool()
+        let who = std.hot.box_into_inner<DayAsk>(bone.addon_block_value(block))
+        if data == 0 {
+            bone.addon_answer(who.id, false, if error == 0 { "The iPhone does not know the steps of this day." } else { bone.addon_text(Moves.about(bone.obj(error))) })
+        } else {
+            let (count, metres) = walked(bone.obj(data))
+            bone.addon_answer(who.id, true, steps_text(DaySteps { day: who.day, count: count.to_i64(), metres, whole: true }))
+        }
+        bone.Kit.end_pool(pool)
+    } }
+}
+
+pub struct DayAsk { id: u32, day: bone.Day }
+
+priv fn number_in(o: u64) -> f64 needs { bone.Kit, Moves } { if o == 0 { 0.0 } else { Moves.real(bone.obj(o)) } }
+
+priv fn walked(data: bone.Obj) -> (f64, f64) needs { bone.Kit, Moves } { (number_in(Moves.steps(data)), number_in(Moves.far(data))) }
+
+/// iOS ends an app that counts steps without the reason.
+priv fn phone_may() -> bone.AddonMay needs { bone.Kit, Moves } {
+    let class = bone.Kit.class_if(c"CMPedometer")
+    if class == 0 || !bone.addon_key("NSMotionUsageDescription") || !Moves.has_steps(bone.obj(class)) { return .Missing }
+    let n = Moves.state(bone.obj(class))
+    if n == 3 { .Yes } else if n == 0 { .Ask } else { .No }
+}
+
+/// Every kind of question asks the person, so this one asks for the steps of the last minute.
+priv fn Addon.phone_ask(mut it: Addon) needs { bone.Kit, Moves, std.Unsafe } {
+    let now = bone.Kit.date(bone.Kit.class(c"NSDate"))
+    let block = bone.addon_block(Moves.on_came().raw(), CAME_ASKED)
+    Moves.walked(it.pedometer(), date_of(ms_of(now) - 60_000), now, block)
+    bone.Kit.drop_block(block)
+}
+
+priv fn Addon.pedometer(mut it: Addon) -> bone.Obj needs { bone.Kit } {
+    if it.walker == 0 { it.walker = bone.Kit.make(bone.Kit.class(c"CMPedometer")).address() }
+    bone.obj(it.walker)
+}
+
+priv fn date_of(ms: i64) -> bone.Obj needs { bone.Kit } { bone.Kit.pic_date(bone.Kit.class(c"NSDate"), ms.to_f64() / 1000.0) }
+
+priv fn ms_of(date: bone.Obj) -> i64 needs { bone.Kit } { (bone.Kit.pic_time(date) * 1000.0).round().to_i64() }
+
+/// Midnight at the begin of this day, where the phone is.
+priv fn midnight(number: i64) -> i64 needs { bone.Kit, Moves } {
+    let wall = number * 86_400_000
+    let zone = bone.Kit.zone(bone.Kit.class(c"NSTimeZone"))
+    wall - Moves.ahead(zone, date_of(wall - Moves.ahead(zone, date_of(wall)) * 1000)) * 1000
+}
+
+/// The iPhone, on the main thread.
+pub fn Addon.phone(mut it: Addon, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Kit, Moves, std.Unsafe } {
+    if ask.what == "stop" {
+        let i = bone.addon_in(ask.args)
+        it.drop(i.whole())
+        it.phone_go()
+        return .Yes("")
+    }
+    if ask.what == "watch" {
+        let .Some(what) = it.want(ask.args) else { return .No("motion.watch wants the number of a sensor.") }
+        if what == 4 {
+            let m = phone_may()
+            if m == .No || m == .Missing {
+                it.phone_cannot(4, refused(m))
+                return .Yes("")
+            }
+            for n in 0..it.watches.len() { if it.watches[n].what == 4 && it.watches[n].from < 0.0 { it.watches[n].from = ms_of(bone.Kit.date(bone.Kit.class(c"NSDate"))).to_f64() } }
+        }
+        it.phone_go()
+        return .Yes("")
+    }
+    if ask.what != "may" && ask.what != "ask" && ask.what != "steps" { return .Unknown }
+    let m = phone_may()
+    if ask.what == "may" || ask.what == "ask" && m != .Ask { return .Yes(may_text(m)) }
+    if ask.what == "ask" {
+        it.waits.push(Waits { id: ask.id, what: "ask", args: "" })
+        if it.waits.len() == 1 { it.phone_ask() }
+        return .Later
+    }
+    if m == .No || m == .Missing { return .No(refused(m)) }
+    let i = bone.addon_in(ask.args)
+    let .Some(day) = bone.read_day(i.str()) else { return .No("motion.steps wants a day.") }
+    // This asks the person by itself.
+    let block = bone.addon_block(Moves.on_day().raw(), std.hot.box_new_shared<DayAsk>(DayAsk { id: ask.id, day }))
+    Moves.walked(it.pedometer(), date_of(midnight(day.number())), date_of(midnight(day.number() + 1)), block)
+    bone.Kit.drop_block(block)
+    .Later
+}
+
+priv fn Addon.phone_cannot(mut it: Addon, what: i64, why: str) needs { bone.Kit } {
+    it.drop(what)
+    bone.addon_say("motion.moved", cannot(sense_of(what), why))
+}
+
+/// Starts and stops Apple's objects, so that just what is wanted runs. Out of sight nothing does.
+priv fn Addon.phone_go(mut it: Addon) needs { bone.Kit, Moves, std.Unsafe } {
+    let main = bone.Kit.sock_queue(bone.Kit.class(c"NSOperationQueue"))
+    if it.wants(6) { it.phone_cannot(6, "An iPhone does not tell how light it is.") }
+    let fastest: f64 = 0.0
+    for w in it.watches { if w.what < 4 && w.rate > fastest { fastest = w.rate } }
+    if it.away { fastest = 0.0 }
+    if fastest > 0.0 && it.manager == 0 { it.manager = bone.Kit.make(bone.Kit.class(c"CMMotionManager")).address() }
+    if fastest > 0.0 && !Moves.has_motion(bone.obj(it.manager)) {
+        for what in 0i64..4i64 { if it.wants(what) { it.phone_cannot(what, "This device has no sensor for it.") } }
+        fastest = 0.0
+    }
+    // 4: the first axis points to the magnetic north, which needs the compass. 1: anywhere, which does not.
+    if fastest > 0.0 && it.wants(3) && Moves.frames(bone.Kit.class(c"CMMotionManager")) & 4 == 0 { it.phone_cannot(3, "This device has no compass.") }
+    if fastest > 0.0 && !(it.watches.any { w => w.what < 4 }) { fastest = 0.0 }
+    let frame: u64 = if fastest == 0.0 { 0 } else if it.wants(3) { 4 } else { 1 }
+    if it.frame != 0 && frame != it.frame { Moves.rest(bone.obj(it.manager)) }
+    if frame != 0 {
+        Moves.set_every(bone.obj(it.manager), 1.0 / fastest)
+        if frame != it.frame {
+            let block = bone.addon_block(Moves.on_came().raw(), CAME_MOTION)
+            Moves.go(bone.obj(it.manager), frame, main, block)
+            bone.Kit.drop_block(block)
+        }
+    }
+    it.frame = frame
+    it.phone_height(main)
+    let walks = it.ears.any { e => e.0 == 4 }
+    if it.wants(4) && !it.away && !walks {
+        let from = 0.0
+        for w in it.watches { if w.what == 4 { from = w.from } }
+        // It also counts what was walked while the app was away.
+        let block = bone.addon_block(Moves.on_came().raw(), CAME_STEPS)
+        Moves.walk(it.pedometer(), date_of(from.to_i64()), block)
+        bone.Kit.drop_block(block)
+        it.ears.push((4, 0))
+    }
+    if walks && (it.away || !it.wants(4)) {
+        Moves.walk_rest(it.pedometer())
+        it.ears.retain { e => e.0 != 4 }
+    }
+}
+
+priv fn Addon.phone_height(mut it: Addon, main: bone.Obj) needs { bone.Kit, Moves, std.Unsafe } {
+    let runs = it.ears.any { e => e.0 == 5 }
+    if it.wants(5) && !it.away && !runs {
+        let class = bone.Kit.class(c"CMAltimeter")
+        if !bone.addon_key("NSMotionUsageDescription") {
+            it.phone_cannot(5, "The app's Info.plist has no NSMotionUsageDescription, which an iPhone wants for the air pressure too.")
+        } else if !Moves.has_height(class) {
+            it.phone_cannot(5, "This device has no sensor for it.")
+        } else {
+            if it.height == 0 { it.height = bone.Kit.make(class).address() }
+            let block = bone.addon_block(Moves.on_came().raw(), CAME_HEIGHT)
+            Moves.height_go(bone.obj(it.height), main, block)
+            bone.Kit.drop_block(block)
+            it.ears.push((5, 0))
+        }
+    }
+    if runs && (it.away || !it.wants(5)) {
+        Moves.height_rest(bone.obj(it.height))
+        it.ears.retain { e => e.0 != 5 }
+    }
+}
+
+pub fn Addon.phone_sight(mut it: Addon, seen: bool) needs { bone.Kit, Moves, std.Unsafe } {
+    if it.away != seen { return }
+    it.away = !seen
+    if !it.watches.is_empty() { it.phone_go() }
+}
+
+pub fn Addon.phone_heard(mut it: Addon, heard: bone.AddonPhoneHeard) needs { bone.Kit, Moves, std.Unsafe } {
+    let what = heard.what.to_u64()
+    if what == CAME_ASKED {
+        for w in std.mem.take(mut it.waits) { bone.addon_answer(w.id, true, may_text(phone_may())) }
+    } else if heard.object == 0 {
+        if it.away { return }
+        // It failed, and does not go on.
+        let why = if heard.text.len() > 0 { heard.text.clone() } else { "The iPhone stopped it." }
+        if what == CAME_STEPS && it.wants(4) { it.phone_cannot(4, why) }
+        if what == CAME_HEIGHT && it.wants(5) { it.phone_cannot(5, why) }
+        if what == CAME_MOTION { for n in 0i64..4i64 { if it.wants(n) { it.phone_cannot(n, why) } } }
+        it.phone_go()
+    } else if !it.away {
+        it.phone_measured(what, bone.obj(heard.object))
+    }
+    if heard.object != 0 { bone.Kit.release(bone.obj(heard.object)) }
+}
+
+/// Apple's signs are the other way round than what is felt, and in units of gravity.
+priv fn felt(t: Three) -> Vec<f64> { [t.x * -9.80665, t.y * -9.80665, t.z * -9.80665] }
+
+priv fn Addon.phone_measured(mut it: Addon, what: u64, o: bone.Obj) needs { bone.Kit, Moves } {
+    if what == CAME_STEPS {
+        if !it.wants(4) { return }
+        let (count, metres) = walked(o)
+        bone.addon_say("motion.moved", news(.Steps, [count, metres]))
+        return
+    }
+    let now = Moves.time(o)
+    if what == CAME_HEIGHT {
+        // Kilopascal.
+        if it.due(5, now) { bone.addon_say("motion.moved", news(.Pressure, [number_in(Moves.pressure(o)) * 10.0])) }
+        return
+    }
+    if it.due(0, now) { bone.addon_say("motion.moved", news(.Acceleration, felt(Moves.push(o)))) }
+    if it.due(1, now) {
+        let t = Moves.turning(o)
+        let by = 180.0 / std.f64.PI
+        bone.addon_say("motion.moved", news(.Turning, [t.x * by, t.y * by, t.z * by]))
+    }
+    if it.due(2, now) { bone.addon_say("motion.moved", news(.Gravity, felt(Moves.gravity(o)))) }
+    // Below 0 it does not know yet.
+    let north = if it.wants(3) { Moves.heading(o) } else { -1.0 }
+    if north >= 0.0 && it.due(3, now) { bone.addon_say("motion.moved", news(.Compass, [north])) }
+}

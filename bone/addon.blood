@@ -72,6 +72,123 @@ pub fn AddonAsk.words(a: AddonAsk) -> Vec<str> { list_words(a.args) }
 
 pub fn AddonAsk.numbers(a: AddonAsk) -> Vec<f64> { list_numbers(a.args) }
 
+/// What the person allows, the same in every add-on.
+@derive(Copy, Eq)
+pub enum AddonMay {
+    Yes
+    /// Only a part, such as some of the contacts, or writing without reading.
+    Partly
+    /// The person was not asked yet, or may be asked once more.
+    Ask
+    /// Only the phone's settings can change it: `Cmds.open_settings`.
+    No
+    /// The app's Info.plist does not have what it needs, or the phone cannot do it.
+    Missing
+}
+
+pub fn AddonMay.word(m: AddonMay) -> str {
+    match m {
+        .Yes => "yes"
+        .Partly => "partly"
+        .Ask => "ask"
+        .No => "no"
+        .Missing => "missing"
+    }
+}
+
+/// What `AddonMay.word` wrote. Any other word is `Missing`.
+pub fn addon_may(word: str) -> AddonMay { if word == "yes" { .Yes } else if word == "partly" { .Partly } else if word == "ask" { .Ask } else if word == "no" { .No } else { .Missing } }
+
+/// Writes a list of JSON field by field, for questions, answers and news: `let o = bone.addon_out()`, `o.str("Ada")`, `o.whole(36)`, `o.done()` is
+/// `["Ada",36]`. A list in it is its length, and then its items. `AddonIn` reads the same in the same order.
+pub struct AddonOut { priv text: str = "" }
+
+/// An empty one, from an add-on: `let o = bone.addon_out()`.
+pub fn addon_out() -> AddonOut { AddonOut {} }
+
+priv fn AddonOut.put(mut o: AddonOut, s: str) {
+    o.text.push(if o.text.len() == 0 { "[" } else { "," })
+    o.text.push(s)
+}
+
+pub fn AddonOut.str(mut o: AddonOut, s: str) { o.put(quoted(s)) }
+
+pub fn AddonOut.num(mut o: AddonOut, n: f64) { o.put(if n != n || n > 1.0e300 || n < -1.0e300 { "0" } else { "$n" }) }
+
+pub fn AddonOut.whole(mut o: AddonOut, n: i64) { o.put("$n") }
+
+pub fn AddonOut.yes(mut o: AddonOut, is: bool) { o.put(if is { "true" } else { "false" }) }
+
+pub fn AddonOut.strs(mut o: AddonOut, list: Vec<str>) {
+    o.whole(list.len().to_i64())
+    for s in list { o.str(s) }
+}
+
+pub fn AddonOut.done(o: AddonOut) -> str { if o.text.len() == 0 { "[]" } else { "${o.text}]" } }
+
+/// Reads such a list field by field. What is not there is "", 0 and false, so a text of a newer or older add-on breaks nothing.
+pub struct AddonIn { priv text: str = "", priv at: u64 = 0 }
+
+pub fn addon_in(text: str) -> AddonIn { AddonIn { text: text.clone() } }
+
+/// From where to where the next field is. Between them are only brackets, commas and spaces.
+priv fn AddonIn.next(mut i: AddonIn) -> (u64, u64) {
+    let s = i.text
+    let n = s.len()
+    let from = i.at
+    while from < n && (s.byte(from) == ' ' || s.byte(from) == ',' || s.byte(from) == '[' || s.byte(from) == ']' || s.byte(from) == 10) { from += 1 }
+    let to = from
+    if to < n && s.byte(to) == '"' {
+        to += 1
+        while to < n && s.byte(to) != '"' { to += if s.byte(to) == '\\' { 2 } else { 1 } }
+        to = std.num.min(to + 1, n)
+    } else {
+        while to < n && s.byte(to) != ',' && s.byte(to) != ']' { to += 1 }
+    }
+    i.at = to
+    (from, to)
+}
+
+/// Whether there is another field.
+pub fn AddonIn.more(mut i: AddonIn) -> bool {
+    let was = i.at
+    let (from, to) = i.next()
+    i.at = was
+    from < to
+}
+
+pub fn AddonIn.str(mut i: AddonIn) -> str {
+    let (from, to) = i.next()
+    let w = list_words(i.text[from..to])
+    if w.is_empty() { "" } else { w[0].clone() }
+}
+
+pub fn AddonIn.num(mut i: AddonIn) -> f64 {
+    let (from, to) = i.next()
+    if from < to && i.text.byte(from) == '"' { return 0.0 }
+    let n = list_numbers(i.text[from..to])
+    if n.is_empty() { 0.0 } else { n[0] }
+}
+
+pub fn AddonIn.whole(mut i: AddonIn) -> i64 {
+    let n = i.num()
+    if n > 9.0e18 || n < -9.0e18 { 0 } else { n.to_i64() }
+}
+
+pub fn AddonIn.yes(mut i: AddonIn) -> bool { i.num() != 0.0 }
+
+/// The length of a list that comes next. Never more than there is text for, so that a loop over it ends.
+pub fn AddonIn.count(mut i: AddonIn) -> u64 {
+    let n = i.whole()
+    if n <= 0 { 0 } else { std.num.min(n.to_u64(), i.text.len()) }
+}
+
+pub fn AddonIn.strs(mut i: AddonIn) -> Vec<str> {
+    let out: Vec<str> = []
+    for _ in 0..i.count() { out.push(i.str()) }
+    out
+}
+
 /// What an add-on answers at once.
 pub enum AddonSaid {
     /// It is done, and this is the answer. "" when there is nothing to say.

@@ -1,0 +1,28 @@
+{
+  "name": "widgets",
+  "version": "1.0.0",
+  "about": "Widgets on the home and lock screen, Live Activities with the Dynamic Island, and on Android a notification that stays in their place.",
+  "license": "MIT",
+  "each": {
+    "file": "widgets.json",
+    "most": 5,
+    "fields": { "id": "id", "name": "text", "about": "text?", "sizes": "some small medium large circle bar line" }
+  },
+  "iphone": {
+    "min": "17.4",
+    "keys": {
+      "NSSupportsLiveActivities": { "why": "true lets the app show a Live Activity. Widgets do without it.", "optional": true }
+    },
+    "frameworks": ["WidgetKit", "SwiftUI", "ActivityKit"],
+    "rights": { "com.apple.security.application-groups": ["group.$(id)"] },
+    "class": "WidgetsAddon"
+  },
+  "android": {
+    "min": 28,
+    "permissions": {
+      "android.permission.POST_NOTIFICATIONS": { "why": "What is a Live Activity on the iPhone is a notification here.", "with": "NSSupportsLiveActivities" },
+      "android.permission.POST_PROMOTED_NOTIFICATIONS": { "why": "From Android 16 on it may stand above the others and in the status bar.", "with": "NSSupportsLiveActivities" }
+    },
+    "closed": ["Home__N__", "Live"]
+  }
+}

@@ -1,0 +1,403 @@
+/// The calendar on Android: its calendar provider, a table that other apps read too. The page and the permission are on the main thread, the table on another one.
+namespace calendar
+
+priv const BOOK: str = "content://com.android.calendar"
+priv const MAY_READ: str = "android.permission.READ_CALENDAR"
+priv const MAY_WRITE: str = "android.permission.WRITE_CALENDAR"
+priv const ASKED_PERSON: u32 = 1
+priv const ASKED_PAGE: u32 = 2
+
+priv fn droid_may(a: bone.AddonDroid, asked: bool) -> bone.AddonMay needs { bone.Vm, std.Unsafe } {
+    let read = a.allowed(MAY_READ, asked)
+    if read == .Yes { a.allowed(MAY_WRITE, asked) } else { read }
+}
+
+priv fn droid_refused(m: bone.AddonMay) -> str {
+    if m == .Missing { "The app's Info.plist has no NSCalendarsFullAccessUsageDescription, which calendar needs on both phones for all but `offer`." } else { "The person does not allow it." }
+}
+
+/// Android, on the main thread.
+pub fn Addon.droid(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Vm, std.Unsafe } {
+    if ask.what == "offer" { return it.droid_offer(a, ask) }
+    let asks = ask.what == "ask"
+    if about_reminders(ask.what) { return .No("Android has no reminders that apps share. An event with an alert does the same.") }
+    if asks || ask.what == "may" { if first_word(ask.args) == "reminders" { return .Yes(may_text("reminders", .Missing)) } }
+    let m = droid_may(a, it.asked)
+    if ask.what == "may" || asks && m != .Ask { return .Yes(may_text("events", m)) }
+    if !asks && !about_events(ask.what) { return .Unknown }
+    if m == .Ask {
+        it.waits.push(Waits { id: ask.id, what: ask.what.clone(), args: ask.args.clone() })
+        if it.waits.len() == 1 { a.ask_person([MAY_READ, MAY_WRITE], ASKED_PERSON) }
+        return .Later
+    }
+    if m != .Yes { return .No(droid_refused(m)) }
+    a.job(ask.id, "${ask.what} ${ask.args}")
+    .Later
+}
+
+pub fn Addon.droid_heard(mut it: Addon, a: bone.AddonDroid, heard: bone.AddonHeard) -> u64 needs { bone.Vm, std.Unsafe } {
+    if heard.name == "result" && heard.what == ASKED_PAGE {
+        if it.offering != 0 { a.answer(it.offering, true, "[\"unknown\"]") }
+        it.offering = 0
+    }
+    if heard.name == "allowed" && heard.what == ASKED_PERSON {
+        it.asked = true
+        let m = droid_may(a, true)
+        for w in std.mem.take(mut it.waits) {
+            if w.what == "ask" { a.answer(w.id, true, may_text("events", m)) } else if m == .Yes { a.job(w.id, "${w.what} ${w.args}") } else { a.answer(w.id, false, droid_refused(m)) }
+        }
+    }
+    0
+}
+
+priv fn put_extra(d: bone.Droid, wish: u64, name: str, value: str) needs { bone.Vm, std.Unsafe } {
+    if value.len() > 0 { let _ = d.obj(wish, bone.java(c"android/content/Intent", c"putExtra", c"(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;"), [d.words(name), d.words(value)]) }
+}
+
+priv fn put_moment(d: bone.Droid, wish: u64, name: str, ms: i64) needs { bone.Vm, std.Unsafe } {
+    let _ = d.obj(wish, bone.java(c"android/content/Intent", c"putExtra", c"(Ljava/lang/String;J)Landroid/content/Intent;"), [d.words(name), ms.to_u64()])
+}
+
+/// The page of the calendar app. It always answers "cancelled", so nobody learns what the person did.
+priv fn Addon.droid_offer(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    if it.offering != 0 { a.answer(it.offering, true, "[\"unknown\"]") }
+    it.offering = 0
+    let i = bone.addon_in(ask.args)
+    let _ = i.yes()
+    let e = take_event(mut i)
+    let wish = d.make(bone.java(c"android/content/Intent", c"<init>", c"(Ljava/lang/String;Landroid/net/Uri;)V"), [d.words("android.intent.action.INSERT"), d.uri("$BOOK/events")])
+    put_extra(d, wish, "title", e.title)
+    put_extra(d, wish, "eventLocation", e.place)
+    put_extra(d, wish, "description", e.notes)
+    let (from, to) = times(d, e)
+    put_moment(d, wish, "beginTime", from)
+    put_moment(d, wish, "endTime", to)
+    if e.all_day { let _ = d.obj(wish, bone.java(c"android/content/Intent", c"putExtra", c"(Ljava/lang/String;Z)Landroid/content/Intent;"), [d.words("allDay"), 1]) }
+    put_extra(d, wish, "rrule", rule_text(d, e))
+    if !a.try_open(wish, ASKED_PAGE) { return .No("This phone has no app for the calendar.") }
+    it.offering = ask.id
+    .Later
+}
+
+/// How far the clock on the wall is ahead of UTC at this moment.
+priv fn droid_ahead(d: bone.Droid, ms: i64) -> i64 needs { bone.Vm, std.Unsafe } { d.int(zone(d), bone.java(c"java/util/TimeZone", c"getOffset", c"(J)I"), [ms.to_u64()]).to_i64() }
+
+priv fn zone(d: bone.Droid) -> u64 needs { bone.Vm, std.Unsafe } { d.still(bone.java(c"java/util/TimeZone", c"getDefault", c"()Ljava/util/TimeZone;"), [0]) }
+
+priv fn droid_moment(d: bone.Droid, day: bone.Day) -> i64 needs { bone.Vm, std.Unsafe } {
+    let w = wall(day)
+    w - droid_ahead(d, w - droid_ahead(d, w))
+}
+
+/// Start and end as Android wants them: a whole day goes from midnight to midnight in UTC, wherever the phone is.
+priv fn times(d: bone.Droid, e: Event) -> (i64, i64) needs { bone.Vm, std.Unsafe } { if e.all_day { (wall(e.start), wall(e.end) + DAY) } else { (droid_moment(d, e.start), droid_moment(d, e.end)) } }
+
+/// How it repeats, in the words of calendars everywhere.
+priv fn rule_text(d: bone.Droid, e: Event) -> str needs { bone.Vm, std.Unsafe } {
+    if e.repeat == .Never || e.repeat == .Other { return "" }
+    let out = "FREQ=${if e.repeat == .Daily { "DAILY" } else if e.repeat == .Weekly { "WEEKLY" } else if e.repeat == .Monthly { "MONTHLY" } else { "YEARLY" }}"
+    if e.every > 1 { out.push(";INTERVAL=${e.every}") }
+    if e.until is .Some(day) {
+        let last = day
+        last.minute = 1439
+        // In UTC.
+        let c = bone.Clock.at(if e.all_day { wall(last) } else { droid_moment(d, last) }, 0)
+        out.push(";UNTIL=${c.year}${two(c.month)}${two(c.day)}T${two(c.hour)}${two(c.minute)}59Z")
+    }
+    out
+}
+
+priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// The value of one word of such a rule, such as "WEEKLY" for "FREQ".
+priv fn rule_word(rule: str, name: str) -> str {
+    for part in rule.split(";") { if part.starts_with("$name=") { return part[name.len() + 1..part.len()].clone() } }
+    ""
+}
+
+priv fn read_rule(d: bone.Droid, rule: str, mut e: Event) needs { bone.Vm, std.Unsafe } {
+    if rule.len() == 0 { return }
+    let how = rule_word(rule, "FREQ")
+    e.repeat = if how == "DAILY" { .Daily } else if how == "WEEKLY" { .Weekly } else if how == "MONTHLY" { .Monthly } else if how == "YEARLY" { .Yearly } else { .Other }
+    e.every = std.num.max(std.text.parse_i64(rule_word(rule, "INTERVAL")) catch { _ => 1 }, 1)
+    let until = rule_word(rule, "UNTIL")
+    if until.len() >= 8 {
+        // 20261231T225959Z, or only the day.
+        let at = bone.read_day("${until[0..4]}-${until[4..6]}-${until[6..8]}") ?? bone.Day {}
+        if until.len() >= 13 && !e.all_day {
+            let hour = std.text.parse_i64(until[9..11]) catch { _ => 0 }
+            let minute = std.text.parse_i64(until[11..13]) catch { _ => 0 }
+            let ms = wall(at) + (hour * 60 + minute) * 60_000
+            at = day_at(ms, droid_ahead(d, ms))
+        }
+        at.minute = 0
+        e.until = .Some(at)
+    }
+    let week = rule_word(rule, "BYDAY")
+    let odd = rule.contains("BYSETPOS") || rule.contains("BYYEARDAY") || rule.contains("BYWEEKNO") || rule.contains("COUNT=") || rule.contains("BYHOUR") || rule.contains("\n")
+    if odd || week.contains(",") || week.len() > 0 && e.repeat != .Weekly || rule_word(rule, "BYMONTHDAY").contains(",") || rule_word(rule, "BYMONTH").contains(",") { e.repeat = .Other }
+}
+
+/// On a thread of the pool. `text` is the question.
+pub fn Addon.droid_job(a: bone.AddonDroid, what: u32, text: str) needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let (name, args) = bone.addon_cut(text)
+    let i = bone.addon_in(args)
+    if name == "calendars" {
+        let all = bone.addon_out()
+        let n: i64 = 0
+        let lines: Vec<(str, str, i64, bool)> = []
+        let rows = a.query(d.uri("$BOOK/calendars"), ["_id", "calendar_displayName", "calendar_color", "calendar_access_level"], "visible=1")
+        while d.next_row(rows) {
+            lines.push((d.row_str(rows, 0), d.row_str(rows, 1), d.row_long(rows, 2) & 0xFFFFFF, d.row_long(rows, 3) >= 500))
+            n += 1
+        }
+        all.whole(n)
+        for l in lines { put_calendar(mut all, l.0, l.1, l.2, l.3) }
+        a.answer(what, true, all.done())
+        return
+    }
+    if name == "days" {
+        let from = take_day(mut i)
+        let to = take_day(mut i)
+        a.answer(what, true, span_text(from, to, events_in(a, from, to)))
+        return
+    }
+    let all = i.yes()
+    let e = take_event(mut i)
+    let why = ""
+    let id = if name == "add" { add_event(a, e, mut why) } else if name == "change" { change_event(a, e, all, mut why) } else { remove_event(a, e, all, mut why) }
+    a.answer(what, id.len() > 0, if id.len() > 0 { "[${bone.quoted(id)}]" } else { why })
+}
+
+priv fn events_in(a: bone.AddonDroid, from: bone.Day, to: bone.Day) -> Vec<Event> needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let events: Vec<Event> = []
+    let first = droid_moment(d, from)
+    let last = droid_moment(d, to)
+    // Whole days are in UTC, so those at the edge are found with a day more and then looked at again.
+    let columns: Vec<str> = ["event_id", "begin", "end", "allDay", "title", "eventLocation", "description", "calendar_id", "calendar_displayName", "calendar_access_level", "rrule"]
+    let rows = a.query(d.uri("$BOOK/instances/when/${first - DAY}/${last + DAY}"), columns, "visible=1 AND (eventStatus IS NULL OR eventStatus<>2)", [], "begin")
+    while d.next_row(rows) {
+        d.frame()
+        let begin = d.row_long(rows, 1)
+        let end = std.num.max(d.row_long(rows, 2), begin)
+        let whole = d.row_long(rows, 3) != 0
+        let e = Event {
+            id: d.row_str(rows, 0), title: d.row_str(rows, 4), place: d.row_str(rows, 5), notes: d.row_str(rows, 6)
+            start: if whole { day_at(begin, 0) } else { day_at(begin, droid_ahead(d, begin)) }
+            end: if whole { day_at(std.num.max(end - DAY, begin), 0) } else { day_at(end, droid_ahead(d, end)) }
+            all_day: whole, calendar: d.row_str(rows, 7), calendar_name: d.row_str(rows, 8), may_change: d.row_long(rows, 9) >= 500
+        }
+        let rule = d.row_str(rows, 10)
+        if rule.len() > 0 { e.was = begin }
+        read_rule(d, rule, mut e)
+        d.end_frame()
+        let begins = if whole { droid_moment(d, e.start) } else { begin }
+        let ends = if whole { droid_moment(d, e.end) + DAY } else { end }
+        if begins < last && (ends > first || begins >= first) { events.push(move e) }
+    }
+    read_alerts(a, mut events)
+    events
+}
+
+/// They stand in a table of their own.
+priv fn read_alerts(a: bone.AddonDroid, mut events: Vec<Event>) needs { bone.Vm, std.Unsafe } {
+    if events.is_empty() { return }
+    let d = a.d
+    let at: u64 = 0
+    // SQLite takes only so long a question.
+    while at < events.len() {
+        let end = std.num.min(at + 300, events.len())
+        let list = ""
+        for i in at..end { list.push(if i == at { events[i].id.clone() } else { ",${events[i].id}" }) }
+        let rows = a.query(d.uri("$BOOK/reminders"), ["event_id", "minutes"], "event_id IN ($list)", [], "minutes")
+        while d.next_row(rows) {
+            let id = d.row_str(rows, 0)
+            // Below 0 is what the calendar app has set for all.
+            let minutes = d.row_long(rows, 1)
+            if minutes >= 0 { for i in at..end { if events[i].id == id { events[i].alerts.push(minutes) } } }
+        }
+        at = end
+    }
+}
+
+// Writing.
+
+priv const VALUES: std.ffi.CStr = c"android/content/ContentValues"
+
+priv fn new_values(d: bone.Droid) -> u64 needs { bone.Vm, std.Unsafe } { d.make(bone.java(VALUES, c"<init>", c"()V"), [0]) }
+
+priv fn put_str(d: bone.Droid, v: u64, name: str, s: str) needs { bone.Vm, std.Unsafe } { d.run(v, bone.java(VALUES, c"put", c"(Ljava/lang/String;Ljava/lang/String;)V"), [d.words(name), d.words(s)]) }
+
+priv fn put_num(d: bone.Droid, v: u64, name: str, n: i64) needs { bone.Vm, std.Unsafe } {
+    d.run(v, bone.java(VALUES, c"put", c"(Ljava/lang/String;Ljava/lang/Long;)V"), [d.words(name), d.still(bone.java(c"java/lang/Long", c"valueOf", c"(J)Ljava/lang/Long;"), [n.to_u64()])])
+}
+
+priv fn put_none(d: bone.Droid, v: u64, name: str) needs { bone.Vm, std.Unsafe } { d.run(v, bone.java(VALUES, c"putNull", c"(Ljava/lang/String;)V"), [d.words(name)]) }
+
+/// The number of the new row, or "" and why.
+priv fn insert(a: bone.AddonDroid, into: str, v: u64, mut why: str) -> str needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let fault: u64 = 0
+    let row = d.attempt(a.resolver(), bone.java(c"android/content/ContentResolver", c"insert", c"(Landroid/net/Uri;Landroid/content/ContentValues;)Landroid/net/Uri;"), bone.JAVA_OBJECT, [d.uri("$BOOK/$into"), v], mut fault)
+    if fault != 0 || row == 0 {
+        why = if fault != 0 { d.str(fault) } else { "Android's calendar did not take it." }
+        return ""
+    }
+    d.str(d.obj(row, bone.java(c"android/net/Uri", c"getLastPathSegment", c"()Ljava/lang/String;"), [0]))
+}
+
+priv fn update(a: bone.AddonDroid, row: str, v: u64, mut why: str) -> bool needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let fault: u64 = 0
+    let n = d.attempt(a.resolver(), bone.java(c"android/content/ContentResolver", c"update", c"(Landroid/net/Uri;Landroid/content/ContentValues;Ljava/lang/String;[Ljava/lang/String;)I"), bone.JAVA_INT, [d.uri("$BOOK/$row"), v, 0, 0], mut fault)
+    if fault != 0 { why = d.str(fault) } else if n & 0xFFFF_FFFF == 0 { why = "There is no such event any more." }
+    fault == 0 && n & 0xFFFF_FFFF != 0
+}
+
+priv fn delete(a: bone.AddonDroid, rows: str, where: str, mut why: str) -> bool needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let fault: u64 = 0
+    let n = d.attempt(a.resolver(), bone.java(c"android/content/ContentResolver", c"delete", c"(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I"), bone.JAVA_INT, [d.uri("$BOOK/$rows"), if where.len() == 0 { 0 } else { d.words(where) }, 0], mut fault)
+    if fault != 0 { why = d.str(fault) } else if n & 0xFFFF_FFFF == 0 { why = "There is no such event any more." }
+    fault == 0 && n & 0xFFFF_FFFF != 0
+}
+
+priv fn put_facts(d: bone.Droid, v: u64, e: Event) needs { bone.Vm, std.Unsafe } {
+    put_str(d, v, "title", e.title)
+    put_str(d, v, "eventLocation", e.place)
+    put_str(d, v, "description", e.notes)
+    put_num(d, v, "allDay", if e.all_day { 1 } else { 0 })
+}
+
+priv fn put_zone(d: bone.Droid, v: u64, e: Event) needs { bone.Vm, std.Unsafe } {
+    put_str(d, v, "eventTimezone", if e.all_day { "UTC" } else { d.str(d.obj(zone(d), bone.java(c"java/util/TimeZone", c"getID", c"()Ljava/lang/String;"), [0])) })
+}
+
+/// A repeated event has a length, and any other an end. Android refuses both together.
+priv fn put_length(d: bone.Droid, v: u64, e: Event, from: i64, long: i64, repeats: bool) needs { bone.Vm, std.Unsafe } {
+    put_num(d, v, "dtstart", from)
+    if repeats {
+        put_none(d, v, "dtend")
+        put_str(d, v, "duration", if e.all_day { "P${long / DAY}D" } else { "P${long / 1000}S" })
+    } else {
+        put_none(d, v, "duration")
+        put_num(d, v, "dtend", from + long)
+    }
+}
+
+/// Takes away what there is and writes them anew.
+priv fn put_alerts(a: bone.AddonDroid, id: str, alerts: Vec<i64>, fresh: bool) needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let why = ""
+    if !fresh { let _ = delete(a, "reminders", "event_id=$id", mut why) }
+    for minutes in alerts {
+        let v = new_values(d)
+        put_str(d, v, "event_id", id)
+        put_num(d, v, "minutes", std.num.max(minutes, 0))
+        // 1 is a notification.
+        put_num(d, v, "method", 1)
+        let _ = insert(a, "reminders", v, mut why)
+    }
+}
+
+/// The person's own calendar, or the first that takes events.
+priv fn home(a: bone.AddonDroid) -> str needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let rows = a.query(d.uri("$BOOK/calendars"), ["_id"], "visible=1 AND calendar_access_level>=500", [], "isPrimary DESC, _id")
+    if !d.next_row(rows) { return "" }
+    let id = d.row_str(rows, 0)
+    d.end_rows(rows)
+    id
+}
+
+priv fn add_event(a: bone.AddonDroid, e: Event, mut why: str) -> str needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let into = if e.calendar.len() > 0 { e.calendar.clone() } else { home(a) }
+    if into.len() == 0 {
+        why = "This phone has no calendar that takes events."
+        return ""
+    }
+    let v = new_values(d)
+    put_str(d, v, "calendar_id", into)
+    put_facts(d, v, e)
+    put_zone(d, v, e)
+    let (from, to) = times(d, e)
+    let rule = rule_text(d, e)
+    put_length(d, v, e, from, to - from, rule.len() > 0)
+    if rule.len() > 0 { put_str(d, v, "rrule", rule) }
+    let id = insert(a, "events", v, mut why)
+    if id.len() > 0 { put_alerts(a, id, e.alerts, true) }
+    id
+}
+
+/// A single one of a repeated event is a row of its own that takes its place.
+priv fn change_event(a: bone.AddonDroid, e: Event, all: bool, mut why: str) -> str needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    if !is_number(e.id) {
+        why = "There is no such event any more."
+        return ""
+    }
+    let (from, to) = times(d, e)
+    let v = new_values(d)
+    put_facts(d, v, e)
+    if e.was != 0 && !all {
+        put_num(d, v, "originalInstanceTime", e.was)
+        put_zone(d, v, e)
+        put_num(d, v, "dtstart", from)
+        put_str(d, v, "duration", if e.all_day { "P${(to - from) / DAY}D" } else { "P${(to - from) / 1000}S" })
+        let id = insert(a, "exception/${e.id}", v, mut why)
+        if id.len() > 0 { put_alerts(a, id, e.alerts, false) }
+        return id
+    }
+    // What it was, for how it repeats and where the first one is.
+    let rows = a.query(d.uri("$BOOK/events/${e.id}"), ["dtstart", "rrule", "allDay", "calendar_id"])
+    if !d.next_row(rows) {
+        why = "There is no such event any more."
+        return ""
+    }
+    let first = d.row_long(rows, 0)
+    let rule = d.row_str(rows, 1)
+    let was_whole = d.row_long(rows, 2) != 0
+    let was_in = d.row_str(rows, 3)
+    d.end_rows(rows)
+    if e.calendar.len() > 0 && e.calendar != was_in {
+        why = "Android does not move an event to another calendar. Add it there and remove it here."
+        return ""
+    }
+    let old = Event { start: e.start, end: e.end, all_day: was_whole }
+    read_rule(d, rule, mut old)
+    let same = e.repeat == .Other || e.repeat == old.repeat && e.every == old.every && same_last(e.until, old.until)
+    let now = if same { rule.clone() } else { rule_text(d, e) }
+    // Its own time zone stays, unless it becomes a whole day or stops being one.
+    if was_whole != e.all_day { put_zone(d, v, e) }
+    put_length(d, v, e, if e.was != 0 { first + (from - e.was) } else { from }, to - from, now.len() > 0)
+    if now.len() > 0 { put_str(d, v, "rrule", now) } else { put_none(d, v, "rrule") }
+    if !update(a, "events/${e.id}", v, mut why) { return "" }
+    put_alerts(a, e.id, e.alerts, false)
+    e.id.clone()
+}
+
+priv fn same_last(a: Option<bone.Day>, b: Option<bone.Day>) -> bool { if a is .Some(x) { if b is .Some(y) { x.number() == y.number() } else { false } } else { b is .None } }
+
+/// An id goes into an address, so it may only be what Android gave.
+priv fn is_number(s: str) -> bool {
+    for i in 0..s.len() { if s.byte(i) < '0' || s.byte(i) > '9' { return false } }
+    s.len() > 0
+}
+
+priv fn remove_event(a: bone.AddonDroid, e: Event, all: bool, mut why: str) -> str needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    if !is_number(e.id) {
+        why = "There is no such event any more."
+        return ""
+    }
+    if e.was == 0 || all { return if delete(a, "events/${e.id}", "", mut why) { e.id.clone() } else { "" } }
+    let v = new_values(d)
+    put_num(d, v, "originalInstanceTime", e.was)
+    // Cancelled.
+    put_num(d, v, "eventStatus", 2)
+    insert(a, "exception/${e.id}", v, mut why)
+}

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widgets_whole" android:layout_width="match_parent" android:layout_height="match_parent">
+  <ImageView android:id="@+id/widgets_paper" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widgets_paper" android:scaleType="fitXY" android:importantForAccessibility="no"/>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="14dp" android:paddingEnd="14dp">
+    <ImageView android:id="@+id/widgets_picture" android:layout_width="32dp" android:layout_height="32dp" android:layout_marginEnd="10dp" android:scaleType="fitCenter" android:importantForAccessibility="no"/>
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+      <TextView android:id="@+id/widgets_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="14sp" android:textColor="@color/widgets_ink" android:textStyle="bold" android:maxLines="1" android:ellipsize="end"/>
+      <TextView android:id="@+id/widgets_line" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="@color/widgets_soft" android:maxLines="1" android:ellipsize="end"/>
+      <ProgressBar android:id="@+id/widgets_bar" style="@android:style/Widget.DeviceDefault.ProgressBar.Horizontal" android:layout_width="match_parent" android:layout_height="4dp" android:layout_marginTop="4dp"/>
+    </LinearLayout>
+    <TextView android:id="@+id/widgets_number" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="20sp" android:textColor="@color/widgets_ink" android:layout_marginStart="10dp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end"/>
+    <Chronometer android:id="@+id/widgets_until" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="20sp" android:textColor="@color/widgets_ink" android:layout_marginStart="10dp" android:maxLines="1" android:ellipsize="end"/>
+  </LinearLayout>
+</FrameLayout>

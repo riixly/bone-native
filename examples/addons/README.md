@@ -61,6 +61,13 @@ v.ask_addon("power", "battery.get", "[]") { move r => .Battery(r) }   // asks on
 - `class` is only for Swift, Objective-C, Java or Kotlin. That class answers instead of the Blood. What it looks like is in `battery`.
 - `rights` are entitlements. The App ID at Apple must have them too.
 - Android in Blood may also have `Addon.droid_heard` for listeners, other pages and permissions, and `Addon.droid_work` for another thread: `bone/addondroid.blood`.
+- A key or a permission may be a table instead of a sentence: `{ "why": "..", "optional": true }` for the iPhone when only a part of the add-on needs it, and
+  `{ "why": "..", "with": "NSContactsUsageDescription" }` for Android, which asks for it only when the app's Info.plist has that key. `until` and `flags` go into the manifest.
+- An app also sees the namespace of an add-on in Blood, so give it functions with types: `bone.addon_out()` writes the fields of a question or an answer, `bone.addon_in(text)`
+  reads them in the same order, and `bone.AddonMay` says what the person allows. [kits/contacts](../../kits/contacts) shows it.
+- On the iPhone `Addon.phone_heard` hears what a block or a delegate sent with `bone.addon_tell_phone`, `Addon.phone_job` is another thread, and `Addon.phone_sight` tells when the
+  app goes out of sight: `bone/addonphone.blood`. Android has `Addon.droid_job` and `Addon.droid_sight` too.
+- `tellers` name abstract classes of Android that call the add-on back, without Java. [kits/speech](../../kits/speech) has one.
 - Names that other languages call (`@c_fn`) begin with the add-on's name and `_`.
 - An add-on does not reach the other parts of Bone Native, such as `v.fetch`; it speaks to the phone.
 
@@ -82,5 +89,16 @@ new layout. [counter](addons/counter/counter.blood) does all of it in a hundred 
 
 An app can keep such an add-on for itself. Put its folder into `addons` and say `bone add addons/NAME`.
 
-Not there yet: Swift packages, and resources of Android (`res/`) or files beside the code. An update without a store (`v.updates`) can ask the add-ons that the app
+## Rarer things
+
+Each is used by a kit and explained at the top of `tools/addon_more.py`:
+
+- `android/res/`: layouts, pictures and other resources of Android. Their names begin with the add-on's name and `_`.
+- `"closed": ["Fence"]` under `android`: receivers that Android calls also while the app is closed. `Addon.droid_closed` does their work, without a page and without
+  what the add-on remembers: `bone/addonmore_droid.blood`. `Addon.droid_intent` hears what calls the open page. [kits/away](../../kits/away) has both phones' side of it.
+- `Addon.phone_start` runs whenever iOS begins the app, perhaps without a page: `bone/addonmore_phone.blood`.
+- `ios/extension/*.swift` becomes a program beside the app, and `ios/shared/*.swift` goes into both. [kits/widgets](../../kits/widgets) has them.
+- `each`: parts that are there once for each entry of a list in the app, as in [kits/siri](../../kits/siri).
+
+Not there yet: Swift packages, and files beside the code. An update without a store (`v.updates`) can ask the add-ons that the app
 was built with, but cannot bring or change one.

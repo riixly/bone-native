@@ -1,0 +1,22 @@
+{
+  "name": "calendar",
+  "version": "1.0.0",
+  "about": "Offers an event to the phone's calendar, and with permission reads, adds, changes and deletes events, and reminders on the iPhone.",
+  "license": "MIT",
+  "iphone": {
+    "min": "17.4",
+    "keys": {
+      "NSCalendarsFullAccessUsageDescription": { "why": "Reading, changing and deleting events. Offering one goes without it.", "optional": true },
+      "NSCalendarsWriteOnlyAccessUsageDescription": { "why": "Adding events without a page of the phone and without seeing any others.", "optional": true },
+      "NSRemindersFullAccessUsageDescription": { "why": "Reading, adding, changing and deleting reminders.", "optional": true }
+    },
+    "frameworks": ["EventKit", "EventKitUI"]
+  },
+  "android": {
+    "min": 28,
+    "permissions": {
+      "android.permission.READ_CALENDAR": { "why": "Reading events. Offering one goes without it.", "with": "NSCalendarsFullAccessUsageDescription" },
+      "android.permission.WRITE_CALENDAR": { "why": "Adding, changing and deleting events.", "with": "NSCalendarsFullAccessUsageDescription" }
+    }
+  }
+}

@@ -1,0 +1,243 @@
+/// The place while the app is closed: areas that the phone enters and leaves, and rough movement. The phone itself watches, with what it knows anyway, so
+/// this costs little of the battery. Nothing leaves the phone.
+///
+///     away.watch(mut cmds, [away.Area { id: "home", lat: 1.2834, lon: 103.8607, metres: 200.0 }])       // in `on`
+///     away.on_news(mut v) { move n => .Away(n) }                                                       // in `draw`
+///
+/// Your app does not run while it is closed. What happens then is kept on the phone, and `missed` brings it when the app is open again. An area may also bring
+/// a notification at that moment.
+namespace away
+
+pub struct Area {
+    /// Your name for it.
+    id: str
+    lat: f64
+    lon: f64
+    /// How far it reaches. Below 100 the phones are not exact enough; 200 is a good choice.
+    metres: f64 = 200.0
+    /// What a notification says when the phone enters or leaves while nobody looks at the app. "" for none. The app needs `BoneNotify` and the person's yes.
+    entered: str = ""
+    left: str = ""
+}
+
+@derive(Copy, Eq)
+pub enum What { Entered, Left, Moved }
+
+pub struct Event {
+    what: What
+    /// Of the area. "" for `Moved`.
+    id: str = ""
+    /// The middle of the area, or where the phone has moved to.
+    lat: f64 = 0.0
+    lon: f64 = 0.0
+    /// How far the area reaches, or how exact the place is.
+    metres: f64 = 0.0
+    /// When, in milliseconds as `cmds.time()` has them.
+    at: i64 = 0
+}
+
+pub enum News {
+    /// `.Yes`: always. `.Partly`: only while the app is open. After `ask` it comes again when the person has answered.
+    May(bone.AddonMay)
+    /// So many areas are watched now.
+    Watches(u64)
+    /// Whether it hears of movement now.
+    Moves(bool)
+    /// Now, while the app is there.
+    Happened(Event)
+    /// What happened while it was closed, the oldest first. After `missed`.
+    Missed(Vec<Event>)
+    Failed { what: str, why: str }
+}
+
+/// What the person allows. Asks nobody.
+pub fn look<Msg>(mut c: bone.Cmds<Msg>) { c.ask_addon("away.look") }
+
+/// Asks for the next step: first for the place while the app is open, and when called again after `.Partly`, for always. Say on your own page before it why the
+/// app wants to know the place while it is closed: the stores demand that, see README.md.
+pub fn ask<Msg>(mut c: bone.Cmds<Msg>) { c.ask_addon("away.ask") }
+
+/// Watches these areas, at most 20, and no others. It stays so when the app is closed and when the phone starts again. An empty list ends it. When the phone is
+/// in one of them already, `Entered` comes at once.
+pub fn watch<Msg>(mut c: bone.Cmds<Msg>, areas: Vec<Area>) { c.ask_addon("away.watch", areas_text(areas)) }
+
+/// Hears of each move of some 500 metres or more, at most every few minutes.
+pub fn moves<Msg>(mut c: bone.Cmds<Msg>, on: bool) {
+    let o = bone.addon_out()
+    o.yes(on)
+    c.ask_addon("away.moves", o.done())
+}
+
+/// Brings what happened while the app was closed, once. The phone keeps the last 200.
+pub fn missed<Msg>(mut c: bone.Cmds<Msg>) { c.ask_addon("away.missed") }
+
+/// Hears all of it, in `draw`.
+pub fn on_news<Msg>(mut v: bone.View<Msg>, send: |move News| -> Msg) {
+    v.on_addon("away.look") { move r => send(may_news(r)) }
+    v.on_addon("away.ask") { move r => send(may_news(r)) }
+    v.on_addon("away.may") { move r => send(may_news(r)) }
+    v.on_addon("away.watch") { move r => send(if r.ok { watches(r.text) } else { failed("watch", r) }) }
+    v.on_addon("away.moves") { move r => send(if r.ok { moves_news(r.text) } else { failed("moves", r) }) }
+    v.on_addon("away.happened") { move r => send(happened(r.text)) }
+    v.on_addon("away.missed") { move r => send(.Missed(read_events(r.text))) }
+    v.on_addon("away.trouble") { move r => send(.Failed { what: "watch", why: word_in(r.text) }) }
+}
+
+priv fn failed(what: str, r: bone.AddonReply) -> News { .Failed { what: what.clone(), why: r.why.clone() } }
+
+priv fn may_news(r: bone.AddonReply) -> News { if r.ok { .May(bone.addon_may(word_in(r.text))) } else { failed("ask", r) } }
+
+priv fn watches(text: str) -> News {
+    let i = bone.addon_in(text)
+    .Watches(i.count())
+}
+
+priv fn moves_news(text: str) -> News {
+    let i = bone.addon_in(text)
+    .Moves(i.yes())
+}
+
+pub fn word_in(text: str) -> str {
+    let i = bone.addon_in(text)
+    i.str()
+}
+
+pub fn word_text(word: str) -> str {
+    let o = bone.addon_out()
+    o.str(word)
+    o.done()
+}
+
+pub fn count_text(n: u64) -> str {
+    let o = bone.addon_out()
+    o.whole(n.to_i64())
+    o.done()
+}
+
+pub fn areas_text(areas: Vec<Area>) -> str {
+    let o = bone.addon_out()
+    o.whole(areas.len().to_i64())
+    for a in areas {
+        o.str(a.id)
+        o.num(a.lat)
+        o.num(a.lon)
+        o.num(a.metres)
+        o.str(a.entered)
+        o.str(a.left)
+    }
+    o.done()
+}
+
+pub fn read_areas(text: str) -> Vec<Area> {
+    let i = bone.addon_in(text)
+    let out: Vec<Area> = []
+    for _ in 0..i.count() {
+        let id = i.str()
+        let lat = i.num()
+        let lon = i.num()
+        let metres = i.num()
+        let entered = i.str()
+        out.push(Area { id, lat, lon, metres, entered, left: i.str() })
+    }
+    out
+}
+
+/// "" when all of them can be watched.
+pub fn areas_wrong(areas: Vec<Area>) -> str {
+    if areas.len() > 20 { return "A phone watches 20 areas of an app at most." }
+    for n in 0..areas.len() {
+        let a = areas[n]
+        if a.id.len() == 0 { return "An area has no id." }
+        if !(a.lat >= -90.0 && a.lat <= 90.0 && a.lon >= -180.0 && a.lon <= 180.0) { return "The area ${a.id} is not on the earth." }
+        if !(a.metres >= 1.0) { return "The area ${a.id} has no size." }
+        for m in 0..n { if areas[m].id == a.id { return "The area ${a.id} is there twice." } }
+    }
+    ""
+}
+
+pub fn event_text(e: Event) -> str {
+    let o = bone.addon_out()
+    o.whole(match e.what {
+        .Entered => 0
+        .Left => 1
+        .Moved => 2
+    })
+    o.str(e.id)
+    o.num(e.lat)
+    o.num(e.lon)
+    o.num(e.metres)
+    o.whole(e.at)
+    o.done()
+}
+
+priv fn read_event(text: str) -> Event {
+    let i = bone.addon_in(text)
+    let kind = i.whole()
+    let id = i.str()
+    let lat = i.num()
+    let lon = i.num()
+    let metres = i.num()
+    Event { what: if kind == 0 { .Entered } else if kind == 1 { .Left } else { .Moved }, id, lat, lon, metres, at: i.whole() }
+}
+
+priv fn happened(text: str) -> News { .Happened(read_event(text)) }
+
+/// The list on the phone has one event in each line.
+priv fn read_events(text: str) -> Vec<Event> {
+    let i = bone.addon_in(text)
+    let out: Vec<Event> = []
+    for line in i.strs() { out.push(read_event(line)) }
+    out
+}
+
+pub fn list_text(list: str) -> str {
+    let o = bone.addon_out()
+    let all: Vec<str> = []
+    for line in list.lines() { if line.len() > 0 { all.push(line.clone()) } }
+    o.strs(all)
+    o.done()
+}
+
+/// With one more, and without the oldest when there are too many.
+pub fn list_with(list: str, event: str) -> str {
+    let lines: Vec<str> = []
+    for line in list.lines() { if line.len() > 0 { lines.push(line.clone()) } }
+    let from = if lines.len() >= 200 { lines.len() - 199 } else { 0 }
+    let out = ""
+    for n in from..lines.len() { out.push("${lines[n]}\n") }
+    out.push(event)
+    out
+}
+
+/// What the phone was last known to be: which areas it is in. One for both phones, so that each crossing is told once.
+pub fn areas_in(text: str) -> Vec<str> {
+    let i = bone.addon_in(text)
+    i.strs()
+}
+
+pub fn in_text(list: Vec<str>) -> str {
+    let o = bone.addon_out()
+    o.strs(list)
+    o.done()
+}
+
+/// The new list when this is a change, or nothing when it was known.
+pub fn crossed(known: str, id: str, inside: bool) -> Option<str> {
+    let list = areas_in(known)
+    let was = list.any({ x => x == id })
+    if was == inside { return .None }
+    if inside { list.push(id.clone()) } else { list.retain { x => x != id } }
+    .Some(in_text(list))
+}
+
+/// Of the areas that the phone was in, those that are still watched at the same place. The others are looked at anew.
+pub fn same_inside(old: str, areas: Vec<Area>, known: str) -> str {
+    let before = read_areas(old)
+    let inside = areas_in(known)
+    let out: Vec<str> = []
+    for a in areas {
+        let same = before.any({ b => b.id == a.id && b.lat == a.lat && b.lon == a.lon && b.metres == a.metres })
+        if same && inside.any({ x => x == a.id }) { out.push(a.id.clone()) }
+    }
+    in_text(out)
+}

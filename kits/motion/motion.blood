@@ -1,0 +1,275 @@
+/// The sensors of the phone. What an app writes; the phones are in motion_phone.blood and motion_droid.blood. See README.md.
+///
+///     motion.watch(mut cmds, .Compass, 10.0)                       // in `on`: ten times a second at most
+///     motion.on_moved(mut v) { move m => .Moved(m) }               // in `draw`
+///     motion.stop(mut cmds, .Compass)
+///
+/// Nothing is measured while the app is out of sight. It goes on by itself when the app is back.
+namespace motion
+
+@derive(Copy, Eq)
+pub enum Sense {
+    /// How the person moves the phone, without gravity.
+    Acceleration
+    Turning
+    /// Where up is.
+    Gravity
+    Compass
+    /// Steps since `watch`.
+    Steps
+    Pressure
+    /// Only Android.
+    Light
+}
+
+/// Along the screen to the right, along it to its top, and out of it towards the person. Turning the phone does not change them.
+pub enum Moved {
+    /// In metres per second squared.
+    Acceleration { x: f64, y: f64, z: f64 }
+    /// In degrees per second around each of the three, against the clock when it points at you.
+    Turning { x: f64, y: f64, z: f64 }
+    /// In metres per second squared, upwards: a phone that lies on a table with its screen up says 0, 0, 9.81, on both phones.
+    Gravity { x: f64, y: f64, z: f64 }
+    /// Where the top of the phone points: 0 is north, 90 east. It is the magnetic north.
+    Compass { degrees: f64 }
+    /// So many since `watch`, those out of sight included. `metres` is 0 when the phone does not say.
+    Steps { count: i64, metres: f64 }
+    /// Of the air, in hectopascal. At the sea it is about 1013.
+    Pressure { hpa: f64 }
+    /// In lux: 1 in moonlight, 300 in a room, 50,000 in the sun.
+    Light { lux: f64 }
+    /// This phone does not have it, or the person does not allow it.
+    Cannot { what: Sense, why: str }
+}
+
+pub struct DaySteps {
+    pub day: bone.Day
+    pub count: i64 = 0
+    pub metres: f64 = 0.0
+    /// Whether these are all steps of the day that the phone counted. On Android they are only those since this app looked for the first time that day.
+    pub whole: bool = false
+    pub why: str = ""
+}
+
+/// Begins to measure, or changes how often. `rate` is how many times a second, up to 100; the phone may be slower. Steps come when they are made, and an
+/// iPhone tells the pressure about once a second.
+pub fn watch<Msg>(mut c: bone.Cmds<Msg>, what: Sense, rate: f64 = 10.0) { c.ask_addon("motion.watch", "[${number(what)},${std.num.clamp(rate, 0.1, 100.0)}]") }
+
+pub fn stop<Msg>(mut c: bone.Cmds<Msg>, what: Sense) { c.ask_addon("motion.stop", "[${number(what)}]") }
+
+pub fn stop_all<Msg>(mut c: bone.Cmds<Msg>) { c.ask_addon("motion.stop", "[-1]") }
+
+pub fn on_moved<Msg>(mut v: bone.View<Msg>, send: |move Moved| -> Msg) { v.on_addon("motion.moved") { move r => send(read_moved(r.text)) } }
+
+/// The steps of a day. An iPhone knows the last seven.
+pub fn steps<Msg>(mut c: bone.Cmds<Msg>, day: bone.Day) { c.ask_addon("motion.steps", "[${bone.quoted(day.text())}]") }
+
+pub fn on_steps<Msg>(mut v: bone.View<Msg>, send: |move DaySteps| -> Msg) {
+    v.on_addon("motion.steps") { move r =>
+        let i = bone.addon_in(r.text)
+        send(DaySteps { day: bone.read_day(i.str()) ?? bone.Day {}, count: i.whole(), metres: i.num(), whole: i.yes(), why: r.why.clone() })
+    }
+}
+
+/// Whether the person lets the app count steps, without a question. `watch` and `steps` ask by themselves when they must.
+pub fn look<Msg>(mut c: bone.Cmds<Msg>) { c.ask_addon("motion.may") }
+
+pub fn ask<Msg>(mut c: bone.Cmds<Msg>) { c.ask_addon("motion.ask") }
+
+pub fn on_may<Msg>(mut v: bone.View<Msg>, send: |move bone.AddonMay| -> Msg) {
+    for name in ["motion.may", "motion.ask"] {
+        v.on_addon(name) { move r =>
+            let i = bone.addon_in(r.text)
+            send(if r.ok { bone.addon_may(i.str()) } else { .Missing })
+        }
+    }
+}
+
+/// How many metres higher the second pressure is than the first, as on an ordinary day. A floor of a house is about three.
+pub fn climbed(from_hpa: f64, to_hpa: f64) -> f64 { if from_hpa <= 0.0 || to_hpa <= 0.0 { 0.0 } else { 44330.0 * (1.0 - (to_hpa / from_hpa).pow(0.190295)) } }
+
+/// For tests: `t.addon_says("motion.moved", motion.moved_text(.Compass { degrees: 90.0 }))`.
+pub fn moved_text(m: Moved) -> str {
+    match m {
+        .Acceleration { x, y, z } => news(.Acceleration, [x, y, z])
+        .Turning { x, y, z } => news(.Turning, [x, y, z])
+        .Gravity { x, y, z } => news(.Gravity, [x, y, z])
+        .Compass { degrees } => news(.Compass, [degrees])
+        .Steps { count, metres } => news(.Steps, [count.to_f64(), metres])
+        .Pressure { hpa } => news(.Pressure, [hpa])
+        .Light { lux } => news(.Light, [lux])
+        .Cannot { what, why } => cannot(what, why)
+    }
+}
+
+/// For tests: `t.addon_answers("motion.steps", motion.steps_text(day))`.
+pub fn steps_text(d: DaySteps) -> str {
+    let o = bone.addon_out()
+    o.str(d.day.text())
+    o.whole(d.count)
+    o.num(d.metres)
+    o.yes(d.whole)
+    o.done()
+}
+
+priv fn number(s: Sense) -> i64 {
+    match s {
+        .Acceleration => 0
+        .Turning => 1
+        .Gravity => 2
+        .Compass => 3
+        .Steps => 4
+        .Pressure => 5
+        .Light => 6
+    }
+}
+
+priv fn sense_of(n: i64) -> Sense { if n == 0 { .Acceleration } else if n == 1 { .Turning } else if n == 2 { .Gravity } else if n == 3 { .Compass } else if n == 4 { .Steps } else if n == 5 { .Pressure } else { .Light } }
+
+priv fn news(s: Sense, n: Vec<f64>) -> str {
+    let o = bone.addon_out()
+    o.whole(number(s))
+    // More places than any sensor has would only be more to read.
+    for one in n { o.num((one * 10000.0).round() / 10000.0) }
+    o.done()
+}
+
+priv fn cannot(s: Sense, why: str) -> str {
+    let o = bone.addon_out()
+    o.whole(9)
+    o.whole(number(s))
+    o.str(why)
+    o.done()
+}
+
+priv fn read_moved(text: str) -> Moved {
+    let i = bone.addon_in(text)
+    let kind = i.whole()
+    if kind == 9 { return .Cannot { what: sense_of(i.whole()), why: i.str() } }
+    let a = i.num()
+    let b = i.num()
+    let c = i.num()
+    if kind == 0 { return .Acceleration { x: a, y: b, z: c } }
+    if kind == 1 { return .Turning { x: a, y: b, z: c } }
+    if kind == 2 { return .Gravity { x: a, y: b, z: c } }
+    if kind == 3 { return .Compass { degrees: a } }
+    if kind == 4 { return .Steps { count: a.to_i64(), metres: b } }
+    if kind == 5 { .Pressure { hpa: a } } else { .Light { lux: a } }
+}
+
+/// One sensor that the app wants.
+pub struct Watch {
+    pub what: i64
+    pub rate: f64
+    /// When it last spoke, in seconds of its own clock.
+    pub last: f64 = -1.0
+    /// For steps: from where they count. The iPhone keeps a moment in here, Android the number of its counter.
+    pub from: f64 = -1.0
+    /// Where gravity seems to be, for a phone that has no sensor for it.
+    pub low: Vec<f64> = []
+    /// Android's number of the sensor that stands in for it.
+    pub kind: i32 = 0
+}
+
+/// A question that waits for what the person says.
+pub struct Waits { pub id: u32, pub what: str, pub args: str }
+
+/// What the add-on remembers.
+pub struct Addon {
+    watches: Vec<Watch> = []
+    waits: Vec<Waits> = []
+    away: bool = false
+    asked: bool = false
+    /// On the iPhone Apple's three objects, on Android the listeners.
+    manager: u64 = 0
+    height: u64 = 0
+    walker: u64 = 0
+    frame: u64 = 0
+    ears: Vec<(i64, u64)> = []
+    /// Android: the steps of each day that this app saw.
+    book: Book = Book {}
+}
+
+/// Notes a wish of the app. Gives it back, or nothing when there is no such sensor.
+pub fn Addon.want(mut it: Addon, args: str) -> Option<i64> {
+    let i = bone.addon_in(args)
+    let what = i.whole()
+    let rate = i.num()
+    if what < 0 || what > 6 { return .None }
+    rate = std.num.clamp(rate, 0.1, 100.0)
+    for n in 0..it.watches.len() {
+        if it.watches[n].what != what { continue }
+        it.watches[n].rate = rate
+        return .Some(what)
+    }
+    it.watches.push(Watch { what, rate })
+    .Some(what)
+}
+
+pub fn Addon.drop(mut it: Addon, what: i64) { it.watches.retain { w => what >= 0 && w.what != what } }
+
+pub fn Addon.wants(it: Addon, what: i64) -> bool { it.watches.any { w => w.what == what } }
+
+/// Whether it is time to speak again. The phones measure faster than they are asked to. A little early counts, or every second one would be lost.
+pub fn Addon.due(mut it: Addon, what: i64, now: f64) -> bool {
+    for n in 0..it.watches.len() {
+        if it.watches[n].what != what { continue }
+        let since = now - it.watches[n].last
+        if it.watches[n].last >= 0.0 && since >= 0.0 && since < 0.85 / it.watches[n].rate { return false }
+        it.watches[n].last = now
+        return true
+    }
+    false
+}
+
+/// What Android's counter said, and the steps of the last days that came of it.
+pub struct Book { read: bool = false, counter: f64 = -1.0, day: str = "", days: Vec<(str, f64)> = [], unsaved: f64 = 0.0 }
+
+/// The counter runs since the phone was switched on, and this app only sees it now and then.
+pub fn Book.note(mut b: Book, counter: f64, day: str) {
+    let more = if b.counter < 0.0 { 0.0 } else if counter < b.counter { counter } else { counter - b.counter }
+    // Between two looks on different days nobody knows how many belong to which, so they count for none.
+    if day != b.day { more = 0.0 }
+    b.counter = counter
+    b.day = day.clone()
+    b.unsaved += more
+    for i in 0..b.days.len() {
+        if b.days[i].0 != day { continue }
+        b.days[i].1 += more
+        return
+    }
+    b.days.push((day.clone(), more))
+    if b.days.len() > 8 { b.days = b.days[b.days.len() - 8..b.days.len()].to_vec() }
+}
+
+pub fn Book.text(b: Book) -> str {
+    let o = bone.addon_out()
+    o.num(b.counter)
+    o.str(b.day)
+    o.whole(b.days.len().to_i64())
+    for d in b.days {
+        o.str(d.0)
+        o.num(d.1)
+    }
+    o.done()
+}
+
+priv fn read_book(text: str) -> Book {
+    if text.len() < 3 { return Book { read: true } }
+    let i = bone.addon_in(text)
+    let b = Book { read: true, counter: i.num(), day: i.str() }
+    for _ in 0..i.count() { b.days.push((i.str(), i.num())) }
+    b
+}
+
+pub fn Book.steps(b: Book, day: str) -> Option<f64> {
+    for d in b.days { if d.0 == day { return .Some(d.1) } }
+    .None
+}
+
+/// Only the day, without the time.
+priv fn date_text(d: bone.Day) -> str { d.text()[0..10].clone() }
+
+priv fn may_text(m: bone.AddonMay) -> str { "[${bone.quoted(m.word())}]" }
+
+priv fn refused(m: bone.AddonMay) -> str { if m == .Missing { "The app's Info.plist has no NSMotionUsageDescription, or this phone counts no steps." } else { "The person does not let the app count steps." } }

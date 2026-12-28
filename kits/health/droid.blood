@@ -1,0 +1,304 @@
+/// Health data on Android 14 and later, where Health Connect is a part of the phone itself. Before that it is an app of Google's that only its library speaks with.
+/// Everything is asked and answered on the main thread by a listener of its own for each question.
+namespace health
+
+priv const MANAGER: std.ffi.CStr = c"android/health/connect/HealthConnectManager"
+priv const RANGE: std.ffi.CStr = c"android/health/connect/TimeInstantRangeFilter$$Builder"
+priv const ASKS: u32 = 1
+
+pub fn Addon.droid(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Vm, std.Unsafe } {
+    if it.manager == 0 && a.sdk() >= 34 { it.manager = a.d.hold(a.service("healthconnect")) }
+    if ask.what == "look" {
+        if !it.explains {
+            it.explains = true
+            it.explain(a, a.first_intent())
+        }
+        return .Yes(yes_text(it.manager != 0))
+    }
+    if it.manager == 0 { return .No("Health Connect is a part of the phone from Android 14 on.") }
+    let i = bone.addon_in(ask.args)
+    if ask.what == "ask" {
+        let reads = kinds_of(i.strs())
+        let writes = kinds_of(i.strs())
+        let wants: Vec<str> = []
+        for k in reads { wants.push(permission("READ", k)) }
+        for k in writes { wants.push(permission("WRITE", k)) }
+        if wants.is_empty() { return .No("Say what the app wants to read or write.") }
+        for w in wants { if !a.declares(w) { return .No("$w is missing: README.md of the kit says which key your Info.plist needs for it.") } }
+        if it.asks != 0 { return .No("The person is being asked already.") }
+        it.asks = ask.id
+        a.ask_person(wants, ASKS)
+        return .Later
+    }
+    if ask.what == "read" {
+        let .Some(kind) = kind_of(i.str()) else { return .Unknown }
+        let from = i.whole()
+        let to = i.whole()
+        if to <= from { return .No("It ends before it begins.") }
+        if !a.may(permission("READ", kind)) { return .No("The person has not allowed to read this.") }
+        return it.read(a, ask.id, kind, from, to, i.whole())
+    }
+    if ask.what != "write" { return .Unknown }
+    let s = take(mut i)
+    let wrong = sample_wrong(s)
+    if wrong.len() > 0 { return .No(wrong) }
+    if !a.may(permission("WRITE", s.kind)) { return .No("The person has not allowed to write this.") }
+    let d = a.d
+    let list = d.make(bone.java(c"java/util/ArrayList", c"<init>", c"()V"), [0])
+    let made = record_of(a, s)
+    if made == 0 { return .No("Health Connect does not take this.") }
+    let _ = d.yes(list, bone.java(c"java/util/ArrayList", c"add", c"(Ljava/lang/Object;)Z"), [made])
+    let put = bone.java(MANAGER, c"insertRecords", c"(Ljava/util/List;Ljava/util/concurrent/Executor;Landroid/os/OutcomeReceiver;)V")
+    it.send(a, ask.id, s.kind, false, put, [list])
+}
+
+priv fn permission(way: str, k: Kind) -> str {
+    let name = match k {
+        .Steps => "STEPS"
+        .Sleep => "SLEEP"
+        .Pulse => "HEART_RATE"
+        .Weight => "WEIGHT"
+        .Training => "EXERCISE"
+    }
+    "android.permission.health.${way}_$name"
+}
+
+/// Asks Health Connect, whose answer comes to `droid_heard`. It throws at once when it does not like the question.
+priv fn Addon.send(mut it: Addon, a: bone.AddonDroid, ask: u32, kind: Kind, reads: bool, m: bone.Java, first: Vec<u64>) -> bone.AddonSaid needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    it.last += 1
+    // Above the number of the question to the person.
+    let number = 100 + it.last % 1_000_000
+    let args: Vec<u64> = []
+    for x in first { args.push(x) }
+    args.push(d.obj(a.whole(), bone.java(c"android/content/Context", c"getMainExecutor", c"()Ljava/util/concurrent/Executor;"), [0]))
+    args.push(a.listener(c"android/os/OutcomeReceiver", number))
+    let fault: u64 = 0
+    let _ = d.attempt(it.manager, m, bone.JAVA_NOTHING, args, mut fault)
+    if fault != 0 { return .No("Health Connect refused: ${d.str(fault)}") }
+    it.waits.push(Wait { number, ask, kind, reads })
+    .Later
+}
+
+priv fn instant(a: bone.AddonDroid, ms: i64) -> u64 needs { bone.Vm, std.Unsafe } { a.d.still(bone.java(c"java/time/Instant", c"ofEpochMilli", c"(J)Ljava/time/Instant;"), [ms.to_u64()]) }
+
+priv fn instant_ms(a: bone.AddonDroid, o: u64) -> i64 needs { bone.Vm, std.Unsafe } { a.d.long(o, bone.java(c"java/time/Instant", c"toEpochMilli", c"()J"), [0]) }
+
+priv fn class_name(k: Kind) -> str {
+    match k {
+        .Steps => "StepsRecord"
+        .Sleep => "SleepSessionRecord"
+        .Pulse => "HeartRateRecord"
+        .Weight => "WeightRecord"
+        .Training => "ExerciseSessionRecord"
+    }
+}
+
+/// A class of Health Connect as an object, by its name.
+priv fn class_of(a: bone.AddonDroid, name: str) -> u64 needs { bone.Vm, std.Unsafe } {
+    a.d.still(bone.java(c"java/lang/Class", c"forName", c"(Ljava/lang/String;)Ljava/lang/Class;"), [a.d.words("android.health.connect.datatypes.$name")])
+}
+
+/// Android's number for a name such as STAGE_TYPE_SLEEPING.
+priv fn number_of(a: bone.AddonDroid, class: str, name: str) -> i32 needs { bone.Vm, std.Unsafe } {
+    let field = a.d.obj(class_of(a, class), bone.java(c"java/lang/Class", c"getField", c"(Ljava/lang/String;)Ljava/lang/reflect/Field;"), [a.d.words(name)])
+    a.d.int(field, bone.java(c"java/lang/reflect/Field", c"getInt", c"(Ljava/lang/Object;)I"), [0])
+}
+
+priv const SLEEP_NAMES: str = "SleepSessionRecord$$StageType"
+priv const TRAINING_NAMES: str = "ExerciseSessionType"
+
+priv fn droid_number(a: bone.AddonDroid, class: str, list: Vec<Name>, word: str, or: str) -> i32 needs { bone.Vm, std.Unsafe } {
+    for n in list { if n.word == word { return number_of(a, class, n.android) } }
+    number_of(a, class, or)
+}
+
+/// All the names with their numbers, so that a long list needs them once.
+priv fn numbers(a: bone.AddonDroid, class: str, list: Vec<Name>) -> Vec<(i32, str)> needs { bone.Vm, std.Unsafe } {
+    let out: Vec<(i32, str)> = []
+    for n in list { out.push((number_of(a, class, n.android), n.word.clone())) }
+    out
+}
+
+priv fn word_for(list: Vec<(i32, str)>, number: i32, or: str) -> str {
+    for n in list { if n.0 == number { return n.1.clone() } }
+    or.clone()
+}
+
+priv fn Addon.read(mut it: Addon, a: bone.AddonDroid, ask: u32, kind: Kind, from: i64, to: i64, most: i64) -> bone.AddonSaid needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let b = d.make(bone.java(RANGE, c"<init>", c"()V"), [0])
+    let _ = d.obj(b, bone.java(RANGE, c"setStartTime", c"(Ljava/time/Instant;)Landroid/health/connect/TimeInstantRangeFilter$$Builder;"), [instant(a, from)])
+    let _ = d.obj(b, bone.java(RANGE, c"setEndTime", c"(Ljava/time/Instant;)Landroid/health/connect/TimeInstantRangeFilter$$Builder;"), [instant(a, to)])
+    let range = d.obj(b, bone.java(RANGE, c"build", c"()Landroid/health/connect/TimeInstantRangeFilter;"), [0])
+    if kind == .Steps {
+        let on = c"android/health/connect/AggregateRecordsRequest$$Builder"
+        let sum = d.make(bone.java(on, c"<init>", c"(Landroid/health/connect/TimeRangeFilter;)V"), [range])
+        let _ = d.obj(sum, bone.java(on, c"addAggregationType", c"(Landroid/health/connect/datatypes/AggregationType;)Landroid/health/connect/AggregateRecordsRequest$$Builder;"), [steps_total(a)])
+        let request = d.obj(sum, bone.java(on, c"build", c"()Landroid/health/connect/AggregateRecordsRequest;"), [0])
+        let day = d.still(bone.java(c"java/time/Duration", c"ofDays", c"(J)Ljava/time/Duration;"), [1])
+        let go = bone.java(MANAGER, c"aggregateGroupByDuration", c"(Landroid/health/connect/AggregateRecordsRequest;Ljava/time/Duration;Ljava/util/concurrent/Executor;Landroid/os/OutcomeReceiver;)V")
+        return it.send(a, ask, kind, true, go, [request, day])
+    }
+    let on = c"android/health/connect/ReadRecordsRequestUsingFilters$$Builder"
+    let r = d.make(bone.java(on, c"<init>", c"(Ljava/lang/Class;)V"), [class_of(a, class_name(kind))])
+    let _ = d.obj(r, bone.java(on, c"setTimeRangeFilter", c"(Landroid/health/connect/TimeRangeFilter;)Landroid/health/connect/ReadRecordsRequestUsingFilters$$Builder;"), [range])
+    let _ = d.obj(r, bone.java(on, c"setAscending", c"(Z)Landroid/health/connect/ReadRecordsRequestUsingFilters$$Builder;"), [0])
+    let _ = d.obj(r, bone.java(on, c"setPageSize", c"(I)Landroid/health/connect/ReadRecordsRequestUsingFilters$$Builder;"), [bone.ji(most.to_i32())])
+    let request = d.obj(r, bone.java(on, c"build", c"()Landroid/health/connect/ReadRecordsRequestUsingFilters;"), [0])
+    let go = bone.java(MANAGER, c"readRecords", c"(Landroid/health/connect/ReadRecordsRequest;Ljava/util/concurrent/Executor;Landroid/os/OutcomeReceiver;)V")
+    it.send(a, ask, kind, true, go, [request])
+}
+
+priv fn steps_total(a: bone.AddonDroid) -> u64 needs { bone.Vm, std.Unsafe } { a.d.constant(c"android/health/connect/datatypes/StepsRecord", c"STEPS_COUNT_TOTAL", c"Landroid/health/connect/datatypes/AggregationType;") }
+
+pub fn Addon.droid_heard(mut it: Addon, a: bone.AddonDroid, heard: bone.AddonHeard) -> u64 needs { bone.Vm, std.Unsafe } {
+    if heard.what == ASKS {
+        if heard.name == "allowed" && it.asks != 0 {
+            a.answer(it.asks, true, "[]")
+            it.asks = 0
+        }
+        return 0
+    }
+    if heard.name != "onResult" && heard.name != "onError" { return 0 }
+    for n in 0..it.waits.len() {
+        if it.waits[n].number != heard.what { continue }
+        let w = it.waits.remove(n) catch { _ => return 0 }
+        let what = a.d.item(heard.args, 0)
+        if heard.name == "onError" { a.answer(w.ask, false, "Health Connect: ${a.d.str(what)}") } else if w.reads { a.answer(w.ask, true, read_text(w.kind, samples_of(a, w.kind, what))) } else {
+            a.answer(w.ask, true, kind_text(w.kind))
+        }
+        return 0
+    }
+    0
+}
+
+priv fn size_of(a: bone.AddonDroid, list: u64) -> i32 needs { bone.Vm, std.Unsafe } { if list == 0 { 0 } else { a.d.int(list, bone.java(c"java/util/List", c"size", c"()I"), [0]) } }
+
+priv fn at(a: bone.AddonDroid, list: u64, n: i32) -> u64 needs { bone.Vm, std.Unsafe } { a.d.obj(list, bone.java(c"java/util/List", c"get", c"(I)Ljava/lang/Object;"), [bone.ji(n)]) }
+
+/// What Health Connect has brought, the oldest first.
+priv fn samples_of(a: bone.AddonDroid, kind: Kind, answer: u64) -> Vec<Sample> needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let out: Vec<Sample> = []
+    if kind == .Steps {
+        let on = c"android/health/connect/AggregateRecordsGroupedByDurationResponse"
+        let total = steps_total(a)
+        for n in 0..size_of(a, answer) {
+            d.frame()
+            let day = at(a, answer, n)
+            let sum = d.obj(day, bone.java(on, c"get", c"(Landroid/health/connect/datatypes/AggregationType;)Ljava/lang/Object;"), [total])
+            if sum != 0 {
+                let from = instant_ms(a, d.obj(day, bone.java(on, c"getStartTime", c"()Ljava/time/Instant;"), [0]))
+                let to = instant_ms(a, d.obj(day, bone.java(on, c"getEndTime", c"()Ljava/time/Instant;"), [0]))
+                out.push(Sample { kind, value: d.long(sum, bone.java(c"java/lang/Number", c"longValue", c"()J"), [0]).to_f64(), from, to })
+            }
+            d.end_frame()
+        }
+        return out
+    }
+    let names = if kind == .Sleep { numbers(a, SLEEP_NAMES, sleeps()) } else if kind == .Training { numbers(a, TRAINING_NAMES, trainings()) } else { [] }
+    let list = d.obj(answer, bone.java(c"android/health/connect/ReadRecordsResponse", c"getRecords", c"()Ljava/util/List;"), [0])
+    let n = size_of(a, list)
+    // The newest is first in it.
+    while n > 0 {
+        n -= 1
+        d.frame()
+        add_record(a, kind, at(a, list, n), names, mut out)
+        d.end_frame()
+    }
+    out
+}
+
+priv fn add_record(a: bone.AddonDroid, kind: Kind, r: u64, names: Vec<(i32, str)>, mut out: Vec<Sample>) needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    if kind == .Weight {
+        let when = instant_ms(a, d.obj(r, bone.java(c"android/health/connect/datatypes/InstantRecord", c"getTime", c"()Ljava/time/Instant;"), [0]))
+        let mass = d.obj(r, bone.java(c"android/health/connect/datatypes/WeightRecord", c"getWeight", c"()Landroid/health/connect/datatypes/units/Mass;"), [0])
+        out.push(Sample { kind, value: d.double(mass, bone.java(c"android/health/connect/datatypes/units/Mass", c"getInGrams", c"()D"), [0]) / 1000.0, from: when, to: when })
+        return
+    }
+    if kind == .Pulse {
+        let on = c"android/health/connect/datatypes/HeartRateRecord$$HeartRateSample"
+        let list = d.obj(r, bone.java(c"android/health/connect/datatypes/HeartRateRecord", c"getSamples", c"()Ljava/util/List;"), [0])
+        for n in 0..size_of(a, list) {
+            d.frame()
+            let one = at(a, list, n)
+            let when = instant_ms(a, d.obj(one, bone.java(on, c"getTime", c"()Ljava/time/Instant;"), [0]))
+            out.push(Sample { kind, value: d.long(one, bone.java(on, c"getBeatsPerMinute", c"()J"), [0]).to_f64(), from: when, to: when })
+            d.end_frame()
+        }
+        return
+    }
+    let long = c"android/health/connect/datatypes/IntervalRecord"
+    let from = instant_ms(a, d.obj(r, bone.java(long, c"getStartTime", c"()Ljava/time/Instant;"), [0]))
+    let to = instant_ms(a, d.obj(r, bone.java(long, c"getEndTime", c"()Ljava/time/Instant;"), [0]))
+    if kind == .Training {
+        out.push(Sample { kind, detail: word_for(names, d.int(r, bone.java(c"android/health/connect/datatypes/ExerciseSessionRecord", c"getExerciseType", c"()I"), [0]), "other"), from, to })
+        return
+    }
+    let on = c"android/health/connect/datatypes/SleepSessionRecord$$Stage"
+    let stages = d.obj(r, bone.java(c"android/health/connect/datatypes/SleepSessionRecord", c"getStages", c"()Ljava/util/List;"), [0])
+    // Without stages it is known only from when to when.
+    if size_of(a, stages) == 0 { out.push(Sample { kind, detail: "asleep", from, to }) }
+    for n in 0..size_of(a, stages) {
+        d.frame()
+        let one = at(a, stages, n)
+        let begins = instant_ms(a, d.obj(one, bone.java(on, c"getStartTime", c"()Ljava/time/Instant;"), [0]))
+        let ends = instant_ms(a, d.obj(one, bone.java(on, c"getEndTime", c"()Ljava/time/Instant;"), [0]))
+        out.push(Sample { kind, detail: word_for(names, d.int(one, bone.java(on, c"getType", c"()I"), [0]), "awake"), from: begins, to: ends })
+        d.end_frame()
+    }
+}
+
+/// A record of Health Connect, or 0.
+priv fn record_of(a: bone.AddonDroid, s: Sample) -> u64 needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let about = c"android/health/connect/datatypes/Metadata$$Builder"
+    let meta = d.obj(d.make(bone.java(about, c"<init>", c"()V"), [0]), bone.java(about, c"build", c"()Landroid/health/connect/datatypes/Metadata;"), [0])
+    let from = instant(a, s.from)
+    let to = instant(a, s.to)
+    let add = bone.java(c"java/util/ArrayList", c"add", c"(Ljava/lang/Object;)Z")
+    match s.kind {
+        .Steps => {
+            let on = c"android/health/connect/datatypes/StepsRecord$$Builder"
+            let b = d.make(bone.java(on, c"<init>", c"(Landroid/health/connect/datatypes/Metadata;Ljava/time/Instant;Ljava/time/Instant;J)V"), [meta, from, to, s.value.to_u64()])
+            d.obj(b, bone.java(on, c"build", c"()Landroid/health/connect/datatypes/StepsRecord;"), [0])
+        }
+        .Weight => {
+            let on = c"android/health/connect/datatypes/WeightRecord$$Builder"
+            let grams = s.value * 1000.0
+            let mass = d.still(bone.java(c"android/health/connect/datatypes/units/Mass", c"fromGrams", c"(D)Landroid/health/connect/datatypes/units/Mass;"), [grams.to_bits()])
+            let b = d.make(bone.java(on, c"<init>", c"(Landroid/health/connect/datatypes/Metadata;Ljava/time/Instant;Landroid/health/connect/datatypes/units/Mass;)V"), [meta, from, mass])
+            d.obj(b, bone.java(on, c"build", c"()Landroid/health/connect/datatypes/WeightRecord;"), [0])
+        }
+        .Pulse => {
+            let on = c"android/health/connect/datatypes/HeartRateRecord$$Builder"
+            let list = d.make(bone.java(c"java/util/ArrayList", c"<init>", c"()V"), [0])
+            let _ = d.yes(list, add, [d.make(bone.java(c"android/health/connect/datatypes/HeartRateRecord$$HeartRateSample", c"<init>", c"(JLjava/time/Instant;)V"), [s.value.to_u64(), from])])
+            // Android wants a record of some length: one second when there is none.
+            let end = if s.to > s.from { to } else { instant(a, s.from + 1000) }
+            let b = d.make(bone.java(on, c"<init>", c"(Landroid/health/connect/datatypes/Metadata;Ljava/time/Instant;Ljava/time/Instant;Ljava/util/List;)V"), [meta, from, end, list])
+            d.obj(b, bone.java(on, c"build", c"()Landroid/health/connect/datatypes/HeartRateRecord;"), [0])
+        }
+        .Sleep => {
+            let on = c"android/health/connect/datatypes/SleepSessionRecord$$Builder"
+            let b = d.make(bone.java(on, c"<init>", c"(Landroid/health/connect/datatypes/Metadata;Ljava/time/Instant;Ljava/time/Instant;)V"), [meta, from, to])
+            let stage = d.make(bone.java(c"android/health/connect/datatypes/SleepSessionRecord$$Stage", c"<init>", c"(Ljava/time/Instant;Ljava/time/Instant;I)V"), [from, to, bone.ji(droid_number(a, SLEEP_NAMES, sleeps(), s.detail, "STAGE_TYPE_SLEEPING"))])
+            let list = d.make(bone.java(c"java/util/ArrayList", c"<init>", c"()V"), [0])
+            let _ = d.yes(list, add, [stage])
+            let _ = d.obj(b, bone.java(on, c"setStages", c"(Ljava/util/List;)Landroid/health/connect/datatypes/SleepSessionRecord$$Builder;"), [list])
+            d.obj(b, bone.java(on, c"build", c"()Landroid/health/connect/datatypes/SleepSessionRecord;"), [0])
+        }
+        .Training => {
+            let on = c"android/health/connect/datatypes/ExerciseSessionRecord$$Builder"
+            let kind = droid_number(a, TRAINING_NAMES, trainings(), s.detail, "EXERCISE_SESSION_TYPE_OTHER_WORKOUT")
+            let b = d.make(bone.java(on, c"<init>", c"(Landroid/health/connect/datatypes/Metadata;Ljava/time/Instant;Ljava/time/Instant;I)V"), [meta, from, to, bone.ji(kind)])
+            d.obj(b, bone.java(on, c"build", c"()Landroid/health/connect/datatypes/ExerciseSessionRecord;"), [0])
+        }
+    }
+}
+
+pub fn Addon.droid_intent(mut it: Addon, a: bone.AddonDroid, intent: u64) needs { bone.Vm, std.Unsafe } { it.explain(a, intent) }
+
+priv fn Addon.explain(it: Addon, a: bone.AddonDroid, intent: u64) needs { bone.Vm, std.Unsafe } { if intent != 0 && a.intent_action(intent) == "android.intent.action.VIEW_PERMISSION_USAGE" { a.say("health.explain", "[]") } }

@@ -27,7 +27,28 @@ pub fn own_door(text: u64, view: u64) -> u64 {
     } }
 }
 
-/// `boneAddon:` of the page, on the main thread: a question of the app.
+/// What one of them told itself, or without a name whether the app is in sight.
+fn addons_inside(mut it: Addons, name: str, seen: bool, heard: bone.AddonPhoneHeard) needs { bone.Kit, bone.AddonKit, bone.OwnKit, std.Unsafe } {
+    if name.len() == 0 {
+        return
+    }
+}
+
+fn addons_phone_work(name: str, what: u64, text: str) needs { bone.Kit, bone.AddonKit, bone.OwnKit, std.Unsafe } {
+}
+
+/// `boneAddonWork:` of the page, on a thread of its own.
+@c_fn("bone_addon_work")
+pub fn hear_addon_work(this: u64, cmd: u64, text: u64) {
+    provide { std.Unsafe } { provide { bone.Kit, bone.AddonKit, bone.OwnKit } {
+        let pool = bone.Kit.pool()
+        let (name, what, said) = bone.addon_worker(text)
+        addons_phone_work(name, what, said)
+        bone.Kit.end_pool(pool)
+    } }
+}
+
+/// `boneAddon:` of the page, on the main thread: a question of the app, or news of an add-on for itself.
 @c_fn("bone_addon")
 pub fn hear_addon(this: u64, cmd: u64, text: u64) {
     provide { std.Unsafe } { provide { bone.Kit, bone.AddonKit, bone.OwnKit } {
@@ -38,10 +59,16 @@ pub fn hear_addon(this: u64, cmd: u64, text: u64) {
             bone.again_later(this, c"boneAddon:", text)
             return
         }
-        if bone.addon_asked(text) is .Some(ask) {
+        if bone.addon_inside(text) is .Some(own) {
+            addons_inside(mut it, own.0, own.1, own.2)
+        } else if bone.addon_asked(text) is .Some(ask) {
             let said = addons_ask(mut it, ask)
             bone.addon_said(ask, said)
         }
         std.hot.box_put<Addons>(box, move it)
     } }
 }
+
+/// iOS has begun the app, perhaps without a page. See bone/addonmore_phone.blood.
+@c_fn("bone_addon_start")
+pub fn start_addons(this: u64, cmd: u64, note: u64) { }

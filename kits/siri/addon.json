@@ -1,0 +1,13 @@
+{
+  "name": "siri",
+  "version": "1.0.0",
+  "about": "Shortcuts of the app: for Siri, Spotlight and the Shortcuts app, and on Android for the icon and assistants.",
+  "license": "MIT",
+  "each": {
+    "file": "siri.json",
+    "most": 10,
+    "fields": { "id": "id", "title": "text", "phrases": "phrases", "symbol": "text" }
+  },
+  "iphone": { "min": "17.4", "frameworks": ["AppIntents"], "class": "SiriAddon" },
+  "android": { "min": 28 }
+}

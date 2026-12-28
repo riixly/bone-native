@@ -1,0 +1,85 @@
+/// Shortcuts on Android: at the app's icon, in the phone's search, and for assistants that know "open a part of an app". Android would also take them from a
+/// file, before the first start, but then each of them would end the open app and begin it anew. So the app says them when it listens.
+namespace siri
+
+pub struct Addon {
+    listens: bool = false
+    waiting: Vec<str> = []
+}
+
+priv const MANAGER: std.ffi.CStr = c"android/content/pm/ShortcutManager"
+priv const BUILDER: std.ffi.CStr = c"android/content/pm/ShortcutInfo$$Builder"
+/// What Google calls "open this part of the app". android/res/xml/siri_shortcuts.xml says that the app can do it.
+priv const FEATURE: str = "actions.intent.OPEN_APP_FEATURE"
+
+pub fn Addon.droid(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Vm, std.Unsafe } {
+    if ask.what != "listen" { return .Unknown }
+    if !it.listens {
+        it.listens = true
+        put_shortcuts(a)
+        it.take(a, a.first_intent())
+    }
+    for id in std.mem.take(mut it.waiting) { tell(a, id) }
+    .Yes("[]")
+}
+
+/// Something has called the open page.
+pub fn Addon.droid_intent(mut it: Addon, a: bone.AddonDroid, intent: u64) needs { bone.Vm, std.Unsafe } { it.take(a, intent) }
+
+priv fn Addon.take(mut it: Addon, a: bone.AddonDroid, intent: u64) needs { bone.Vm, std.Unsafe } {
+    if intent == 0 { return }
+    let said = a.intent_text(intent, "siri")
+    if said == "" { return }
+    // Once: a page that is made anew gets the same intent again.
+    a.d.run(intent, bone.java(c"android/content/Intent", c"removeExtra", c"(Ljava/lang/String;)V"), [a.d.words("siri")])
+    for e in entries() {
+        // An assistant may give what the person has said instead of the id.
+        if e.id != said && !same_words(e.title, said) { continue }
+        a.d.run(a.service("shortcut"), bone.java(MANAGER, c"reportShortcutUsed", c"(Ljava/lang/String;)V"), [a.d.words(e.id)])
+        if it.listens { tell(a, e.id) } else { it.waiting.push(e.id.clone()) }
+        return
+    }
+}
+
+priv fn tell(a: bone.AddonDroid, id: str) needs { bone.Vm, std.Unsafe } {
+    let o = bone.addon_out()
+    o.str(id)
+    a.say("siri.asked", o.done())
+}
+
+/// Large and small letters of English are the same.
+priv fn same_words(a: str, b: str) -> bool {
+    if a.len() != b.len() { return false }
+    for n in 0..a.len() { if small(a.byte(n)) != small(b.byte(n)) { return false } }
+    true
+}
+
+priv fn small(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+
+priv fn put_shortcuts(a: bone.AddonDroid) needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let list = d.make(bone.java(c"java/util/ArrayList", c"<init>", c"()V"), [0])
+    let most = d.int(a.service("shortcut"), bone.java(MANAGER, c"getMaxShortcutCountPerActivity", c"()I"), [0])
+    for e in entries() {
+        if d.int(list, bone.java(c"java/util/ArrayList", c"size", c"()I"), [0]) >= most { break }
+        let intent = a.intent_to("android.intent.action.VIEW", "bone.Main")
+        let _ = d.obj(intent, bone.INTENT_EXTRA, [d.words("siri"), d.words(e.id)])
+        let b = d.make(bone.java(BUILDER, c"<init>", c"(Landroid/content/Context;Ljava/lang/String;)V"), [a.whole(), d.words(e.id)])
+        let _ = d.obj(b, bone.java(BUILDER, c"setShortLabel", c"(Ljava/lang/CharSequence;)Landroid/content/pm/ShortcutInfo$$Builder;"), [d.words(e.title)])
+        let _ = d.obj(b, bone.java(BUILDER, c"setLongLabel", c"(Ljava/lang/CharSequence;)Landroid/content/pm/ShortcutInfo$$Builder;"), [d.words(e.title)])
+        let _ = d.obj(b, bone.java(BUILDER, c"setIntent", c"(Landroid/content/Intent;)Landroid/content/pm/ShortcutInfo$$Builder;"), [intent])
+        if a.sdk() >= 34 { bind(a, b, e.title) }
+        let _ = d.yes(list, bone.java(c"java/util/ArrayList", c"add", c"(Ljava/lang/Object;)Z"), [d.obj(b, bone.java(BUILDER, c"build", c"()Landroid/content/pm/ShortcutInfo;"), [0])])
+    }
+    let _ = d.yes(a.service("shortcut"), bone.java(MANAGER, c"setDynamicShortcuts", c"(Ljava/util/List;)Z"), [list])
+}
+
+/// Says to assistants that this shortcut is the part of the app with this name.
+priv fn bind(a: bone.AddonDroid, b: u64, title: str) needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let can = c"android/content/pm/Capability$$Builder"
+    let what = d.obj(d.make(bone.java(can, c"<init>", c"(Ljava/lang/String;)V"), [d.words(FEATURE)]), bone.java(can, c"build", c"()Landroid/content/pm/Capability;"), [0])
+    let with = c"android/content/pm/CapabilityParams$$Builder"
+    let name = d.obj(d.make(bone.java(with, c"<init>", c"(Ljava/lang/String;Ljava/lang/String;)V"), [d.words("feature"), d.words(title)]), bone.java(with, c"build", c"()Landroid/content/pm/CapabilityParams;"), [0])
+    let _ = d.obj(b, bone.java(BUILDER, c"addCapabilityBinding", c"(Landroid/content/pm/Capability;Landroid/content/pm/CapabilityParams;)Landroid/content/pm/ShortcutInfo$$Builder;"), [what, name])
+}

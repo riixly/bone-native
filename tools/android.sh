@@ -73,6 +73,10 @@ if grep -q 'HAS_BLUR: bool = true' bone/parts.blood; then wants="${wants}glass "
 if grep -q 'HAS_READER: bool = true' bone/parts.blood; then wants="${wants}reader "; fi
 if grep -q 'HAS_SHARE: bool = true' bone/parts.blood; then wants="${wants}share "; fi
 if grep -q 'HAS_PAPER: bool = true' bone/parts.blood; then wants="${wants}paper "; fi
+# Callbacks of the add-ons that are classes of Android.
+if [ -s build/addons/tellers.txt ]; then wants="${wants}@build/addons/tellers.txt "; fi
+# Receivers of the add-ons that work without the app.   (kits2)
+if [ -s build/addons/closed.txt ]; then wants="${wants}$(cat build/addons/closed.txt) "; fi
 blood run tools/classes.blood -- "$out/$name/classes.dex" $wants
 # The id and the name are in the app's Info.plist, for both phones.
 plist() { python3 -c 'import plistlib,sys; p=plistlib.load(open(sys.argv[1],"rb")); print(p.get(sys.argv[2]) or p["CFBundleName"])' "$app/Info.plist" "$1"; }
@@ -113,6 +117,7 @@ extra=(); if [ -d "$app/assets" ]; then extra=(-A "$app/assets"); fi
 python3 tools/icons.py android "$app" "$out/$name.res" "$out/$name/AndroidManifest.xml"
 # The languages of the app, when it has a folder `words`: a list for the phone's settings, and the app's name in each of them.
 if [ -d "$app/words" ]; then python3 tools/words.py android "$app" "$out/$name.res" "$out/$name/AndroidManifest.xml"; fi
+python3 tools/addon_more.py res "$out/$name.res"   # kits2: the resources of the add-ons
 if [ -d "$out/$name.res" ]; then
   "$tools/aapt2" compile --dir "$out/$name.res" -o "$out/$name.res.zip"; rm -r "$out/$name.res"
   if [ -n "$libs$code" ]; then extra+=(-R "$out/$name.res.zip"); else extra+=("$out/$name.res.zip"); fi
