@@ -1,0 +1,15 @@
+{
+  "name": "motion",
+  "version": "1.0.0",
+  "about": "How the phone moves, turns and lies, the compass, steps, air pressure and light, while the app is in sight.",
+  "license": "MIT",
+  "iphone": {
+    "min": "17.4",
+    "keys": { "NSMotionUsageDescription": { "why": "Counting steps and reading the air pressure. The rest goes without it.", "optional": true } },
+    "frameworks": ["CoreMotion"]
+  },
+  "android": {
+    "min": 28,
+    "permissions": { "android.permission.ACTIVITY_RECOGNITION": { "why": "Counting steps. The rest goes without it.", "with": "NSMotionUsageDescription" } }
+  }
+}
