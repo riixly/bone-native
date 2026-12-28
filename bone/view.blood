@@ -204,6 +204,8 @@ pub struct View<Msg> {
     eager: bool = false
     /// The page that scrolls that was drawn last, and what the app wants to hear of these.
     just: u32 = NONE
+    /// The film that was drawn last, for what is said about it after it.
+    film: u32 = NONE
     hears: Vec<Hear> = []
     /// How large the phone made each canvas, see sketch.blood.
     sketched: Vec<SketchSize> = []
@@ -224,6 +226,7 @@ pub fn View.start<Msg>(mut v: View<Msg>, env: Env) {
     v.under_bar = NONE
     v.slides = false
     v.just = NONE
+    v.film = NONE
     v.hears.clear()
     v.sound_on = NONE
     v.sound_off = NONE

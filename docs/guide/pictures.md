@@ -75,6 +75,19 @@ v.video("film", "asset:film.mp4", bone.VideoLook { loops: true, quiet: true }, b
 
 It needs `<key>BoneVideo</key><true/>` in `Info.plist`.
 
+Subtitles and a small window belong to the film just before them:
+
+```blood
+v.video_words(bone.VideoWords { on: s.words, link: "asset:film.vtt" })
+v.video_small { on => .Said(if on { "small window" } else { "film is back" }) }
+```
+
+- `link` is a WebVTT file of the assets or of the app's files. Text that came from the internet goes into `text`. With neither, the film's own subtitles in `language` show. The iPhone has those of
+  every film and stream, Android only plain timed text in an MP4.
+- `v.video_small` needs `<key>BoneSmallVideo</key><true/>` in `Info.plist`. `cmds.video_small("page/film", true)` begins it. On the iPhone the command is for films with `bare: true`: the phone's
+  own controls have a button for it, which an app cannot press. On Android the whole app becomes the small window, with only the film in it, and our subtitles show there too. On the iPhone
+  they do not.
+
 ## A canvas to draw on
 
 `v.sketch` is an empty area that you draw on yourself: for a chart, a gauge, a signature. The phone draws it, and only again when something in it or its size changed.

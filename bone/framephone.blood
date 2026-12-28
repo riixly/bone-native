@@ -44,6 +44,17 @@ priv struct FrameFilm {
     asleep: bool = false
     /// The second player, for the whole screen.
     full: u64 = 0
+    /// Subtitles: what the app asked for, whether the film's own were chosen, the lines, the label and what it says. See `framewords.blood`.
+    cue_asked: str = ""
+    cue_picked: bool = false
+    cue_size: f32 = 16.0
+    cues: Vec<Cue> = []
+    cue_label: u64 = 0
+    cue_told: str = ""
+    /// What makes the small window, how often it is asked for again, and whether the app knows of it.
+    small: u64 = 0
+    small_asks: u32 = 0
+    small_told: bool = false
 }
 
 priv struct FrameWeb {
@@ -269,6 +280,16 @@ pub fn frame_grows(this: u64, cmd: u64, player: u64, how: u64) { provide { Kit }
 @c_fn("bone_frame_shrinks")
 pub fn frame_shrinks(this: u64, cmd: u64, player: u64, how: u64) { provide { Kit } { frame_tell(this, "full", "0") } }
 
+@c_fn("bone_film_cue")
+pub fn frame_cues(this: u64, cmd: u64, timer: u64) { provide { Kit } { frame_tell(this, "cue", "") } }
+
+/// The button of the phone's player for the small window.
+@c_fn("bone_small_begin")
+pub fn frame_small_begins(this: u64, cmd: u64, player: u64) { provide { Kit } { frame_tell(this, "small", "1") } }
+
+@c_fn("bone_small_end")
+pub fn frame_small_ends(this: u64, cmd: u64, player: u64) { provide { Kit } { frame_tell(this, "small", "0") } }
+
 /// Where the app's own files are, as an address.
 priv fn frame_home() -> str needs { Kit, FrameKit } {
     let url = FrameKit.bundle_url(Kit.bundle(Kit.class(c"NSBundle")))
@@ -484,6 +505,11 @@ pub fn frame_classes(app: Obj, scene: Obj) needs { Kit, FrameKit } {
     let _ = Kit.add_method(c, Kit.sel(c"frameEnd:"), FrameKit.on_end().raw(), c"v@:@")
     let _ = Kit.add_method(c, Kit.sel(c"frameBroke:"), FrameKit.on_broke().raw(), c"v@:@")
     let _ = Kit.add_method(c, Kit.sel(c"frameTick:"), FrameKit.on_tick().raw(), c"v@:@")
+    if HAS_CUES { let _ = Kit.add_method(c, Kit.sel(c"frameCue:"), Kit.film_on_cue().raw(), c"v@:@") }
+    if HAS_SMALL {
+        let _ = Kit.add_method(c, Kit.sel(c"playerViewControllerDidStartPictureInPicture:"), Kit.small_on_begin().raw(), c"v@:@")
+        let _ = Kit.add_method(c, Kit.sel(c"playerViewControllerDidStopPictureInPicture:"), Kit.small_on_end().raw(), c"v@:@")
+    }
     let _ = Kit.add_method(c, Kit.sel(c"frameSleep:"), FrameKit.on_sleep().raw(), c"v@:@")
     let _ = Kit.add_method(c, Kit.sel(c"frameWake:"), FrameKit.on_wake().raw(), c"v@:@")
     let _ = Kit.add_method(c, Kit.sel(c"playerViewController:willBeginFullScreenPresentationWithAnimationCoordinator:"), FrameKit.on_grows().raw(), c"v@:@@")
@@ -627,9 +653,11 @@ priv fn Host.film_dress<S, Msg>(mut h: Host<S, Msg>, box: u64, node: u32) needs 
         let fault = film_open(mut h.frame.films[k], parent)
         if fault.len() > 0 { view_says(mut h.replies, h.frame.films[k].slot, "failed $fault") }
         if fault.len() == 0 { h.film_clock() }
+        if HAS_CUES || HAS_SMALL { h.film_more(k) }
         return
     }
     if h.frame.films[k].player == 0 { return }
+    if HAS_CUES || HAS_SMALL { h.film_more(k) }
     let player = Obj { raw: h.frame.films[k].player }
     if quiet != h.frame.films[k].quiet { FrameKit.set_quiet(player, quiet) }
     if loops != h.frame.films[k].loops { FrameKit.set_at_end(player, if loops { 2 } else { 1 }) }
@@ -701,6 +729,7 @@ priv fn film_fit(shown: u64, bare: bool, fit: u32) needs { Kit, FrameKit, std.Un
 
 priv fn film_close(mut f: FrameFilm) needs { Kit, FrameKit } {
     if f.player == 0 { return }
+    if HAS_CUES || HAS_SMALL { film_more_ends(mut f) }
     let player = Obj { raw: f.player }
     let item = Obj { raw: f.item }
     let helper = Obj { raw: f.helper }
@@ -779,7 +808,7 @@ priv fn Host.film_rest<S, Msg>(mut h: Host<S, Msg>) needs { Kit, FrameKit } {
 }
 
 /// Looks at a film and tells the app what is new.
-priv fn Host.film_look<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, k: u64) needs { Kit, FrameKit } {
+priv fn Host.film_look<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, k: u64) needs { Kit, FrameKit, std.Unsafe } {
     if h.frame.films[k].player == 0 || h.frame.films[k].failed { return }
     let slot = h.frame.films[k].slot
     let player = Obj { raw: h.frame.films[k].player }
@@ -795,6 +824,7 @@ priv fn Host.film_look<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, k: u64) needs {
     if state != 1 { return }
     if !h.frame.films[k].ready {
         h.frame.films[k].ready = true
+        if HAS_CUES { h.film_more(k) }
         view_says(mut w, slot, "ready ${std.f64.max(frame_seconds(FrameKit.long(item)), 0.0)}")
         if h.frame.films[k].from > 0.0 { film_seek(h.frame.films[k], h.frame.films[k].from) }
         if h.frame.films[k].wants {
@@ -818,10 +848,12 @@ priv fn Host.film_look<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, k: u64) needs {
     }
 }
 
-priv fn Host.film_tick<S, Msg>(mut h: Host<S, Msg>, mut w: Wire) needs { Kit, FrameKit } {
+priv fn Host.film_tick<S, Msg>(mut h: Host<S, Msg>, mut w: Wire) needs { Kit, FrameKit, std.Unsafe } {
     for k in 0..h.frame.films.len() {
         h.film_look(mut w, k)
         if h.frame.films[k].player == 0 { continue }
+        if HAS_CUES { h.film_cue(k) }
+        if HAS_SMALL { h.film_small_look(mut w, k) }
         let slot = h.frame.films[k].slot
         let at = frame_seconds(FrameKit.now(Obj { raw: h.frame.films[k].player }))
         if h.frame.films[k].ready && at >= 0.0 && (at - h.frame.films[k].at).abs() > 0.05 {
@@ -1169,6 +1201,8 @@ pub fn Host.frame_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, met
                 view_says(mut h.replies, slot, "at ${n[0]}")
             } else if method == "full" {
                 h.film_full(k, n[0] > 0.0)
+            } else if HAS_SMALL && method == "small" {
+                return if h.film_small(k, n[0] > 0.0) { .Yes } else { .No }
             } else {
                 return .No
             }
@@ -1241,6 +1275,10 @@ pub fn Host.frame_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) need
         h.film_tick(mut w)
         return
     }
+    if HAS_CUES && word == "cue" {
+        for k in 0..h.frame.films.len() { h.film_cue(k) }
+        return
+    }
     if word == "sleep" {
         // iOS pauses films that nobody can see. They go on afterwards, so the app need not hear of it.
         for k in 0..h.frame.films.len() { if h.frame.films[k].told == FILM_PLAYS { h.frame.films[k].asleep = true } }
@@ -1267,7 +1305,7 @@ pub fn Host.frame_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) need
         if h.frame.films[k].id != id { continue }
         let slot = h.frame.films[k].slot
         if word == "look" { h.film_look(mut w, k) }
-        if word == "full" { view_says(mut w, slot, "full $rest") }
+        if word == "full" || word == "small" { view_says(mut w, slot, "$word $rest") }
         if word == "broke" && !h.frame.films[k].failed {
             h.frame.films[k].failed = true
             view_says(mut w, slot, "failed the film broke off")

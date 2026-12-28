@@ -10,7 +10,7 @@
                                                               `development` is for apps that do not come from TestFlight or the App Store
 
 An app asks with a key that is true: BoneCamera, BoneLocation, BoneFace, BoneMaps, BoneVideo, BoneWeb, BoneShop, BonePush, BoneApple, BoneBackground, BoneOnline, BoneAudio, BoneMic, BoneRefresh,
-BoneMail, BoneReview, BoneSave, BonePhotos, BoneAddress, BoneScreenshots, BoneTrack. Links that open the
+BoneMail, BoneReview, BoneSave, BonePhotos, BoneAddress, BoneScreenshots, BoneTrack, BoneSmallVideo. Links that open the
 app are its CFBundleURLTypes, as on every iPhone app, and BoneDomain for one of its web site."""
 import base64, os, pathlib, plistlib, re, sys
 
@@ -64,9 +64,10 @@ if phone == "plist":
     to = pathlib.Path(sys.argv[3])
     built = plistlib.loads(to.read_bytes())
     modes = built.get("UIBackgroundModes", [])
-    more = [mode for key, mode in (("BoneAudio", "audio"), ("BoneRefresh", "fetch")) if info.get(key) and mode not in modes]
+    more = [mode for key, mode in (("BoneAudio", "audio"), ("BoneSmallVideo", "audio"), ("BoneRefresh", "fetch")) if info.get(key) and mode not in modes]
     if more:
-        built["UIBackgroundModes"] = modes + more
+        # Two keys may ask for the same one.
+        built["UIBackgroundModes"] = modes + list(dict.fromkeys(more))
     if info.get("BoneRefresh"):
         # See refresh_task_name in bone/refresh_phone.blood.
         tasks = built.setdefault("BGTaskSchedulerPermittedIdentifiers", [])
@@ -125,6 +126,9 @@ links = "".join(link(f'<data android:scheme="{s}"/>') for kind in info.get("CFBu
 if info.get("BoneDomain"):
     links += link(f'<data android:scheme="https" android:host="{info["BoneDomain"]}"/>', ' android:autoVerify="true"')
 text = text.replace("      <!-- links -->\n", links)
+if info.get("BoneSmallVideo"):
+    # The page may become a small window above other apps.
+    text = text.replace('<activity android:name="bone.Main" ', '<activity android:name="bone.Main" android:supportsPictureInPicture="true" ', 1)
 kept = pins(info)
 if kept:
     if len(sys.argv) < 5 or "networkSecurityConfig" in text:

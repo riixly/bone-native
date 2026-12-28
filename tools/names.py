@@ -128,6 +128,8 @@ def parts():
     out.append(f"pub const HAS_MIC: bool = {'true' if info.get('BoneMic') else 'false'}")
     if "pub const HAS_REFRESH: bool = true" in out and not info.get("BoneRefresh"):
         sys.exit("cmds.refresh_every needs <key>BoneRefresh</key><true/> in Info.plist.")
+    if re.search(r"\.video_small\(", code) and not info.get("BoneSmallVideo"):
+        sys.exit("v.video_small needs <key>BoneSmallVideo</key><true/> in Info.plist.")
     # Sound files that go on without the app.
     out.append(f"pub const HAS_AUDIO: bool = {'true' if info.get('BoneAudio') else 'false'}")
     # Whether there is internet needs a framework of the iPhone and a permission of Android.
@@ -176,6 +178,8 @@ def parts():
                        ("FOLLOW", r"\.(?:sections|sections_by|with_scroll|shrink_header)\("),
                        # A free canvas, and shaders.
                        ("SKETCH", r"\.sketch(?:_with)?\("),
+                       # Subtitles, and the small window of a film.
+                       ("CUES", r"\.video_words\("), ("SMALL", r"\.video_small\("),
                        # Real keys, the pencil and the mouse, and a right click for a menu.
                        ("KEYS", r"\.(?:shortcut|key_moves)\("), ("POINTER", r"\.(?:on_pen|on_hover|on_wheel)\("), ("RIGHT", r"\.hold_menu\("),
                        # Movements that the phone carries out alone.

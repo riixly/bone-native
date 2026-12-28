@@ -59,6 +59,20 @@ pub struct DroidFilm {
     asleep: bool = false
     held: bool = false
     full: bool = false
+    /// Subtitles: what the app asked for, whether the film's own were chosen, the lines, the label and what it says. See `framewords.blood`.
+    cue_asked: str = ""
+    cue_picked: bool = false
+    cue_size: f32 = 16.0
+    cues: Vec<Cue> = []
+    cue_label: u64 = 0
+    cue_told: str = ""
+    /// The number of the film's own subtitles that were chosen, and what they say now.
+    cue_track: i32 = -1
+    cue_timed: str = ""
+    /// The small window: 1 it was asked for, 2 it is there. Whether the film was laid over the page only for that.
+    small: u32 = 0
+    small_asks: u32 = 0
+    small_lifts: bool = false
     close: u64 = 0
     back: u64 = 0
 }
@@ -322,6 +336,8 @@ pub fn DroidHost.frame_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module
                 view_says(mut h.replies, slot, "at ${n[0]}")
             } else if method == "full" {
                 h.film_whole(k, n[0] > 0.0)
+            } else if HAS_SMALL && method == "small" {
+                return if h.film_small(k, n[0] > 0.0) { .Yes } else { .No }
             } else {
                 return .No
             }

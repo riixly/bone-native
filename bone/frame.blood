@@ -46,6 +46,7 @@ pub enum VideoNews {
 pub fn View.video<Msg>(mut v: View<Msg>, key: str, link: str, look: VideoLook, s: Style, send: |move VideoNews| -> Msg) {
     let id = v.id(key)
     let i = frame_leaf(mut v, key, V_VIDEO, s)
+    v.film = i
     v.set_str(i, K_LINK, link)
     v.set_bool(i, K_PLAYING, look.playing)
     v.set_bool(i, K_LOOPS, look.loops)

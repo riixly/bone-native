@@ -246,6 +246,24 @@ pub extern service Kit {
     @objc("sublayers") fn layers(o: Obj) -> u64;
     @objc("setMaskedCorners:") fn set_corners(o: Obj, which: u64);
 
+    // Subtitles and the small window of a film, see `framewords_phone.blood`.
+    @c_symbol("bone_film_cue") fn film_on_cue() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_small_begin") fn small_on_begin() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_small_end") fn small_on_end() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @objc("dataWithContentsOfURL:") fn film_data(class: Obj, url: Obj) -> u64;
+    @objc("asset") fn film_asset(item: Obj) -> Obj;
+    @objc("mediaSelectionGroupForMediaCharacteristic:") fn film_group(asset: Obj, kind: Obj) -> u64;
+    @objc("options") fn film_options(group: Obj) -> Obj;
+    @objc("extendedLanguageTag") fn film_tag(option: Obj) -> u64;
+    @objc("selectMediaOption:inMediaSelectionGroup:") fn film_select(item: Obj, option: u64, group: Obj);
+    @objc("contentOverlayView") fn film_front(player: Obj) -> u64;
+    @objc("isPictureInPictureSupported") fn small_may(class: Obj) -> bool;
+    @objc("initWithPlayerLayer:") fn small_new(o: Obj, layer: Obj) -> u64;
+    @objc("setCanStartPictureInPictureAutomaticallyFromInline:") fn small_alone(o: Obj, on: bool);
+    @objc("isPictureInPicturePossible") fn small_can(o: Obj) -> bool;
+    @objc("isPictureInPictureActive") fn small_is(o: Obj) -> bool;
+    @objc("startPictureInPicture") fn small_begin(o: Obj);
+    @objc("stopPictureInPicture") fn small_end(o: Obj);
     // Real keys, see `keys_phone.blood`.
     @c_symbol("bone_key_list") fn key_on_list() -> std.ffi.CFn<fn(u64, u64) -> u64>;
     @c_symbol("bone_key_may") fn key_on_may() -> std.ffi.CFn<fn(u64, u64) -> u64>;
