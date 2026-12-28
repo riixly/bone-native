@@ -13,6 +13,7 @@ pub const HAS_CRASH: bool = false
 pub const HAS_ALLOW: bool = false
 pub const HAS_PLAYER: bool = false
 pub const HAS_RECORD: bool = false
+pub const HAS_REFRESH: bool = false
 pub const HAS_SIGN: bool = false
 pub const HAS_LATER: bool = false
 pub const HAS_MIC: bool = false

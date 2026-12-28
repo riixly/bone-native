@@ -108,6 +108,8 @@ priv struct TransferCount { serial: u64, name: str, sent: i64 = 0, of: i64 = 0, 
 
 /// Tells it, but not all the time.
 priv fn Droid.transfer_step(d: Droid, mut c: TransferCount) needs { Vm, std.Unsafe } {
+    // A refresh, which nobody watches.
+    if c.serial == 0 { return }
     let now = d.still_long(UPTIME, [0])
     if now < c.last + 100 { return }
     c.last = now
@@ -179,7 +181,7 @@ pub fn Droid.transfer_do(d: Droid, ask: TransferAsk, j: TransferWork, mut count:
     d.run(link, HTTP_METHOD, [d.words(ask.method)])
     for h in ask.headers { d.run(link, HTTP_HEADER, [d.words(h.0), d.words(h.1)]) }
     // The rest of a file, if the server still has the same one. Java would unpack a packed answer, and then its bytes are not those of the half.
-    let halves = HAS_LATER && j.half.len() > 0 && to.len() > 0
+    let halves = (HAS_LATER || HAS_REFRESH) && j.half.len() > 0 && to.len() > 0
     let there: i64 = 0
     if halves {
         if d.files_look(j.half) is .Some(it) { there = it.0.to_i64() }

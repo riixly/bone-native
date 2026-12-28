@@ -8,18 +8,18 @@
     python tools/features.py rights INFO.plist production     prints the entitlements with which the iPhone app must be signed, or nothing;
                                                               `development` is for apps that do not come from TestFlight or the App Store
 
-An app asks with a key that is true: BoneCamera, BoneLocation, BoneFace, BoneMaps, BoneVideo, BoneWeb, BoneShop, BonePush, BoneApple, BoneBackground, BoneOnline, BoneAudio, BoneMic. Links that open the
+An app asks with a key that is true: BoneCamera, BoneLocation, BoneFace, BoneMaps, BoneVideo, BoneWeb, BoneShop, BonePush, BoneApple, BoneBackground, BoneOnline, BoneAudio, BoneMic, BoneRefresh. Links that open the
 app are its CFBundleURLTypes, as on every iPhone app, and BoneDomain for one of its web site."""
 import pathlib, plistlib, re, sys
 
 import addons
 
-SECTIONS = {"BoneCamera": "camera", "BoneLocation": "location", "BoneFace": "face", "BoneShop": "shop", "BonePush": "push", "BoneBackground": "later", "BoneOnline": "online", "BoneMic": "mic"}
+SECTIONS = {"BoneCamera": "camera", "BoneLocation": "location", "BoneFace": "face", "BoneShop": "shop", "BonePush": "push", "BoneBackground": "later", "BoneOnline": "online", "BoneMic": "mic", "BoneRefresh": "refresh"}
 FRAMES = {"BoneCamera": ["PhotosUI", "UniformTypeIdentifiers", "AVFoundation"], "BoneLocation": ["CoreLocation"], "BoneFace": ["LocalAuthentication"], "BoneMaps": ["MapKit", "CoreLocation"],
           "BoneVideo": ["AVKit", "AVFoundation", "CoreMedia"], "BoneWeb": ["WebKit"], "BoneShop": ["StoreKit"], "BonePush": ["UserNotifications"],
-          "BoneApple": ["AuthenticationServices"], "BoneOnline": ["Network"]}
+          "BoneApple": ["AuthenticationServices"], "BoneOnline": ["Network"], "BoneRefresh": ["BackgroundTasks"]}
 
-CLASSES = {"BoneAlarm": "alarm", "BoneNotify": "notes", "BoneFace": "face", "BoneCamera": "camera", "BoneWeb": "web", "BonePush": "push", "BoneBackground": "later", "BoneOnline": "online"}
+CLASSES = {"BoneAlarm": "alarm", "BoneNotify": "notes", "BoneFace": "face", "BoneCamera": "camera", "BoneWeb": "web", "BonePush": "push", "BoneBackground": "later", "BoneOnline": "online", "BoneRefresh": "later"}
 LIBS = {"BoneShop": "shop", "BonePush": "push"}
 
 phone, info = sys.argv[1], plistlib.loads(pathlib.Path(sys.argv[2]).read_bytes())
@@ -32,8 +32,15 @@ if phone == "plist":
     to = pathlib.Path(sys.argv[3])
     built = plistlib.loads(to.read_bytes())
     modes = built.get("UIBackgroundModes", [])
-    if info.get("BoneAudio") and "audio" not in modes:
-        built["UIBackgroundModes"] = modes + ["audio"]
+    more = [mode for key, mode in (("BoneAudio", "audio"), ("BoneRefresh", "fetch")) if info.get(key) and mode not in modes]
+    if more:
+        built["UIBackgroundModes"] = modes + more
+    if info.get("BoneRefresh"):
+        # See refresh_task_name in bone/refresh_phone.blood.
+        tasks = built.setdefault("BGTaskSchedulerPermittedIdentifiers", [])
+        if (name := info["CFBundleIdentifier"] + ".bone.refresh") not in tasks:
+            tasks.append(name)
+    if more or info.get("BoneRefresh"):
         to.write_bytes(plistlib.dumps(built))
     sys.exit()
 
@@ -67,7 +74,7 @@ if phone in ("classes", "libs"):
 
 path = pathlib.Path(sys.argv[3])
 text = path.read_text("utf-8")
-for key, name in SECTIONS.items():
+for key, name in [*SECTIONS.items(), ("BoneBackground" if info.get("BoneBackground") else "BoneRefresh", "worker")]:
     if not info.get(key):
         text = re.sub(rf"[ \t]*<!-- {name}:.*?<!-- end of {name} -->\n", "", text, flags=re.S)
 

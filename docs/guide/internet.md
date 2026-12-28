@@ -115,3 +115,26 @@ What the phones do differently:
 - **iPhone:** iOS does the work and decides about the pace. There is no notification. **Swiping the app away stops all transfers.** The app hears `.Failed` at its next start.
 - **Android:** a notification with a bar shows while it runs, with `title` or the name of the app. From Android 13 on the person must allow notifications to see it (`cmds.allow_ask(.Notifications)`), but it runs without that too. **A forced stop in the settings, or switching the phone off, ends the work** until the app is opened again; then it goes on. When the app is out of sight and something has to begin again, Android may give it only a few minutes at a time.
 - On Android they go one after the other.
+
+## New things while the app is closed
+
+The phone can load something now and then, so that the app shows it as soon as it opens:
+
+```blood
+cmds.refresh_every("news", bone.Refresh { url: "https://example.com/news.json", into: "news.json", hours: 6.0 })
+```
+
+```blood
+v.on_refresh({ move r => .Fresh(r) })
+```
+
+```blood
+.Fresh(r) => cmds.file_read(r.file)
+```
+
+- It needs `<key>BoneRefresh</key><true/>` in `Info.plist`. Say it at each start, that does no harm. `cmds.refresh_stop("news")` ends it.
+- **There is no promise that it runs, or when.** `hours` is the least time between two. The phone looks at the battery, the internet and how often the person opens the app. So ask for what is new when the app opens too.
+- **Only the file is loaded. The code of your app does not run for it** when the phone has ended the app. It hears of the new file at its next start, once, also when it was loaded several times.
+- There are about 20 seconds for all of them together on the iPhone, so load small things.
+- iPhone: nothing runs after the person has swiped the app away, until it is opened again, nor when background refresh is off in the settings.
+- Android: it goes on after the phone was switched off, and ends with a forced stop. Some makers of phones stop it earlier.

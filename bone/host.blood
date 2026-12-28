@@ -170,6 +170,7 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
             for text in std.mem.take(mut h.notes.early) { if !h.more_news(mut late, text) { h.outside_news(mut late, text) } }
             if HAS_LATER { h.later_open(mut late) }
             if HAS_ONLINE { h.net_open() }
+            if HAS_REFRESH { h.refresh_open(mut late) }
             h.send(move late, draw, on)
             return
         }

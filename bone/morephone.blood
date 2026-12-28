@@ -17,6 +17,7 @@ pub fn more_classes(app: Obj, scene: Obj) needs { Kit, PickKit, FrameKit, Person
     if HAS_PERSON { person_classes(app, scene) }
     if HAS_SHOP { shop_classes(app, scene) }
     if HAS_LATER { later_classes(app) }
+    if HAS_REFRESH { refresh_classes(app) }
     live_classes(app, scene)
 }
 
@@ -34,6 +35,7 @@ pub fn Host.more_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, meth
     if HAS_NETSEND && module == "transfer" { did = h.transfer_call(method, args) }
     if HAS_PLAYER && module == "player" { did = h.player_call(method, args) }
     if HAS_RECORD && module == "record" { did = h.record_call(method, args) }
+    if HAS_REFRESH && module == "refresh" { did = h.refresh_call(method, args) }
     if HAS_ONLINE && module == "online" { did = h.net_look() }
     if HAS_ALLOW && module == "allow" { did = h.allow_call(method, args) }
     if HAS_ADDON && module == "addon" { did = h.addon_call(token, method, args) }
@@ -63,6 +65,7 @@ pub fn Host.more_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) -> bo
     if HAS_LATER && rest.starts_with("later ") { h.later_news(mut w, rest[6..rest.len()]) }
     if HAS_PLAYER && rest.starts_with("player ") { h.player_news(mut w, rest[7..rest.len()]) }
     if HAS_RECORD && rest.starts_with("record ") { h.record_news(mut w, rest[7..rest.len()]) }
+    if HAS_REFRESH && rest.starts_with("refresh ") { h.refresh_look(mut w) }
     if HAS_ONLINE && rest.starts_with("online ") { h.net_changed(mut w, rest[7..rest.len()].clone()) }
     if HAS_ALLOW && rest.starts_with("allow ") { h.allow_news(rest[6..rest.len()]) }
     if HAS_ADDON && rest.starts_with("addon ") { h.addon_news(mut w, rest[6..rest.len()]) }

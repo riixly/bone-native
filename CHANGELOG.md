@@ -24,6 +24,7 @@ None of this has run on a phone, a simulator or an emulator yet. It is only comp
 - **Is there internet:** `v.on_net` hears whether, over Wi-Fi or mobile data, whether it costs something, and every change. It needs `BoneOnline` in `Info.plist`.
 - **Sound files:** `cmds.play_files` plays a list from the app, its files or the internet, with place, speed, volume and again, and `cmds.play_short` several short ones at once. With `BoneAudio` in `Info.plist` it goes on with the screen off, with picture and buttons on the lock screen.
 - **Recording:** `cmds.record_start` records from the microphone into a file, with breaks, how loud it is, and a time after which it stops. It needs `BoneMic` in `Info.plist`. `cmds.allow_ask(.Microphone)` asks before.
+- **A refresh while the app is closed:** `cmds.refresh_every` has the phone load an address into a file now and then. It needs `BoneRefresh` in `Info.plist`. The code of the app does not run for it, and nobody promises when it comes.
 
 ## 0.1.0 - 27 December 2026
 

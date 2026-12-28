@@ -1,0 +1,153 @@
+/// The refresh on the iPhone, a BGAppRefreshTask. iOS starts the app behind the screen for it, gives it about half a minute, and calls `refresh_do` on a queue of its
+/// own. There may be no page then, so nothing here asks for one. The files are in the folder of `later_phone.blood`.
+namespace bone
+
+/// All of it must be over after so many seconds.
+priv const REFRESH_LONG: f64 = 22.0
+
+priv fn refresh_task_name() -> Obj needs { Kit } {
+    let id = Kit.later_app(Kit.bundle(Kit.class(c"NSBundle")))
+    words("${if id == 0 { "app" } else { Kit.utf8(Obj { raw: id }) ?? "app" }}.bone.refresh")
+}
+
+/// Before the app starts.
+pub fn refresh_classes(app: Obj) needs { Kit } { let _ = Kit.add_method(app, Kit.sel(c"application:didFinishLaunchingWithOptions:"), Kit.fresh_on_start().raw(), c"B@:@@") }
+
+/// iOS wants to know who does it before the start is over, at every start.
+@c_fn("bone_refresh_start")
+pub fn refresh_start(this: u64, cmd: u64, app: u64, options: u64) -> u64 {
+    if HAS_REFRESH {
+        provide { std.Unsafe } { provide { Kit } {
+            let _ = Kit.fresh_register(Kit.fresh_desk(Kit.class(c"BGTaskScheduler")), refresh_task_name(), 0, plain_block(0, Kit.fresh_on_do().raw()))
+        } }
+    }
+    1
+}
+
+priv fn refresh_plans() -> Vec<(str, RefreshPlan)> needs { Kit } {
+    let out: Vec<(str, RefreshPlan)> = []
+    for key in later_names("plan") { if refresh_plan(ota_text_in(Kit.pic_read(Kit.class(c"NSData"), words(later_at("plan", key))))) is .Some(p) { out.push((key.clone(), move p)) } }
+    out
+}
+
+/// When it may run next, in milliseconds since 1970.
+priv fn refresh_due(key: str, p: RefreshPlan) -> u64 needs { Kit } {
+    let last = pick_number(ota_text_in(Kit.pic_read(Kit.class(c"NSData"), words(later_at("last", key)))))
+    let now = (later_now() * 1000.0).to_u64()
+    // The clock of the phone may have been wrong.
+    if last == 0 || last > now { now } else { last + p.ms }
+}
+
+/// Asks iOS for the next time, in the place of what was asked before.
+priv fn refresh_ask() needs { Kit } {
+    let plans = refresh_plans()
+    let desk = Kit.fresh_desk(Kit.class(c"BGTaskScheduler"))
+    if plans.is_empty() {
+        Kit.fresh_cancel(desk, refresh_task_name())
+        return
+    }
+    let now = (later_now() * 1000.0).to_u64()
+    let next = now + plans[0].1.ms
+    for p in plans { next = std.num.min(next, refresh_due(p.0, p.1)) }
+    let ask = Kit.fresh_new(Kit.alloc(Kit.class(c"BGAppRefreshTaskRequest")), refresh_task_name())
+    // Not before a quarter of an hour: after a failure it would come again at once.
+    Kit.fresh_after(ask, Kit.pic_date(Kit.class(c"NSDate"), std.num.max(next, now + 900_000).to_f64() / 1000.0))
+    // The person may have switched it off for this app. Then iOS says no, and it is asked again at the next start.
+    let _ = Kit.fresh_submit(desk, ask, 0)
+    Kit.release(ask)
+}
+
+/// The moment is here.
+@c_fn("bone_refresh_do")
+pub fn refresh_do(block: u64, task: u64) {
+    if !HAS_REFRESH { return }
+    provide { std.Unsafe } { provide { Kit } {
+        let pool = Kit.pool()
+        let until = Kit.seconds() + REFRESH_LONG
+        let ok = true
+        for p in refresh_plans() {
+            let left = until - Kit.seconds()
+            if left < 2.0 { break }
+            if refresh_due(p.0, p.1) > (later_now() * 1000.0).to_u64() { continue }
+            if !refresh_one(p.0, p.1, left) { ok = false }
+        }
+        refresh_ask()
+        if task != 0 { Kit.fresh_done(Obj { raw: task }, ok) }
+        Kit.end_pool(pool)
+    } }
+}
+
+/// Loads one and waits for it, `left` seconds at most.
+priv fn refresh_one(key: str, p: RefreshPlan, left: f64) -> bool needs { Kit, std.Unsafe } {
+    // Who waits, the bytes that came, and the status.
+    let cell = Kit.memory(3, 8)
+    let gate = Kit.fresh_gate(0)
+    std.ffi.MutPtr.from_raw<u64>(cell).write(gate)
+    let ask = NetAsk { url: p.url.clone(), timeout: left, fresh: true }
+    for h in p.headers { ask.headers.push((h.0.clone(), h.1.clone())) }
+    let task = net_send(ask, plain_block(cell, Kit.fresh_on_came().raw()))
+    if task == 0 { return false }
+    let late = Kit.fresh_wait(gate, Kit.fresh_time(0, (left * 1_000_000_000.0).to_i64())) != 0
+    if late { Kit.net_stop(Obj { raw: task }) }
+    Kit.release(Obj { raw: task })
+    // iOS may still answer one that is late, so its few bytes stay.
+    if late { return false }
+    let data = std.ffi.MutPtr.from_raw<u64>(cell + 8).read()
+    let status = std.ffi.MutPtr.from_raw<u64>(cell + 16).read()
+    Kit.give_back(cell)
+    let ok = false
+    // The app may have stopped it meanwhile.
+    if transfer_yes(status.to_u32()) && later_there(later_at("plan", key)) && files_place(p.into, false) is .Some(place) {
+        let to = "${files_folder(place.0)}/${place.1}"
+        ok = later_put(to, if data == 0 { Kit.make(Kit.class(c"NSMutableData")) } else { Obj { raw: data } })
+    }
+    if data != 0 { Kit.release(Obj { raw: data }) }
+    if !ok { return false }
+    let now = (later_now() * 1000.0).to_u64()
+    let _ = later_put_text(later_at("last", key), "$now")
+    let _ = later_put_text(later_at("fresh", key), refresh_says(p.name, p.into, now))
+    tell_page("\u{1}refresh look")
+    true
+}
+
+/// The answer, on a thread of iOS.
+@c_fn("bone_refresh_came")
+pub fn refresh_came(block: u64, data: u64, answer: u64, error: u64) {
+    provide { std.Unsafe } { provide { Kit } {
+        let cell = std.ffi.MutPtr.from_raw<u64>(block + 32).read()
+        let a = net_result(data, answer, error)
+        if a.bytes != 0 { std.ffi.MutPtr.from_raw<u64>(cell + 8).write(Kit.hold(Obj { raw: a.bytes }).raw) }
+        std.ffi.MutPtr.from_raw<u64>(cell + 16).write(a.status)
+        let _ = Kit.fresh_open(std.ffi.MutPtr.from_raw<u64>(cell).read())
+    } }
+}
+
+// ---------------------------------------------------------------- the app's side, on the main thread
+
+pub fn Host.refresh_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> Did needs { Kit } {
+    let t = list_words(args)
+    if t.is_empty() { return .No }
+    let key = refresh_key(t[0])
+    if method == "every" {
+        if refresh_plan(args) is .None || !later_put_text(later_at("plan", key), args) { return .No }
+    } else {
+        for what in ["plan", "last", "fresh"] { let _ = later_drop(later_at(what, key)) }
+    }
+    refresh_ask()
+    .Yes
+}
+
+/// Tells the app what is new, once.
+pub fn Host.refresh_look<S, Msg>(mut h: Host<S, Msg>, mut w: Wire) needs { Kit } {
+    for key in later_names("fresh") {
+        let path = later_at("fresh", key)
+        let text = ota_text_in(Kit.pic_read(Kit.class(c"NSData"), words(path)))
+        if later_drop(path) && text.len() > 0 { say_news(mut w, text) }
+    }
+}
+
+/// The first page is there.
+pub fn Host.refresh_open<S, Msg>(mut h: Host<S, Msg>, mut w: Wire) needs { Kit } {
+    h.refresh_look(mut w)
+    if !later_names("plan").is_empty() { refresh_ask() }
+}

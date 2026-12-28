@@ -29,6 +29,7 @@ pub fn DroidHost.more_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module:
     if HAS_NETSEND && module == "transfer" { did = h.transfer_call(method, args) }
     if HAS_PLAYER && module == "player" { did = h.player_call(method, args) }
     if HAS_RECORD && module == "record" { did = h.record_call(method, args) }
+    if HAS_REFRESH && module == "refresh" { did = h.refresh_call(method, args) }
     if HAS_ONLINE && module == "online" { did = h.net_look() }
     if HAS_ALLOW && module == "allow" { did = h.allow_call(method, args) }
     if HAS_ADDON && module == "addon" { did = h.addon_call(token, method, args) }
@@ -87,6 +88,7 @@ pub fn DroidHost.more_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, first:
     if HAS_SIGN { h.sign_look(mut w, first) }
     if HAS_LATER && first { h.later_open(mut w) }
     if HAS_PLAYER && !first { h.player_wakes() }
+    if HAS_REFRESH && first { h.refresh_look(mut w) }
     if HAS_ONLINE && first { h.net_open(mut w) }
     h.live_look(mut w, first)
     if HAS_OWN_JAVA && first { let _ = h.d.addon_own("app", "ready", "[]") }

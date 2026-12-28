@@ -62,7 +62,7 @@ priv const LATER_START_PAGE: Java = Java { at: 3629, on: c"android/content/pm/Pa
 priv const LATER_ALL: Java = Java { at: 3630, on: c"java/nio/file/Files", name: c"readAllBytes", sig: c"(Ljava/nio/file/Path;)[B" }
 
 /// `what`: run, ended, ask or half.
-priv fn Droid.later_at(d: Droid, what: str, name: str) -> str needs { Vm, std.Unsafe } { "${d.str(d.obj(d.get(D_ACTIVITY), LATER_HOME, [0]))}/bone_later/$what/$name" }
+pub fn Droid.later_at(d: Droid, what: str, name: str) -> str needs { Vm, std.Unsafe } { "${d.str(d.obj(d.get(D_ACTIVITY), LATER_HOME, [0]))}/bone_later/$what/$name" }
 
 /// A small text in a file, or "".
 pub fn Droid.later_read(d: Droid, path: str) -> str needs { Vm, std.Unsafe } {
@@ -182,12 +182,17 @@ priv fn Droid.later_version(d: Droid) -> u64 needs { Vm, std.Unsafe } { std.num.
 
 /// Android has started the service. `job` is what it gave, or 0 for the service in front. The answer: whether the job goes on after this call.
 pub fn later_started(env: u64, me: u64, job: u64, heard: u64) -> bool needs { Vm, std.Unsafe } {
-    if !HAS_LATER { return false }
+    if !HAS_LATER && !HAS_REFRESH { return false }
     let at = later_begin_desk(env, me, heard)
     if at == 0 { return false }
     let d = Droid { env, at }
     d.frame()
-    let out = d.later_starts(me, job)
+    if HAS_REFRESH && job != 0 && d.int(job, LATER_NUMBER, [0]) == REFRESH_JOB {
+        d.refresh_starts(me, job)
+        d.end_frame()
+        return true
+    }
+    let out = HAS_LATER && d.later_starts(me, job)
     d.end_frame()
     out
 }
@@ -228,12 +233,18 @@ priv fn Droid.later_starts(d: Droid, me: u64, job: u64) -> bool needs { Vm, std.
 
 /// Android wants the job to stop: the internet is gone, its time is over, or the person said so. The answer: whether it shall come again.
 pub fn later_stopped(env: u64, job: u64) -> bool needs { Vm, std.Unsafe } {
-    if !HAS_LATER { return false }
+    if !HAS_LATER && !HAS_REFRESH { return false }
     let at = Droid { env, at: app_of(env) }.at
     let desk = later_desk_of(env, at)
     if desk == 0 { return false }
     let d = Droid { env, at: desk }
     d.frame()
+    if HAS_REFRESH && d.int(job, LATER_NUMBER, [0]) == REFRESH_JOB {
+        d.refresh_stops()
+        d.end_frame()
+        // It comes again by itself.
+        return false
+    }
     let again = false
     if d.get(D_LATER_JOB) != 0 && d.int(job, LATER_NUMBER, [0]).to_u32().to_u64() == d.get(D_LATER_NUMBER) {
         // 13: the person stopped it. 1 is from us.
@@ -296,7 +307,7 @@ priv fn Droid.later_work(d: Droid, kind: u32, about: u64) needs { Vm, std.Unsafe
 }
 
 /// The same on the main thread, one turn later.
-priv fn Droid.later_main(d: Droid, kind: u32, about: u64) needs { Vm, std.Unsafe } { d.run(d.obj(d.get(D_ACTIVITY), MAIN_THREAD, [0]), NET_POOL_DO, [d.listener(c"java/lang/Runnable", kind, about)]) }
+pub fn Droid.later_main(d: Droid, kind: u32, about: u64) needs { Vm, std.Unsafe } { d.run(d.obj(d.get(D_ACTIVITY), MAIN_THREAD, [0]), NET_POOL_DO, [d.listener(c"java/lang/Runnable", kind, about)]) }
 
 /// Does the oldest one that may go now. False when there is none.
 priv fn Droid.later_next(d: Droid) -> bool needs { Vm, std.Unsafe } {
@@ -520,10 +531,12 @@ pub fn DroidHost.background_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire,
         if h.later.has(said.serial) { say_news(mut w, said.text) }
     }
     if HAS_ONLINE { h.net_heard(mut w, what, args) }
+    if HAS_REFRESH && what == AT_REFRESH_LOOK { h.refresh_look(mut w) }
     !w.words.is_empty()
 }
 
 /// What `more_work` hears for them.
 pub fn Droid.background_work(d: Droid, kind: u32, about: u64, args: u64) needs { Vm, std.Unsafe } {
-    if HAS_LATER && kind >= AT_LATER_WORK && kind <= AT_LATER_FREE { d.later_work(kind, about) }
+    if (HAS_LATER || HAS_REFRESH) && kind >= AT_LATER_WORK && kind <= AT_LATER_FREE { d.later_work(kind, about) }
+    if HAS_REFRESH && (kind == AT_REFRESH_WORK || kind == AT_REFRESH_OVER) { d.refresh_work(kind, about) }
 }

@@ -462,6 +462,21 @@ pub extern service Kit {
     @objc("peakPowerForChannel:") fn mic_peak(o: Obj, side: u64) -> f32;
     @c_symbol("bone_record_asked") fn mic_on_asked() -> std.ffi.CFn<fn(u64, u64) -> ()>;
     @c_symbol("bone_record_allowed") fn mic_on_allowed() -> std.ffi.CFn<fn(u64, u64) -> ()>;
+    // The refresh, see `refresh_phone.blood`. In the framework BackgroundTasks, which only an app with `BoneRefresh` has.
+    @objc("sharedScheduler") fn fresh_desk(class: Obj) -> Obj;
+    @objc("registerForTaskWithIdentifier:usingQueue:launchHandler:") fn fresh_register(o: Obj, name: Obj, queue: u64, block: u64) -> bool;
+    @objc("initWithIdentifier:") fn fresh_new(o: Obj, name: Obj) -> Obj;
+    @objc("setEarliestBeginDate:") fn fresh_after(o: Obj, date: Obj);
+    @objc("submitTaskRequest:error:") fn fresh_submit(o: Obj, ask: Obj, error: u64) -> bool;
+    @objc("cancelTaskRequestWithIdentifier:") fn fresh_cancel(o: Obj, name: Obj);
+    @objc("setTaskCompletedWithSuccess:") fn fresh_done(task: Obj, ok: bool);
+    fn fresh_gate(n: i64) -> u64 = "dispatch_semaphore_create";
+    fn fresh_wait(gate: u64, until: u64) -> i64 = "dispatch_semaphore_wait";
+    fn fresh_open(gate: u64) -> i64 = "dispatch_semaphore_signal";
+    fn fresh_time(from: u64, ns: i64) -> u64 = "dispatch_time";
+    @c_symbol("bone_refresh_start") fn fresh_on_start() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> u64>;
+    @c_symbol("bone_refresh_do") fn fresh_on_do() -> std.ffi.CFn<fn(u64, u64) -> ()>;
+    @c_symbol("bone_refresh_came") fn fresh_on_came() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
     // Crash reports, see `crash.blood`. `crash_guarded` is in entry/entry.blood.
     fn crash_open() = "bone_crash_open";
     fn crash_stop(why: u64) = "bone_crash_stop";

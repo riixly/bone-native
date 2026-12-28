@@ -1,0 +1,84 @@
+/// A refresh now and then while the app is closed: what an app writes, the same for both phones.
+///
+///     cmds.refresh_every("news", bone.Refresh { url: "https://example.com/news.json", into: "news.json", hours: 6.0 })
+///
+/// The phone loads the address into the file when it finds the moment good, and the app shows what is new as soon as it opens. The app's own code does not run
+/// for it: when the phone has ended the app there is no page, and `draw` and `on` need one. An app that is still in memory hears `View.on_refresh` at once.
+///
+/// Nobody promises when it runs, or whether. The phone looks at the battery, the internet and how often the person opens the app. It needs `BoneRefresh` in the
+/// app's Info.plist.
+namespace bone
+
+pub struct Refresh {
+    pub url: str
+    /// The file that it goes into, a name as in `files.blood`. It changes only when all of it came and the server said yes (200 to 299).
+    pub into: str
+    pub headers: Vec<(str, str)> = []
+    /// Not more often than this. A quarter of an hour is the least.
+    pub hours: f64 = 12.0
+}
+
+/// The file is new. `at` is when it was loaded, in milliseconds since 1970. When that happened several times while the app was away, the app hears of the last.
+pub struct Refreshed { pub name: str, pub file: str, pub at: i64 }
+
+/// From now on, also after the next start, until `refresh_stop`. The same name again changes it. It may be said at each start.
+pub fn Cmds.refresh_every<Msg>(mut c: Cmds<Msg>, name: str, r: Refresh) {
+    let w: Vec<str> = [name.clone(), "${std.num.max(r.hours, 0.25)}", r.url.clone(), r.into.clone()]
+    for h in r.headers {
+        w.push(h.0.clone())
+        w.push(h.1.clone())
+    }
+    let args = off_list(w)
+    c.call("refresh", "every", args)
+}
+
+pub fn Cmds.refresh_stop<Msg>(mut c: Cmds<Msg>, name: str) {
+    let args = off_list([name.clone()])
+    c.call("refresh", "stop", args)
+}
+
+/// Hears of a new file, from `draw`: `v.on_refresh({ move r => .Fresh(r) })`.
+pub fn View.on_refresh<Msg>(mut v: View<Msg>, send: |move Refreshed| -> Msg) {
+    if v.probe.kind != P_NEWS || !(v.reply is .None) { return }
+    if read_refresh(v.probe.text) is .Some(r) { v.reply = .Some(send(move r)) }
+}
+
+/// The same from `View.on_news`: None for all other news.
+pub fn read_refresh(news: str) -> Option<Refreshed> {
+    if !news.starts_with("refresh [") { return .None }
+    let t = list_words(news)
+    if t.len() != 3 { return .None }
+    .Some(Refreshed { name: t[0].clone(), file: t[1].clone(), at: std.num.parse_i64(t[2]) ?? 0 })
+}
+
+priv fn refresh_says(name: str, file: str, at: u64) -> str { "refresh ${off_list([name.clone(), file.clone(), "$at"])}" }
+
+/// One that the app wants, as it stands in a file. Beside `plan` there are `last`, when it worked last, and `fresh`, the news that the app has not heard.
+priv struct RefreshPlan { name: str = "", ms: u64 = 0, url: str = "", into: str = "", headers: Vec<(str, str)> = [] }
+
+priv fn refresh_plan(text: str) -> Option<RefreshPlan> {
+    let t = list_words(text)
+    if t.len() < 4 || net_host(t[2]) == "" || files_place(t[3], false) is .None { return .None }
+    let p = RefreshPlan { name: t[0].clone(), ms: (std.num.max(play_number(t[1]), 0.25) * 3_600_000.0).to_u64(), url: t[2].clone(), into: t[3].clone() }
+    let i: u64 = 4
+    while i + 1 < t.len() {
+        p.headers.push((t[i].clone(), t[i + 1].clone()))
+        i += 2
+    }
+    .Some(p)
+}
+
+/// Under this its files are kept.
+priv fn refresh_key(name: str) -> str { "${std.hash.fnv1a(name)}" }
+
+/// In a test: the phone has loaded it.
+pub fn Test.refresh<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, name: str) {
+    let into = ""
+    for c in t.screen.calls {
+        if c.module != "refresh" { continue }
+        let words = list_words(c.args)
+        if words[0] == name { into = if words.len() > 3 { words[3].clone() } else { "" } }
+    }
+    assert into != ""
+    t.news(refresh_says(name, into, std.num.max(t.now, 0).to_u64()))
+}
