@@ -1,0 +1,24 @@
+{
+  "name": "away",
+  "version": "1.0.0",
+  "about": "Hears when the phone enters or leaves an area, and of rough movement, also while the app is closed.",
+  "license": "MIT",
+  "iphone": {
+    "min": "17.4",
+    "keys": {
+      "NSLocationWhenInUseUsageDescription": "What the person reads when iOS first asks for the place.",
+      "NSLocationAlwaysAndWhenInUseUsageDescription": "What the person reads when iOS asks whether the app may also know the place while it is closed."
+    },
+    "frameworks": ["CoreLocation"]
+  },
+  "android": {
+    "min": 28,
+    "permissions": {
+      "android.permission.ACCESS_COARSE_LOCATION": "Rough movement needs no more than this.",
+      "android.permission.ACCESS_FINE_LOCATION": "Areas of a few hundred metres need the exact place.",
+      "android.permission.ACCESS_BACKGROUND_LOCATION": "The same while the app is closed. Google Play wants a declaration for it.",
+      "android.permission.RECEIVE_BOOT_COMPLETED": "Android forgets the areas when the phone starts again, and the kit then says them once more."
+    },
+    "closed": ["Fence", "Move", "Boot"]
+  }
+}
