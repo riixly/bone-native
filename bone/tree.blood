@@ -361,7 +361,9 @@ pub fn reconcile(old: Tree, mut new: Tree, mut slots: Slots, mut s: Scratch, mut
             w.word(OP_PROPS)
             w.word(slot)
             let at = w.reserve_count()
-            let count = diff_style(mut w, old.nodes[from.to_u64()].style, new.nodes[i].style, p) + diff_attrs(mut w, old, from, new, i.to_u32())
+            // One that was taken over is the same for certain.
+            let kept = KEEPS && !OTA_INSIDE && new.nodes[i].flags & F_KEPT != 0
+            let count = if kept { 0 } else { diff_style(mut w, old.nodes[from.to_u64()].style, new.nodes[i].style, p) + diff_attrs(mut w, old, from, new, i.to_u32()) }
             let view = new.nodes[i].view
             let inner = s.moved[i] || s.dirty[i] && new.tells_inside(i) || (count > 0 && (view == V_TEXT || view == V_SPAN))
             if count == 0 && !inner {

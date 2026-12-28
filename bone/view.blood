@@ -201,9 +201,13 @@ pub struct View<Msg> {
     /// The page that scrolls that was drawn last, and what the app wants to hear of these.
     just: u32 = NONE
     hears: Vec<Hear> = []
+    /// The parts of `keep_drawn` in this drawing, the drawing before, and whether the present part can not be kept: see kept.blood.
+    keeps: KeptAll = KeptAll {}
+    before: KeptBefore<Msg>
+    unkept: bool = false
 }
 
-pub fn View.new<Msg>() -> View<Msg> { View<Msg> { tree: Tree { text: std.bytes.Bytes.new() } } }
+pub fn View.new<Msg>() -> View<Msg> { View<Msg> { tree: Tree { text: std.bytes.Bytes.new() }, before: KeptBefore<Msg> { tree: Tree { text: std.bytes.Bytes.new() } } } }
 
 pub fn View.start<Msg>(mut v: View<Msg>, env: Env) {
     v.env = env
@@ -360,7 +364,7 @@ priv fn View.attr<Msg>(mut v: View<Msg>, node: u32, key: u32, kind: u32, bits: u
     v.link(node, Attr { key, kind, bits })
 }
 
-priv fn View.link<Msg>(mut v: View<Msg>, node: u32, move a: Attr) {
+pub fn View.link<Msg>(mut v: View<Msg>, node: u32, move a: Attr) {
     let at = v.tree.attrs.len().to_u32()
     v.tree.attrs.push(move a)
     let n = node.to_u64()

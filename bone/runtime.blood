@@ -888,9 +888,11 @@ pub fn Runtime.draw_anew<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: 
     r.dirty = false
     if !r.pending.is_empty() { r.aim() }
     r.lend()
+    if KEEPS { r.kept_lend() }
     r.spare.start(r.env)
     draw(r.state, mut r.spare)
     r.spare.finish()
+    if KEEPS { r.kept_back() }
     // Dates and money that the phone has not written yet: it is asked first, and the page is drawn again.
     !(HAS_MONEY && r.said_first())
 }
@@ -905,6 +907,8 @@ pub fn Runtime.compare<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Ru
     r.before_commit()
     // In an update the app itself compares, see ota_wire.blood.
     if OTA_INSIDE {
+        // The app outside need not know which views were taken over.
+        if KEEPS { for i in 0..r.spare.tree.nodes.len() { r.spare.tree.nodes[i].flags &= ~F_KEPT } }
         r.ota_match()
     } else {
         let _ = reconcile(r.view.tree, mut r.spare.tree, mut r.slots, mut r.scratch, mut r.out, r.env.platform)

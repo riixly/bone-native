@@ -237,6 +237,9 @@ pub fn Test.feed<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, 
     let old = t.out_of_date()
     if old.len() > 0 { let _ = dbg(old.clone()) }
     assert old == ""
+    // A part of the page shows something old: all that it shows must be in the value of its `keep_drawn`.
+    let forgotten = t.forgotten()
+    assert !forgotten
 }
 
 /// Uses the app like somebody who presses whatever is there: `steps` presses, and now and then a wait, the other theme or a phone held

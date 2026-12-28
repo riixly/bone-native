@@ -171,6 +171,8 @@ def parts():
                        ("PICTURE", r"\.picture(?:_icon)?\("), ("GIF", r"\bmoving:"),
                        # Rare looks of a box, and other colors for a picture.
                        ("PAINT", r"\.(?:gradient|mask|shadows|dashed|turned|mixed)\("), ("FILTER", r"\bbone\.Filter\b"),
+                       # Parts of a page that are drawn only when their value changes, see bone/kept.blood.
+                       ("KEPT", r"\.keep_drawn\("),
                        # Two taps, and Android's ripple.
                        ("TWICE", r"\.on_double_press\("), ("RIPPLE", r"\.ripple\("),
                        # Links in a text.

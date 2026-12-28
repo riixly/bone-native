@@ -44,6 +44,7 @@ pub const HAS_PICTURE: bool = false
 pub const HAS_GIF: bool = false
 pub const HAS_PAINT: bool = false
 pub const HAS_FILTER: bool = false
+pub const HAS_KEPT: bool = false
 pub const HAS_TWICE: bool = false
 pub const HAS_RIPPLE: bool = false
 pub const HAS_FINDS: bool = false
