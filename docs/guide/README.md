@@ -11,6 +11,7 @@ How to make iPhone and Android apps with Bone Native. Begin with the first lesso
 - [Text](text.md): styles, mixed styles, own fonts
 - [Buttons and fields](buttons-and-fields.md): pressing, typing, switches, sliders, dates
 - [Menus and choices](menus.md): the phone's menus, choices from below
+- [Choices and forms](forms.md): checkboxes, round choices, lists to open
 - [Lists](lists.md): long lists, rows that are swiped aside or put in order
 - [Pages and sheets](pages-and-sheets.md): forward, back, from below
 - [Tabs](tabs.md): tabs at the bottom, and a row of choices

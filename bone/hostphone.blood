@@ -129,7 +129,9 @@ pub fn Host.voice<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, view: u32) needs 
     let press = t.nodes[i].flags & F_PRESS != 0
     let traits = voice_traits(role, press)
     if t.attr_true(node, K_DISABLED) { traits |= 0x100 }
-    if role == S_SWITCH || role == S_CHECKBOX {
+    // A checkbox that is one of several is a round choice: iOS says "selected" for those.
+    let round = role == S_CHECKBOX && t.attr(node, K_SELECTED) != NONE
+    if (role == S_SWITCH || role == S_CHECKBOX) && !round {
         let toggle = Kit.symbol(-2, c"UIAccessibilityTraitToggleButton")
         if toggle != 0 { traits |= std.ffi.MutPtr.from_raw<u64>(toggle).read() }
     }
@@ -148,7 +150,7 @@ pub fn Host.voice<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, view: u32) needs 
     let place = (opens || h.pieces[slot].opens) && Kit.knows_how(o, Kit.sel(c"setAccessibilityExpandedStatus:"))
     let said = t.said(node, !place)
     // As the phone's own switch says it.
-    if t.attr(node, K_CHECKED) != NONE { said = if t.attr_true(node, K_CHECKED) { "1" } else { "0" } }
+    if t.attr(node, K_CHECKED) != NONE && !round { said = if t.attr_true(node, K_CHECKED) { "1" } else { "0" } }
     if said.len() > 0 || h.pieces[slot].said {
         h.pieces[slot].said = said.len() > 0
         Kit.set_said(o, if said.len() > 0 { words(said).raw } else { 0 })
