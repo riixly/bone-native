@@ -44,6 +44,7 @@ extern service Calls {
     @c_symbol("bone_tapped") fn on_tapped() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
     @c_symbol("bone_sign") fn on_sign() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_addon") fn on_addon() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_addon_work") fn on_addon_work() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_arrives") fn on_arrives() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
     @c_symbol("bone_sound") fn sound() -> std.ffi.CFn<fn(u64, u64, u64, u32, u32, u64) -> i32>;
 }
@@ -179,11 +180,17 @@ pub fn hear_resume(this: u64, cmd: u64, a: u64) {
     provide { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, std.Unsafe } {
         tell(this, bone.AT_LAYOUT, 0, 0)
         tell(this, bone.AT_RESUME, 0, 0)
+        if bone.HAS_ADDON { bone.addon_sight(this, true) }
     }
 }
 
 @c_fn("bone_sleep")
-pub fn hear_sleep(this: u64, cmd: u64, a: u64) { provide { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, std.Unsafe } { tell(this, bone.AT_SLEEP, 0, 0) } }
+pub fn hear_sleep(this: u64, cmd: u64, a: u64) {
+    provide { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, std.Unsafe } {
+        tell(this, bone.AT_SLEEP, 0, 0)
+        if bone.HAS_ADDON { bone.addon_sight(this, false) }
+    }
+}
 
 /// The double tap of a screen reader. The answer tells whether it did something.
 @c_fn("bone_press")
@@ -336,7 +343,10 @@ fn page_methods() -> Vec<bone.Method> needs { Calls } {
         bone.Method { name: c"userNotificationCenter:willPresentNotification:withCompletionHandler:", call: Calls.on_arrives().raw(), types: c"v@:@@@?" }
         bone.Method { name: c"accessibilityPerformEscape", call: Calls.on_escape().raw(), types: c"B@:" }
     ]
-    if bone.HAS_ADDON { list.push(bone.Method { name: c"boneAddon:", call: Calls.on_addon().raw(), types: c"v@:@" }) }
+    if bone.HAS_ADDON {
+        list.push(bone.Method { name: c"boneAddon:", call: Calls.on_addon().raw(), types: c"v@:@" })
+        list.push(bone.Method { name: c"boneAddonWork:", call: Calls.on_addon_work().raw(), types: c"v@:@" })
+    }
     if bone.HAS_SIGN { list.push(bone.Method { name: c"boneSign:", call: Calls.on_sign().raw(), types: c"v@:@" }) }
     list
 }

@@ -270,7 +270,7 @@ fn telling(m: Method, ear: str) -> Method {
     for i in 0..m.takes.len() {
         let t = m.takes[i]
         code.push("int v0 ${i + 1}\n")
-        let box = if t == "I" { "Integer.valueOf(int) Integer" } else if t == "Z" { "Boolean.valueOf(boolean) Boolean" } else if t == "J" { "Long.valueOf(long) Long" } else { "" }
+        let box = if t == "I" { "Integer.valueOf(int) Integer" } else if t == "Z" { "Boolean.valueOf(boolean) Boolean" } else if t == "J" { "Long.valueOf(long) Long" } else if t == "F" { "Float.valueOf(float) Float" } else { "" }
         if box.len() == 0 {
             code.push("into p$at v1 v0\n")
         } else {
@@ -315,7 +315,7 @@ fn nobody() -> Method { Method { name: "onBind", gives: "Landroid/os/IBinder;", 
 fn full(name: str) -> str {
     if name.ends_with(";") { return name.clone() }
     let known: Vec<(str, str)> = [
-        ("Integer", "Ljava/lang/Integer;"), ("Boolean", "Ljava/lang/Boolean;"), ("Long", "Ljava/lang/Long;")
+        ("Integer", "Ljava/lang/Integer;"), ("Boolean", "Ljava/lang/Boolean;"), ("Long", "Ljava/lang/Long;"), ("Float", "Ljava/lang/Float;"), ("float", "F")
         ("void", "V"), ("int", "I"), ("long", "J"), ("boolean", "Z"), ("Object", "Ljava/lang/Object;"), ("String", "Ljava/lang/String;"), ("CharSequence", "Ljava/lang/CharSequence;")
         ("System", "Ljava/lang/System;"), ("Calendar", "Ljava/util/Calendar;"), ("Context", "Landroid/content/Context;"), ("Intent", "Landroid/content/Intent;")
         ("ComponentName", "Landroid/content/ComponentName;"), ("Prefs", "Landroid/content/SharedPreferences;"), ("Editor", "Landroid/content/SharedPreferences$$Editor;")
@@ -1786,7 +1786,34 @@ fn Dex.known(mut d: Dex, k: str) {
     d.word(v[1] - 1000)
 }
 
-pub fn main() needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+/// The tellers of the add-ons, from the file that tools/addons.py writes. Each line is a method: the class, the one above it, the name, what it gives, and
+/// what it takes. The lines of a class follow each other.
+fn kits(text: str) -> Vec<Class> {
+    let list: Vec<Class> = []
+    let name = ""
+    let above = ""
+    let methods: Vec<Method> = []
+    for raw in text.lines() {
+        let w: Vec<str> = []
+        for part in raw.trim().split(" ") { if part.len() > 0 { w.push(part.to_owned()) } }
+        if w.len() < 4 { continue }
+        if w[0] != name {
+            if methods.len() > 0 { list.push(teller(name, above, methods)) }
+            methods = []
+            name = w[0].clone()
+            above = w[1].clone()
+        }
+        let takes: Vec<str> = []
+        for i in 4..w.len() { takes.push(w[i].clone()) }
+        methods.push(told(w[2], w[3], takes))
+    }
+    if methods.len() > 0 { list.push(teller(name, above, methods)) }
+    list
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let to = std.os.args()
-    std.sys.Fs.write(to[0], write(all(to)))?
+    let list = all(to)
+    for one in to { if one.starts_with("@") { for c in kits(std.sys.Fs.read_text(one[1..one.len()])?) { list.push(c.clone()) } } }
+    std.sys.Fs.write(to[0], write(list))?
 }

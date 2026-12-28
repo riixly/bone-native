@@ -80,7 +80,9 @@ def main():
         sys.exit("This app takes no updates: it has no `v.updates`. See docs.")
     space = (tree / "workspace.blood").read_text("utf-8")
     place = re.search(r'"([^"]+)"\] \}', space)[1]
-    (tree / "workspace.blood").write_bytes(f'Workspace {{ members: ["bone", "{place}", "ota_module"] }}\n'.encode())
+    # The add-ons too, because the app calls their functions. What they do on the phone stays in the compiled app.
+    kits = "".join(f'"{name}", ' for name in re.findall(r'"(build/addons/[^"]+)"', space))
+    (tree / "workspace.blood").write_bytes(f'Workspace {{ members: ["bone", {kits}"{place}", "ota_module"] }}\n'.encode())
     (tree / "ota_module/ota_module.blood").write_bytes(MODULE.encode())
     (tree / "ota_module/package.blood").write_bytes(('Package {\n    name: "ota_module"\n    version: "0.1.0"\n    deps: [\n'
         '        Dep { name: "bone", source: .Path { path: "../bone" }, allow_ffi: true }\n'

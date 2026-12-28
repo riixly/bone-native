@@ -137,15 +137,30 @@ def only(where, table, known):
             raise Wrong(f"addon.json: nobody knows {where + '.' if where != 'the file' else ''}{key}. There are {', '.join(known)}.")
 
 
-def reasons(where, table, form):
-    """Names, each with the reason."""
+def reasons(where, table, form, more):
+    """Names, each with the reason: a sentence, or a table with the reason as `why` and what else may be said, see `more`."""
     check_type(where, table, dict, "a table of names, each with its reason")
-    for key, why in table.items():
+    out = {}
+    for key, said in table.items():
         if not re.fullmatch(form, key):
             raise Wrong(f"addon.json: {where} has {key!r}, which is no such name.")
+        said = dict(said) if isinstance(said, dict) else {"why": said}
+        only(f"{where}.{key}", said, ("why", *more))
+        why = said.get("why")
         if not isinstance(why, str) or len(why.strip()) < 8:
             raise Wrong(f"addon.json: {where}.{key} needs its reason, in a sentence.")
-    return {key: " ".join(why.split()) for key, why in table.items()}
+        for name, (kind, about) in more.items():
+            if name in said:
+                check_type(f"{where}.{key}.{name}", said[name], kind, about)
+        out[key] = {**said, "why": " ".join(why.split())}
+    return out
+
+
+KEY_MORE = {"optional": (bool, "true when the add-on does the rest without this key")}
+PERMISSION_MORE = {"with": (str, "the key of Info.plist with which the app wants this permission"), "until": (int, "the last Android that needs it, such as 30"),
+                   "flags": (str, 'what Android has for it, such as "neverForLocation"')}
+# What Android's machine calls the types that a `teller` can hand on, and those that it can give back.
+SIGN = re.compile(r"\(((?:\[*(?:L[\w/$]+;)|\[+[ZBCSIJFD]|[ZIJF])*)\)(V|Z|L[\w/$]+;)")
 
 
 def names(where, list_, form):
@@ -205,7 +220,7 @@ class Addon:
             if not name.endswith("_tests.blood"):
                 whole.append(text)
         self.code = "\n".join(whole)
-        self.has = {what for what in ("phone", "droid", "droid_heard", "droid_work") if re.search(rf"^\s*pub\s+fn\s+Addon\.{what}\s*\(", self.code, re.M)}
+        self.has = {what for what in ("phone", "phone_heard", "phone_work", "phone_job", "phone_sight", "droid", "droid_heard", "droid_any", "droid_work", "droid_job", "droid_sight") if re.search(rf"^\s*pub\s+fn\s+Addon\.{what}\s*\(", self.code, re.M)}
         if self.has and not re.search(r"^\s*pub\s+struct\s+Addon\b", self.code, re.M):
             raise Wrong("Its Blood needs a `pub struct Addon`, which holds what it remembers. It may be empty.")
         self.services = re.findall(r"^\s*pub\s+extern\s+service\s+(\w+)", self.code, re.M)
@@ -229,7 +244,7 @@ class Addon:
         out = {"min": check_type("iphone.min", table.get("min", "17.4"), str, 'a text such as "17.4"'), "class": table.get("class")}
         if not re.fullmatch(r"\d+(\.\d+){0,2}", out["min"]):
             raise Wrong('addon.json: iphone.min is a text such as "17.4".')
-        out["keys"] = reasons("iphone.keys", table.get("keys", {}), r"[A-Za-z][\w.-]*")
+        out["keys"] = reasons("iphone.keys", table.get("keys", {}), r"[A-Za-z][\w.-]*", KEY_MORE)
         out["frameworks"] = names("iphone.frameworks", table.get("frameworks", []), r"[A-Za-z]\w*")
         out["rights"] = check_type("iphone.rights", table.get("rights", {}), dict, "a table of entitlements")
         for key in out["rights"]:
@@ -252,15 +267,41 @@ class Addon:
                 for kind, (purposes, linked, tracking) in sorted(facts.data.items())] + [f"the address {host}, used for tracking" for host in facts.hosts]
 
     def for_android(self, table):
-        only("android", table, ("min", "permissions", "libraries", "class"))
+        only("android", table, ("min", "permissions", "libraries", "class", "tellers"))
         out = {"min": check_type("android.min", table.get("min", 28), int, "a number such as 28, which is Android 9"), "class": table.get("class")}
-        out["permissions"] = reasons("android.permissions", table.get("permissions", {}), r"[A-Za-z]\w*(\.\w+)+")
+        out["permissions"] = reasons("android.permissions", table.get("permissions", {}), r"[A-Za-z]\w*(\.\w+)+", PERMISSION_MORE)
+        for key, said in out["permissions"].items():
+            if not re.fullmatch(r"[\w.|-]*", said.get("with", "") + said.get("flags", "")):
+                raise Wrong(f"addon.json: android.permissions.{key} has signs in `with` or `flags` that do not belong there.")
+        out["tellers"] = self.tellers(table.get("tellers", {}))
         out["libraries"] = names("android.libraries", table.get("libraries", []), r"[\w.-]+:[\w.-]+:[\w.+-]+")
         out["sources"] = self.sources("android", (".java", ".kt"), ("AndroidManifest.xml", "keep.pro"))
         out["files"] = self.libraries(out["libraries"])
         out["parts"] = self.manifest()
         out["keep"] = self.keep()
         return self.native("android", out, r"([A-Za-z_]\w*\.)*[A-Za-z_]\w*", "droid")
+
+    def tellers(self, table):
+        """Callbacks of Android that are abstract classes: tools/classes.blood writes a class for each. One line for each method: the class, the one above it, the
+        method, what it gives, and what it takes."""
+        check_type("android.tellers", table, dict, "a table of classes")
+        out = []
+        for name, said in table.items():
+            if not re.fullmatch(r"[A-Z]\w{0,30}", name):
+                raise Wrong(f"addon.json: android.tellers has {name!r}. Such a name begins with a large letter.")
+            only(f"android.tellers.{name}", said, ("above", "methods"))
+            above, methods = said.get("above"), said.get("methods")
+            if not isinstance(above, str) or not re.fullmatch(r"\w+(/[\w$]+)+", above) or not isinstance(methods, dict) or not methods:
+                raise Wrong(f'addon.json: android.tellers.{name} needs "above", such as "android/bluetooth/BluetoothGattCallback", and "methods".')
+            for method, sign in methods.items():
+                found = SIGN.fullmatch(sign) if isinstance(sign, str) else None
+                if not re.fullmatch(r"[a-z]\w*", method) or not found:
+                    raise Wrong(f"addon.json: android.tellers.{name}.{method} is a method with its types, such as \"(Ljava/lang/String;I)V\". It takes objects, lists, I, J, F and Z, and gives V, Z or an object.")
+                takes = [m[0] for m in re.finditer(r"\[*(?:L[^;]+;|[ZBCSIJFD])", found[1])]
+                if len(takes) + takes.count("J") > 11:
+                    raise Wrong(f"addon.json: android.tellers.{name}.{method} takes too much for one of these.")
+                out.append(" ".join([f"Kit_{self.name}_{name}", f"L{above};", method, found[2], *takes]))
+        return out
 
     def native(self, phone, out, form, what):
         if out["class"] is not None and (not isinstance(out["class"], str) or not re.fullmatch(form, out["class"])):
@@ -300,6 +341,12 @@ class Addon:
             raise Wrong(f"android/AndroidManifest.xml cannot be read: {error}")
         out = []
         for part in whole:
+            if part.tag == "uses-feature":
+                # A part that a phone must have would keep the app from others in the store.
+                if part.get(f"{{{ANDROID}}}required") != "false":
+                    raise Wrong('android/AndroidManifest.xml: <uses-feature> needs android:required="false". Whether a phone must have it is up to the app.')
+                out.append(["uses-feature", part.get(f"{{{ANDROID}}}name", ""), False])
+                continue
             if part.tag not in ("application", "queries"):
                 raise Wrong(f"android/AndroidManifest.xml: <{part.tag}> does not belong there. Permissions are in addon.json, with their reasons.")
             for one in part if part.tag == "application" else [part]:
@@ -329,16 +376,18 @@ class Addon:
                 continue
             least = f"iOS {table['min']}" if phone == "iPhone" else f"Android {release(table['min'])}"
             out.append(f"{phone}: needs {least} or later")
-            for key, why in table.get("keys", {}).items():
-                out.append(f"    the key {key} in Info.plist: {why}")
+            for key, said in table.get("keys", {}).items():
+                out.append(f"    the key {key} in Info.plist{', if you want this' if said.get('optional') else ''}: {said['why']}")
             for key in table.get("rights", {}):
                 out.append(f"    the entitlement {key}, which your App ID at Apple must have too")
             for what in table.get("takes", []):
                 out.append(f"    data it takes: {what}")
             if table.get("frameworks"):
                 out.append(f"    Apple's {', '.join(table['frameworks'])}")
-            for key, why in table.get("permissions", {}).items():
-                out.append(f"    the permission {key}: {why}")
+            for key, said in table.get("permissions", {}).items():
+                when = [f"with {said['with']} in Info.plist"] if said.get("with") else []
+                when += [f"up to Android {release(said['until'])}"] if said.get("until") else []
+                out.append(f"    the permission {key}{', only ' + ' and '.join(when) if when else ''}: {said['why']}")
             for kind, name, open_ in table.get("parts", []):
                 out.append(f"    in the manifest: {kind} {name}" + (", which other apps can open" if open_ else ""))
             if table.get("files"):
@@ -437,7 +486,7 @@ def apart(addons):
 
 def missing_keys(addons, info):
     """What the app's Info.plist must say, in the words of the app."""
-    return [(a.name, key, why) for a in addons if a.iphone for key, why in a.iphone["keys"].items() if not info.get(key)]
+    return [(a.name, key, said["why"]) for a in addons if a.iphone for key, said in a.iphone["keys"].items() if not info.get(key) and not said.get("optional")]
 
 
 # ---------------------------------------------------------------- before a build: tools/names.py
@@ -456,7 +505,15 @@ def prepare(source):
         if addon.code:
             (OUT / addon.name / "package.blood").write_bytes(package(addon).encode())
     # What was looked through just now, for the scripts that follow.
-    (OUT / "brings.json").write_text(json.dumps([a.summary() for a in addons]), "utf-8")
+    info = plistlib.loads((pathlib.Path(source) / "Info.plist").read_bytes()) if addons and (pathlib.Path(source) / "Info.plist").is_file() else {}
+    whole = [a.summary() for a in addons]
+    for a in whole:
+        if a["android"]:
+            # A permission that the app does not want does not get into it.
+            a["android"]["permissions"] = {key: said for key, said in a["android"]["permissions"].items() if not said.get("with") or info.get(said["with"])}
+    (OUT / "brings.json").write_text(json.dumps(whole), "utf-8")
+    # For tools/classes.blood.
+    (OUT / "tellers.txt").write_bytes("".join(line + "\n" for a in addons if a.android for line in a.android["tellers"]).encode())
     write_door(ROOT / "entry/addons.blood", door_iphone(addons))
     write_door(ROOT / "droid/addons.blood", door_android(addons))
     return addons
@@ -485,6 +542,9 @@ NOTE = "/// {0}. Written by tools/addons.py before each build, for the add-ons o
 def door_iphone(addons):
     ours = [(i, a) for i, a in enumerate(addons)]
     blood = [(i, a) for i, a in ours if a.iphone and "phone" in a.has]
+    heard = "".join(f'    if name == "{a.name}" {{ it.a{i}.phone_heard(heard) }}\n' for i, a in blood if "phone_heard" in a.has)
+    sight = "".join(f"        it.a{i}.phone_sight(seen)\n" for i, a in blood if "phone_sight" in a.has)
+    work = "".join(f'    if name == "{a.name}" {{ {a.name}.Addon.{"phone_job(what.to_u32(), text)" if "phone_job" in a.has else "phone_work(what)"} }}\n' for _, a in blood if a.has & {"phone_work", "phone_job"})
     state = "\n".join(f"    a{i}: {a.name}.Addon = {a.name}.Addon {{}}" for i, a in blood)
     needs = ", ".join(["bone.Kit", "bone.AddonKit", *(f"{a.name}.{s}" for _, a in blood for s in a.services)])
     asks = []
@@ -497,7 +557,28 @@ fn addons_ask(mut it: Addons, ask: bone.AddonAsk) -> bone.AddonSaid needs {{ {ne
 {"".join(asks)}    bone.addon_none(ask)
 }}
 
-/// `boneAddon:` of the page, on the main thread: a question of the app.
+/// What one of them told itself, or without a name whether the app is in sight.
+fn addons_inside(mut it: Addons, name: str, seen: bool, heard: bone.AddonPhoneHeard) needs {{ {needs}, std.Unsafe }} {{
+    if name.len() == 0 {{
+{sight}        return
+    }}
+{heard}}}
+
+fn addons_phone_work(name: str, what: u64, text: str) needs {{ {needs}, std.Unsafe }} {{
+{work}}}
+
+/// `boneAddonWork:` of the page, on a thread of its own.
+@c_fn("bone_addon_work")
+pub fn hear_addon_work(this: u64, cmd: u64, text: u64) {{
+    provide {{ std.Unsafe }} {{ provide {{ {needs} }} {{
+        let pool = bone.Kit.pool()
+        let (name, what, said) = bone.addon_worker(text)
+        addons_phone_work(name, what, said)
+        bone.Kit.end_pool(pool)
+    }} }}
+}}
+
+/// `boneAddon:` of the page, on the main thread: a question of the app, or news of an add-on for itself.
 @c_fn("bone_addon")
 pub fn hear_addon(this: u64, cmd: u64, text: u64) {{
     provide {{ std.Unsafe }} {{ provide {{ {needs} }} {{
@@ -508,7 +589,9 @@ pub fn hear_addon(this: u64, cmd: u64, text: u64) {{
             bone.again_later(this, c"boneAddon:", text)
             return
         }}
-        if bone.addon_asked(text) is .Some(ask) {{
+        if bone.addon_inside(text) is .Some(own) {{
+            addons_inside(mut it, own.0, own.1, own.2)
+        }} else if bone.addon_asked(text) is .Some(ask) {{
             let said = addons_ask(mut it, ask)
             bone.addon_said(ask, said)
         }}
@@ -523,7 +606,7 @@ def door_android(addons):
     blood = [(i, a) for i, a in ours if "droid" in a.has]
     native = [(i, a) for i, a in ours if "droid" not in a.has]
     state = "\n".join([*(f"    a{i}: {a.name}.Addon = {a.name}.Addon {{}}" for i, a in blood), *(f"    asked{i}: bool = false" for i, _ in native)])
-    asks, heard, work = [], [], []
+    asks, heard, work, jobs, any_, sight = [], [], [], [], [], []
     for i, a in enumerate(addons):
         me = f"bone.AddonDroid {{ d, me: {i} }}"
         if not a.android:
@@ -532,6 +615,12 @@ def door_android(addons):
             asks.append(f'    if ask.addon == "{a.name}" {{ return it.a{i}.droid({me}, ask) }}\n')
             if "droid_heard" in a.has:
                 heard.append(f"    if me == {i} {{ return it.a{i}.droid_heard({me}, heard) }}\n")
+            if "droid_any" in a.has:
+                any_.append(f"    if me == {i} {{ return {a.name}.Addon.droid_any({me}, heard) }}\n")
+            if "droid_sight" in a.has:
+                sight.append(f"        it.a{i}.droid_sight({me}, seen)\n")
+            if "droid_job" in a.has:
+                jobs.append(f"    if j.me == {i} {{ {a.name}.Addon.droid_job({me}, j.what, j.text) }}\n")
             if "droid_work" in a.has:
                 work.append(f"    if me == {i} {{ {a.name}.Addon.droid_work({me}, what) }}\n")
         else:
@@ -556,6 +645,25 @@ fn addons_pass(mut it: Addons, d: bone.Droid, me: u32, heard: bone.AddonHeard) -
 fn addons_work(d: bone.Droid, me: u32, what: u32) needs {{ bone.Vm, std.Unsafe }} {{
 {"".join(work)}}}
 
+/// The same with a text.
+fn addons_job(d: bone.Droid, j: bone.AddonJob) needs {{ bone.Vm, std.Unsafe }} {{
+{"".join(jobs)}}}
+
+/// On a thread of Android's. True when that was all.
+fn addons_any(d: bone.Droid, me: u32, heard: bone.AddonHeard) -> bool needs {{ bone.Vm, std.Unsafe }} {{
+{"".join(any_)}    false
+}}
+
+/// The app went out of sight, or is back.
+fn addons_sight(d: bone.Droid, seen: bool) needs {{ bone.Vm, std.Unsafe }} {{
+{"" if not sight else f"""    d.frame()
+    let box = addons_box(d)
+    if std.hot.try_box_take<Addons>(box) is .Some(it) {{
+{"".join(sight)}        std.hot.box_put<Addons>(box, move it)
+    }}
+    d.end_frame()
+"""}}}
+
 fn addons_box(d: bone.Droid) -> u64 needs {{ std.Unsafe }} {{
     if d.get(bone.D_ADDON) == 0 {{ d.set(bone.D_ADDON, std.hot.box_new<Addons>(Addons {{}})) }}
     d.get(bone.D_ADDON)
@@ -564,6 +672,15 @@ fn addons_box(d: bone.Droid) -> u64 needs {{ std.Unsafe }} {{
 /// News for the add-ons: a question of the app, what a listener heard, or work for this thread. The answer is what Android gets back.
 fn addons_heard(d: bone.Droid, e: bone.Ear, name: str, args: u64) -> u64 needs {{ bone.Vm, std.Unsafe }} {{
     if d.addon_told(e.kind, e.what, name, args) {{ return 0 }}
+    if e.kind == bone.AT_ADDON_ANY {{
+        let (who, heard) = d.addon_any(e.what, name, args)
+        if !addons_any(d, who, heard) {{ d.addon_pass_on(e.what, heard) }}
+        return 0
+    }}
+    if e.kind == bone.AT_ADDON_JOB {{
+        addons_job(d, bone.addon_job_of(e.what))
+        return 0
+    }}
     let me = (e.what >> 32).to_u32()
     let what = (e.what & 0xFFFF_FFFF).to_u32()
     if e.kind == bone.AT_ADDON_WORK {{
@@ -573,12 +690,16 @@ fn addons_heard(d: bone.Droid, e: bone.Ear, name: str, args: u64) -> u64 needs {
     let box = addons_box(d)
     let .Some(it) = std.hot.try_box_take<Addons>(box) else {{
         // Another question is still being asked, so this one comes again.
-        if e.kind == bone.AT_ADDON_ASK {{ d.later(e.kind, e.what, 5) }}
+        if e.kind == bone.AT_ADDON_ASK || e.kind == bone.AT_ADDON_PASSED {{ d.later(e.kind, e.what, 5) }}
         return 0
     }}
     let back: u64 = 0
     if e.kind == bone.AT_ADDON_HEARD {{
         back = addons_pass(mut it, d, me, bone.AddonHeard {{ what, name: name.clone(), args }})
+    }} else if e.kind == bone.AT_ADDON_PASSED {{
+        let (who, heard, kept) = d.addon_passed(e.what)
+        let _ = addons_pass(mut it, d, who, heard)
+        d.let_go(kept)
     }} else if d.addon_asked(e.what) is .Some(ask) {{
         let said = addons_ask(mut it, d, ask)
         d.addon_said(ask, said)
@@ -642,9 +763,9 @@ def check(phone, plist):
             least = str(info.get("MinimumOSVersion", "17.4"))
             if number(least) < number(table["min"]):
                 lack.append(f"{a['name']} needs iOS {table['min']}. Your Info.plist says MinimumOSVersion {least}: raise it, and older iPhones no longer get the app.")
-            for key, why in table["keys"].items():
-                if not info.get(key):
-                    lack.append(f"{a['name']} needs the key {key} in your Info.plist, for this: {why}\n    What you write there for a NS...UsageDescription is what the person reads.")
+            for key, said in table["keys"].items():
+                if not info.get(key) and not said.get("optional"):
+                    lack.append(f"{a['name']} needs the key {key} in your Info.plist, for this: {said['why']}\n    What you write there for a NS...UsageDescription is what the person reads.")
     if phone == "android":
         files += [p.name for p in own_java(pathlib.Path(plist).resolve().parent)]
         if any(f.endswith((".java", ".kt")) for f in files) and not tool("javac", os.environ.get("JAVA_HOME")):
@@ -724,9 +845,15 @@ def manifest(path):
         if table["min"] > least:
             least = table["min"]
             print(f"{a['name']} needs Android {release(least)}, so the app does too.", file=sys.stderr)
-        for name in table["permissions"]:
-            if f'uses-permission android:name="{name}"' not in text:
-                text = text.replace("  <application ", f'  <uses-permission android:name="{name}"/>\n  <application ', 1)
+        for name, said in table["permissions"].items():
+            more = (f' android:usesPermissionFlags="{said["flags"]}"' if said.get("flags") else "") + (f' android:maxSdkVersion="{said["until"]}"' if said.get("until") else "")
+            line = f'<uses-permission android:name="{name}"{more}/>'
+            old = re.search(rf'<uses-permission android:name="{re.escape(name)}"[^>]*/>', text)
+            if not old:
+                text = text.replace("  <application ", f"  {line}\n  <application ", 1)
+            elif old[0] != line:
+                # Two want the same and one of them wants it whole, so it is whole.
+                text = text.replace(old[0], f'<uses-permission android:name="{name}"/>', 1)
         file = OUT / a["name"] / "android/AndroidManifest.xml"
         if table["parts"]:
             for part in xml.fromstring(file.read_text("utf-8").replace("${applicationId}", app_id)):
