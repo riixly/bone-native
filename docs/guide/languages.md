@@ -43,6 +43,29 @@ The phone remembers it. `cmds.choose_language("")` follows the phone again.
 
 For Arabic, Hebrew and others that run from the right, begin `draw` with `v.rtl(v.env.rtl)`.
 
+## Dates, numbers and money
+
+The phone writes these itself, in the language of the app and with the region and settings of the person.
+
+```blood
+v.text("date", v.date_text(s.at), bone.BODY)                  // 28 Dec 2026, 28. Dez. 2026
+v.text("time", v.time_text(s.at), bone.BODY)                  // 7:30 PM, 19:30
+v.text("ago", v.ago_text(s.at), bone.BODY)                    // 3 days ago
+v.text("number", v.number_text(1234.5, 1u32), bone.BODY)      // 1,234.5 or 1.234,5
+v.text("part", v.percent_text(0.25), bone.BODY)               // 25%
+v.text("price", v.money_text(bone.Money { units: 1299, currency: "EUR" }), bone.BODY)
+for i in v.sort_names(names) { v.text("n$i", names[i], bone.BODY) }
+for i in v.find_names(names, s.typed) { v.text("f$i", names[i], bone.BODY) }
+```
+
+- A moment is in milliseconds since 1970, as `v.time()` gives it. `v.date_text(ms, .Full)` writes the weekday too; `.Short`, `.Long`, `.DayMonth`, `.MonthYear`, `.Month`, `.Weekday` and `.WeekdayShort` are the others. `v.when_text` has date and time, and `v.day_text` takes a `bone.Day`, such as a birthday, which belongs to no time zone.
+- Money is counted in the smallest coin and never as a fraction: 1299 is 12.99 euros, but 1299 yen. `plus`, `times` and `split` calculate with it without losing a cent.
+- `cmds.read_number(s.typed)` and `cmds.read_money(s.typed, "EUR")` read what somebody typed, and give `.None` when it is no number. `v.number_typed` and `v.money_typed` write one to begin with in a field.
+- `sort_names` gives the places of the names in the order of the language, `find_names` those that contain what was typed, without regard to accents.
+- `w.number` above needs no phone, but knows only the language and not the person's settings.
+
+In a test the texts are always the same plain English: `28 Dec 2026`, `7:30 PM`, `3 days ago`, `1,234.5`, `25%`, `EUR 12.99`. `t.region(",", ".")` lets a test type numbers as in Germany.
+
 ## Names and questions of the phone
 
 Two kinds of names are for the phone itself: `CFBundleDisplayName` is the name below the icon, and `NSCameraUsageDescription` and its like are what the iPhone says when it asks for something. Write them into the same files.

@@ -25,6 +25,7 @@ pub struct Cmds<Msg> {
     now: i64 = 0
     offset: i64 = 0
     tongue: Tongue = Tongue {}
+    marks: Marks = Marks {}
 }
 
 pub fn Cmds.time<Msg>(c: Cmds<Msg>) -> i64 { c.now }

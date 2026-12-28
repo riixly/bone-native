@@ -31,6 +31,7 @@ pub fn Host.more_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, meth
     if HAS_FILES && module == "files" { did = h.files_call(method, args) }
     if HAS_DB && module == "db" { did = h.db_call(method, args) }
     if HAS_NETSEND && module == "transfer" { did = h.transfer_call(method, args) }
+    if HAS_MONEY && module == "money" { did = h.money_call(args) }
     if HAS_ALLOW && module == "allow" { did = h.allow_call(method, args) }
     if HAS_ADDON && module == "addon" { did = h.addon_call(token, method, args) }
     if HAS_SIGN && module == "sign" { did = h.sign_call(token, method, args) }

@@ -126,6 +126,8 @@ pub struct View<Msg> {
     sight_on: u32 = NONE
     /// What the app wrote for `keep_state`.
     kept: str = ""
+    /// What the phone wrote for it, see money.blood.
+    said: Said = Said {}
 }
 
 pub fn View.new<Msg>() -> View<Msg> { View<Msg> { tree: Tree { text: std.bytes.Bytes.new() } } }

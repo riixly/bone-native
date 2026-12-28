@@ -1,0 +1,13 @@
+/// The way to the parts of the iPhone that have services of their own (`MoneyKit`, `DeviceKit` and so on). A service can only be provided where iOS
+/// calls in, or in a function that C could call, so the hosts call this one. What it needs of the page comes as addresses.
+namespace bone
+
+pub const DOOR_MARKS: u64 = 1
+pub const DOOR_MONEY: u64 = 2
+
+@c_fn("bone_device_door")
+pub fn device_door(what: u64, a: u64, b: u64) -> u64 {
+    if HAS_MONEY && what == DOOR_MARKS { provide { std.Unsafe } { provide { Kit, MoneyKit } { return money_marks_now() } } }
+    if HAS_MONEY && what == DOOR_MONEY { provide { std.Unsafe } { provide { Kit, MoneyKit } { return money_say(a) } } }
+    0
+}

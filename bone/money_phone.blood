@@ -1,0 +1,251 @@
+/// Dates, numbers and names as the person writes them: the iPhone's formatters. See `money.blood`.
+///
+/// Each formatter is made once and then kept in a dictionary that hangs on the app's class, together with the locale, until the settings change.
+/// Everything here runs on the main thread, inside the drawing that asked.
+namespace bone
+
+@repr(C) @derive(Copy)
+pub struct Span { from: u64, long: u64 }
+
+pub extern service MoneyKit {
+    @objc("localeIdentifier") fn locale_name(o: Obj) -> Obj;
+    @objc("decimalSeparator") fn point(o: Obj) -> u64;
+    @objc("groupingSeparator") fn group(o: Obj) -> u64;
+    @objc("setTimeZone:") fn set_zone(o: Obj, zone: Obj);
+    @objc("timeZoneForSecondsFromGMT:") fn zone_of(class: Obj, seconds: i64) -> Obj;
+    @objc("setLocalizedDateFormatFromTemplate:") fn set_form(o: Obj, form: Obj);
+    @objc("stringFromDate:") fn date_words(o: Obj, date: Obj) -> u64;
+    @objc("setNumberStyle:") fn set_style(o: Obj, style: u64);
+    @objc("setMinimumFractionDigits:") fn set_least(o: Obj, n: u64);
+    @objc("setMaximumFractionDigits:") fn set_most(o: Obj, n: u64);
+    @objc("setCurrencyCode:") fn set_currency(o: Obj, code: Obj);
+    @objc("stringFromNumber:") fn number_words(o: Obj, n: Obj) -> u64;
+    /// A number of ten digits and more without any rounding: `n` with the point so many places further to the left.
+    @objc("decimalNumberWithMantissa:exponent:isNegative:") fn exact(class: Obj, n: u64, places: i16, minus: bool) -> Obj;
+    @objc("setDateTimeStyle:") fn set_named(o: Obj, style: i64);
+    @objc("localizedStringFromDateComponents:") fn ago_words(o: Obj, parts: Obj) -> Obj;
+    @objc("setYear:") fn set_year(o: Obj, n: i64);
+    @objc("setMonth:") fn set_month(o: Obj, n: i64);
+    @objc("setWeekOfMonth:") fn set_week(o: Obj, n: i64);
+    @objc("setDay:") fn set_day(o: Obj, n: i64);
+    @objc("setSecond:") fn set_second(o: Obj, n: i64);
+    @objc("length") fn letters(o: Obj) -> u64;
+    @objc("compare:options:range:locale:") fn order(o: Obj, other: Obj, how: u64, move part: Span, locale: Obj) -> i64;
+    @objc("rangeOfString:options:range:locale:") fn within(o: Obj, look: Obj, how: u64, move part: Span, locale: Obj) -> Span;
+    @objc("removeAllObjects") fn empty(o: Obj);
+}
+
+/// Large and small letters alike, "File 9" before "File 10", wide and narrow signs alike, and always the same order for what is alike.
+priv const MONEY_ORDER: u64 = 1 | 64 | 256 | 512
+/// Neither large letters nor accents count.
+priv const MONEY_WITHIN: u64 = 1 | 128 | 256
+
+/// The dictionary with the locale and the formatters.
+priv fn money_kept() -> Obj needs { Kit } {
+    let home = Kit.class(c"BoneApp")
+    let there = Kit.tied(home, Kit.sel(c"boneForms"))
+    if there != 0 { return Obj { raw: there } }
+    let made = Kit.make(Kit.class(c"NSMutableDictionary"))
+    // 1: the class holds it from here on.
+    Kit.tie(home, Kit.sel(c"boneForms"), made.raw, 1)
+    Kit.release(made)
+    made
+}
+
+/// The locale of the person, but in the language that the app speaks.
+priv fn money_find_locale() -> Obj needs { Kit, MoneyKit } {
+    let mine = Kit.locale(Kit.class(c"NSLocale"))
+    if !HAS_WORDS { return mine }
+    let name = Kit.utf8(MoneyKit.locale_name(mine)) ?? "en"
+    // Behind an @ stands what else the person has set, such as another calendar.
+    let (l, script, land) = words_parts(name.split("@")[0])
+    let (want, want_script, want_land) = words_parts(tongue_now().tag())
+    if want == l && (want_script == "" || want_script == script) { return mine }
+    let tag = want.clone()
+    if want_script != "" { tag.push("_${want_script[0..1].upper()}${want_script[1..want_script.len()]}") }
+    let where_ = if land != "" { land } else { want_land }
+    if where_ != "" { tag.push("_${where_.upper()}") }
+    Kit.locale_named(Kit.class(c"NSLocale"), words(tag))
+}
+
+priv fn money_locale() -> Obj needs { Kit, MoneyKit } {
+    let kept = money_kept()
+    let there = Kit.at_key(kept, words("locale"))
+    if there != 0 { return Obj { raw: there } }
+    let found = money_find_locale()
+    Kit.save(kept, found, words("locale"))
+    found
+}
+
+/// The signs of the region, packed: the point, the sign between thousands, and in the upper half which settings these are. When the settings are others
+/// than before, all formatters go.
+pub fn money_marks_now() -> u64 needs { Kit, MoneyKit } {
+    let mine = Kit.locale(Kit.class(c"NSLocale"))
+    let zone = Kit.name_of(Kit.zone(Kit.class(c"NSTimeZone")))
+    let point = said_mark(money_text_of(MoneyKit.point(mine)), 46)
+    let group = said_mark(money_text_of(MoneyKit.group(mine)), 44)
+    let stamp = said_stamp("${Kit.utf8(MoneyKit.locale_name(mine)) ?? ""}|${money_text_of(zone)}|$point|$group|${if HAS_WORDS { tongue_now().tag() } else { "" }}|${full_day()}")
+    let home = Kit.class(c"BoneApp")
+    // Kept as the note itself and not as an object.
+    if Kit.tied(home, Kit.sel(c"boneStamp")) != stamp.to_u64() {
+        MoneyKit.empty(money_kept())
+        Kit.tie(home, Kit.sel(c"boneStamp"), stamp.to_u64(), 0)
+    }
+    stamp.to_u64() << 32 | (group & 0xFFFF).to_u64() << 16 | (point & 0xFFFF).to_u64()
+}
+
+priv fn money_text_of(o: u64) -> str needs { Kit } { if o == 0 { "" } else { Kit.utf8(Obj { raw: o }) ?? "" } }
+
+/// The formatter with this name, or a new one of this class with the person's locale. True when it is new.
+priv fn money_form(name: str, class: std.ffi.CStr) -> (Obj, bool) needs { Kit, MoneyKit } {
+    let kept = money_kept()
+    let there = Kit.at_key(kept, words(name))
+    if there != 0 { return (Obj { raw: there }, false) }
+    let made = Kit.make(Kit.class(class))
+    Kit.set_locale(made, money_locale())
+    Kit.save(kept, made, words(name))
+    Kit.release(made)
+    (made, true)
+}
+
+priv fn money_date(form: str, ms: str, everywhere: bool) -> u64 needs { Kit, MoneyKit } {
+    let (f, fresh) = money_form(if everywhere { "c $form" } else { "d $form" }, c"NSDateFormatter")
+    if fresh {
+        if everywhere { MoneyKit.set_zone(f, MoneyKit.zone_of(Kit.class(c"NSTimeZone"), 0)) }
+        MoneyKit.set_form(f, words(form))
+    }
+    let (at, _) = read_number(ms, 0)
+    MoneyKit.date_words(f, Kit.pic_date(Kit.class(c"NSDate"), at / 1000.0))
+}
+
+/// Styles of iOS: 1 a number, 2 money, 3 a part of a hundred.
+priv fn money_number(style: u64, places: str, currency: str, n: Obj) -> u64 needs { Kit, MoneyKit } {
+    let (f, fresh) = money_form("n $style $places $currency", c"NSNumberFormatter")
+    if fresh {
+        MoneyKit.set_style(f, style)
+        if currency.len() > 0 { MoneyKit.set_currency(f, words(currency)) }
+        let digits = pick_number(places)
+        MoneyKit.set_least(f, digits)
+        MoneyKit.set_most(f, digits)
+    }
+    MoneyKit.number_words(f, n)
+}
+
+priv fn money_ago(unit: str, count: i64) -> u64 needs { Kit, MoneyKit } {
+    let (f, fresh) = money_form(if unit == "now" { "a now" } else { "a" }, c"NSRelativeDateTimeFormatter")
+    // With names it says "now", and without them "3 days ago" also for what was the day before yesterday.
+    if fresh { MoneyKit.set_named(f, if unit == "now" { 1 } else { 0 }) }
+    let parts = Kit.make(Kit.class(c"NSDateComponents"))
+    match unit {
+        "minute" => Kit.set_minute(parts, count)
+        "hour" => Kit.set_hour(parts, count)
+        "day" => MoneyKit.set_day(parts, count)
+        "week" => MoneyKit.set_week(parts, count)
+        "month" => MoneyKit.set_month(parts, count)
+        "year" => MoneyKit.set_year(parts, count)
+        _ => MoneyKit.set_second(parts, 0)
+    }
+    let text = MoneyKit.ago_words(f, parts)
+    Kit.release(parts)
+    text.raw
+}
+
+/// The order of the names in `w` from 1 on, by merging ever longer rows.
+priv fn money_sort(w: Vec<str>) -> str needs { Kit, MoneyKit } {
+    let locale = money_locale()
+    let names: Vec<Obj> = []
+    let long: Vec<u64> = []
+    let order: Vec<u64> = []
+    for i in 1..w.len() {
+        let o = words(w[i])
+        names.push(o)
+        long.push(MoneyKit.letters(o))
+        order.push(i - 1)
+    }
+    let n = order.len()
+    let wide: u64 = 1
+    while wide < n {
+        let next: Vec<u64> = []
+        let from: u64 = 0
+        while from < n {
+            let half = std.num.min(from + wide, n)
+            let end = std.num.min(from + 2 * wide, n)
+            let (i, k) = (from, half)
+            while i < half && k < end {
+                let (a, b) = (order[i], order[k])
+                if MoneyKit.order(names[b], names[a], MONEY_ORDER, Span { from: 0, long: long[b] }, locale) < 0 {
+                    next.push(b)
+                    k += 1
+                } else {
+                    next.push(a)
+                    i += 1
+                }
+            }
+            for x in i..half { next.push(order[x]) }
+            for x in k..end { next.push(order[x]) }
+            from = end
+        }
+        order = move next
+        wide *= 2
+    }
+    said_row(order)
+}
+
+/// Which of the names in `w` from 2 on have the text in place 1 in them.
+priv fn money_search(w: Vec<str>) -> str needs { Kit, MoneyKit } {
+    let locale = money_locale()
+    let look = words(w[1])
+    let found: Vec<u64> = []
+    for i in 2..w.len() {
+        let o = words(w[i])
+        if MoneyKit.within(o, look, MONEY_WITHIN, Span { from: 0, long: MoneyKit.letters(o) }, locale).long > 0 { found.push(i - 2) }
+    }
+    said_row(found)
+}
+
+priv fn money_one(w: Vec<str>) -> Option<str> needs { Kit, MoneyKit } {
+    let kind = w[0].clone()
+    if kind == "s" { return .Some(money_sort(w)) }
+    if kind == "f" && w.len() > 1 { return .Some(money_search(w)) }
+    if w.len() < 3 { return .None }
+    let text: u64 = 0
+    if kind == "d" || kind == "c" { text = money_date(w[1], w[2], kind == "c") }
+    if kind == "a" { text = money_ago(w[1], std.num.parse_i64(w[2]) ?? 0) }
+    if kind == "n" || kind == "p" {
+        let (n, _) = read_number(w[1], 0)
+        text = money_number(if kind == "n" { 1 } else { 3 }, w[2], "", Kit.real(Kit.class(c"NSNumber"), n))
+    }
+    if kind == "m" && w.len() == 4 {
+        let minus = w[1].starts_with("-")
+        let n = std.num.parse_u64(w[1][if minus { 1u64 } else { 0u64 }..w[1].len()]) ?? 0
+        let places = pick_number(w[3]).to_i64()
+        text = money_number(2, w[3], w[2], MoneyKit.exact(Kit.class(c"NSDecimalNumber"), n, (0 - places).to_i16(), minus))
+    }
+    if text == 0 { .None } else { Kit.utf8(Obj { raw: text }) }
+}
+
+/// Answers all wishes of a drawing. `args` is a text of iOS, and so is the answer.
+pub fn money_say(args: u64) -> u64 needs { Kit, MoneyKit } {
+    let out: Vec<str> = []
+    for wish in said_wishes(Kit.utf8(Obj { raw: args }) ?? "") {
+        if money_one(wish.words) is .Some(text) {
+            out.push("${wish.key}")
+            out.push(text)
+        }
+    }
+    words(off_list(out)).raw
+}
+
+/// For `Env`.
+pub fn money_marks() -> Marks needs { Kit } {
+    let all = Kit.device_door(DOOR_MARKS, 0, 0)
+    Marks { point: (all & 0xFFFF).to_u32(), group: (all >> 16 & 0xFFFF).to_u32(), stamp: (all >> 32).to_u32() }
+}
+
+pub fn Host.money_call<S, Msg>(mut h: Host<S, Msg>, args: str) -> Did needs { Kit } {
+    // An answer always comes, because the drawing waits for it.
+    let said = Kit.device_door(DOOR_MONEY, words(args).raw, 0)
+    h.replies.word(EV_SAID)
+    h.replies.str(if said == 0 { "" } else { Kit.utf8(Obj { raw: said }) ?? "" })
+    .Yes
+}

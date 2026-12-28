@@ -1,0 +1,252 @@
+/// Dates, numbers and names as the person writes them: Android's formatters, which are those of ICU. See `money.blood`. Its Java methods have the places
+/// 1605 to 1639.
+///
+/// Each formatter is made once and then held, until the settings change. Everything here runs on the main thread, inside the drawing that asked.
+namespace bone
+
+/// The formatters by their names, and for which settings they were made.
+pub struct MoneyDroid { forms: Vec<(str, u64)> = [], locale: u64 = 0, stamp: u32 = 0 }
+
+priv const MONEY_DEFAULT: Java = Java { at: 1605, on: c"java/util/Locale", name: c"getDefault", sig: c"()Ljava/util/Locale;" }
+priv const MONEY_TAG: Java = Java { at: 1606, on: c"java/util/Locale", name: c"toLanguageTag", sig: c"()Ljava/lang/String;" }
+priv const MONEY_OF_TAG: Java = Java { at: 1607, on: c"java/util/Locale", name: c"forLanguageTag", sig: c"(Ljava/lang/String;)Ljava/util/Locale;" }
+priv const MONEY_ZONE: Java = Java { at: 1608, on: c"java/util/TimeZone", name: c"getDefault", sig: c"()Ljava/util/TimeZone;" }
+priv const MONEY_ZONE_ID: Java = Java { at: 1609, on: c"java/util/TimeZone", name: c"getID", sig: c"()Ljava/lang/String;" }
+priv const MONEY_SIGNS: Java = Java { at: 1610, on: c"android/icu/text/DecimalFormatSymbols", name: c"getInstance", sig: c"(Ljava/util/Locale;)Landroid/icu/text/DecimalFormatSymbols;" }
+priv const MONEY_POINT: Java = Java { at: 1611, on: c"android/icu/text/DecimalFormatSymbols", name: c"getDecimalSeparator", sig: c"()C" }
+priv const MONEY_GROUP: Java = Java { at: 1612, on: c"android/icu/text/DecimalFormatSymbols", name: c"getGroupingSeparator", sig: c"()C" }
+priv const MONEY_DATE: Java = Java { at: 1613, on: c"android/icu/text/DateFormat", name: c"getInstanceForSkeleton", sig: c"(Ljava/lang/String;Ljava/util/Locale;)Landroid/icu/text/DateFormat;" }
+priv const MONEY_SET_ZONE: Java = Java { at: 1614, on: c"android/icu/text/DateFormat", name: c"setTimeZone", sig: c"(Landroid/icu/util/TimeZone;)V" }
+priv const MONEY_ZONE_OF: Java = Java { at: 1615, on: c"android/icu/util/TimeZone", name: c"getTimeZone", sig: c"(Ljava/lang/String;)Landroid/icu/util/TimeZone;" }
+/// All formatters of ICU for dates and numbers are also one of Java's.
+priv const MONEY_WRITE: Java = Java { at: 1616, on: c"java/text/Format", name: c"format", sig: c"(Ljava/lang/Object;)Ljava/lang/String;" }
+priv const MONEY_LONG: Java = Java { at: 1617, on: c"java/lang/Long", name: c"valueOf", sig: c"(J)Ljava/lang/Long;" }
+priv const MONEY_REAL: Java = Java { at: 1618, on: c"java/lang/Double", name: c"valueOf", sig: c"(Ljava/lang/String;)Ljava/lang/Double;" }
+/// The number without any rounding, with the point so many places further to the left.
+priv const MONEY_EXACT: Java = Java { at: 1619, on: c"java/math/BigDecimal", name: c"valueOf", sig: c"(JI)Ljava/math/BigDecimal;" }
+priv const MONEY_NUMBER: Java = Java { at: 1620, on: c"android/icu/text/NumberFormat", name: c"getNumberInstance", sig: c"(Ljava/util/Locale;)Landroid/icu/text/NumberFormat;" }
+priv const MONEY_PERCENT: Java = Java { at: 1621, on: c"android/icu/text/NumberFormat", name: c"getPercentInstance", sig: c"(Ljava/util/Locale;)Landroid/icu/text/NumberFormat;" }
+priv const MONEY_COINS: Java = Java { at: 1622, on: c"android/icu/text/NumberFormat", name: c"getCurrencyInstance", sig: c"(Ljava/util/Locale;)Landroid/icu/text/NumberFormat;" }
+priv const MONEY_LEAST: Java = Java { at: 1623, on: c"android/icu/text/NumberFormat", name: c"setMinimumFractionDigits", sig: c"(I)V" }
+priv const MONEY_MOST_DIGITS: Java = Java { at: 1624, on: c"android/icu/text/NumberFormat", name: c"setMaximumFractionDigits", sig: c"(I)V" }
+priv const MONEY_SET_CURRENCY: Java = Java { at: 1625, on: c"android/icu/text/NumberFormat", name: c"setCurrency", sig: c"(Landroid/icu/util/Currency;)V" }
+priv const MONEY_CURRENCY: Java = Java { at: 1626, on: c"android/icu/util/Currency", name: c"getInstance", sig: c"(Ljava/lang/String;)Landroid/icu/util/Currency;" }
+priv const MONEY_AGO: Java = Java { at: 1627, on: c"android/icu/text/RelativeDateTimeFormatter", name: c"getInstance", sig: c"(Ljava/util/Locale;)Landroid/icu/text/RelativeDateTimeFormatter;" }
+/// Android 9 and later, as all of Bone Native.
+priv const MONEY_AGO_WRITE: Java = Java { at: 1628, on: c"android/icu/text/RelativeDateTimeFormatter", name: c"formatNumeric", sig: c"(DLandroid/icu/text/RelativeDateTimeFormatter$$RelativeDateTimeUnit;)Ljava/lang/String;" }
+priv const MONEY_AGO_NOW: Java = Java {
+    at: 1629, on: c"android/icu/text/RelativeDateTimeFormatter", name: c"format"
+    sig: c"(Landroid/icu/text/RelativeDateTimeFormatter$$Direction;Landroid/icu/text/RelativeDateTimeFormatter$$AbsoluteUnit;)Ljava/lang/String;"
+}
+priv const MONEY_COLLATOR: Java = Java { at: 1630, on: c"android/icu/text/Collator", name: c"getInstance", sig: c"(Ljava/util/Locale;)Landroid/icu/text/Collator;" }
+priv const MONEY_NUMERIC: Java = Java { at: 1631, on: c"android/icu/text/RuleBasedCollator", name: c"setNumericCollation", sig: c"(Z)V" }
+priv const MONEY_STRENGTH: Java = Java { at: 1632, on: c"android/icu/text/Collator", name: c"setStrength", sig: c"(I)V" }
+priv const MONEY_COMPARE: Java = Java { at: 1633, on: c"android/icu/text/Collator", name: c"compare", sig: c"(Ljava/lang/String;Ljava/lang/String;)I" }
+priv const MONEY_SIGNS_OF: Java = Java { at: 1634, on: c"java/text/StringCharacterIterator", name: c"<init>", sig: c"(Ljava/lang/String;)V" }
+priv const MONEY_SEARCH: Java = Java { at: 1635, on: c"android/icu/text/StringSearch", name: c"<init>", sig: c"(Ljava/lang/String;Ljava/text/CharacterIterator;Landroid/icu/text/RuleBasedCollator;)V" }
+priv const MONEY_SEARCH_IN: Java = Java { at: 1636, on: c"android/icu/text/StringSearch", name: c"setTarget", sig: c"(Ljava/text/CharacterIterator;)V" }
+priv const MONEY_SEARCH_FIRST: Java = Java { at: 1637, on: c"android/icu/text/SearchIterator", name: c"first", sig: c"()I" }
+priv const MONEY_IS_RULED: Java = Java { at: 1638, on: c"java/lang/Class", name: c"isInstance", sig: c"(Ljava/lang/Object;)Z" }
+
+/// The locale of the person, but in the language that the app speaks.
+priv fn Droid.money_locale(d: Droid) -> u64 needs { Vm, std.Unsafe } {
+    let mine = d.still(MONEY_DEFAULT, [0])
+    if !HAS_WORDS { return mine }
+    let (l, script, land) = words_parts(d.str(d.obj(mine, MONEY_TAG, [0])))
+    let config = d.obj(d.obj(d.get(D_ACTIVITY), CONTEXT_RES, [0]), RES_CONFIG, [0])
+    let (want, want_script, want_land) = words_parts(d.tongue(config).tag())
+    if want == l && (want_script == "" || want_script == script) { return mine }
+    let tag = want.clone()
+    if want_script != "" { tag.push("-$want_script") }
+    let where_ = if land != "" { land } else { want_land }
+    if where_ != "" { tag.push("-$where_") }
+    d.still(MONEY_OF_TAG, [d.words(tag)])
+}
+
+/// The signs of the region, for `Env`. The formatters of other settings go in `money_call`.
+pub fn Droid.money_marks(d: Droid) -> Marks needs { Vm, std.Unsafe } {
+    let locale = d.money_locale()
+    let signs = d.still(MONEY_SIGNS, [locale])
+    let point = if signs == 0 { 46 } else { d.sign(signs, MONEY_POINT, [0]).to_u32() }
+    let group = if signs == 0 { 44 } else { d.sign(signs, MONEY_GROUP, [0]).to_u32() }
+    let zone = d.str(d.obj(d.still(MONEY_ZONE, [0]), MONEY_ZONE_ID, [0]))
+    Marks { point, group, stamp: said_stamp("${d.str(d.obj(locale, MONEY_TAG, [0]))}|$zone|$point|$group|${d.still_yes(FULL_DAY, [d.get(D_ACTIVITY)])}") }
+}
+
+/// The formatter with this name, or 0.
+priv fn MoneyDroid.known(m: MoneyDroid, name: str) -> u64 {
+    for f in m.forms { if f.0 == name { return f.1 } }
+    0
+}
+
+/// Holds a new one. 0 when Android could not make it.
+priv fn MoneyDroid.hold(mut m: MoneyDroid, d: Droid, name: str, made: u64) -> u64 needs { Vm, std.Unsafe } {
+    let held = d.hold(made)
+    if held != 0 { m.forms.push((name.clone(), held)) }
+    held
+}
+
+priv fn MoneyDroid.date(mut m: MoneyDroid, d: Droid, form: str, ms: str, everywhere: bool) -> u64 needs { Vm, std.Unsafe } {
+    let name = if everywhere { "c $form" } else { "d $form" }
+    let f = m.known(name)
+    if f == 0 {
+        let made = d.still(MONEY_DATE, [d.words(form), m.locale])
+        if everywhere { d.run(made, MONEY_SET_ZONE, [d.still(MONEY_ZONE_OF, [d.words("GMT")])]) }
+        f = m.hold(d, name, made)
+    }
+    d.obj(f, MONEY_WRITE, [d.still(MONEY_LONG, [(std.num.parse_i64(ms) ?? 0).to_u64()])])
+}
+
+priv fn MoneyDroid.number(mut m: MoneyDroid, d: Droid, make: Java, places: str, currency: str, n: u64) -> u64 needs { Vm, std.Unsafe } {
+    let name = "n ${make.at} $places $currency"
+    let f = m.known(name)
+    if f == 0 {
+        let made = d.still(make, [m.locale])
+        if currency.len() > 0 {
+            let coin = d.still(MONEY_CURRENCY, [d.words(currency)])
+            // Three letters that are no currency.
+            if coin == 0 { return 0 }
+            d.run(made, MONEY_SET_CURRENCY, [coin])
+        }
+        // After the currency, which brings digits of its own.
+        let digits = pick_number(places)
+        d.run(made, MONEY_MOST_DIGITS, [digits])
+        d.run(made, MONEY_LEAST, [digits])
+        f = m.hold(d, name, made)
+    }
+    if n == 0 { 0 } else { d.obj(f, MONEY_WRITE, [n]) }
+}
+
+priv fn MoneyDroid.ago(mut m: MoneyDroid, d: Droid, unit: str, count: i64) -> u64 needs { Vm, std.Unsafe } {
+    let f = m.known("a")
+    if f == 0 { f = m.hold(d, "a", d.still(MONEY_AGO, [m.locale])) }
+    if unit == "now" {
+        let plain = d.constant(c"android/icu/text/RelativeDateTimeFormatter$$Direction", c"PLAIN", c"Landroid/icu/text/RelativeDateTimeFormatter$$Direction;")
+        let now = d.constant(c"android/icu/text/RelativeDateTimeFormatter$$AbsoluteUnit", c"NOW", c"Landroid/icu/text/RelativeDateTimeFormatter$$AbsoluteUnit;")
+        return d.obj(f, MONEY_AGO_NOW, [plain, now])
+    }
+    let which = match unit {
+        "minute" => c"MINUTE"
+        "hour" => c"HOUR"
+        "day" => c"DAY"
+        "week" => c"WEEK"
+        "month" => c"MONTH"
+        _ => c"YEAR"
+    }
+    let one = d.constant(c"android/icu/text/RelativeDateTimeFormatter$$RelativeDateTimeUnit", which, c"Landroid/icu/text/RelativeDateTimeFormatter$$RelativeDateTimeUnit;")
+    d.obj(f, MONEY_AGO_WRITE, [count.to_f64().to_bits(), one])
+}
+
+/// The collator for sorting, or the one for searching, which sees no accents.
+priv fn MoneyDroid.collator(mut m: MoneyDroid, d: Droid, search: bool) -> u64 needs { Vm, std.Unsafe } {
+    let name = if search { "f" } else { "s" }
+    let f = m.known(name)
+    if f != 0 { return f }
+    let made = d.still(MONEY_COLLATOR, [m.locale])
+    if made == 0 || !d.yes(d.class(c"android/icu/text/RuleBasedCollator"), MONEY_IS_RULED, [made]) { return 0 }
+    if search { d.run(made, MONEY_STRENGTH, [0]) } else { d.run(made, MONEY_NUMERIC, [1]) }
+    m.hold(d, name, made)
+}
+
+/// The order of the names in `w` from 1 on, by merging ever longer rows.
+priv fn MoneyDroid.sort(mut m: MoneyDroid, d: Droid, w: Vec<str>) -> Option<str> needs { Vm, std.Unsafe } {
+    let by = m.collator(d, false)
+    if by == 0 { return .None }
+    let names: Vec<u64> = []
+    let order: Vec<u64> = []
+    for i in 1..w.len() {
+        names.push(d.words(w[i]))
+        order.push(i - 1)
+    }
+    let n = order.len()
+    let wide: u64 = 1
+    while wide < n {
+        let next: Vec<u64> = []
+        let from: u64 = 0
+        while from < n {
+            let half = std.num.min(from + wide, n)
+            let end = std.num.min(from + 2 * wide, n)
+            let (i, k) = (from, half)
+            while i < half && k < end {
+                let (a, b) = (order[i], order[k])
+                if d.int(by, MONEY_COMPARE, [names[b], names[a]]) < 0 {
+                    next.push(b)
+                    k += 1
+                } else {
+                    next.push(a)
+                    i += 1
+                }
+            }
+            for x in i..half { next.push(order[x]) }
+            for x in k..end { next.push(order[x]) }
+            from = end
+        }
+        order = move next
+        wide *= 2
+    }
+    for o in names { d.drop_local(o) }
+    .Some(said_row(order))
+}
+
+/// Which of the names in `w` from 2 on have the text in place 1 in them.
+priv fn MoneyDroid.search(mut m: MoneyDroid, d: Droid, w: Vec<str>) -> Option<str> needs { Vm, std.Unsafe } {
+    let by = m.collator(d, true)
+    if by == 0 { return .None }
+    let found: Vec<u64> = []
+    let search: u64 = 0
+    for i in 2..w.len() {
+        // ICU looks into no empty text.
+        if w[i].len() == 0 { continue }
+        let name = d.words(w[i])
+        let signs = d.make(MONEY_SIGNS_OF, [name])
+        if search == 0 {
+            search = d.make(MONEY_SEARCH, [d.words(w[1]), signs, by])
+            if search == 0 { return .None }
+        } else {
+            d.run(search, MONEY_SEARCH_IN, [signs])
+        }
+        if d.int(search, MONEY_SEARCH_FIRST, [0]) >= 0 { found.push(i - 2) }
+        d.drop_local(signs)
+        d.drop_local(name)
+    }
+    .Some(said_row(found))
+}
+
+priv fn MoneyDroid.one(mut m: MoneyDroid, d: Droid, w: Vec<str>) -> Option<str> needs { Vm, std.Unsafe } {
+    let kind = w[0].clone()
+    if kind == "s" { return m.sort(d, w) }
+    if kind == "f" && w.len() > 1 { return m.search(d, w) }
+    if w.len() < 3 { return .None }
+    let text: u64 = 0
+    if kind == "d" || kind == "c" { text = m.date(d, w[1], w[2], kind == "c") }
+    if kind == "a" { text = m.ago(d, w[1], std.num.parse_i64(w[2]) ?? 0) }
+    if kind == "n" || kind == "p" { text = m.number(d, if kind == "n" { MONEY_NUMBER } else { MONEY_PERCENT }, w[2], "", d.still(MONEY_REAL, [d.words(w[1])])) }
+    if kind == "m" && w.len() == 4 { text = m.number(d, MONEY_COINS, w[3], w[2], d.still(MONEY_EXACT, [(std.num.parse_i64(w[1]) ?? 0).to_u64(), pick_number(w[3])])) }
+    if text == 0 { .None } else { .Some(d.str(text)) }
+}
+
+/// Answers all wishes of a drawing.
+pub fn DroidHost.money_call<S, Msg>(mut h: DroidHost<S, Msg>, args: str) -> Did needs { Vm, std.Unsafe } {
+    let d = h.d
+    if h.money.stamp != h.env.marks.stamp {
+        for f in std.mem.take(mut h.money.forms) { d.let_go(f.1) }
+        d.let_go(h.money.locale)
+        h.money.locale = d.hold(d.money_locale())
+        h.money.stamp = h.env.marks.stamp
+    }
+    let out: Vec<str> = []
+    for wish in said_wishes(args) {
+        // A long page asks for many at once.
+        d.frame()
+        let said = h.money.one(d, wish.words)
+        d.end_frame()
+        if said is .Some(text) {
+            out.push("${wish.key}")
+            out.push(text)
+        }
+    }
+    // An answer always comes, because the drawing waits for it.
+    h.replies.word(EV_SAID)
+    h.replies.str(off_list(out))
+    .Yes
+}

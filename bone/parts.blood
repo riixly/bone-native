@@ -12,6 +12,7 @@ pub const HAS_NETSEND: bool = false
 pub const HAS_CRASH: bool = false
 pub const HAS_ALLOW: bool = false
 pub const HAS_SIGN: bool = false
+pub const HAS_MONEY: bool = false
 pub const HAS_NET: bool = false
 pub const HAS_LOOKS: bool = false
 pub const HAS_BLIP: bool = false
