@@ -58,7 +58,7 @@ pub fn draw(s: State, mut v: bone.View<Msg>) {
     genuine.on_news(mut v) { move n => .Genuine(n) }
     if s.step == 1 { v.fetch("challenge", bone.Request { url: "https://example.com/challenge" }) { move r => .Challenge(r.ok, r.body.clone()) } }
     if s.step == 3 {
-        v.fetch("check", bone.Request { url: "https://example.com/check", method: "POST", body: s.body, headers: [("Content-Type", "application/json")] }) { move r => .Checked(r.ok) }
+        v.fetch("check", bone.Request { url: "https://example.com/check", method: "POST", body: s.body.clone(), headers: [("Content-Type", "application/json")] }) { move r => .Checked(r.ok) }
     }
     v.col("page", bone.Style { flex: 1.0, gap: 16.0, padding: 40.0, justify: .Center }) { mut v =>
         v.text("said", if s.step > 0 { "One moment" } else { s.said.clone() }, bone.Style {})

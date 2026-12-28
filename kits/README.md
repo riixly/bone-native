@@ -9,8 +9,14 @@ nothing of it, neither code nor a permission that a store would ask about.
 | [calendar](calendar) | offering an event without a permission; reading, adding, changing and deleting; reminders on the iPhone | few apps, three permissions |
 | [motion](motion) | acceleration, turning, gravity, compass, steps, air pressure, light | games and sport only, and it costs battery |
 | [speech](speech) | reading aloud with the word it is at; understanding speech on the phone | few apps, and it needs the microphone |
+| [widgets](widgets) | widgets on the home and lock screen, Live Activities with the Dynamic Island, a notification that stays on Android | a program of its own beside the app |
+| [bluetooth](bluetooth) | low energy: searching, connecting, reading, writing, hearing of changes | for things that few apps speak with |
+| [away](away) | areas that are entered and left, and rough movement, also while the app is closed | the stores look at such an app closely |
+| [nfc](nfc) | reading and writing tags | few apps, and an entitlement |
+| [siri](siri) | shortcuts for Siri, Spotlight and the app's icon | a list that belongs to the app |
+| [health](health) | steps, sleep, pulse, weight and training | the most private data there are |
+| [genuine](genuine) | a proof for your server that the app is real | of use only with a server, and Google's library |
 
-More are being made: Bluetooth, NFC, health, places in the background, proof that an app is genuine, widgets and Siri.
 
 ## Adding one
 

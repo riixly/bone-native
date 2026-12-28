@@ -71,5 +71,14 @@ v.ask_addon("power", "battery.get", "[]") { move r => .Battery(r) }   // asks on
 - Names that other languages call (`@c_fn`) begin with the add-on's name and `_`.
 - An add-on does not reach the other parts of Bone Native, such as `v.fetch`; it speaks to the phone.
 
-Not there yet: Swift packages, and resources of Android (`res/`) or files beside the code. An update without a store (`v.updates`) can ask the add-ons that the app
+The rarer things, each used by a kit and explained at the top of `tools/addon_more.py`:
+
+- `android/res/`: layouts, pictures and other resources of Android. Their names begin with the add-on's name and `_`.
+- `"closed": ["Fence"]` under `android`: receivers that Android calls also while the app is closed. `Addon.droid_closed` does their work, without a page and without
+  what the add-on remembers: `bone/addonmore_droid.blood`. `Addon.droid_intent` hears what calls the open page. [kits/away](../../kits/away) has both phones' side of it.
+- `Addon.phone_start` runs whenever iOS begins the app, perhaps without a page: `bone/addonmore_phone.blood`.
+- `ios/extension/*.swift` becomes a program beside the app, and `ios/shared/*.swift` goes into both. [kits/widgets](../../kits/widgets) has them.
+- `each`: parts that are there once for each entry of a list in the app, as in [kits/siri](../../kits/siri).
+
+Not there yet: Swift packages, and files beside the code. An update without a store (`v.updates`) can ask the add-ons that the app
 was built with, but cannot bring or change one.
