@@ -135,6 +135,7 @@ pub fn View.screen<Msg>(mut v: View<Msg>, key: str, s: Screen, body: |mut View<M
 
 /// 1 when a page is new, then down to 0.
 priv fn View.arrive<Msg>(mut v: View<Msg>, id: Id) -> f32 {
+    if HAS_FLY && v.pulled.id == id { return v.pulled.by }
     let spring = id.child("~arrive")
     let known = false
     for s in v.springs { if s.id == spring { known = true } }

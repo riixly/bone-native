@@ -145,7 +145,7 @@ def parts():
     # Asking the internet is a call of "http" or a picture's address. Looks of texts are fields of a style, and small sounds a single call.
     for name, sign in (("NET", r"\.fetch\(|\.image\(|\.picture(?:_icon|_ahead)?\(|\.pictures_ahead\(|\.updates\(|\bpicture(?:_on)?:|\"http\""), ("LOOKS", r"\b(?:color_to|outline|glow):"), ("BLIP", r"\.blip\("), ("KEEP", r"\.keep_state\("),
                        # Room around a view for fingers, views that let them through, the cross in a field, who fills it in, and texts to select.
-                       ("AREA", r"\bpress_area:"), ("TOUCHES", r"\.touches\(|\.tip\(|\bopen_behind:|\bsystem:"), ("CLEAR", r"\bclear_button:|\.header_search\("),
+                       ("AREA", r"\bpress_area:"), ("TOUCHES", r"\.touches\(|\.tip\(|\.fly\(|\bopen_behind:|\bsystem:"), ("CLEAR", r"\bclear_button:|\.header_search\("),
                        ("FILL", r"\bpurpose:"), ("SELECT", r"\bselectable:"), ("TEST_NAME", r"\.test_name(?:_of)?\("),
                        # Pictures with looks, and GIFs that move.
                        ("PICTURE", r"\.picture(?:_icon)?\("), ("GIF", r"\bmoving:"),
@@ -162,7 +162,9 @@ def parts():
                        # The phone's own bars, its glass and its colors, see bone/bars.blood.
                        ("BARS", r"\.glass\(|\bsystem:|\.yours\b"),
                        # Views that come and go, and layouts that slide.
-                       ("ANIMATE", r"\.(?:animate(?:_bouncy|_for)?|comes|goes)\("),
+                       ("ANIMATE", r"\.(?:animate(?:_bouncy|_for)?|comes|goes|fly)\("),
+                       # What flies from page to page, see bone/fly.blood.
+                       ("FLY", r"\.fly\("),
                        # More for a screen reader, and what the person has switched on.
                        ("READER", r"\.(?:action|on_adjust|unheard|read_order|language)\(|\brole\(\s*\.(?:Tab|Slider|Search|Alert)\b|(?<=\.)(?:reader|bold_text|more_contrast|less_clear)\b|\b(?:reader|bold_text|more_contrast|less_clear):"),
                        # The look of the whole app, see bone/theme.blood.

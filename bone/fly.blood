@@ -1,0 +1,366 @@
+/// A picture or a box that flies from one page to the next, and back: `View.fly`.
+///
+/// Both pages name it alike. While the upper page arrives, or a finger draws it aside, neither of the two is seen. A copy of the upper one lies above
+/// everything instead and stands between the two places. The phone says where these are, so lists may be scrolled as they like. When the page goes, the copy flies
+/// back. It is all made of ordinary views, so both phones and an update do the same.
+namespace bone
+
+/// Where something is seen, in points from the corner of the screen, and how round its corners are.
+@derive(Copy)
+priv struct FlySpot { x: f32 = 0.0, y: f32 = 0.0, w: f32 = 0.0, h: f32 = 0.0, round: f32 = 0.0 }
+
+priv struct Flight {
+    name: Id
+    /// The upper page, and the two views in it and below it.
+    page: Id
+    up: Id
+    low: Id
+    /// The numbers of both while the phone is asked where they are, and which answers came: 1 for the upper one, 2 for the lower one.
+    slot_up: u32 = NONE
+    slot_low: u32 = NONE
+    got: u32 = 0
+    /// How far the upper page was from its place when it was asked.
+    off_x: f32 = 0.0
+    off_y: f32 = 0.0
+    from: FlySpot = FlySpot {}
+    to: FlySpot = FlySpot {}
+    /// Where the copy was seen last.
+    now: FlySpot = FlySpot {}
+    /// It flies back, for a page that is gone.
+    back: bool = false
+    turns: u32 = 0
+    body: Tree
+}
+
+/// What a `Runtime` remembers for it.
+pub struct FlyState { list: Vec<Flight> = [], width: f32 = 0.0 }
+
+/// The page that a finger draws aside from the edge, and how far, from 0 to 1.
+pub struct FlyPull { id: Id = Id {}, by: f32 = 0.0 }
+
+/// How far a finger has drawn the page aside.
+pub const EV_PULL: u32 = 49
+
+priv const FLY_BACK: Motion = Motion { stiffness: 320.0, damping: 36.0 }
+/// How a page with such a picture goes: it fades, and the picture is seen above it.
+priv const FLY_GOES: str = "[1,0,0,1,220]"
+/// Nearer than that nobody sees a difference.
+priv const FLY_THERE: f32 = 0.003
+
+/// The box that is open flies to the one with the same name on the next page, and back when that closes, also while a finger draws the page aside on an iPhone:
+///
+///     v.col("cover", bone.Style { width: 56.0, height: 56.0, radius: 8.0 }) { mut v => v.fly("photo-12") .. }       // in the list
+///     v.col("cover", bone.Style { height: 300.0 }) { mut v => v.fly("photo-12") .. }                               // on the page above it
+///
+/// What is in the box should fill it, as a picture with `flex: 1.0` and `.Cover` does. The two boxes may have different sizes, shapes and corners. When the
+/// other page has none of this name, or the person asked for less motion, it only fades with its page.
+pub fn View.fly<Msg>(mut v: View<Msg>, name: str) { v.flies.push((v.parent(), ROOT.child(name))) }
+
+/// The page around a view, or NONE.
+priv fn Tree.fly_page(t: Tree, node: u32) -> u32 {
+    let at = node
+    while at != NONE && t.nodes[at.to_u64()].flags & F_SCREEN == 0 { at = t.nodes[at.to_u64()].parent }
+    at
+}
+
+/// The last two pages that have something of this name: the upper view and the lower one.
+priv fn View.fly_pair<Msg>(v: View<Msg>, name: Id) -> (u32, u32) {
+    let up = NONE
+    let low = NONE
+    for f in v.flies {
+        let page = if f.1 == name { v.tree.fly_page(f.0) } else { NONE }
+        if page == NONE { continue }
+        if up != NONE && v.tree.fly_page(up) != page { low = up }
+        up = f.0
+    }
+    (up, low)
+}
+
+/// How far a page still is from its place: 1 when it is out of sight.
+priv fn View.fly_away<Msg>(v: View<Msg>, page: Id) -> f32 {
+    if v.pulled.id == page { return v.pulled.by }
+    let spring = page.child("~arrive")
+    for s in v.springs { if s.id == spring { return s.x } }
+    0.0
+}
+
+/// Moves and what is around: how far a view is from where the layout has it.
+priv fn Tree.fly_moved(t: Tree, node: u32) -> (f32, f32) {
+    let x: f32 = 0.0
+    let y: f32 = 0.0
+    let at = node
+    while at != NONE {
+        x += t.nodes[at.to_u64()].style.move_x
+        y += t.nodes[at.to_u64()].style.move_y
+        at = t.nodes[at.to_u64()].parent
+    }
+    (x, y)
+}
+
+priv fn round_of(s: Style) -> f32 { if s.radius == UNSET { 0.0 } else { s.radius } }
+
+/// A view with all that is in it as a tree of its own. It hears no fingers.
+priv fn Tree.fly_copy(t: Tree, node: u32) -> Tree {
+    let out = Tree { text: std.bytes.Bytes.new() }
+    let first = node.to_u64()
+    for i in first..t.nodes[first].end.to_u64() {
+        let n = t.nodes[i]
+        out.nodes.push(Node {
+            id: n.id.child("~copy"), scope: n.scope.child("~copy"), view: n.view, parent: if i == first { NONE } else { n.parent - node }, end: n.end - node
+            style: n.style, flags: n.flags & (F_RTL | F_RTL_STILL | F_SCROLL)
+        })
+        let at = n.attrs
+        while at != NONE {
+            let a = t.attrs[at.to_u64()]
+            if a.key != K_COMES && a.key != K_GOES && a.key != K_CONTENT_OFFSET && a.key != K_TEST_ID {
+                let from = out.text.len().to_u32()
+                if a.len > 0 { out.text.push_bytes(t.text.view_range(a.from.to_u64(), a.from.to_u64() + a.len.to_u64())) }
+                out.fly_attr(Attr { key: a.key, kind: a.kind, bits: a.bits, from: if a.len > 0 { from } else { 0 }, len: a.len })
+            }
+            at = a.next
+        }
+    }
+    out
+}
+
+/// Gives an attribute to the last view.
+priv fn Tree.fly_attr(mut t: Tree, move a: Attr) {
+    let at = t.attrs.len().to_u32()
+    let n = t.nodes.len() - 1
+    t.attrs.push(move a)
+    let last = t.nodes[n].last_attr
+    if last == NONE { t.nodes[n].attrs = at } else { t.attrs[last.to_u64()].next = at }
+    t.nodes[n].last_attr = at
+}
+
+/// Puts the copy above everything, in the place `s`. `whole` is the size that it was laid out for.
+priv fn Tree.fly_put(mut t: Tree, name: Id, body: Tree, s: FlySpot, whole: FlySpot, wide: f32) {
+    if body.nodes.is_empty() || whole.w <= 0.0 || whole.h <= 0.0 { return }
+    // In a page that runs from the right, `left` is counted from there.
+    let left = if t.nodes[0].flags & F_RTL != 0 { wide - s.x - s.w } else { s.x }
+    let base = t.nodes.len().to_u32()
+    let overflow: Overflow = .Hidden
+    t.nodes.push(Node {
+        id: name.child("~flying"), scope: name.child("~flying"), view: V_VIEW, parent: 0, end: base + 1 + body.nodes.len().to_u32()
+        style: Style { position: .Absolute, left, top: s.y, width: std.num.max(s.w, 1.0), height: std.num.max(s.h, 1.0), radius: s.round, overflow }
+    })
+    t.fly_attr(Attr { key: K_POINTER_EVENTS, kind: T_NAME, bits: S_NONE })
+    for i in 0..body.nodes.len() {
+        let n = body.nodes[i]
+        let style = n.style
+        if i == 0 {
+            // As large as on its page, then made as small as the place is, and cut where that has another shape.
+            style = Style {
+                position: .Absolute, left: (s.w - whole.w) / 2.0, top: (s.h - whole.h) / 2.0, right: UNSET, bottom: UNSET, width: whole.w, height: whole.h
+                width_pct: UNSET, height_pct: UNSET, min_width: UNSET, min_height: UNSET, max_width: UNSET, max_height: UNSET, aspect: UNSET, flex: UNSET, grow: UNSET, shrink: 0.0
+                basis: UNSET, margin: UNSET, margin_x: UNSET, margin_y: UNSET, margin_top: UNSET, margin_right: UNSET, margin_bottom: UNSET, margin_left: UNSET, margin_start: UNSET
+                margin_end: UNSET, opacity: UNSET, move_x: 0.0, move_y: 0.0, scale: std.num.max(s.w / whole.w, s.h / whole.h), radius: UNSET, shadow_color: CLEAR, ..style
+            }
+        }
+        t.nodes.push(Node { id: n.id, scope: n.scope, view: n.view, parent: if n.parent == NONE { base } else { base + 1 + n.parent }, end: base + 1 + n.end, style, flags: n.flags })
+        let at = n.attrs
+        while at != NONE {
+            let a = body.attrs[at.to_u64()]
+            let from = t.text.len().to_u32()
+            if a.len > 0 { t.text.push_bytes(body.text.view_range(a.from.to_u64(), a.from.to_u64() + a.len.to_u64())) }
+            t.fly_attr(Attr { key: a.key, kind: a.kind, bits: a.bits, from: if a.len > 0 { from } else { 0 }, len: a.len })
+            at = a.next
+        }
+    }
+    t.nodes[0].end = t.nodes.len().to_u32()
+}
+
+/// `at` is 0 in the place of the lower one and 1 in that of the upper one.
+priv fn FlySpot.towards(a: FlySpot, b: FlySpot, at: f32) -> FlySpot {
+    FlySpot { x: a.x + (b.x - a.x) * at, y: a.y + (b.y - a.y) * at, w: a.w + (b.w - a.w) * at, h: a.h + (b.h - a.h) * at, round: a.round + (b.round - a.round) * at }
+}
+
+/// With `compare`, before the new page is held against the one on screen: lays the copies above it, and sees which pages went.
+pub fn Runtime.fly_settle<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
+    if r.flights.width != r.env.width {
+        // Turned around, nothing is where it was.
+        r.flights.list.clear()
+        r.flights.width = r.env.width
+    }
+    r.fly_gone()
+    let done: Vec<Id> = []
+    for f in r.spare.flies {
+        if done.contains(f.1) { continue }
+        done.push(f.1)
+        r.fly_arrives(f.1)
+    }
+    r.fly_returns()
+    // Such a page fades when it goes.
+    let pages: Vec<u32> = []
+    for f in r.spare.flies {
+        let page = r.spare.tree.fly_page(f.0)
+        if page == NONE || pages.contains(page) { continue }
+        pages.push(page)
+        if r.spare.tree.attr(page, K_GOES) == NONE { r.spare.set_str(page, K_GOES, FLY_GOES) }
+    }
+}
+
+/// One name in a page that arrives, or that a finger draws aside.
+priv fn Runtime.fly_arrives<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, name: Id) {
+    let (up, low) = r.spare.fly_pair(name)
+    if up == NONE { return }
+    let page = r.spare.tree.nodes[r.spare.tree.fly_page(up).to_u64()].id
+    let away = std.num.clamp(r.spare.fly_away(page), 0.0, 1.0)
+    let at: u64 = 0
+    while at < r.flights.list.len() && (r.flights.list[at].name != name || r.flights.list[at].back) { at += 1 }
+    let known = at < r.flights.list.len()
+    if away <= FLY_THERE || low == NONE {
+        if known { r.flights.list.retain { f => f.name != name || f.back } }
+        // Alone it comes with its page and fades in.
+        if away > FLY_THERE { r.spare.tree.fly_fade(up, 1.0 - away) }
+        return
+    }
+    let (up_id, low_id) = (r.spare.tree.nodes[up.to_u64()].id, r.spare.tree.nodes[low.to_u64()].id)
+    if known && (r.flights.list[at].up != up_id || r.flights.list[at].low != low_id) {
+        r.flights.list.retain { f => f.name != name || f.back }
+        known = false
+        at = r.flights.list.len()
+    }
+    if !known {
+        // The one that flies back from the last time ends here.
+        r.flights.list.retain { f => f.name != name }
+        r.flights.list.push(Flight { name, page, up: up_id, low: low_id, body: Tree { text: std.bytes.Bytes.new() } })
+        return
+    }
+    if r.flights.list[at].got != 3 { return }
+    if r.flights.list[at].body.nodes.is_empty() { r.flights.list[at].body = r.spare.tree.fly_copy(up) }
+    r.flights.list[at].to.round = round_of(r.spare.tree.nodes[up.to_u64()].style)
+    r.flights.list[at].from.round = round_of(r.spare.tree.nodes[low.to_u64()].style)
+    r.flights.list[at].now = r.flights.list[at].from.towards(r.flights.list[at].to, 1.0 - away)
+    r.spare.tree.fly_fade(up, 0.0)
+    r.spare.tree.fly_fade(low, 0.0)
+    r.spare.tree.fly_put(name, r.flights.list[at].body, r.flights.list[at].now, r.flights.list[at].to, r.env.width)
+}
+
+priv fn Tree.fly_fade(mut t: Tree, node: u32, to: f32) {
+    let was = t.nodes[node.to_u64()].style.opacity
+    t.nodes[node.to_u64()].style.opacity = (if was == UNSET { 1.0 } else { was }) * to
+}
+
+/// Pages of the drawing before that this one does not have any more: what was in them flies back to where it came from.
+priv fn Runtime.fly_gone<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
+    let done: Vec<Id> = []
+    for k in 0..r.view.flies.len() {
+        let name = r.view.flies[k].1
+        if done.contains(name) { continue }
+        done.push(name)
+        let (up, low) = r.view.fly_pair(name)
+        if up == NONE || low == NONE { continue }
+        let page = r.view.tree.nodes[r.view.tree.fly_page(up).to_u64()].id
+        if r.spare.tree.find(page) != NONE { continue }
+        let at: u64 = 0
+        while at < r.flights.list.len() && r.flights.list[at].name != name { at += 1 }
+        let flew = at < r.flights.list.len() && !r.flights.list[at].back && r.flights.list[at].got == 3 && !r.flights.list[at].body.nodes.is_empty()
+        let (up_id, low_id) = (r.view.tree.nodes[up.to_u64()].id, r.view.tree.nodes[low.to_u64()].id)
+        // When a finger drew the page aside it is in the air already, and goes on from there.
+        let f = Flight { name, page, up: up_id, low: low_id, body: r.view.tree.fly_copy(up) }
+        if flew { std.mem.swap(mut f, mut r.flights.list[at]) }
+        r.flights.list.retain { f => f.name != name }
+        if r.env.reduce_motion || r.spare.tree.find(low_id) == NONE { continue }
+        f.back = true
+        f.turns = 0
+        if flew {
+            f.to.round = f.now.round
+        } else {
+            f.to.round = round_of(r.view.tree.nodes[up.to_u64()].style)
+            // Asked at once: these words go before those that take the old page away.
+            f.slot_up = r.view.tree.nodes[up.to_u64()].slot
+            f.slot_low = r.view.tree.nodes[low.to_u64()].slot
+            r.out.word(OP_MEASURE)
+            r.out.word(f.slot_up)
+            r.out.word(OP_MEASURE)
+            r.out.word(f.slot_low)
+        }
+        r.flights.list.push(move f)
+    }
+}
+
+/// Those that fly back.
+priv fn Runtime.fly_returns<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
+    let over: Vec<Id> = []
+    for i in 0..r.flights.list.len() {
+        if !r.flights.list[i].back { continue }
+        let name = r.flights.list[i].name
+        let low = r.spare.tree.find(r.flights.list[i].low)
+        r.flights.list[i].turns += 1
+        if low == NONE || r.flights.list[i].got != 3 && r.flights.list[i].turns > 6 {
+            over.push(name)
+            continue
+        }
+        if r.flights.list[i].got != 3 { continue }
+        let spring = name.child("~fly")
+        let known = false
+        for s in r.spare.springs { if s.id == spring { known = true } }
+        if !known { r.spare.start_spring(spring, 1.0) }
+        if !known && r.flights.list[i].now.w <= 0.0 { r.flights.list[i].now = r.flights.list[i].to }
+        // Where it set out from stays in `now`.
+        let at = std.num.clamp(r.spare.spring_at(spring, 0.0, FLY_BACK), 0.0, 1.0)
+        if at <= FLY_THERE {
+            over.push(name)
+            continue
+        }
+        r.flights.list[i].from.round = round_of(r.spare.tree.nodes[low.to_u64()].style)
+        r.spare.tree.fly_fade(low, 0.0)
+        let place = r.flights.list[i].from.towards(r.flights.list[i].now, at)
+        r.spare.tree.fly_put(name, r.flights.list[i].body, place, r.flights.list[i].to, r.env.width)
+    }
+    r.flights.list.retain { f => !f.back || !over.contains(f.name) }
+}
+
+/// At the end of `compare`, when the views have their numbers: asks where the two are.
+pub fn Runtime.fly_asks<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
+    for i in 0..r.flights.list.len() {
+        if r.flights.list[i].back || r.flights.list[i].slot_up != NONE { continue }
+        let (up, low) = (r.view.tree.find(r.flights.list[i].up), r.view.tree.find(r.flights.list[i].low))
+        if up == NONE || low == NONE { continue }
+        r.flights.list[i].slot_up = r.view.tree.nodes[up.to_u64()].slot
+        r.flights.list[i].slot_low = r.view.tree.nodes[low.to_u64()].slot
+        let (x, y) = r.view.tree.fly_moved(up)
+        r.flights.list[i].off_x = x
+        r.flights.list[i].off_y = y
+        for slot in [r.flights.list[i].slot_up, r.flights.list[i].slot_low] {
+            r.out.word(OP_MEASURE)
+            r.out.word(slot)
+        }
+    }
+}
+
+/// The phone says where a view is. True when it was asked for this.
+pub fn Runtime.fly_rect<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, slot: u32, x: f32, y: f32, w: f32, h: f32) -> bool {
+    for i in 0..r.flights.list.len() {
+        let got = r.flights.list[i].got
+        if got & 1 == 0 && r.flights.list[i].slot_up == slot {
+            r.flights.list[i].to = FlySpot { x: x - r.flights.list[i].off_x, y: y - r.flights.list[i].off_y, w, h, round: r.flights.list[i].to.round }
+            r.flights.list[i].got = got | 1
+        } else if got & 2 == 0 && r.flights.list[i].slot_low == slot {
+            r.flights.list[i].from = FlySpot { x, y, w, h, round: r.flights.list[i].from.round }
+            r.flights.list[i].got = got | 2
+        } else { continue }
+        r.dirty = true
+        return true
+    }
+    false
+}
+
+/// A finger draws the page on top aside, from the edge of an iPhone. `by` goes from 0 to 1, and below 0 it let go.
+pub fn Runtime.fly_pull<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, by: f32) {
+    r.dirty = true
+    if by < 0.0 {
+        let nobody = Id {}
+        if r.view.pulled.id == nobody { return }
+        let (id, at) = (r.view.pulled.id, r.view.pulled.by)
+        r.view.pulled = FlyPull {}
+        // From there it goes back into its place, if the app keeps it.
+        r.view.throw_spring(id.child("~arrive"), at, 0.0)
+        return
+    }
+    let page = NONE
+    for i in 0..r.view.tree.nodes.len() { if r.view.tree.nodes[i].flags & F_SCREEN != 0 && r.view.tree.nodes[i].signal != NONE { page = i.to_u32() } }
+    if page == NONE { return }
+    r.view.pulled = FlyPull { id: r.view.tree.nodes[page.to_u64()].id, by: std.num.min(by, 1.0) }
+}

@@ -50,6 +50,7 @@ pub const HAS_TYPING: bool = false
 pub const HAS_BLUR: bool = false
 pub const HAS_BARS: bool = false
 pub const HAS_ANIMATE: bool = false
+pub const HAS_FLY: bool = false
 pub const HAS_READER: bool = false
 pub const HAS_MENU: bool = false
 pub const HAS_HOLD: bool = false

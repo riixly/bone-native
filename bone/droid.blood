@@ -525,9 +525,10 @@ priv fn DroidHost.apply<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: D
 
 priv fn DroidHost.measure<S, Msg>(mut h: DroidHost<S, Msg>, slot: u32) needs { Vm, std.Unsafe } {
     let i = h.nodes[slot.to_u64()]
-    if i == NONE { return }
     let o = h.parts[slot.to_u64()].obj
-    let f = h.layout.frames[i.to_u64()]
+    if HAS_FLY && o == 0 || !HAS_FLY && i == NONE { return }
+    // With pictures that fly the view may be one that goes in this moment, and the number already that of another.
+    let f = if HAS_FLY { h.parts[slot.to_u64()].frame } else { h.layout.frames[i.to_u64()] }
     let spot = h.d.ints([0, 0])
     h.d.run(o, ON_SCREEN, [spot])
     let (x, y) = h.d.two(spot)

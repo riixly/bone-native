@@ -42,6 +42,24 @@ v.col("letter$n", bone.Style { height: 40.0 }) { mut v =>
 A row that is new fades in from 12 points above, and one that `draw` leaves out fades away to the left, while its neighbours slide into the free place. `scale` lets it grow or shrink, and `fade: false` only moves it. The phone does all
 this by itself: the app draws only what is there. What comes together with its whole page is simply there. For people who asked for less motion things only fade.
 
+## From page to page
+
+A picture can fly from one page to its place on the next. Give both boxes the same name:
+
+    // in the list
+    v.col("cover", bone.Style { width: 72.0, height: 72.0, radius: 12.0, overflow: .Hidden }) { mut v =>
+        v.fly("photo-12")
+        v.on_press(.Open { id: 12 })
+        v.image("i", s.photo, .Cover, bone.Style { flex: 1.0 })
+    }
+    // on the page above it
+    v.col("cover", bone.Style { height: 300.0 }) { mut v =>
+        v.fly("photo-12")
+        v.image("i", s.photo, .Cover, bone.Style { flex: 1.0 })
+    }
+
+It flies back when the page closes. On an iPhone the whole page then also follows the finger that draws it aside from the edge, with the picture in the air; Android tells an app of its gesture only when it is over, so there the picture flies afterwards. When the other page has nothing of this name, such as a list that was scrolled on, or when the person asked for less motion, it only fades.
+
 ## Time
 
 ```blood

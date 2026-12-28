@@ -201,6 +201,9 @@ pub struct View<Msg> {
     /// The page that scrolls that was drawn last, and what the app wants to hear of these.
     just: u32 = NONE
     hears: Vec<Hear> = []
+    /// What flies between pages, and the page that a finger draws aside, see fly.blood.
+    flies: Vec<(u32, Id)> = []
+    pulled: FlyPull = FlyPull {}
 }
 
 pub fn View.new<Msg>() -> View<Msg> { View<Msg> { tree: Tree { text: std.bytes.Bytes.new() } } }
@@ -219,6 +222,7 @@ pub fn View.start<Msg>(mut v: View<Msg>, env: Env) {
     v.slides = false
     v.just = NONE
     v.hears.clear()
+    v.flies.clear()
     v.sound_on = NONE
     v.sound_off = NONE
     v.sight_off = NONE
