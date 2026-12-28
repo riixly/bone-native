@@ -416,6 +416,16 @@ pub extern service Kit {
     @c_symbol("bone_later_wake") fn later_on_wake() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
     @c_symbol("bone_later_tasks") fn later_on_tasks() -> std.ffi.CFn<fn(u64, u64) -> ()>;
     @c_symbol("bone_later_thanks") fn later_on_thanks() -> std.ffi.CFn<fn(u64) -> ()>;
+    // Whether there is internet, see `netstate_phone.blood`. In the framework Network, which only an app with `BoneOnline` has.
+    fn eye() -> u64 = "nw_path_monitor_create";
+    fn eye_queue(watch: u64, queue: u64) = "nw_path_monitor_set_queue";
+    fn eye_tells(watch: u64, block: u64) = "nw_path_monitor_set_update_handler";
+    fn eye_go(watch: u64) = "nw_path_monitor_start";
+    fn eye_status(path: u64) -> u32 = "nw_path_get_status";
+    fn eye_uses(path: u64, way: u32) -> bool = "nw_path_uses_interface_type";
+    fn eye_paid(path: u64) -> bool = "nw_path_is_expensive";
+    fn eye_saves(path: u64) -> bool = "nw_path_is_constrained";
+    @c_symbol("bone_net_state") fn eye_on_change() -> std.ffi.CFn<fn(u64, u64) -> ()>;
     // Crash reports, see `crash.blood`. `crash_guarded` is in entry/entry.blood.
     fn crash_open() = "bone_crash_open";
     fn crash_stop(why: u64) = "bone_crash_stop";

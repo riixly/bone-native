@@ -94,6 +94,7 @@ pub struct DroidHost<S, Msg> {
     db: Off = Off {}
     transfer: TransferDroid = TransferDroid {}
     later: LaterList = LaterList {}
+    eye: NetEye = NetEye {}
     ota: OtaShip = OtaShip {}
     addon: AddonDesk = AddonDesk {}
     sign: SignDesk = SignDesk {}

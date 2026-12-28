@@ -1,0 +1,36 @@
+/// The internet on the iPhone, from its own watcher, an `nw_path_monitor`. It tells on a queue of its own.
+namespace bone
+
+@c_fn("bone_net_state")
+pub fn net_state(block: u64, path: u64) {
+    if !HAS_ONLINE { return }
+    provide { std.Unsafe } { provide { Kit } {
+        // 1: it can be used. 3: only once somebody asks for it, such as a VPN.
+        let status = Kit.eye_status(path)
+        let on = status == 1 || status == 3
+        let way: NetWay = if !on { .None } else if Kit.eye_uses(path, 1) { .Wifi } else if Kit.eye_uses(path, 2) { .Mobile } else { .Other }
+        tell_page("\u{1}online ${net_says(NetState { way, paid: on && Kit.eye_paid(path), saving: on && Kit.eye_saves(path) })}")
+    } }
+}
+
+/// The first page is there. It lives as long as the app.
+pub fn Host.net_open<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    if h.eye.watch != 0 { return }
+    h.eye.watch = Kit.eye()
+    Kit.eye_queue(h.eye.watch, Kit.off_queue(c"bone.online", 0))
+    Kit.eye_tells(h.eye.watch, plain_block(0, Kit.eye_on_change().raw()))
+    Kit.eye_go(h.eye.watch)
+}
+
+pub fn Host.net_look<S, Msg>(mut h: Host<S, Msg>) -> Did {
+    // Otherwise the first news is on its way.
+    if h.eye.last.len() > 0 { say_news(mut h.replies, h.eye.last) }
+    .Yes
+}
+
+/// What `more_news` hears for this part. iOS often says the same thing twice.
+pub fn Host.net_changed<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) {
+    if h.eye.last == text { return }
+    h.eye.last = text.clone()
+    say_news(mut w, text)
+}

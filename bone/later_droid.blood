@@ -519,6 +519,7 @@ pub fn DroidHost.background_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire,
         let said = std.hot.box_into_inner<TransferSaid>(about)
         if h.later.has(said.serial) { say_news(mut w, said.text) }
     }
+    if HAS_ONLINE { h.net_heard(mut w, what, args) }
     !w.words.is_empty()
 }
 

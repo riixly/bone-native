@@ -22,6 +22,21 @@ if s.loading {
 - Put a text of the person into JSON with `bone.quoted(text)`. It adds the quotes.
 - Never write a secret key into an app. Whoever has the app can read it.
 
+## Is there internet?
+
+```blood
+v.on_net({ n => .Net(n) })
+```
+
+```blood
+.Net(n) => s.said = if !n.online() { "No internet" } else if n.paid { "Mobile data" } else { "Internet" }
+```
+
+- The app hears it once after its start and whenever it changes. `cmds.net_look()` asks for it once more.
+- `n.way` is `.None`, `.Wifi`, `.Mobile` or `.Other`. `n.paid` means that it costs something or has a limit, `n.saving` that the person has switched on saving data.
+- It needs `<key>BoneOnline</key><true/>` in `Info.plist`. Nobody is asked anything.
+- Internet does not mean that your server answers. Ask it anyway, and look at `r.why`.
+
 Reading JSON: Blood's own library has `std.json`.
 
 ## A line that stays open

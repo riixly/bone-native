@@ -27,6 +27,7 @@ pub fn DroidHost.more_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module:
     if HAS_FILES && module == "files" { did = h.files_call(method, args) }
     if HAS_DB && module == "db" { did = h.db_call(method, args) }
     if HAS_NETSEND && module == "transfer" { did = h.transfer_call(method, args) }
+    if HAS_ONLINE && module == "online" { did = h.net_look() }
     if HAS_ALLOW && module == "allow" { did = h.allow_call(method, args) }
     if HAS_ADDON && module == "addon" { did = h.addon_call(token, method, args) }
     if HAS_SIGN && module == "sign" { did = h.sign_call(token, method, args) }
@@ -81,6 +82,7 @@ pub fn DroidHost.more_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, first:
     // After the links, which `person_look` has read.
     if HAS_SIGN { h.sign_look(mut w, first) }
     if HAS_LATER && first { h.later_open(mut w) }
+    if HAS_ONLINE && first { h.net_open(mut w) }
     h.live_look(mut w, first)
     if HAS_OWN_JAVA && first { let _ = h.d.addon_own("app", "ready", "[]") }
 }

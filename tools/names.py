@@ -117,6 +117,10 @@ def parts():
         out.append(f"pub const HAS_{part.upper()}: bool = {'true' if used else 'false'}")
     # Work without the app is a question of Info.plist, because Android gets a service for it. It serves transfers.
     out.append(f"pub const HAS_LATER: bool = {'true' if info.get('BoneBackground') and 'pub const HAS_NETSEND: bool = true' in out else 'false'}")
+    # Whether there is internet needs a framework of the iPhone and a permission of Android.
+    if re.search(r"\.on_net\(|\.net_look\(", code) and not info.get("BoneOnline"):
+        sys.exit("v.on_net needs <key>BoneOnline</key><true/> in Info.plist.")
+    out.append(f"pub const HAS_ONLINE: bool = {'true' if info.get('BoneOnline') else 'false'}")
     # Signing in keeps its tokens as `keep_secret` does, hears links and asks a server.
     signs = "pub const HAS_SIGN: bool = true" in out
     if signs:
