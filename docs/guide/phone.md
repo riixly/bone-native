@@ -20,6 +20,7 @@ What needs a permission or a library is switched on in `Info.plist`, so an app w
 | `BoneSave` | saving pictures and films to the phone's library | `NSPhotoLibraryAddUsageDescription` |
 | `BonePhotos` | reading the whole library | `NSPhotoLibraryUsageDescription` |
 | `BoneAddress` | on the iPhone, addresses and their places | |
+| `BoneScreenshots` | on Android, news of screenshots | |
 
 The long names are Apple's. Their text tells the person why you ask.
 
@@ -170,6 +171,21 @@ v.on_address({ move a => .Address(move a) })
 ```
 
 `.Found { id, list }` has the places with `lat`, `lon`, `street`, `number`, `postcode`, `city`, `state` and `country`; the list is empty when nobody knows the address. `.Failed` means no internet or too many questions. No permission is needed, but the text goes to Apple or Google. The iPhone needs `BoneAddress`. An Android phone without Google's services may say `.Missing`.
+
+## Screenshots
+
+```blood
+if s.secret { v.hide_page() }
+v.on_screenshot({ n => .Shot(n) })
+```
+
+```blood
+cmds.watch_screenshots(true)
+```
+
+- As long as `draw` calls `v.hide_page()`, the app is covered in recordings and in the app switcher.
+- Android makes screenshots black as well. **The iPhone does not:** Apple gives apps no way to stop a screenshot, only news after it was taken.
+- `.Taken` comes on every iPhone, on Android from 14 on. `.Recorded { on }` comes on Android from 15 on. Android needs `BoneScreenshots` for both.
 
 ## Purchases
 

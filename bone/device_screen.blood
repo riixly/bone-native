@@ -1,0 +1,63 @@
+/// Screenshots: hearing of them, and keeping a page out of them. What an app writes, the same for both phones.
+///
+///     if s.page == .Card { v.hide_page() }
+///     v.on_screenshot({ move s => .Shot(s) })
+///
+/// What the phones can do is not the same:
+///
+/// |                                  | iPhone                               | Android                                        |
+/// | a hidden page in a screenshot    | is seen: Apple has no way to stop it | is black, or the phone refuses the screenshot  |
+/// | in a recording, or sent to a TV  | is covered                           | is black                                       |
+/// | in the app switcher              | is covered                           | is empty                                       |
+/// | news of a screenshot             | always, but only after it was taken  | from Android 14 on, with `BoneScreenshots`     |
+/// | news of a recording              | always                               | from Android 15 on, with `BoneScreenshots`     |
+namespace bone
+
+@derive(Copy, Eq)
+pub enum ScreenNews {
+    /// The person has just taken a screenshot of the app.
+    Taken
+    /// The screen is being recorded or shown elsewhere, or no longer.
+    Recorded { on: bool }
+}
+
+/// Keeps the app out of recordings and the app switcher, and on Android out of screenshots, as long as `draw` calls this. So a page that shows a secret calls
+/// it, and nothing has to be put back when the page closes.
+pub fn View.hide_page<Msg>(mut v: View<Msg>) { v.hidden = true }
+
+/// Hears of screenshots and recordings, from `draw`. The app hears of them after the first `Cmds.watch_screenshots`.
+pub fn View.on_screenshot<Msg>(mut v: View<Msg>, send: |ScreenNews| -> Msg) {
+    if v.probe.kind != P_NEWS || !(v.reply is .None) { return }
+    if read_screenshot(v.probe.text) is .Some(s) { v.reply = .Some(send(s)) }
+}
+
+/// From now on `View.on_screenshot` hears of them, until this is called with false. If the screen is recorded already, it hears that at once.
+pub fn Cmds.watch_screenshots<Msg>(mut c: Cmds<Msg>, on: bool) { c.call("screens", "watch", "[$on]") }
+
+/// The same from `View.on_news`: None for all other news.
+pub fn read_screenshot(news: str) -> Option<ScreenNews> {
+    match news {
+        "screen taken" => .Some(.Taken)
+        "screen recorded" => .Some(.Recorded { on: true })
+        "screen free" => .Some(.Recorded { on: false })
+        _ => .None
+    }
+}
+
+/// In a test: the person takes a screenshot, or a recording begins or ends.
+pub fn Test.screenshot<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, news: ScreenNews) {
+    t.news(match news {
+        .Taken => "screen taken"
+        .Recorded { on } => if on { "screen recorded" } else { "screen free" }
+    })
+}
+
+/// After `draw`: tells the phone when a page is hidden that was not, or the other way.
+pub fn Runtime.hide_now<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
+    if r.spare.hidden == r.view.hidden { return }
+    r.out.word(OP_CALL)
+    r.out.word(0)
+    r.out.str("screens")
+    r.out.str("hide")
+    r.out.str("[${r.spare.hidden}]")
+}

@@ -865,6 +865,7 @@ priv fn Runtime.render<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Ru
     } else {
         let _ = reconcile(r.view.tree, mut r.spare.tree, mut r.slots, mut r.scratch, mut r.out, r.env.platform)
     }
+    if HAS_DEVICE_SCREEN { r.hide_now() }
     r.sync_tasks()
     std.mem.swap(mut r.view, mut r.spare)
     r.view.drop_springs()

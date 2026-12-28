@@ -95,6 +95,7 @@ pub struct DroidHost<S, Msg> {
     photos: Off = Off {}
     photo: PhotoDroid = PhotoDroid {}
     device: DeviceDroid = DeviceDroid {}
+    screens: ScreenDroid = ScreenDroid {}
     transfer: TransferDroid = TransferDroid {}
     ota: OtaShip = OtaShip {}
     addon: AddonDesk = AddonDesk {}

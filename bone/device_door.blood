@@ -10,6 +10,7 @@ pub const DOOR_NOTICE_TAPPED: u64 = 5
 pub const DOOR_PHOTO: u64 = 6
 pub const DOOR_DEVICE: u64 = 7
 pub const DOOR_ADDRESS: u64 = 8
+pub const DOOR_SCREEN: u64 = 9
 
 @c_fn("bone_device_door")
 pub fn device_door(what: u64, a: u64, b: u64) -> u64 {
@@ -21,5 +22,6 @@ pub fn device_door(what: u64, a: u64, b: u64) -> u64 {
     if HAS_PHOTO && what == DOOR_PHOTO { provide { std.Unsafe } { provide { Kit, PhotoKit } { return photo_go(a, b) } } }
     if HAS_DEVICE && what == DOOR_DEVICE { provide { std.Unsafe } { provide { Kit, DeviceKit } { return device_go(a, b) } } }
     if HAS_DEVICE_PLACE && what == DOOR_ADDRESS { provide { std.Unsafe } { provide { Kit, PlaceKit } { return address_go(a, b) } } }
+    if HAS_DEVICE_SCREEN && what == DOOR_SCREEN { provide { std.Unsafe } { provide { Kit, ScreenKit } { return screen_go(a, b) } } }
     0
 }

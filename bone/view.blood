@@ -128,6 +128,8 @@ pub struct View<Msg> {
     kept: str = ""
     /// What the phone wrote for it, see money.blood.
     said: Said = Said {}
+    /// Whether this page stays out of screenshots, see device_screen.blood.
+    hidden: bool = false
 }
 
 pub fn View.new<Msg>() -> View<Msg> { View<Msg> { tree: Tree { text: std.bytes.Bytes.new() } } }
@@ -148,6 +150,7 @@ pub fn View.start<Msg>(mut v: View<Msg>, env: Env) {
     v.sight_off = NONE
     v.sight_on = NONE
     v.pull = Pull {}
+    v.hidden = false
     v.bar = .Auto
     v.top_bar = .None
     v.turn += 1

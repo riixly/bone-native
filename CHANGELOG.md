@@ -26,6 +26,7 @@ None of this has run on a phone, a simulator or an emulator yet. It is only comp
 - **Photos:** `cmds.photo_edit` cuts, turns, mirrors and shrinks a photo and writes JPEG or PNG, without the place it was taken unless asked. `save_photo` and `save_film` put files into the phone's library, `photo_list` and `photo_get` read it for apps that switch that on.
 - **Battery and phone:** `cmds.battery_now`, `battery_follow`, `brightness_now` and `device_facts`, with nothing that follows a person.
 - **Addresses:** `cmds.find_address` gives the place of an address, `address_at` the address of a place.
+- **Screenshots:** `v.hide_page` keeps a page out of recordings and the app switcher, and on Android out of screenshots. `v.on_screenshot` hears of them.
 
 ## 0.1.0 - 27 December 2026
 
