@@ -13,6 +13,7 @@ Run them in this folder. `bone` is `{bone}/bin/bone`.
 ```sh
 bone test                      # checks the code and runs the tests, without a phone. Do this after every change
 bone test -k "a name"          # only tests with these words in their name
+bone dev --browser --no-open   # the app in a browser, without a phone. Says its address. It does not end by itself
 bone dev                       # shows every save in a running simulator or emulator. It does not end by itself
 bone build android             # an .apk
 bone build ios                 # on a Mac: for the simulator, with --phone for a real iPhone

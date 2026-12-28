@@ -6,6 +6,9 @@ set -eu
 app=$(cd "${2:-$(dirname "$0")/../examples/rain}" && pwd)   # from where you are, so it may be anywhere
 cd "$(dirname "$0")/.."
 kind=${1:-sim}
+# For the times that `bone build` shows at its end, see tools/weight.py.
+step() { if [ -n "${BONE_STEPS:-}" ]; then python3 tools/weight.py step "$1"; fi; }
+step "getting ready"
 name=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
 # tools/live.py has done this already, and says so.
 if [ -z "${BONE_READY:-}" ]; then python3 tools/names.py "$app"; fi
@@ -23,6 +26,7 @@ out=build/$kind/$name.app
 library=${BONE_LIBRARY:-}
 if [ -z "$library" ]; then rm -rf "$out"; fi
 mkdir -p "$out"
+step "Blood"
 # Built for size. Code that calculates a lot, such as the sound of the rain, takes about 40% longer than with BONE_OPT=3.
 # --symbols: names and lines for crash reports. They end up in NAME.app.dSYM and not in the app, see below.
 blood build entry ${BONE_BUILD:---release --opt=${BONE_OPT:-z} --lto=full --symbols} --emit staticlib --target $target -o build/$kind/libapp.a
@@ -64,6 +68,7 @@ python3 tools/features.py plist "$app/Info.plist" "$out/Info.plist"
 export KIND=$kind SDK=$sdk TRIPLE=$triple OUT="$PWD/$out" PARTS="$PWD/$parts" APP="$app"
 if [ "$(plutil -extract BoneAlarm raw "$app/Info.plist" 2>/dev/null)" = true ] && ! grep -qs AlarmManager "$app"/ios/*.swift; then bash tools/ios/alarm.sh; fi
 if [ -f "$app/ios/build.sh" ]; then bash "$app/ios/build.sh"; fi
+step "add-ons and linking"
 # The Objective-C and Swift of the add-ons, for an app that has such.
 python3 tools/addons.py compile iphone
 if ls $parts/*.o >/dev/null 2>&1; then
@@ -79,6 +84,7 @@ xcrun --sdk $sdk clang -target $triple -isysroot "$(xcrun --sdk $sdk --show-sdk-
 #   atos -arch arm64 -o build/phone/NAME.app.dSYM/Contents/Resources/DWARF/NAME -l LOAD_ADDRESS ADDRESS
 rm -rf "$out.dSYM"; xcrun dsymutil "$out/$name" -o "$out.dSYM"; rm -rf build/$kind/lto.o
 strip -Sx "$out/$name"
+step "pictures, words and signing"
 # An iPad app says UIDeviceFamily 1 and 2 in its Info.plist. Apple then wants it to turn in all four directions on the iPad, so that it can share
 # the screen. When the app does not say anything about the iPad, that is added here; the iPhone keeps what the app says.
 devices=(--target-device iphone)

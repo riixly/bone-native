@@ -200,6 +200,15 @@ priv struct OtaWork { load: u64, size: u64, sum: u64, url: u64, stop: u64, text:
 /// `ota` calls of the app.
 pub fn DroidHost.ota_ship_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
     let d = h.d
+    if HAS_PLAY {
+        // The app that is played may not bring another one, and updates belong to the player alone.
+        if method != "play" || h.far.box != 0 { return .No }
+        match h.ota.play.take(args) {
+            .Ok(_) => h.ota_restart()
+            .Err(news) => say_news(mut h.replies, news)
+        }
+        return .Yes
+    }
     if method == "use" {
         let ready = d.ota_send(OtaErrand { kind: .Waits, here: d.ota_mine(), number: d.ota_running() }).yes
         if ready { let _ = h.ota_do(.Restart) }

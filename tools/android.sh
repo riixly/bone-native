@@ -18,6 +18,9 @@ if [ -n "${BONE_KEY:-}" ]; then
 fi
 cd "$top"
 . tools/here.sh   # tools, platform, java, and python3
+# For the times that `bone build` shows at its end, see tools/weight.py.
+step() { if [ -n "${BONE_STEPS:-}" ]; then python3 tools/weight.py step "$1"; fi; }
+step "getting ready"
 short=$(basename "$app")
 name="$(echo "${short:0:1}" | tr a-z A-Z)${short:1}"
 out=build/android
@@ -48,9 +51,11 @@ for abi in ${abis//,/ }; do
     *) echo "BONE_ABIS knows arm64-v8a and x86_64, not $abi" >&2; exit 1 ;;
   esac
   mkdir -p "$out/$name/lib/$abi"
+  step "Blood, for $abi"
   # Built for size, like the iPhone app.
   blood_droid build droid ${BONE_BUILD:---release --opt=${BONE_OPT:-z} --lto=full} --emit cdylib --target $target -o "$out/$name/lib/$abi/libapp.so"
 done
+step "Java classes, libraries and resources"
 # The few Java classes that Android wants to find in an app. Blood writes them too.
 # That program runs here, so it needs a clang for this machine: the one of the NDK will do. Not on Windows, where it needs the one with the tools of Visual Studio.
 if [ -z "$end" ] && ! command -v clang >/dev/null; then export BLOOD_CC=${BLOOD_CC:-$(ls "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin/clang{,.exe} 2>/dev/null | head -1)}; fi
@@ -108,7 +113,8 @@ fi
 python3 tools/features.py android "$app/Info.plist" "$out/$name/AndroidManifest.xml" "$out/$name.res"
 python3 tools/addons.py manifest "$out/$name/AndroidManifest.xml"
 # Updates from this computer, for trying them: Android wants to know of an address without https.
-if [ -n "${BONE_UPDATE_LOCAL:-}" ]; then
+# Bone Player asks this computer too, and nobody but a developer has it.
+if [ -n "${BONE_UPDATE_LOCAL:-}" ] || grep -q 'HAS_PLAY: bool = true' bone/parts.blood; then
   sed -i.old 's/<application /<application android:usesCleartextTraffic="true" /' "$out/$name/AndroidManifest.xml"; rm "$out/$name/AndroidManifest.xml.old"
 fi
 # Pictures and fonts of the app, if it has any. Fonts belong in assets/fonts.
@@ -134,6 +140,7 @@ if [ -n "$bundle" ]; then extra+=(--proto-format); fi
 "$tools/aapt2" link ${extra[@]+"${extra[@]}"} -I "$platform/android.jar" --manifest "$out/$name/AndroidManifest.xml" -o "$out/$name.raw"
 if [ -n "$libs$code" ]; then bash tools/libs.sh dex "$out/$name.libs" "$out/$name"; fi
 if [ -n "$libs$code" ]; then rm -r "$out/$name.libs"; fi
+step "packing and signing"
 if [ -n "$bundle" ]; then
   python3 tools/bundle.py make "$out/$name.raw" "$out/$name" "$out/$name.aab"
   rm "$out/$name.raw"

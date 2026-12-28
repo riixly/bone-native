@@ -83,6 +83,19 @@ static M3Result begin(Box *b, uint32_t size) {
     return m3_GetResultsV(f, &b->app);
 }
 
+// The module comes as bytes: for Bone Player, which writes nobody's code to the phone. See bone/ota_play.blood.
+static uint64_t open_bytes(const uint8_t *in, uint64_t size) {
+    if (!size || size > MOST_FILE) { why = "cannot read the module"; return 0; }
+    Box *b = calloc(1, sizeof(Box));
+    if (!b) { why = "no memory"; return 0; }
+    b->work = MOST_WORK;
+    b->file = malloc((size_t)size);
+    if (b->file) memcpy(b->file, in, (size_t)size);
+    M3Result r = b->file ? begin(b, (uint32_t)size) : "no memory";
+    if (r) { why = r; leave(b); return 0; }
+    return (uint64_t)(uintptr_t)b;
+}
+
 static uint64_t open_box(const char *path) {
     FILE *f = fopen(path, "rb");
     if (!f) { why = "cannot open the file"; return 0; }
@@ -143,11 +156,12 @@ static M3Result call_box(Box *b, const void *in, uint32_t len, uint64_t *out) {
 
 // The wishes: 1 opens the file whose path is at `in` and gives its number, 2 hands the module `box` the `n` bytes at `in` and gives the address of
 // the answer, 3 closes it, 4 gives the address of the reason why the last wish failed, and for tests: 5 lets one step
-// do only `n` units of work, 6 gives about how many instructions the last one took.
+// do only `n` units of work, 6 gives about how many instructions the last one took. 7 is like 1 for a module whose `n` bytes are at `in`.
 uint64_t bone_ota_door(uint64_t what, uint64_t box, const uint8_t *in, uint64_t n) {
     Box *b = (Box *)(uintptr_t)box;
     uint64_t out = 0;
     if (what == 1) return open_box((const char *)in);
+    if (what == 7) return open_bytes(in, n);
     if (what == 2) {
         M3Result r = n > 0xFFFFFFFFu ? "too long" : call_box(b, in, (uint32_t)n, &out);
         if (r) { why = r; return 0; }

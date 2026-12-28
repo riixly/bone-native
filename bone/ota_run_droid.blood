@@ -3,6 +3,10 @@ namespace bone
 
 /// Before the first drawing: takes the update that is ready, if there is one. One that cannot even be opened is given up.
 pub fn DroidHost.ota_run_pick<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    if HAS_PLAY {
+        h.play_pick()
+        return
+    }
     for _ in 0..OTA_TRIES {
         let .Some(pick) = h.d.ota_active() else { return }
         if h.ota_run_open(pick.path, pick.number) { return }
@@ -30,7 +34,21 @@ priv fn DroidHost.ota_run_close<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm } {
 
 priv fn DroidHost.ota_run_failed<S, Msg>(mut h: DroidHost<S, Msg>, number: u32) needs { Vm, std.Unsafe } {
     h.ota_run_close()
-    h.d.ota_failed(number)
+    if HAS_PLAY { h.ota.play.why = "stopped" } else { h.d.ota_failed(number) }
+}
+
+/// Bone Player: the app that waits begins, or the player itself.
+priv fn DroidHost.play_pick<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let bytes = h.ota.play.begins(mut h.far)
+    if bytes.is_empty() { return }
+    let box = Vm.ota_door(DOOR_BYTES, 0, bytes.view_of(), bytes.len())
+    if box != 0 {
+        let hello = h.app.ota_hello(mut h.far, box, 0)
+        if ota_greets(ota_answer(Vm.ota_door(DOOR_ASK, box, hello.view_of(), hello.len()))) { return }
+        h.ota_run_close()
+    }
+    h.ota.play.why = "start"
+    let _ = h.ota.play.begins(mut h.far)
 }
 
 /// The app hears its news, whoever it is, in the place of `Runtime.step`.
@@ -38,6 +56,7 @@ pub fn DroidHost.ota_run_step<S: std.Storable, Msg: std.Clone + std.Storable>(
     mut h: DroidHost<S, Msg>, w: Wire, now: u64, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
 ) needs { Vm, std.Unsafe } {
     let input = w.stamped(now.to_i64(), h.d.zone_word(now))
+    if HAS_PLAY && h.far.box != 0 && !h.far.again && play_leaves(w) { h.ota_restart() }
     if !h.far.renew {
         h.far.note_first(w)
         if h.far.box == 0 {
@@ -104,7 +123,7 @@ pub fn DroidHost.ota_run_timer<S: std.Storable, Msg: std.Clone + std.Storable>(
 pub fn DroidHost.ota_run_lived<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
     if h.far.box == 0 || !h.far.drawn || h.far.well { return }
     h.far.well = true
-    h.d.ota_started_well(h.far.number)
+    if !HAS_PLAY { h.d.ota_started_well(h.far.number) }
 }
 
 /// The text for `View.keep_state`, from whoever runs.

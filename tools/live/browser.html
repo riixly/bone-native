@@ -1,0 +1,37 @@
+<!doctype html>
+<!-- The page of `bone dev --browser`, see tools/browser.py. It belongs to the tool and is part of no app. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Bone Native preview</title>
+<link rel="icon" href="data:,"><link rel="stylesheet" href="browser.css"><link rel="stylesheet" href="fonts.css"></head>
+<body>
+<header>
+<b id="app"></b>
+<label>Phone <select id="size"></select></label>
+<button id="turn">Turn</button>
+<label><input type="checkbox" id="dark"> Dark</label>
+<label>Text <select id="letters"></select></label>
+<label>Language <select id="tongue"></select></label>
+<label><input type="checkbox" id="keys" checked> Keyboard</label>
+<label>Zoom <select id="zoom"></select></label>
+<button id="back">Back</button>
+<button id="fresh">Begin anew</button>
+<span id="said" role="status"></span>
+</header>
+<main id="desk"><div id="case"><div id="screen">
+<div id="root"></div>
+<div id="bar" aria-hidden="true"><span id="clock"></span><span id="signs"></span></div>
+<div id="home" aria-hidden="true"></div>
+<div id="board" hidden><span>The phone&#39;s keyboard is here. Type on your own.</span><button id="hide">Hide</button></div>
+<div id="over"></div>
+</div></div><pre id="wrong" role="alert" hidden></pre></main>
+<aside aria-label="Calls of the phone">
+<h2>Waiting for an answer</h2><div id="waits"><p class="none">Nothing. What the app asks of the phone shows up here.</p></div>
+<h2>Tell the app</h2>
+<form id="news"><input id="newsText" list="newsList" placeholder="news, such as: place denied" aria-label="News"><datalist id="newsList"></datalist><button>Send</button></form>
+<p><label><input type="checkbox" id="away"> The app is out of sight</label></p>
+<h2>Internet</h2><label><input type="checkbox" id="real" checked> Real answers, fetched by this computer</label>
+<h2>Answers kept for next time</h2><div id="kept"></div>
+<h2>What the app asked for</h2><ol id="calls"></ol>
+<p class="note">A preview, and no phone: letters are those of this computer, so lines may break elsewhere. Look at the real thing before you publish.</p>
+</aside>
+<script src="names.js"></script><script src="browser.js"></script>
+</body></html>
