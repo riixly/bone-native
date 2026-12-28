@@ -116,6 +116,7 @@ pub struct Host<S, Msg> {
     ota: OtaShip = OtaShip {}
     addon: AddonDesk = AddonDesk {}
     sign: SignDesk = SignDesk {}
+    bars: BarsPhone = BarsPhone {}
 }
 
 pub const AT_LAYOUT: u32 = 1
@@ -303,6 +304,7 @@ priv fn Host.read_env<S, Msg>(h: Host<S, Msg>) -> Env needs { Kit } {
         marks: if HAS_MONEY { money_marks() } else { Marks {} }
         rtl: HAS_RTL && (if HAS_WORDS { tongue.from_right() } else { rtl_phone() })
         update: if HAS_OTA { h.far.number } else { 0 }
+        glass: HAS_BARS && Kit.class_if(c"UIGlassEffect") != 0
     }
     if HAS_READER { sense_phone(e) } else { e }
 }
@@ -528,6 +530,7 @@ priv fn Host.drop<S, Msg>(mut h: Host<S, Msg>, slot: u64) needs { Kit, PickKit, 
     let view = h.pieces[slot].view
     if o.raw != 0 && is_more(view) { h.more_drop(o, slot, view) }
     if HAS_GIF && view == V_IMAGE { h.reel_end(slot) }
+    if HAS_BARS && view == V_VIEW { h.bar_drop(slot) }
     if HAS_ANIMATE && o.raw != 0 && h.go(o, slot) {
         h.pieces[slot] = Piece {}
         Kit.release(o)
@@ -590,6 +593,7 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameK
             }
         }
     }
+    if HAS_BARS { h.bars_settle() }
     h.speak_top()
     if HAS_READER { h.reader_orders() }
     if HAS_FOLLOW { h.follow_pages(NONE) }
@@ -671,6 +675,7 @@ priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit, 
     let node = i.to_u32()
     h.voice(o, i, view)
     h.dress_moves(o, i, slot)
+    if HAS_BARS && view == V_VIEW { h.bar_dress(o, i, slot) }
     if view == V_TEXT { h.dress_text(o, i, slot, s) }
     if view == V_SLIDER || view == V_SWITCH || is_wheel(view) { Kit.set_enabled(o, !h.app.view.tree.attr_false(node, K_ENABLED)) }
     if view == V_SLIDER {

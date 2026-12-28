@@ -45,6 +45,8 @@ extern service Calls {
     @c_symbol("bone_sign") fn on_sign() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_addon") fn on_addon() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @c_symbol("bone_arrives") fn on_arrives() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_bar") fn on_bar() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_tab") fn on_tab() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
     @c_symbol("bone_sound") fn sound() -> std.ffi.CFn<fn(u64, u64, u64, u32, u32, u64) -> i32>;
 }
 
@@ -196,6 +198,13 @@ pub fn hear_press(this: u64, cmd: u64) -> u64 {
     }
 }
 
+/// A button of the phone's own header, and a tab of its own bar. Both carry the number of a view, as `bone_press` wants it.
+@c_fn("bone_bar")
+pub fn hear_bar(this: u64, cmd: u64, item: u64) { provide { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, std.Unsafe } { if bone.HAS_BARS { tell(this, bone.AT_PRESS, item, 0) } } }
+
+@c_fn("bone_tab")
+pub fn hear_tab(this: u64, cmd: u64, bar: u64, item: u64) { provide { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, std.Unsafe } { if bone.HAS_BARS { tell(this, bone.AT_PRESS, item, 0) } } }
+
 /// The long press that a screen reader offers by name.
 @c_fn("bone_hold")
 pub fn hear_hold(this: u64, cmd: u64, action: u64) -> u64 {
@@ -337,6 +346,10 @@ fn page_methods() -> Vec<bone.Method> needs { Calls } {
         bone.Method { name: c"accessibilityPerformEscape", call: Calls.on_escape().raw(), types: c"B@:" }
     ]
     if bone.HAS_ADDON { list.push(bone.Method { name: c"boneAddon:", call: Calls.on_addon().raw(), types: c"v@:@" }) }
+    if bone.HAS_BARS {
+        list.push(bone.Method { name: c"boneBar:", call: Calls.on_bar().raw(), types: c"v@:@" })
+        list.push(bone.Method { name: c"tabBar:didSelectItem:", call: Calls.on_tab().raw(), types: c"v@:@@" })
+    }
     if bone.HAS_SIGN { list.push(bone.Method { name: c"boneSign:", call: Calls.on_sign().raw(), types: c"v@:@" }) }
     list
 }

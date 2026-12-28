@@ -650,6 +650,42 @@ pub extern service Kit {
     @objc("setShowsHorizontalScrollIndicator:") fn show_bar_h(o: Obj, on: bool);
     @objc("setShowsVerticalScrollIndicator:") fn show_bar_v(o: Obj, on: bool);
 
+    // The phone's own bars and glass, see `bars_phone.blood`.
+    @objc("initWithTitle:") fn bars_page(o: Obj, title: Obj) -> Obj;
+    @objc("setItems:animated:") fn bars_set(o: Obj, list: Obj, moves: bool);
+    @objc("items") fn bars_items(o: Obj) -> u64;
+    @objc("setLeftBarButtonItems:") fn bars_left(o: Obj, list: Obj);
+    @objc("setRightBarButtonItems:") fn bars_right(o: Obj, list: Obj);
+    @objc("initWithTitle:style:target:action:") fn bars_word(o: Obj, title: Obj, style: i64, target: Obj, sel: Sel) -> Obj;
+    @objc("initWithImage:style:target:action:") fn bars_drawn(o: Obj, image: Obj, style: i64, target: Obj, sel: Sel) -> Obj;
+    @objc("initWithCustomView:") fn bars_view(o: Obj, view: Obj) -> Obj;
+    @objc("initWithTitle:image:selectedImage:") fn bars_tab(o: Obj, title: Obj, image: u64, chosen: u64) -> Obj;
+    @objc("setBadgeValue:") fn bars_badge(o: Obj, text: u64);
+    @objc("setBadgeColor:") fn bars_badge_color(o: Obj, color: Obj);
+    @objc("selectedItem") fn bars_chosen(o: Obj) -> u64;
+    @objc("setSelectedItem:") fn bars_choose(o: Obj, item: Obj);
+    @objc("setUnselectedItemTintColor:") fn bars_plain(o: Obj, color: Obj);
+    @objc("configureWithTransparentBackground") fn bars_clear(o: Obj);
+    @objc("configureWithDefaultBackground") fn bars_usual(o: Obj);
+    @objc("setTitleTextAttributes:") fn bars_letters(o: Obj, looks: Obj);
+    @objc("setStandardAppearance:") fn bars_look(o: Obj, look: Obj);
+    @objc("setScrollEdgeAppearance:") fn bars_look_edge(o: Obj, look: Obj);
+    @objc("setCompactAppearance:") fn bars_look_low(o: Obj, look: Obj);
+    @objc("setSemanticContentAttribute:") fn bars_way(o: Obj, how: i64);
+    @objc("systemImageNamed:") fn bars_symbol(class: Obj, name: Obj) -> u64;
+    @objc("buttonWithType:") fn bars_button(class: Obj, kind: i64) -> Obj;
+    @objc("setTitle:forState:") fn bars_button_word(o: Obj, title: Obj, state: u64);
+    @objc("setImage:forState:") fn bars_button_image(o: Obj, image: Obj, state: u64);
+    @objc("sizeToFit") fn bars_fit(o: Obj);
+    @objc("addInteraction:") fn bars_hang(o: Obj, what: Obj);
+    @objc("setScrollView:") fn bars_edge_of(o: Obj, page: Obj);
+    @objc("setEdge:") fn bars_edge(o: Obj, edge: u64);
+    @objc("fixedRadius:") fn glass_corner(class: Obj, radius: f64) -> Obj;
+    @objc("configurationWithUniformRadius:") fn glass_corners(class: Obj, corner: Obj) -> Obj;
+    @objc("setCornerConfiguration:") fn glass_round(o: Obj, how: Obj);
+    fn bars_fill_color(canvas: u64, color: Obj) = "CGContextSetFillColorWithColor";
+    fn bars_fill(canvas: u64) = "CGContextFillPath";
+
     // Menus, see `menuphone.blood`.
     @objc("actionWithTitle:image:identifier:handler:") fn menu_action(class: Obj, title: Obj, image: u64, id: u64, block: u64) -> Obj;
     @objc("setAttributes:") fn menu_set_facts(o: Obj, facts: u64);

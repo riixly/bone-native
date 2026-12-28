@@ -11,6 +11,8 @@ pub struct Tab {
     /// A picture instead of a drawing, such as "asset:home.png" or an address. It keeps its own colors.
     pub picture: str = ""
     pub picture_on: str = ""
+    /// The name of one of Apple's own symbols, such as "house.fill". Only for the phone's own bar on an iPhone (`TabLook.system`), so give a drawing too.
+    pub symbol: str = ""
     /// A few letters in a red spot, such as "3". " " is a spot without letters.
     pub badge: str = ""
 }
@@ -28,6 +30,9 @@ pub struct TabLook {
     /// What a screen reader says after the label, in the language of the app: "tab, 2 of 4".
     pub tab_word: str = "tab"
     pub of_word: str = "of"
+    /// The phone's own bar, see bars.blood. On an iPhone the pages then take the whole screen and go on behind it, and `v.env.bottom` is as high as the bar.
+    /// On Android the bar stays bone's and has the colors of the phone.
+    pub system: bool = false
 }
 
 /// Which tabs were opened. The others are not made before somebody looks at them.
@@ -54,9 +59,10 @@ pub fn View.tabs<Msg>(mut v: View<Msg>, key: str, chosen: u64, list: Vec<Tab>, l
     let row = if !android { 49.0 } else if look.labels { 64.0 } else { 56.0 }
     let whole = v.env
     let high = if look.bar { row + whole.bottom } else { 0.0 }
+    let own = HAS_BARS && look.system && !android && look.bar
     let overflow: Overflow = .Hidden
     let _ = v.wrap("~pages", V_VIEW, Style { flex: 1.0, overflow })
-    if look.bar { v.env = Env { height: whole.height - high, bottom: 0.0, keyboard: std.num.max(0.0, whole.keyboard - high), ..whole } }
+    if own { v.env = Env { bottom: high, ..whole } } else if look.bar { v.env = Env { height: whole.height - high, bottom: 0.0, keyboard: std.num.max(0.0, whole.keyboard - high), ..whole } }
     for n in 0..list.len() {
         // More than that many tabs are never kept.
         if n != on && (n >= 64 || seen >> n.to_u32() & 1 == 0) { continue }
@@ -78,7 +84,7 @@ pub fn View.tabs<Msg>(mut v: View<Msg>, key: str, chosen: u64, list: Vec<Tab>, l
     }
     v.env = whole
     v.close()
-    if look.bar { v.tab_bar(on, list, look, row, high, send) }
+    if own { v.own_tab_bar(on, list, look, high, send) } else if look.bar { v.tab_bar(on, list, look, row, high, send) }
 }
 
 /// Notes that a tab is open, and gives all that were, as bits.
@@ -96,6 +102,8 @@ priv fn View.tabs_seen<Msg>(mut v: View<Msg>, id: Id, on: u64) -> u64 {
 
 priv fn View.tab_bar<Msg>(mut v: View<Msg>, on: u64, list: Vec<Tab>, look: TabLook, row: f32, high: f32, send: |u64| -> Msg) {
     let android = v.env.platform is .Android
+    let mine = if HAS_BARS && look.system { v.env.yours } else { PhoneColors {} }
+    let look = if !mine.there() { look.clone() } else { TabLook { tint: either(look.tint, mine.accent), color: either(look.color, mine.soft), background: either(look.background, mine.raised), ..look.clone() } }
     let tint = if look.tint.argb != 0 { look.tint } else if v.accent_is_own() || !android { v.accent() } else { v.ink() }
     let plain = if look.color.argb != 0 { look.color } else if android { v.ink().fade(0.7) } else if v.env.dark { rgb(0x98989D) } else { rgb(0x7A7A80) }
     let back = if look.background.argb != 0 { look.background } else if HAS_THEME && v.suited { v.colors().raised } else if android { if v.env.dark { rgb(0x1E1E20) } else { rgb(0xF3F3F6) } } else if v.env.dark { rgb(0x161618) } else { rgb(0xF9F9FB) }

@@ -1,0 +1,229 @@
+/// The phone's own bars: `Screen { system: true }` and `TabLook { system: true }`.
+///
+/// On an iPhone the header of a page is a `UINavigationBar` and the bar of the tabs a `UITabBar`, so that they look as iOS draws them: of glass from
+/// iOS 26 on, and with a soft blur before. The page goes on behind them. `bars_phone.blood` makes them. What a button does stays with an ordinary view
+/// that nobody sees, so messages, tests and menus work as they do without.
+///
+/// Android has no such bars in the system, only in a library of Google's. There the bars stay ours and take the colors that the person chose for the
+/// phone, from Android 12 on. `bars_yours.blood` reads them.
+namespace bone
+
+/// The colors that Android makes from the person's wallpaper, for light or dark as the phone is now. All are 0 where there are none.
+@derive(Copy, Eq)
+pub struct PhoneColors {
+    pub accent: Color = Color { argb: 0 }
+    /// Behind something that is chosen.
+    pub plate: Color = Color { argb: 0 }
+    pub paper: Color = Color { argb: 0 }
+    /// Behind bars and sheets.
+    pub raised: Color = Color { argb: 0 }
+    pub ink: Color = Color { argb: 0 }
+    pub soft: Color = Color { argb: 0 }
+}
+
+pub fn PhoneColors.there(c: PhoneColors) -> bool { c.accent.argb != 0 }
+
+pub fn PhoneColors.write(c: PhoneColors, mut w: Wire) { for x in [c.accent, c.plate, c.paper, c.raised, c.ink, c.soft] { w.word(x.argb) } }
+
+pub fn PhoneColors.read(mut r: Reader, src: [u8]) -> PhoneColors {
+    let accent = Color { argb: r.word(src) }
+    let plate = Color { argb: r.word(src) }
+    let paper = Color { argb: r.word(src) }
+    let raised = Color { argb: r.word(src) }
+    let ink = Color { argb: r.word(src) }
+    let soft = Color { argb: r.word(src) }
+    PhoneColors { accent, plate, paper, raised, ink, soft }
+}
+
+/// How `View.glass` looks.
+@derive(Copy)
+pub struct GlassLook {
+    /// More of what lies behind is seen. For a button above a picture or a map.
+    pub clear: bool = false
+    /// Colors the glass. Before iOS 26 give the box a background instead.
+    pub tint: Color = Color { argb: 0 }
+    /// The color of the box where the phone can neither do glass nor blur, which is Android before version 12. Left open it is nearly white, or nearly black.
+    pub plain: Color = Color { argb: 0 }
+}
+
+/// The box that is open is made of glass, as the bars of iOS 26 are: for a button or a bar of the app's own that floats above the page. Its corners are those
+/// of the style. Call it first in the box, and give the box no background. Before iOS 26, and on Android from version 12 on, it is a soft blur.
+///
+///     v.row("bar", bone.Style { position: .Absolute, bottom: 20.0, left: 20.0, height: 56.0, radius: 28.0 }) { mut v => v.glass(bone.GlassLook {}) .. }
+pub fn View.glass<Msg>(mut v: View<Msg>, look: GlassLook) {
+    let i = v.parent()
+    v.set_num(i, K_GLASS, if look.clear { GLASS_CLEAR } else { GLASS_FULL })
+    v.set_color(i, K_GLASS_PLAIN, if look.plain.argb != 0 { look.plain } else if v.env.dark { rgb(0x1C1C1E).fade(0.94) } else { WHITE.fade(0.94) })
+    if look.tint.argb != 0 { v.set_color(i, K_GLASS_TINT, look.tint) }
+}
+
+// Kinds of `K_GLASS` above those of `Glass`.
+/// The blur of a bar before iOS 26.
+pub const GLASS_BAR: f32 = 4.0
+pub const GLASS_FULL: f32 = 5.0
+pub const GLASS_CLEAR: f32 = 6.0
+
+/// How high the row with the title and the buttons is.
+pub fn View.own_row<Msg>(v: View<Msg>) -> f32 { if v.env.glass { 54.0 } else { 44.0 } }
+
+/// Room for the large title.
+priv const LARGE: f32 = 52.0
+
+/// Called where a page that scrolls begins: when it is the first thing in a page with the phone's own header, it goes on behind that and its inside begins
+/// below it.
+pub fn View.below_bar<Msg>(mut v: View<Msg>, s: Style) -> Style {
+    let room = v.bar_room()
+    if room == 0.0 { return s }
+    v.parts.given = room
+    let (_, top, _, _) = s.paddings()
+    Style { padding_top: top + room, ..s }
+}
+
+/// How much of the page that would begin here lies behind the header.
+pub fn View.bar_room<Msg>(v: View<Msg>) -> f32 { if v.parts.cover != NONE && v.parent() == v.parts.cover && v.tree.nodes.len() == v.parts.cover.to_u64() + 1 { v.parts.high } else { 0.0 } }
+
+/// The page of a screen after its body: it begins at the top when a list goes on behind the header, else below that. Gives the id of the list.
+pub fn View.own_page<Msg>(mut v: View<Msg>, page: u32, given: f32, bar: f32) -> Option<Id> {
+    let p = page.to_u64()
+    if given == 0.0 || p + 1 >= v.tree.nodes.len() {
+        v.tree.nodes[p].style.top = bar
+        return .None
+    }
+    // A search field that was named after the list needs its room here.
+    v.tree.nodes[p].style.top = std.num.max(bar - given, 0.0)
+    .Some(v.tree.nodes[p + 1].id)
+}
+
+/// Several texts as one, for the iPhone's part.
+priv fn joined(list: Vec<str>) -> str {
+    let out = ""
+    for i in 0..list.len() {
+        if i > 0 { out.push("\u{1f}") }
+        out.push(list[i])
+    }
+    out
+}
+
+/// One button of the header: a view that nobody sees, in about the place of the real one, so that a menu opens there.
+priv fn View.own_button<Msg>(mut v: View<Msg>, i: u32, side: str, b: BarButton, msg: u32, tint: Color) {
+    if msg != NONE {
+        v.tree.nodes[i.to_u64()].press = msg
+        v.pressable(i.to_u64())
+    }
+    if b.off { v.disabled(true) }
+    let label = if b.label.len() > 0 { b.label.clone() } else { b.text.clone() }
+    v.label(label)
+    let own = if b.tint.argb != 0 { b.tint } else { tint }
+    let text = joined([side.clone(), b.text.clone(), b.symbol.clone(), b.icon.clone(), if b.lines { "1" } else { "0" }, label, if b.off || msg == NONE { "1" } else { "0" }, "${own.argb}"])
+    v.set_str(i, K_BAR_ITEM, text)
+    v.close()
+}
+
+priv const SPOT: Style = Style { min_width: 44.0, height: 44.0 }
+
+/// The header of a page as iOS draws it. `list` is the page behind it that scrolls.
+pub fn View.own_header<Msg>(mut v: View<Msg>, s: Screen, parts: Parts, fill: Color, high: f32, back: u32, list: Option<Id>) {
+    let row = v.own_row()
+    let ink = if s.title_color.argb != 0 { s.title_color } else { v.ink() }
+    let tint = if s.tint.argb != 0 { s.tint } else if v.accent_is_own() { v.accent() } else { Color { argb: 0 } }
+    let up = if s.large_title { LARGE } else { 0.0 }
+    let head = v.wrap("~header", V_VIEW, Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, height: high })
+    v.touches(.Inside)
+    if !v.env.glass || s.bar.argb != 0 || list is .None {
+        let i = v.wrap("~behind", V_VIEW, Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, bottom: 0.0, background: if s.bar.argb != 0 { s.bar } else if list is .None { fill } else { CLEAR } })
+        if list is .Some(id) {
+            let moves: Vec<ScrollMove> = [ScrollMove { part: .MoveY, from: 0.0, to: std.num.max(up, 1.0), start: 0.0, end: 0.0 - up }]
+            if s.bar.argb == 0 {
+                v.set_num(i, K_GLASS, GLASS_BAR)
+                v.set_color(i, K_GLASS_PLAIN, fill)
+                // Nothing is seen of it while the page is at its top.
+                moves.push(ScrollMove { part: .Opacity, from: up, to: up + 10.0, start: 0.0, end: 1.0 })
+            }
+            v.follow(i, id, moves)
+            v.space("~line", Style { position: .Absolute, left: 0.0, right: 0.0, bottom: 0.0, height: 1.0 / std.num.max(v.env.scale, 1.0), background: v.ink().fade(0.16) })
+        }
+        v.close()
+    }
+    let i = v.wrap("~bar", V_VIEW, Style { position: .Absolute, left: v.env.left, right: v.env.right, top: v.env.top, height: row, dir: .Row, align: .Center, padding_x: 8.0 })
+    v.set_bool(i, K_HIDDEN, true)
+    if s.left.len() > 0 {
+        let b = v.begin("left", V_VIEW, SPOT)
+        v.own_button(b, "L", BarButton { text: s.left.clone() }, parts.left, tint)
+    } else if back != NONE {
+        let b = v.begin("back", V_VIEW, SPOT)
+        v.own_button(b, "B", BarButton { symbol: "chevron.backward", label: if s.back.len() > 0 { s.back.clone() } else { "Back" } }, back, tint)
+    }
+    v.own_side(parts.buttons, .Left, tint)
+    v.space("~between", Style { flex: 1.0 })
+    v.own_side(parts.buttons, .Right, tint)
+    if s.right.len() > 0 {
+        let b = v.begin("right", V_VIEW, SPOT)
+        v.own_button(b, "R", BarButton { text: s.right.clone() }, parts.right, tint)
+    }
+    v.close()
+    let (far, near) = match list {
+        .Some(id) => ("${id.bits >> 32}", "${id.bits & 0xFFFF_FFFF}")
+        .None => ("0", "0")
+    }
+    let n = v.leaf("~native", V_VIEW, Style { position: .Absolute, left: v.env.left, right: v.env.right, top: v.env.top, height: row })
+    v.set_str(n, K_BARS, joined(["nav", if s.large_title { "" } else { s.title.clone() }, "${ink.argb}", far, near, "${high.round().to_i64()}"]))
+    if s.large_title {
+        // It goes up with the page, below the row with the buttons, and then stands small between them.
+        let _ = v.wrap("~large", V_VIEW, Style { position: .Absolute, left: 0.0, right: 0.0, top: v.env.top + row, height: LARGE, overflow: .Hidden })
+        v.touches(.Through)
+        let m = v.wrap("~goes", V_VIEW, Style { height: LARGE, justify: .Center })
+        if list is .Some(id) { v.follow(m, id, [ScrollMove { part: .MoveY, from: 0.0, to: LARGE, start: 0.0, end: 0.0 - LARGE }]) }
+        v.lines("~title", s.title, 1, Style { font_size: 34.0, weight: .Bold, color: ink, margin_x: 20.0 })
+        v.close()
+        v.close()
+        if list is .Some(id) {
+            // While nothing is seen of it, a screen reader leaves it out by itself.
+            let m = v.wrap("~small", V_VIEW, Style { position: .Absolute, left: 100.0, right: 100.0, top: v.env.top, height: row, align: .Center, justify: .Center })
+            v.touches(.Through)
+            v.follow(m, id, [ScrollMove { part: .Opacity, from: LARGE - 18.0, to: LARGE, start: 0.0, end: 1.0 }])
+            v.lines("~text", s.title, 1, Style { font_size: 17.0, weight: .Semibold, color: ink })
+            v.close()
+        }
+    }
+    if HAS_SEARCH && parts.search is .Some(p) {
+        let m = v.wrap("~find", V_VIEW, Style { position: .Absolute, left: 0.0, right: 0.0, top: v.env.top + row + up, height: SEARCH_HIGH })
+        v.touches(.Inside)
+        if list is .Some(id) && up > 0.0 { v.follow(m, id, [ScrollMove { part: .MoveY, from: 0.0, to: up, start: 0.0, end: 0.0 - up }]) }
+        v.search_row(p)
+        v.close()
+    }
+    v.close()
+}
+
+priv fn View.own_side<Msg>(mut v: View<Msg>, list: Vec<BarPart>, side: BarSide, tint: Color) {
+    for p in list {
+        if p.side != side { continue }
+        let i = v.wrap("~bar-${p.key}", V_VIEW, SPOT)
+        v.own_button(i, if side is .Left { "L" } else { "R" }, p.button, p.msg, tint)
+    }
+}
+
+/// The bar of the tabs as iOS draws it, above the pages.
+pub fn View.own_tab_bar<Msg>(mut v: View<Msg>, on: u64, list: Vec<Tab>, look: TabLook, high: f32, send: |u64| -> Msg) {
+    let tint = if look.tint.argb != 0 { look.tint } else if v.accent_is_own() { v.accent() } else { Color { argb: 0 } }
+    let _ = v.wrap("~bar", V_VIEW, Style { position: .Absolute, left: 0.0, right: 0.0, bottom: 0.0, height: high })
+    let i = v.wrap("~tabs", V_VIEW, Style { height: std.num.max(high - v.env.bottom, 0.0), dir: .Row, align: .Stretch })
+    v.set_bool(i, K_HIDDEN, true)
+    for n in 0..list.len() {
+        let mine = n == on
+        let t = v.begin("~tab$n", V_VIEW, Style { flex: 1.0 })
+        v.tree.nodes[t.to_u64()].flags |= F_TAB | (if mine { F_TAB_ON } else { 0 })
+        if !mine { v.tree.nodes[t.to_u64()].press = v.keep(send(n)) }
+        v.pressable(t.to_u64())
+        v.label(list[n].label)
+        v.selected(mine)
+        let one = list[n]
+        let text = joined([one.label.clone(), one.symbol.clone(), one.icon.clone(), one.icon_on.clone(), if one.lines { "1" } else { "0" }, one.picture.clone(), one.picture_on.clone(), one.badge.clone(), if mine { "1" } else { "0" }])
+        v.set_str(t, K_BAR_ITEM, text)
+        v.close()
+    }
+    v.close()
+    let n = v.leaf("~native", V_VIEW, Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, bottom: 0.0 })
+    v.set_str(n, K_BARS, joined(["tabs", "${tint.argb}", "${look.color.argb}", "${look.background.argb}", "${look.badge.argb}", if look.labels { "1" } else { "0" }]))
+    v.close()
+}

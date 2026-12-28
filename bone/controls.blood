@@ -267,7 +267,8 @@ pub struct ScrollOptions {
 
 priv fn View.starts_page<Msg>(v: View<Msg>) -> bool { v.under_bar != NONE && v.parent() == v.under_bar && v.tree.nodes.len() == v.under_bar.to_u64() + 1 }
 
-pub fn View.above_home<Msg>(v: View<Msg>, s: Style) -> Style {
+pub fn View.above_home<Msg>(mut v: View<Msg>, s: Style) -> Style {
+    if HAS_BARS && v.parts.cover != NONE { return v.below_bar(s) }
     if !v.starts_page() || s.padding_bottom == UNSET { return s }
     let rest = s.padding_bottom - v.env.bottom
     Style { padding_bottom: if rest > 0.0 { rest } else { 0.0 }, ..s }

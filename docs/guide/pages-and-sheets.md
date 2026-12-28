@@ -143,3 +143,27 @@ width of that page. `v.is_beside(look)` tells which it is now, with the same `bo
 ## From the right
 
 With `v.rtl(v.env.rtl)` at the start of `draw`, pages come from the left, the swipe back on an iPhone begins at the right edge, a drawer comes from the right, and the buttons of `v.swipe_row` change sides.
+
+## The phone's own header
+
+With `system: true` an iPhone draws the header itself: with glass from iOS 26 on, and with a soft blur before.
+
+    v.screen("songs", bone.Screen { title: "Songs", large_title: true, system: true }) { mut v =>
+        v.header_search("find", s.find, bone.Search {}) { move text => .Find { text } }
+        v.bar_button("add", .Right, bone.BarButton { symbol: "plus", icon: PLUS, lines: true, label: "Add" }, .Add)
+        v.list("rows", 60, 56.0, bone.Style { flex: 1.0 }) { mut v, i => v.text("t", "Song $i", bone.BODY) }
+    }
+
+A list or scroll page that is the first thing in the page goes on behind the header, and its inside begins below it. Anything else begins below the header, as always. Call `header_search` before the list. The buttons, the way back, the swipe from the edge and the search work as they do without it, and so do your tests. `symbol` is the name of one of [Apple's symbols](https://developer.apple.com/sf-symbols/); Android shows your drawing.
+
+Android has no such header in the system, only in a library of Google's. There the header stays bone's and takes the colors that the person chose for the phone, from Android 12 on. They are in `v.env.yours` for your own use.
+
+A sheet with `system: true` is a sheet of glass. For a button or a bar of your own that floats above a page, call `v.glass` first in its box:
+
+    v.row("play", bone.Style { position: .Absolute, right: 20.0, bottom: 20.0, height: 56.0, padding_x: 22.0, radius: 28.0 }) { mut v =>
+        v.glass(bone.GlassLook {})
+        v.on_press(.Play)
+        v.text("t", "Play", bone.BODY)
+    }
+
+Before iOS 26, and on Android from version 12 on, that is a blur. Older Androids get a plain color.

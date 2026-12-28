@@ -224,6 +224,10 @@ pub fn Env.write(e: Env, mut w: Wire) {
     }
     if HAS_MONEY { for x in [e.marks.point, e.marks.group, e.marks.stamp] { w.word(x) } }
     if HAS_READER { w.word(sense_word(e)) }
+    if HAS_BARS {
+        w.word(if e.glass { 1 } else { 0 })
+        e.yours.write(mut w)
+    }
 }
 
 pub fn Test.feed<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, input: Wire) {

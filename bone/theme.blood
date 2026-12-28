@@ -77,7 +77,7 @@ pub fn View.theme<Msg>(mut v: View<Msg>, t: Theme) {
     if !v.tree.nodes.is_empty() { v.tree.nodes[0].style.background = v.colors().paper }
 }
 
-priv fn either(own: Color, usual: Color) -> Color { if own.argb != 0 { own } else { usual } }
+pub fn either(own: Color, usual: Color) -> Color { if own.argb != 0 { own } else { usual } }
 
 /// The colors of the theme for the light or dark that the person has now. None of them is open.
 pub fn View.colors<Msg>(v: View<Msg>) -> Colors {

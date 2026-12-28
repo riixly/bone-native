@@ -23,8 +23,12 @@ pub fn Host.dress_glass<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, s: Style
         h.pieces[slot].glass = g.raw
     }
     let g = Obj { raw: h.pieces[slot].glass }
+    if HAS_BARS && how >= GLASS_BAR && glass_dress(g, how, Color { argb: h.app.view.tree.attr_bits(node, K_GLASS_TINT) }, s) {
+        Kit.set_clips(g, false)
+        return
+    }
     // The three materials of iOS, which follow the dark look.
-    Kit.set_effect(g, Kit.blur_of(Kit.class(c"UIBlurEffect"), if how == 1.0 { 6 } else if how == 2.0 { 8 } else { 9 }))
+    if how < GLASS_BAR { Kit.set_effect(g, Kit.blur_of(Kit.class(c"UIBlurEffect"), if how == 1.0 { 6 } else if how == 2.0 { 8 } else { 9 })) }
     s.round(Kit.layer(g))
     Kit.set_clips(g, true)
 }

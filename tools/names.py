@@ -145,7 +145,7 @@ def parts():
     # Asking the internet is a call of "http" or a picture's address. Looks of texts are fields of a style, and small sounds a single call.
     for name, sign in (("NET", r"\.fetch\(|\.image\(|\.picture(?:_icon|_ahead)?\(|\.pictures_ahead\(|\.updates\(|\bpicture(?:_on)?:|\"http\""), ("LOOKS", r"\b(?:color_to|outline|glow):"), ("BLIP", r"\.blip\("), ("KEEP", r"\.keep_state\("),
                        # Room around a view for fingers, views that let them through, the cross in a field, who fills it in, and texts to select.
-                       ("AREA", r"\bpress_area:"), ("TOUCHES", r"\.touches\(|\.tip\(|\bopen_behind:"), ("CLEAR", r"\bclear_button:|\.header_search\("),
+                       ("AREA", r"\bpress_area:"), ("TOUCHES", r"\.touches\(|\.tip\(|\bopen_behind:|\bsystem:"), ("CLEAR", r"\bclear_button:|\.header_search\("),
                        ("FILL", r"\bpurpose:"), ("SELECT", r"\bselectable:"), ("TEST_NAME", r"\.test_name(?:_of)?\("),
                        # Pictures with looks, and GIFs that move.
                        ("PICTURE", r"\.picture(?:_icon)?\("), ("GIF", r"\bmoving:"),
@@ -158,7 +158,9 @@ def parts():
                        # The cursor, who has the keyboard, lines that shrink, and a limit for large text.
                        ("TYPING", r"\.(?:on_marked|on_keyboard|mark|mark_all|fitting|most_letters)\("),
                        # Blur behind a view.
-                       ("BLUR", r"\.blur_behind\("),
+                       ("BLUR", r"\.blur_behind\(|\.glass\(|\bsystem:"),
+                       # The phone's own bars, its glass and its colors, see bone/bars.blood.
+                       ("BARS", r"\.glass\(|\bsystem:|\.yours\b"),
                        # Views that come and go, and layouts that slide.
                        ("ANIMATE", r"\.(?:animate(?:_bouncy|_for)?|comes|goes)\("),
                        # More for a screen reader, and what the person has switched on.
@@ -173,7 +175,7 @@ def parts():
                        ("HEARS", r"\.(?:on_scroll|on_rows|on_near_top|on_near_end|pages|pages_by)\("),
                        # Views that the phone moves along with a page.
                        ("PAGES", r"\.pages(?:_by)?\(|\b(?:paging|snap|fast):"), ("ZOOM", r"\.zoom\("),
-                       ("FOLLOW", r"\.(?:sections|sections_by|with_scroll|shrink_header)\("),
+                       ("FOLLOW", r"\.(?:sections|sections_by|with_scroll|shrink_header)\(|\bsystem:"),
                        ("RTL", r"\.(?:rtl|is_rtl)\b|\b(?:padding|margin)_(?:start|end):")):
         out.append(f"pub const HAS_{name}: bool = " + ("true" if re.search(sign, code) or signs and name == "NET" else "false"))
     # Pictures from an address. Those of the app itself, `asset:`, need none of it when the code says so in the same place.

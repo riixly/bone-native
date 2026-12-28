@@ -19,6 +19,8 @@ pub const SEARCH_HIGH: f32 = 56.0
 ///     v.screen("songs", bone.Screen { title: "Songs" }) { mut v =>
 ///         v.header_search("find", s.find, bone.Search {}) { move t => .Find(move t) }
 pub fn View.header_search<Msg>(mut v: View<Msg>, key: str, value: str, look: Search, send: |move str| -> Msg) {
+    // Behind the phone's own header the list leaves room for it.
+    if HAS_BARS && v.parts.search is .None && v.parts.cover != NONE { v.parts.high += SEARCH_HIGH }
     // The header is drawn after the page, so here is only noted what belongs in it. What was typed is asked for here too.
     if v.probing(v.id(key), P_TEXT) { v.reply = .Some(send(v.probe.text.clone())) }
     v.parts.search = .Some(SearchPart { key: key.clone(), value: value.clone(), look: Search { placeholder: look.placeholder.clone(), label: look.label.clone(), autofocus: look.autofocus } })

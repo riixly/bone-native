@@ -23,3 +23,9 @@ v.tabs("tabs", s.tab, list, bone.TabLook { tint: RED }, { n => .Tab(n) }) { mut 
 ```blood
 v.segments("span", ["Day", "Week", "Month"], s.tab, bone.SegmentLook {}, bone.Style { margin: 16.0 }, { n => .Tab(n) })
 ```
+
+## The phone's own bar
+
+`bone.TabLook { system: true }` lets an iPhone draw the bar, which from iOS 26 on is a piece of glass that floats above the page. The pages then take the whole screen, and `v.env.bottom` in them is as high as the bar: give it to the last thing in a list as `padding_bottom`. A `Tab` can name one of Apple's symbols (`symbol: "house.fill"`). A `picture` works from the app's assets only, not from the internet.
+
+On Android the bar stays bone's and takes the colors that the person chose for the phone, from Android 12 on.

@@ -87,6 +87,8 @@ priv fn View.section_rows<Msg>(
     let (head, keyed) = (how.head, how.keyed)
     let (left, _, right, _) = v.rtl_here(s).paddings()
     how.heads = heads.clone()
+    // Behind the phone's own header they stay below that.
+    let cover = if HAS_BARS { v.bar_room() } else { 0.0 }
     let at = v.feed_open(key, count, guess, s, move how)
     let seen: Vec<u64> = []
     for n in v.scrolls[at].first..std.num.min(v.scrolls[at].last, count) {
@@ -113,7 +115,7 @@ priv fn View.section_rows<Msg>(
         if top >= till { break }
         let i = v.begin("head$part", V_VIEW, Style { position: .Absolute, left, right, top, height: head })
         let far = std.num.max(y - top - head, 0.0)
-        v.follow(i, id, [ScrollMove { part: .MoveY, from: top, to: top + far, start: 0.0, end: far }])
+        v.follow(i, id, [ScrollMove { part: .MoveY, from: top - cover, to: top - cover + far, start: 0.0, end: far }])
         if !v.skips() { title(mut v, part) }
         v.close()
     }
@@ -121,7 +123,7 @@ priv fn View.section_rows<Msg>(
 }
 
 /// It travels to the phones as numbers in the attribute `K_CONTENT_OFFSET`: the id of the page in two halves, then five for each move, all as bits.
-priv fn View.follow<Msg>(mut v: View<Msg>, node: u32, page: Id, moves: Vec<ScrollMove>) {
+pub fn View.follow<Msg>(mut v: View<Msg>, node: u32, page: Id, moves: Vec<ScrollMove>) {
     let text = "[${page.bits >> 32},${page.bits & 0xFFFF_FFFF}"
     for m in moves {
         let part: u32 = match m.part {

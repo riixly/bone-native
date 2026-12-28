@@ -95,7 +95,7 @@ priv fn menu_picture(icon: str, scale: f32) -> u64 needs { Kit } {
 }
 
 /// The path of a shape, for whoever gives it back with `path_end`.
-priv fn ink_path(s: InkShape) -> u64 needs { Kit } {
+pub fn ink_path(s: InkShape) -> u64 needs { Kit } {
     let p = Kit.path()
     let at: u64 = 0
     for step in s.path.steps {

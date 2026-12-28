@@ -10,6 +10,9 @@ pub struct BarButton {
     /// The path of an SVG drawing, 24 by 24, as in `Tab`. `lines` draws it as lines.
     pub icon: str = ""
     pub lines: bool = false
+    /// The name of one of Apple's own symbols, such as "square.and.arrow.up", in the place of the drawing. Only for the phone's own header on an iPhone
+    /// (`Screen.system`), so give a drawing too.
+    pub symbol: str = ""
     /// What a screen reader says. Without it the text is said, so a drawing alone needs one.
     pub label: str = ""
     /// It is pale and does nothing.
