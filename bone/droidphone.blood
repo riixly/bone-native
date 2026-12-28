@@ -225,8 +225,6 @@ pub fn DroidHost.voice<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u
     if state != 0 && was >> 16 & 3 != 0 { d.run(o, TELL_READER, [ji(2048)]) }
 }
 
-/// The helpers for what can not be pressed now: 21, as many as there are from `D_ROLES` on.
-priv const D_ROLES_OFF: u64 = 4090
 
 priv fn role_place(role: u32) -> u64 {
     match role {

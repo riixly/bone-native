@@ -89,7 +89,11 @@ pub const D_ROLES: u64 = 4043
 pub const D_POOL: u64 = 4080
 /// From here on the classes that are kept, each at the number of its method.
 pub const D_HOMES: u64 = 4112
-pub const D_WORDS: u64 = 8112
+/// The helpers of a screen reader for what can not be pressed now: 21, as many as there are from `D_ROLES` on. Behind the classes, because
+/// 4090 to 4111 are single words of the parts.
+pub const D_ROLES_OFF: u64 = 8112
+/// How many words there are in all.
+pub const D_WORDS: u64 = 8136
 /// The place of a method that has none: it is looked up at each call, see `java` in addondroid.blood.
 pub const UNNUMBERED: u64 = 0xFFFF_FFFF
 
