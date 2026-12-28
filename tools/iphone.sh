@@ -7,12 +7,13 @@ app=$(cd "${2:-$(dirname "$0")/../examples/rain}" && pwd)   # from where you are
 cd "$(dirname "$0")/.."
 kind=${1:-sim}
 name=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
-python3 tools/names.py "$app"
+# tools/live.py has done this already, and says so.
+if [ -z "${BONE_READY:-}" ]; then python3 tools/names.py "$app"; fi
 # What the app's add-ons need, before anything takes long. See tools/addons.py.
 python3 tools/addons.py check iphone "$app/Info.plist"
 # What the app says for Apple's privacy file.
 python3 tools/privacy.py check "$app"
-blood pkg lock >/dev/null
+if [ -z "${BONE_READY:-}" ]; then blood pkg lock >/dev/null; fi
 if [ "$kind" = sim ]; then sdk=iphonesimulator; target=ios-sim-arm64; triple=arm64-apple-ios17.4-simulator
 else sdk=iphoneos; target=ios-arm64; triple=arm64-apple-ios17.4; fi
 export BLOOD_IOS_SDK=$(xcrun --sdk iphoneos --show-sdk-path) BLOOD_IOS_SIMULATOR_SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)

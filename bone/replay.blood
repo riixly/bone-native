@@ -1,0 +1,101 @@
+/// Plays what the recorder of `bone dev` wrote down again, in a test. `bone replay` makes such a test of a recording.
+namespace bone
+
+/// Does all that is in a recording, line by line, and stops the test at the line that no longer fits. The text is that of a file which `bone dev`
+/// wrote, see docs/guide/tests.md. The answers of servers are not in it: `answer "http" 200` gives an empty one. To give others, do the steps yourself.
+pub fn Test.play<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, recording: str) {
+    let count: u64 = 0
+    for line in recording.split("\n") {
+        count += 1
+        if !t.play_line(line.trim()) {
+            let _ = dbg("line $count of the recording does not fit the app any more: $line")
+            assert false
+        }
+        // Springs come to rest before the next step, as they do under a person's hand.
+        t.settle()
+    }
+}
+
+/// One line. False when what it needs is not there.
+pub fn Test.play_line<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, line: str) -> bool {
+    if line.len() == 0 || line.starts_with("#") { return true }
+    let word = line.split(" ")[0].clone()
+    let rest = if line.len() > word.len() { line[word.len() + 1..line.len()].clone() } else { "" }
+    // What is in quotes, and what stands behind it.
+    let quotes = list_words(rest)
+    let name = if rest.starts_with("\"") && quotes.len() > 0 { quotes[0].clone() } else { "" }
+    let after: Vec<str> = []
+    if name.len() == 0 { for part in rest.split(" ") { after.push(part.clone()) } } else {
+        let end = quoted(name).len()
+        if end < rest.len() { for part in rest[end..rest.len()].trim().split(" ") { after.push(part.clone()) } }
+    }
+    let first = if after.len() > 0 { after[0].clone() } else { "" }
+    if word == "wait" {
+        t.wait((std.num.parse_u64(first) ?? 0).to_f32())
+        return true
+    }
+    if word == "clock" {
+        t.now = (std.num.parse_u64(first) ?? 0).to_i64()
+        let zone = if after.len() > 1 { after[1].clone() } else { "0" }
+        t.offset = if zone.starts_with("-") { 0 - (std.num.parse_u64(zone[1..zone.len()]) ?? 0).to_i64() } else { (std.num.parse_u64(zone) ?? 0).to_i64() }
+        return true
+    }
+    if word == "screen" {
+        if after.len() < 5 { return false }
+        let n = list_numbers("${after[0]},${after[1]},${after[4]}")
+        if n.len() < 3 { return false }
+        let w = Wire {}
+        w.word(EV_ENV)
+        Env { width: n[0].to_f32(), height: n[1].to_f32(), platform: if after[2] == "android" { .Android } else { .Ios }, dark: after[3] == "dark", font_scale: n[2].to_f32(), ..t.app.env }.write(mut w)
+        t.feed(w)
+        return true
+    }
+    if word == "back" { t.back() } else if word == "leave" { t.leave() } else if word == "return" { t.come_back() } else if word == "sound" { t.sound_news(first == "on") } else if word == "link" { t.open_link(name) } else if word == "news" { t.news(name) } else if word == "choose" || word == "answer" {
+        return t.play_answer(word == "choose", name, (std.num.parse_u64(first) ?? 0).to_u32())
+    } else {
+        if !t.has(name) { return false }
+        if word == "tap" { t.tap(name) } else if word == "hold" { t.play_hold(name) } else if word == "focus" { t.focus(name) } else if word == "blur" { t.blur(name) } else if word == "submit" { t.submit(name) } else if word == "swipe_back" { t.swipe_back(name) } else if word == "pull" { t.pull(name) } else if word == "flip" { t.flip(name, first == "on") } else if word == "slide" || word == "scroll" {
+            let n = list_numbers(first)
+            if n.len() == 0 { return false }
+            if word == "slide" { t.slide(name, n[0].to_f32()) } else { t.scroll_to(name, n[0].to_f32()) }
+        } else if word == "type" {
+            t.type_text(name, if quotes.len() > 1 { quotes[1].clone() } else { play_letters(if first == "letters" && after.len() > 1 { std.num.parse_u64(after[1]) ?? 0 } else { 8 }) })
+        } else {
+            return false
+        }
+    }
+    true
+}
+
+/// Letters for a text that the recorder left out.
+priv fn play_letters(count: u64) -> str {
+    let out = ""
+    for _ in 0..std.num.min(count, 10_000) { out.push("x") }
+    out
+}
+
+/// A finger that stays on it, until the long press has come.
+priv fn Test.play_hold<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str) {
+    t.press(path)
+    t.wait(LONG_PRESS + 50.0)
+    if t.has(path) { t.release(path) }
+}
+
+/// Answers a question of the app or a request. False when nobody has asked.
+priv fn Test.play_answer<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, choice: bool, module: str, status: u32) -> bool {
+    let name = if choice { "alert" } else { module.clone() }
+    let token: u32 = 0
+    for c in t.screen.calls { if c.module == name && c.token != 0 && token == 0 { token = c.token } }
+    if token == 0 { return false }
+    t.screen.calls.retain { c => c.token != token }
+    let w = Wire {}
+    say_reply(mut w, token, choice || status > 0 && status < 400, status, "")
+    t.feed(w)
+    true
+}
+
+/// The person chooses an answer to `Cmds.ask`, the first one with 0.
+pub fn Test.choose<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, which: u32) {
+    let asked = t.play_answer(true, "", which)
+    assert asked
+}

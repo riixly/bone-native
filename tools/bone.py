@@ -4,6 +4,7 @@
     bone new NAME                 makes an app in the folder NAME and shows it. Also: --name "My App", --id com.me.myapp, --no-run
     bone dev [APP]                shows every change at once, in what is running. Also: android, sim or phone, and --device SERIAL
     bone test [APP]               its tests, without a phone. What follows goes to `blood test`, for example -k "a tap"
+    bone replay FILE              makes a test of what `bone dev` has recorded. Also: --show, and bone replay --help
     bone build ios [APP]          for the simulator, or with --phone for a real iPhone
     bone build android [APP]      an .apk. --abis arm64-v8a,x86_64 says for which processors
     bone build android --bundle   an .aab for Google Play, signed with your key: BONE_KEY names its file, BONE_KEY_PASS is its password
@@ -13,6 +14,7 @@
     bone addons [APP]             which add-ons the app has, and what each of them brings
     bone new-addon NAME           makes one of your own, in Blood. Also: --native for one with Swift and Java
     bone addon-libs FOLDER        writes the checksums of the libraries that your add-on for Android names
+    bone upgrade [APP]            what a new version of Blood wants of the app: shows it, and corrects names after a yes. Also: --show and --yes
     bone doctor                   what this computer lacks
     bone version                  the version of Bone Native
 
@@ -141,6 +143,15 @@ def main():
         return 0 if doctor.tell() else 1
     if what in ("add", "remove", "addons", "new-addon", "addon-libs"):
         return addon(what, words)
+    if what == "upgrade":
+        import addons, upgrade
+        try:
+            return upgrade.main(words, take_app)
+        except addons.Wrong as error:
+            sys.exit(str(error))
+    if what == "replay":
+        import replay
+        return replay.main(words, take_app)
     work = {"dev": dev, "test": test, "build": build, "update": update}.get(what)
     if not work:
         sys.exit(f"bone does not know {what}. See: bone help")

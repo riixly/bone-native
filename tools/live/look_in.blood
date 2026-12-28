@@ -1,0 +1,434 @@
+/// Only in development builds, see tools/live.py: what the inspector shows, and what the recorder writes down. It goes in the place of
+/// bone/look_in.blood. Everything stays in the memory of the app until this computer asks for it, with the key of the build.
+namespace bone
+
+pub struct LookKeys { names: Vec<str> = [] }
+
+pub struct LookIn<Msg> {
+    /// The recording: whether it runs, whether what is typed goes in, its lines, and when the last one was.
+    on: bool = false
+    typed: bool = false
+    lines: Vec<str> = []
+    last: i64 = 0
+    /// The step that runs, and when its last part began.
+    turn: LookTurn = LookTurn {}
+    open: bool = false
+    mark: f64 = 0.0
+    turns: Vec<LookTurn> = []
+    count: u64 = 0
+    msgs: Vec<(i64, Msg)> = []
+    calls: Vec<LookCall> = []
+}
+
+/// One drawing. All times are in milliseconds.
+@derive(Copy)
+priv struct LookTurn { at: i64 = 0, why: u32 = 0, drew: bool = false, begun: f64 = 0.0, draw: f64 = 0.0, compare: f64 = 0.0, change: f64 = 0.0, whole: f64 = 0.0, views: u64 = 0 }
+
+/// Something that the phone was asked for. `text` has no values of headers, no body and nothing behind the ? of an address.
+priv struct LookCall { token: u32, at: i64, begun: f64, module: str, method: str, text: str, ms: f64 = -1.0, status: u32 = 0, ok: bool = false, long: u64 = 0 }
+
+priv const LOOK_KEEP: u64 = 80
+
+// ---------------------------------------------------------------- the names of views
+
+pub fn Tree.look_key(mut t: Tree, key: str) {
+    let at = t.nodes.len() - 1
+    t.look.names.truncate(at)
+    while t.look.names.len() < at { t.look.names.push("") }
+    t.look.names.push(key.clone())
+}
+
+/// A view as a test finds it: "#name" for a `View.test_name`, else its path, or its number when the names say too little.
+priv fn look_path(t: Tree, node: u32) -> str {
+    if node == NONE { return "" }
+    let name = t.attr_str(node, K_TEST_ID)
+    if name.len() > 0 && t.find_named(name) == node { return "#$name" }
+    let i = node.to_u64()
+    let parts: Vec<str> = []
+    let at = node
+    let turns: u64 = 0
+    while at != NONE && at != 0 && turns < 1000 {
+        turns += 1
+        let k = at.to_u64()
+        if k >= t.look.names.len() { break }
+        parts.push(t.look.names[k].clone())
+        let up = t.nodes[k].parent
+        if up == NONE { break }
+        // The name before this one is not always that of the view around it: some views only wrap others.
+        let scope = t.nodes[up.to_u64()].scope
+        at = up
+        while at != NONE && t.nodes[at.to_u64()].id != scope { at = t.nodes[at.to_u64()].parent }
+    }
+    let path = ""
+    for n in 0..parts.len() {
+        if n > 0 { path.push("/") }
+        path.push(parts[parts.len() - 1 - n])
+    }
+    if path.len() > 0 && Id.of(path) == t.nodes[i].id { path } else { "id:${t.nodes[i].id.bits}" }
+}
+
+// ---------------------------------------------------------------- the recorder
+
+/// Something is written down, after the time since the line before.
+priv fn look_write<Msg>(mut l: LookIn<Msg>, now: i64, line: str) {
+    if l.last != 0 && now - l.last > 30 { l.lines.push("wait ${now - l.last}") }
+    l.last = now
+    l.lines.push(line.clone())
+}
+
+/// The same, but the line takes the place of the last one when that begins as `head` does: of many letters and small moves the last counts.
+priv fn look_again<Msg>(mut l: LookIn<Msg>, now: i64, head: str, rest: str) {
+    let n = l.lines.len()
+    if n > 0 && l.lines[n - 1].starts_with("$head ") {
+        // The time goes on from the first letter, so nothing waits too long.
+        l.lines[n - 1] = "$head $rest"
+        return
+    }
+    look_write(mut l, now, "$head $rest")
+}
+
+/// Whether nobody but the person may know what is written in a field.
+priv fn look_secret(t: Tree, node: u32) -> bool {
+    if t.attr_true(node, K_SECURE_TEXT_ENTRY) { return true }
+    let purpose = if t.attr(node, K_TEXT_CONTENT_TYPE) == NONE { 0 } else { std.f32.from_bits(t.attr_bits(node, K_TEXT_CONTENT_TYPE)).to_u32() }
+    for p in [Purpose.Password, Purpose.NewPassword, Purpose.OneTimeCode, Purpose.CardNumber, Purpose.CardExpiry, Purpose.CardCode] { if p.number() == purpose { return true } }
+    false
+}
+
+priv fn look_screen(e: Env) -> str { "screen ${e.width} ${e.height} ${if e.platform is .Android { "android" } else { "iphone" }} ${if e.dark { "dark" } else { "light" }} ${e.font_scale}" }
+
+priv fn Runtime.look_native<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, e: Native) {
+    let now = r.now
+    if e.name == E_TOUCH_END {
+        if !r.press.live || !r.press.inside || e.n[1] != r.press.finger { return }
+        let path = quoted(look_path(r.view.tree, r.view.tree.find(r.press.id)))
+        look_write(mut r.look, now, if r.press.fired { "hold $path" } else { "tap $path" })
+        return
+    }
+    let node = r.view.tree.find_slot(e.slot)
+    if node == NONE { return }
+    let path = quoted(look_path(r.view.tree, node))
+    let flags = r.view.tree.nodes[node.to_u64()].flags
+    if e.name == E_CHANGE && flags & F_FIELD != 0 {
+        let long: u64 = 0
+        for i in 0..e.text.len() { if e.text.byte(i) & 0xC0 != 0x80 { long += 1 } }
+        look_again(mut r.look, now, "type $path", if look_secret(r.view.tree, node) { "secret" } else if r.look.typed { quoted(e.text) } else { "letters $long" })
+    } else if e.name == E_CHANGE && flags & F_SLIDER != 0 {
+        look_again(mut r.look, now, "slide $path", "${e.n[1]}")
+    } else if e.name == E_CHANGE && flags & F_SWITCH != 0 {
+        look_write(mut r.look, now, "flip $path ${if e.n[1] == 1.0 { "on" } else { "off" }}")
+    } else if e.name == E_SCROLL {
+        look_again(mut r.look, now, "scroll $path", "${e.n[1]}")
+    } else {
+        let word = if e.name == E_FOCUS { "focus" } else if e.name == E_BLUR { "blur" } else if e.name == E_SUBMIT_EDITING { "submit" } else if e.name == E_DISMISSED { "swipe_back" } else if e.name == E_REFRESH { "pull" } else if e.name == E_ACCESSIBILITY_ACTION { "hold" } else { "" }
+        if word.len() > 0 { look_write(mut r.look, now, "$word $path") }
+    }
+}
+
+/// An address without what may be secret in it: names and passwords, and all that follows a ? or #.
+priv fn look_address(url: str) -> str {
+    let end = url.len()
+    for i in 0..url.len() {
+        if url.byte(i) == '?' || url.byte(i) == '#' {
+            end = i
+            break
+        }
+    }
+    let from: u64 = 0
+    let host: u64 = 0
+    for i in 0..end {
+        if host == 0 && i + 3 <= end && url[i..i + 3] == "://" { host = i + 3 }
+        if host > 0 && i >= host && url.byte(i) == '/' { break }
+        if host > 0 && url.byte(i) == '@' { from = i + 1 }
+    }
+    let rest = if end < url.len() { "?.." } else { "" }
+    if from > 0 { "${url[0..host]}..@${url[from..end]}$rest" } else { "${url[0..end]}$rest" }
+}
+
+priv fn Runtime.look_reply<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, token: u32, ok: bool, status: u32, long: u64) {
+    let now = r.now
+    let done = r.look.mark
+    for i in 0..r.look.calls.len() {
+        if r.look.calls[i].token != token || r.look.calls[i].ms >= 0.0 { continue }
+        r.look.calls[i].ms = done - r.look.calls[i].begun
+        r.look.calls[i].status = status
+        r.look.calls[i].ok = ok
+        r.look.calls[i].long = long
+    }
+    if !r.look.on { return }
+    for i in 0..r.asks.len() { if r.asks[i].token == token { look_write(mut r.look, now, "choose $status") } }
+    for i in 0..r.view.tasks.len() {
+        if r.view.tasks[i].token == token && r.view.tasks[i].kind == TASK_CALL {
+            // Its text may hold anything, so it stays out.
+            let module = r.view.tasks[i].module.clone()
+            look_write(mut r.look, now, "answer ${quoted(module)} ${if ok || status >= 400 { status } else { 0 }}")
+        }
+    }
+}
+
+pub fn Runtime.look_news<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, input: [u8]) {
+    let now = r.now
+    let src = Reader { at: 12 }
+    let tells = r.look.on
+    while src.at + 4 <= input.len {
+        let kind = src.word(input)
+        if kind == EV_START || kind == EV_ENV {
+            let env = Env.read(mut src, input)
+            if tells { look_write(mut r.look, now, look_screen(env)) }
+        } else if kind == EV_NATIVE {
+            let e = read_native(mut src, input)
+            if tells { r.look_native(e) }
+        } else if kind == EV_TIMER || kind == EV_FRAME {
+            let _ = src.word(input)
+        } else if kind == EV_RECT {
+            for _ in 0..5 { let _ = src.word(input) }
+        } else if kind == EV_REPLY {
+            let token = src.word(input)
+            let ok = src.word(input) != 0
+            let status = src.word(input)
+            let long = src.str(input).len()
+            r.look_reply(token, ok, status, long)
+        } else if kind == EV_REDRAW {
+            continue
+        } else if kind == EV_BACK {
+            if tells { look_write(mut r.look, now, "back") }
+        } else if kind == EV_SOUND {
+            let on = src.word(input) != 0
+            if tells { look_write(mut r.look, now, if on { "sound on" } else { "sound off" }) }
+        } else if kind == EV_SIGHT {
+            let away = src.word(input) != 0
+            if tells { look_write(mut r.look, now, if away { "leave" } else { "return" }) }
+        } else if kind == EV_NEWS {
+            let text = src.str(input)
+            if tells {
+                // A link may carry a secret behind its ?, and other news anything at all.
+                if text.starts_with("link ") { look_write(mut r.look, now, "link ${quoted(look_address(text[5..text.len()]))}") } else { look_write(mut r.look, now, "news ${quoted(text.split(" ")[0])}") }
+            }
+        } else {
+            break
+        }
+    }
+}
+
+// ---------------------------------------------------------------- the inspector
+
+/// A step begins, at this time in milliseconds.
+priv fn look_open<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, input: [u8], time: f64) {
+    if r.look.open {
+        // One event may take several steps. What lay between them were changes of the views.
+        r.look.turn.change += time - r.look.mark
+    } else {
+        r.look.open = true
+        let src = Reader {}
+        let low = src.word(input).to_i64()
+        let high = src.word(input).to_i64()
+        let _ = src.word(input)
+        r.look.turn = LookTurn { at: high << 32 | low, why: src.word(input), begun: time }
+    }
+    r.look.mark = time
+}
+
+/// It is over. `drawn` and `compared` are when those parts were done, or 0 when nothing was drawn. `heard` is when the first of them began.
+priv fn look_close<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, heard: f64, drawn: f64, compared: f64) {
+    if drawn > 0.0 {
+        r.look.turn.drew = true
+        r.look.turn.draw += drawn - heard
+        r.look.turn.compare += compared - drawn
+    }
+    r.look_calls(compared)
+    r.look.turn.views = r.view.tree.nodes.len()
+    r.look.mark = compared
+}
+
+/// `Runtime.step` in its three parts, with the time that each of them takes.
+pub fn Host.look_step<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut h: Host<S, Msg>, input: [u8], draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) needs { Kit, std.Unsafe } {
+    look_open(mut h.app, input, Kit.seconds() * 1000.0)
+    let draws = h.app.hear(input, draw, on)
+    let heard = Kit.seconds() * 1000.0
+    if !draws {
+        look_close(mut h.app, heard, 0.0, heard)
+        return
+    }
+    h.app.draw_anew(draw)
+    let drawn = Kit.seconds() * 1000.0
+    h.app.compare()
+    look_close(mut h.app, heard, drawn, Kit.seconds() * 1000.0)
+}
+
+priv const NANO: Java = Java { at: 3415, on: c"java/lang/System", name: c"nanoTime", sig: c"()J" }
+
+priv fn Droid.look_time(d: Droid) -> f64 needs { Vm, std.Unsafe } { d.still_long(NANO, [0]).to_f64() / 1_000_000.0 }
+
+pub fn DroidHost.look_step<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut h: DroidHost<S, Msg>, input: [u8], draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) needs { Vm, std.Unsafe } {
+    let d = h.d
+    look_open(mut h.app, input, d.look_time())
+    let draws = h.app.hear(input, draw, on)
+    let heard = d.look_time()
+    if !draws {
+        look_close(mut h.app, heard, 0.0, heard)
+        return
+    }
+    h.app.draw_anew(draw)
+    let drawn = d.look_time()
+    h.app.compare()
+    look_close(mut h.app, heard, drawn, d.look_time())
+}
+
+/// The phone has made all changes of this event. Called by the hosts.
+priv fn look_over<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, time: f64) {
+    if !r.look.open { return }
+    r.look.open = false
+    r.look.turn.change += time - r.look.mark
+    r.look.turn.whole = time - r.look.turn.begun
+    if !r.look.turn.drew { return }
+    r.look.count += 1
+    look_fewer(mut r.look.turns)
+    let turn = r.look.turn
+    r.look.turns.push(turn)
+}
+
+pub fn Host.look_done<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: Host<S, Msg>) needs { Kit } { look_over(mut h.app, Kit.seconds() * 1000.0) }
+
+pub fn DroidHost.look_done<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } { look_over(mut h.app, h.d.look_time()) }
+
+/// The older half goes when there are too many.
+priv fn look_fewer<T: std.Storable>(mut list: Vec<T>) {
+    if list.len() < LOOK_KEEP { return }
+    let i: u64 = 0
+    for one in move std.mem.take(mut list) {
+        if i >= LOOK_KEEP / 2 { list.push(move one) }
+        i += 1
+    }
+}
+
+pub fn Runtime.look_msg<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, msg: Msg) {
+    look_fewer(mut r.look.msgs)
+    let now = r.now
+    r.look.msgs.push((now, msg.clone()))
+}
+
+/// What this step asks of the phone.
+priv fn Runtime.look_calls<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, time: f64) {
+    let c = Cut {}
+    let now = r.now
+    while c.change(r.out.words) is .Some(change) {
+        if move change is .Call { token, module, method, args } {
+            let text = ""
+            if module == "http" {
+                let a = net_ask(list_words(args))
+                text = "${a.method} ${look_address(a.url)}"
+                for h in a.headers { text.push(", ${h.0}: ..") }
+                if a.has_body { text.push(", ${a.body.len()} bytes") }
+            }
+            look_fewer(mut r.look.calls)
+            r.look.calls.push(LookCall { token, at: now, begun: time, module, method, text })
+        }
+    }
+}
+
+/// The answer to a question of tools/live.py: "look SLOT", or "record on", "record typed", "record off" and "record" for the lines since the last time.
+pub fn Runtime.look_answer<S: std.Storable + LiveWhole, Msg: std.Clone + std.Storable + LiveForm>(mut r: Runtime<S, Msg>, ask: str, frames: Vec<Frame>, inside: bool, memory: u64) -> str {
+    let words = ask.trim().split(" ")
+    if words[0] != "record" { return r.look_text(if words.len() > 1 { std.num.parse_u64(words[1]) ?? NONE.to_u64() } else { NONE.to_u64() }, frames, inside, memory) }
+    if words.len() > 1 {
+        let on = words[1] != "off"
+        if on && !r.look.on {
+            r.look.last = 0
+            r.look.lines.clear()
+            let now = r.now
+            let screen = look_screen(r.env)
+            r.look.lines.push("clock $now ${r.offset}")
+            look_write(mut r.look, now, screen)
+        }
+        r.look.on = on
+        r.look.typed = words[1] == "typed"
+    }
+    let n = r.look.lines.len()
+    // What may still change stays for the next time.
+    let keep: u64 = if r.look.on && n > 0 && words.len() == 1 { 1 } else { 0 }
+    let out = ""
+    for i in 0..n - keep { out.push("${r.look.lines[i]}\n") }
+    if keep == 1 {
+        let last = r.look.lines[n - 1].clone()
+        r.look.lines = [move last]
+    } else {
+        r.look.lines.clear()
+    }
+    out
+}
+
+priv fn Runtime.look_text<S: std.Storable + LiveWhole, Msg: std.Clone + std.Storable + LiveForm>(r: Runtime<S, Msg>, slot: u64, frames: Vec<Frame>, inside: bool, memory: u64) -> str {
+    let apple = r.env.platform is .Ios
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"now\":${r.now},\"memory\":$memory,\"platform\":\"${if apple { "iphone" } else { "android" }}\",\"width\":")
+    LiveForm.live_put(r.env.width, mut out)
+    out.push_str(",\"height\":")
+    LiveForm.live_put(r.env.height, mut out)
+    // An update without a store keeps its state to itself.
+    out.push_str(",\"inside\":$inside,\"state\":")
+    LiveWhole.live_all(r.state, mut out)
+    out.push_str(",\"count\":${r.look.count},\"turns\":[")
+    for i in 0..r.look.turns.len() {
+        if i > 0 { out.push_str(",") }
+        let t = r.look.turns[i]
+        out.push_str("[${t.at},${t.why},${t.views},")
+        let n: Vec<f32> = [t.draw.to_f32(), t.compare.to_f32(), t.change.to_f32(), t.whole.to_f32()]
+        LiveForm.live_put(n, mut out)
+        out.push_str("]")
+    }
+    out.push_str("],\"msgs\":[")
+    for i in 0..r.look.msgs.len() {
+        if i > 0 { out.push_str(",") }
+        out.push_str("[${r.look.msgs[i].0},")
+        LiveForm.live_put(r.look.msgs[i].1, mut out)
+        out.push_str("]")
+    }
+    out.push_str("],\"calls\":[")
+    for i in 0..r.look.calls.len() {
+        if i > 0 { out.push_str(",") }
+        out.push_str("[${r.look.calls[i].at},${quoted(r.look.calls[i].module)},${quoted(r.look.calls[i].method)},${quoted(r.look.calls[i].text)},")
+        LiveForm.live_put(r.look.calls[i].ms.to_f32(), mut out)
+        out.push_str(",${r.look.calls[i].ok},${r.look.calls[i].status},${r.look.calls[i].long},${r.look.calls[i].token}]")
+    }
+    out.push_str("],\"names\":")
+    // The kinds of views by their numbers, only those that are there.
+    let all = NAMES.split("\n")
+    let used: Vec<(u32, str)> = []
+    for i in 0..r.view.tree.nodes.len() {
+        let kind = r.view.tree.nodes[i].view
+        let known = false
+        for u in used { if u.0 == kind { known = true } }
+        if !known && kind.to_u64() < all.len() { used.push((kind, all[kind.to_u64()].clone())) }
+    }
+    LiveForm.live_put(used, mut out)
+    out.push_str(",\"views\":[")
+    for i in 0..r.view.tree.nodes.len() {
+        if i > 0 { out.push_str(",") }
+        let node = i.to_u32()
+        let parent = r.view.tree.nodes[i].parent
+        let secret = look_secret(r.view.tree, node)
+        let words = if secret { "" } else { r.view.tree.attr_str(node, K_TEXT) }
+        let label = r.view.tree.attr_str(node, K_ACCESSIBILITY_LABEL)
+        out.push_str("[${r.view.tree.nodes[i].slot},${if parent == NONE { -1 } else { parent.to_i64() }},${r.view.tree.nodes[i].view},${quoted(look_path(r.view.tree, node))},${quoted(words)},${quoted(label)},")
+        let f = if i < frames.len() { frames[i] } else { Frame {} }
+        let n: Vec<f32> = [f.x, f.y, f.w, f.h]
+        LiveForm.live_put(n, mut out)
+        out.push_str("]")
+    }
+    out.push_str("]")
+    // The style of the one that is looked at, and one that says nothing, to compare it with.
+    for i in 0..r.view.tree.nodes.len() {
+        if r.view.tree.nodes[i].slot.to_u64() != slot { continue }
+        out.push_str(",\"style\":")
+        LiveForm.live_put(r.view.tree.nodes[i].style, mut out)
+        out.push_str(",\"plain\":")
+        LiveForm.live_put(Style {}, mut out)
+        break
+    }
+    out.push_str("}")
+    out.into_str_lossy()
+}

@@ -47,6 +47,7 @@ fn live_again(d: bone.Droid) -> bool needs { bone.Vm, std.Unsafe } {
 
 /// After each event the app is written down, so that new code can go on even when the old one stopped in the middle.
 fn live_after(mut h: bone.DroidHost<app.State, app.Msg>, what: u32) needs { bone.Vm, std.Unsafe } {
+    h.look_done()
     let d = h.d
     let desk = d.get(bone.D_LIVE)
     if desk == 0 || what == bone.AT_FRAME || what == bone.AT_SCROLL || what == bone.AT_TOUCH { return }
@@ -80,6 +81,13 @@ fn live_visit(d: bone.Droid) needs { bone.Vm, bone.Audio, bone.Ruler, std.Unsafe
         d.live_cover(bone.live_read(bone.live_word(desk, bone.L_TEXT)), false)
     } else if kind == bone.LIVE_FINE {
         d.live_uncover()
+    } else if kind == bone.LIVE_ASK {
+        let answer = "no: the app is busy."
+        if std.hot.try_box_take<App>(d.get(bone.D_APP)) is .Some(it) {
+            answer = it.host.look_answer(bone.live_read(bone.live_word(desk, bone.L_TEXT)), bone.live_word(desk, bone.L_MEMORY))
+            std.hot.box_put<App>(d.get(bone.D_APP), move it)
+        }
+        d.live_set_text(bone.L_REPLY, answer)
     } else if !live_swap(d, desk) {
         return
     }

@@ -59,6 +59,8 @@ pub struct Tree {
     nodes: Vec<Node> = []
     attrs: Vec<Attr> = []
     text: std.bytes.Bytes
+    /// For the inspector of `bone dev`, otherwise empty.
+    look: LookKeys = LookKeys {}
 }
 
 pub fn Tree.clear(mut t: Tree) {

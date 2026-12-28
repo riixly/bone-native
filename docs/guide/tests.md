@@ -34,6 +34,8 @@ A path is the name of a view with those of the views around it: `page/new/add`. 
 | `t.picture_loads(path, false)` | a picture does not load |
 | `t.spoken()` | what a screen reader says, stop by stop |
 | `t.language("de")` | another language |
+| `t.choose(0)` | the first answer to `cmds.ask` |
+| `t.play(text)` | does what `bone dev` has [recorded](developing.md#recording-a-test) |
 | `t.text(path)`, `t.has(path)`, `t.called("share", ..)` | what is to be seen, and what the phone was asked for |
 
 After each step a test also draws the page anew and compares: a change that did not reach the screen makes it fail.

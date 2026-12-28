@@ -27,6 +27,7 @@ How to make iPhone and Android apps with Bone Native. Begin with the first lesso
 
 **Ready for others**
 
+- [Seeing changes, looking inside](developing.md): `bone dev`, the inspector, recording a test
 - [Your own tests](tests.md): without a phone
 - [Icon and start screen](icon-and-start.md)
 - [Building and publishing](building.md)

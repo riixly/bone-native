@@ -35,10 +35,12 @@ fn live_start(mut h: bone.Host<app.State, app.Msg>) needs { bone.Kit, std.Unsafe
 
 /// After each event the app is written down, so that new code can go on even when the old one stopped in the middle.
 fn live_after(mut h: bone.Host<app.State, app.Msg>, what: u32) needs { bone.Kit, std.Unsafe } {
+    h.look_done()
     let desk = bone.live_desk_now()
     if desk == 0 || what == bone.AT_FRAME || what == bone.AT_SCROLL || what == bone.AT_MOVE { return }
     // Only now there is a window that can show it.
     if bone.live_word(desk, bone.L_CALM) != 0 && bone.page_now() != 0 { bone.live_call(desk, 2) }
+    if h.live_inside() { return }
     let text = h.live_text()
     if text == bone.live_read(bone.live_word(desk, bone.L_PACK)) { return }
     bone.live_set_text(desk, bone.L_PACK, text)
@@ -48,7 +50,7 @@ fn live_after(mut h: bone.Host<app.State, app.Msg>, what: u32) needs { bone.Kit,
 /// `boneLive:` on the page, on the main thread. The last bits of the number say what it is about.
 @c_fn("bone_live_main")
 pub fn live_main(this: u64, cmd: u64, note: u64) {
-    provide { std.Unsafe } { provide { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, bone.LivePhone, Calls, LiveCalls } {
+    provide { std.Unsafe } { provide { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, bone.LivePhone, bone.LiveDoor, Calls, LiveCalls } {
         let number = bone.Kit.big_number_of(bone.Obj.at(note))
         let desk = number & ~7
         let what = number & 7
@@ -71,6 +73,22 @@ pub fn live_main(this: u64, cmd: u64, note: u64) {
             bone.live_cover(desk, bone.live_read(bone.live_word(desk, bone.L_TEXT)), false)
         } else if kind == bone.LIVE_FINE {
             bone.live_uncover(desk)
+        } else if kind == bone.LIVE_ASK || kind == bone.LIVE_MODULE {
+            let text = bone.live_read(bone.live_word(desk, bone.L_TEXT))
+            let answer = "no: the app is busy."
+            if std.hot.try_box_take<App>(bone.owner(this)) is .Some(it) {
+                if kind == bone.LIVE_ASK {
+                    answer = it.host.look_answer(text, bone.live_word(desk, bone.L_MEMORY))
+                } else if !bone.HAS_OTA {
+                    answer = "no: this app was built without the interpreter."
+                } else {
+                    while it.host.far.fresh.len() < bone.OTA_FRESH { it.host.far.fresh.push(app.State {}) }
+                    answer = it.host.live_module(text, app.draw, app.on)
+                    if answer == "ok" { bone.live_uncover(desk) }
+                }
+                std.hot.box_put<App>(bone.owner(this), move it)
+            }
+            bone.live_set_text(desk, bone.L_REPLY, answer)
         } else if !live_swap(this, desk) {
             return
         }

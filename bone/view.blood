@@ -212,7 +212,9 @@ pub fn View.leaf<Msg>(mut v: View<Msg>, key: str, view: u32, s: Style) -> u32 {
 
 priv fn View.push<Msg>(mut v: View<Msg>, key: str, view: u32, s: Style) -> u32 {
     let id = v.id(key)
-    v.push_as(id, id, view, s)
+    let i = v.push_as(id, id, view, s)
+    v.tree.look_key(key)
+    i
 }
 
 priv fn View.push_as<Msg>(mut v: View<Msg>, id: Id, scope: Id, view: u32, s: Style) -> u32 {
@@ -225,6 +227,7 @@ priv fn View.push_as<Msg>(mut v: View<Msg>, id: Id, scope: Id, view: u32, s: Sty
 pub fn View.wrap<Msg>(mut v: View<Msg>, key: str, view: u32, s: Style) -> u32 {
     let scope = v.scope()
     let i = v.push_as(scope.child(key), scope, view, s)
+    v.tree.look_key(key)
     v.open.push(i)
     i
 }

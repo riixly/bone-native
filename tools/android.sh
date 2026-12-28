@@ -23,10 +23,11 @@ name="$(echo "${short:0:1}" | tr a-z A-Z)${short:1}"
 out=build/android
 bundle=${BONE_BUNDLE:-}
 if [ -n "$bundle" ]; then python3 tools/bundle.py ready; fi
-python3 tools/names.py "$app"
+# tools/live.py has done this already, and says so.
+if [ -z "${BONE_READY:-}" ]; then python3 tools/names.py "$app"; fi
 # What the app's add-ons need, before anything takes long. See tools/addons.py.
 python3 tools/addons.py check android "$app/Info.plist"
-blood pkg lock
+if [ -z "${BONE_READY:-}" ]; then blood pkg lock; fi
 rm -rf "$out/$name"
 abis=${BONE_ABIS:-arm64-v8a}
 # Blood finds the NDK's clang by itself, unless BLOOD_CC names another one. On Windows that is usual: programs for the PC need it, and it knows nothing of Android.

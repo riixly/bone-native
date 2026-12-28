@@ -365,7 +365,8 @@ priv fn Test.touch<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S
 
 priv fn Test.slot<S: std.Storable, Msg: std.Clone + std.Storable>(t: Test<S, Msg>, path: str) -> u32 {
     // "#add button" is the view with this name for tests, wherever it is. See `View.test_name`.
-    let at = if path.starts_with("#") { t.app.view.tree.find_named(path[1..path.len()]) } else { t.app.view.tree.find(Id.of(path)) }
+    // "id:123" is how a recording calls one that its names do not lead to.
+    let at = if path.starts_with("id:") { t.app.view.tree.find(Id { bits: std.num.parse_u64(path[3..path.len()]) ?? 0 }) } else if path.starts_with("#") { t.app.view.tree.find_named(path[1..path.len()]) } else { t.app.view.tree.find(Id.of(path)) }
     if at == NONE { NONE } else { t.app.view.tree.nodes[at.to_u64()].slot }
 }
 

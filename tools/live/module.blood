@@ -1,0 +1,46 @@
+/// Only in development builds, see tools/live.py: new code on a real iPhone. iOS runs no machine code that came later, so there the app's own code
+/// comes as for an update without a store: as a module that the interpreter runs, see bone/ota_run.blood.
+namespace bone
+
+/// The updates of an app have other numbers.
+pub const LIVE_NUMBER: u32 = 4_100_000_000
+
+/// A module runs in the place of the installed code. Then the state here is an old one.
+pub fn Host.live_inside<S, Msg>(h: Host<S, Msg>) -> bool { h.far.box != 0 }
+
+/// Takes the module at `path` in the app's folder for temporary files. The answer is "ok", or why the app stays as it was.
+pub fn Host.live_module<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut h: Host<S, Msg>, path: str, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) -> str needs { Kit, PickKit, FrameKit, PersonKit, ShopKit, LiveKit, LiveDoor, std.Unsafe } {
+    if !HAS_OTA { return "no: this app was built without the interpreter." }
+    // Behind the name: "fresh" when the app is to begin anew.
+    let words = path.trim().split(" ")
+    let whole = "${live_read(LiveDoor.setting(c"HOME"))}/tmp/${words[0]}"
+    // What `View.keep_state` keeps goes along, from whoever runs now.
+    let text = if HAS_KEEP && words.len() == 1 { h.ota_run_text(draw, on) } else { "" }
+    h.ota_run_close()
+    h.far.renews(text)
+    h.app.ota_clear(mut h.far)
+    let ran = h.ota_run_open(whole, LIVE_NUMBER)
+    // It is in memory now.
+    provide { std.mem.Arena } { let _ = LiveDoor.remove(std.ffi.CStr.from_str(whole) catch { std.Malformed { .. } => c"" }) }
+    let now = ((Kit.unix() + 978_307_200.0) * 1000.0).to_i64()
+    h.env.update = h.far.number
+    let first = h.far.begins(h.env).stamped(now, zone_word())
+    // It counts as well begun: the file with the app's real updates must not hear of it.
+    h.far.timed = true
+    if ran && !h.ota_run_ask(first.view_of()) { ran = false }
+    h.far.well = true
+    h.far.renew = false
+    if !ran {
+        // The code that was installed goes on, from its beginning.
+        h.ota_run_close()
+        h.app.ota_clear(mut h.far)
+        h.env.update = 0
+        h.app.step(h.far.begins(h.env).stamped(now, zone_word()).view_of(), draw, on)
+    }
+    h.layout.forget_all()
+    h.resized = true
+    h.apply()
+    if ran { "ok" } else { "no: the new code could not begin." }
+}

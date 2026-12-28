@@ -31,6 +31,18 @@ bone build ios --phone         # on a Mac: for a real iPhone
 
 An SDK that was copied from WSL or a Mac does not do, because its programs are for that system.
 
+### A new version of Blood
+
+Blood still changes from version to version, and each Bone Native is made with one of them. After you took a new Bone Native:
+
+```sh
+bone upgrade --show     # which Blood is here, which one is wanted, and what it would change in the app
+bone upgrade            # the same, and changes it after a yes
+bone test
+```
+
+It corrects names that only became others, from the lists that come with Blood itself. What needs a thought it only names, with the file and the line. It does not install Blood. Commit your app first, then you can see and undo everything.
+
 ## `Info.plist`
 
 It is the app's card for both phones:

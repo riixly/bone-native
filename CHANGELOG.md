@@ -25,6 +25,11 @@ None of this has run on a phone, a simulator or an emulator yet. It is only comp
 - **Fixed:** every Android app was put through the steps for Google's libraries, also one without any.
 - **Names for automatic tests:** `v.test_name` and `v.test_name_of`, which screen readers do not say.
 - **Your own tests** can open links, leave the app and come back, set the clock and the time zone, enlarge the letters and read what a screen reader says.
+- **An inspector:** `bone dev` shows the address of a page with the views, sizes, styles, the state, messages, requests, memory, and how long each drawing took. Only in development builds.
+- **Recording:** `t` in `bone dev` records what you do, and `bone replay` makes a test of it. What is typed stays out unless you ask for it, passwords always.
+- **A real iPhone in `bone dev`** gets new code as a module and need not be installed again each time. The app then begins anew with what `v.keep_state` kept.
+- **`bone dev` builds less:** nothing for comments and tests, once for several Android phones, and packages are looked up only when one of them changed.
+- **A new Blood:** `bone upgrade` shows which version is wanted, and corrects names that became others after a yes.
 - **What is allowed:** `cmds.allow_look`, `allow_ask` and `open_settings` for the camera, the place and notifications.
 
 ## 0.1.0 - 27 December 2026

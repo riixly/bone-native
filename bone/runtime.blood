@@ -79,6 +79,8 @@ pub struct Runtime<S, Msg> {
     dirty: bool = false
     framing: bool = false
     started: bool = false
+    /// For the inspector and the recorder of `bone dev`, otherwise empty.
+    look: LookIn<Msg> = LookIn<Msg> {}
 }
 
 pub struct Native {
@@ -114,6 +116,18 @@ pub fn Runtime.step<S: std.Storable, Msg: std.Clone + std.Storable>(
     draw: fn(S, mut View<Msg>) -> (),
     on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
 ) {
+    if !r.hear(input, draw, on) { return }
+    r.draw_anew(draw)
+    r.compare()
+}
+
+/// The first part of a step: the app hears its news. True when the page is to be drawn, with `draw_anew` and then `compare`.
+pub fn Runtime.hear<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut r: Runtime<S, Msg>,
+    input: [u8],
+    draw: fn(S, mut View<Msg>) -> (),
+    on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) -> bool {
     r.out.words.clear()
     let src = Reader {}
     let low = src.word(input)
@@ -121,6 +135,7 @@ pub fn Runtime.step<S: std.Storable, Msg: std.Clone + std.Storable>(
     let shift = src.word(input).to_i64()
     r.now = high.to_i64() << 32 | low.to_i64()
     r.offset = if shift > 0x7FFF_FFFF { shift - 0x1_0000_0000 } else { shift }
+    r.look_news(input)
     while src.at + 4 <= input.len {
         let kind = src.word(input)
         if kind == EV_START {
@@ -191,7 +206,7 @@ pub fn Runtime.step<S: std.Storable, Msg: std.Clone + std.Storable>(
         }
     }
     r.grip_settle(draw, on)
-    if r.dirty && r.started { r.render(draw) }
+    r.dirty && r.started
 }
 
 priv fn Runtime.start<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
@@ -242,7 +257,10 @@ pub fn Runtime.dispatch<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: R
     while !queue.is_empty() && turns < 1000 {
         turns += 1
         let cmds = Cmds<Msg> { now: r.now, offset: r.offset, tongue: r.env.tongue }
-        for m in move queue { on(mut r.state, move m, mut cmds) }
+        for m in move queue {
+            r.look_msg(m)
+            on(mut r.state, move m, mut cmds)
+        }
         queue = []
         for c in move cmds.list {
             match move c {
@@ -832,13 +850,17 @@ priv fn Runtime.answer<S: std.Storable, Msg: std.Clone + std.Storable>(
     }
 }
 
-priv fn Runtime.render<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, draw: fn(S, mut View<Msg>) -> ()) {
+pub fn Runtime.draw_anew<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, draw: fn(S, mut View<Msg>) -> ()) {
     r.dirty = false
     if !r.pending.is_empty() { r.aim() }
     r.lend()
     r.spare.start(r.env)
     draw(r.state, mut r.spare)
     r.spare.finish()
+}
+
+/// The last part: what is new against the page before goes to the phone.
+pub fn Runtime.compare<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
     if HAS_RTL { r.spare.rtl_settle() }
     r.spare.scale_letters()
     r.spare.rest_tabs()

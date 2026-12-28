@@ -45,8 +45,9 @@ else:
 
 
 def write(path, text):
-    # Bytes, so that Windows does not change the ends of the lines.
-    (root / path).write_bytes(text.encode())
+    # Bytes, so that Windows does not change the ends of the lines. Only what is different, so that Blood need not look at the rest again.
+    if not (root / path).is_file() or (root / path).read_bytes() != text.encode():
+        (root / path).write_bytes(text.encode())
 
 
 def names(folder):
@@ -138,7 +139,8 @@ def parts():
     # Add-ons. An app that asks for one it does not have hears so. Its own class `BoneAddon` in Java or Kotlin is another thing.
     out.append("pub const HAS_ADDON: bool = " + ("true" if extras or re.search(r"\.(?:ask|on)_addon\(|\"addon\"", code) else "false"))
     out.append("pub const HAS_OWN_JAVA: bool = " + ("true" if addons.own_java(source) else "false"))
-    out.append(f"pub const HAS_OTA: bool = {'true' if ota else 'false'}")
+    # A development build for a real iPhone has the interpreter too, because new code comes to it as a module. See tools/live.py.
+    out.append(f"pub const HAS_OTA: bool = {'true' if ota or module else 'false'}")
     out += ota_words(info if ota else None)
     out += Start(source, info).blood()
     # What an update must have been made for. tools/ota_module.py makes the inside of an update, of a copy.
@@ -146,11 +148,12 @@ def parts():
     out.append(f'pub const OTA_MARK: str = "{mark(root, source, has, info) if ota else ""}"')
     out.append(f"pub const OTA_INSIDE: bool = {'true' if inside else 'false'}")
     write("bone/parts.blood", "\n".join(out) + "\n")
-    return ota
+    return ota or module
 
 
 # The inside of an update needs no interpreter. All other apps with updates have it as one more package behind their front doors, see ota/ota.blood.
 inside = os.environ.get("BONE_OTA_INSIDE") == "1"
+module = os.environ.get("BONE_LIVE_MODULE") == "1"
 write_style()
 engine = parts() and not inside
 if engine:

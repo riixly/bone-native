@@ -7,10 +7,16 @@
     python tools/live.py ../my-app --check           only writes the development build and checks it
 
 On every save of a .blood file the app gets the new code within its running process: Android and the simulator. Pictures, fonts, Info.plist
-and packages need a new installation; the app is then started again where it was. So does every change on a real iPhone, which runs no code
-that came later. A mistake in the code is shown over the app, and the app goes on with the old code.
+and packages need a new installation; the app is then started again where it was. A mistake in the code is shown over the app, and the app goes on with the old code.
 
-Keys, each followed by Enter: r begins anew, b builds and installs again, q ends.
+On a real iPhone the new code comes as a module that an interpreter runs, as with an update without a store. The app then begins anew with what
+`View.keep_state` has kept. Whatever such a module cannot bring is installed as before.
+
+Keys, each followed by Enter: r begins anew, b builds and installs again, t records what you do and t again ends that, tt records what you type
+as well, q ends. A recording goes to the folder `recordings` of the app. `bone replay` makes a test of it.
+
+The address that is shown at the start is the inspector: views, sizes, styles, state, times, messages, requests, memory. Only this computer
+reaches it, and only with the key in the address.
 
 The state goes over as text. This program writes the functions for that, for `State`, `Msg` and what they are made of, into its own copy of
 the app in build/live. The app's folder is never changed. The same copy has the part that listens, on this machine only and with a key that
@@ -19,17 +25,18 @@ is new each time. tools/iphone.sh and tools/android.sh never put it into an app.
 BLOOD            how Blood is called, when it is not on the PATH
 BONE_SIGN        for `phone`: the identity to sign with, such as "Apple Development: ..."
 BONE_PROFILE     for `phone`: the .mobileprovision file that knows the app and the iPhone"""
-import argparse, json, os, pathlib, plistlib, queue, re, secrets, shlex, shutil, socket, subprocess, sys, tempfile, threading, time, zlib
+import argparse, json, os, pathlib, plistlib, queue, re, secrets, shutil, socket, struct, subprocess, sys, tempfile, threading, time, zlib
 
 import doctor
+import look_in
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TREE = ROOT / "build/live"
 WINDOWS = os.name == "nt"
 # Which file of tools/live goes where.
 PARTS = {"form.blood": "bone/live_form.blood", "state.blood": "bone/live_state.blood", "wire.blood": "bone/live_wire.blood", "phone.blood": "bone/live_phone.blood",
-         "droid.blood": "bone/live_droid.blood", "entry.blood": "entry/door.blood", "droid_door.blood": "droid/door.blood"}
-SKIP = {"build", "node_modules"}
+         "droid.blood": "bone/live_droid.blood", "look_in.blood": "bone/look_in.blood", "module.blood": "bone/live_module.blood", "entry.blood": "entry/door.blood", "droid_door.blood": "droid/door.blood"}
+SKIP = {"build", "node_modules", "recordings"}
 
 
 class Broken(Exception):
@@ -304,6 +311,39 @@ class Forms:
                 "    fn live_wear(mut x: Self, c: std.json.Cursor, mut lost: Vec<str>) {", *("        " + line for line in get), "    }"]
         return "\n".join(["impl bone.LiveWhole for State {", *body, "}", ""]), [f[0] for f in t.fields if f not in good]
 
+    def read(self, value, t, space):
+        """What `live_put` wrote for a type, as a person reads it."""
+        t = t.strip()
+        if t in ("f32", "f64"):
+            bits = value[-1]
+            number = struct.unpack("<f", struct.pack("<I", bits))[0] if t == "f32" else struct.unpack("<d", struct.pack("<Q", bits))[0]
+            # 0.1 and not 0.10000000149. The largest number of all means that nothing was said.
+            return str(number) if number != number or abs(number) == float("inf") else float(f"{number:.6g}")
+        if t in NUMBERS:
+            return value
+        if t.startswith("("):
+            return [self.read(v, one, space) for v, one in zip(value, split(t[1:closing(t, 0)]))]
+        if t.startswith("["):
+            inside = re.fullmatch(r"\[(.*);\s*[\d_]+\]", t, re.S)[1]
+            return [self.read(v, inside, space) for v in value]
+        found = re.fullmatch(r"(?:std\.)?(Vec|Option|Map)<(.*)>", t, re.S)
+        if found:
+            inside = split(found[2])
+            if found[1] == "Map":
+                return {str(self.read(k, inside[0], space)): self.read(v, inside[1], space) for k, v in value}
+            out = [self.read(v, inside[0], space) for v in value]
+            return out if found[1] == "Vec" else out[0] if out else None
+        it = self.find(t, space)
+        if it.kind == "struct":
+            return {name: self.read(value[name], kind, it.space) for name, kind, _ in it.fields if name in value}
+        for name, shape, inside in it.variants:
+            if value and value[0] == name:
+                if not inside:
+                    return "." + name
+                parts = [self.read(v, f[1], it.space) for v, f in zip(value[1:], inside)]
+                return {"." + name: parts if shape == "()" else {f[0]: p for f, p in zip(inside, parts)}}
+        return "(cannot be written down)"
+
     def lengths_text(self):
         out = ["/// Written by tools/live.py: lists of a fixed length.", "namespace bone", ""]
         for n in sorted(self.lengths):
@@ -342,6 +382,8 @@ def write_forms(tree, bare=False):
         for f in inside:
             if not bare:
                 forms.can(f[1], msg.space)
+    # The inspector shows styles.
+    style = forms.can("Style", "bone")
     if bare:
         forms.can = lambda t, space: False
     pieces = {}
@@ -349,12 +391,34 @@ def write_forms(tree, bare=False):
     # `State` is among them only when something holds one, such as the message of `View.keep_state`.
     for t in forms.need:
         pieces.setdefault(t.space, []).append(forms.struct(t) if t.kind == "struct" else forms.enum(t))
+    if not style:
+        pieces.setdefault("bone", []).append(forms.impl(all_["bone.Style"], ['out.push_str("{}")'], ["Style {}"]))
     note = "/// Written by tools/live.py: how the types of the app are put down and read again."
     ours = {space: texts for space, texts in pieces.items() if space == "bone" or space.startswith("bone.")}
     theirs = {space: texts for space, texts in pieces.items() if space not in ours}
     put(tree / "app/live_types.blood", note + "\n" + "\n".join(f"namespace {space}\n\n" + "\n".join(texts) for space, texts in theirs.items()))
     put(tree / "bone/live_types.blood", forms.lengths_text() + "\n" + "\n".join(f"namespace {space}\n\n" + "\n".join(texts) for space, texts in ours.items()))
-    return lost
+    forms.style = style
+    return lost, forms
+
+
+def sense(path):
+    """What of a file can change the app: without comments, empty lines and spaces at the ends. Tests change nothing in it."""
+    if path.name.endswith("_tests.blood"):
+        return ""
+    data = path.read_bytes()
+    if path.suffix != ".blood":
+        return data
+    text = data.decode("utf-8", "replace").replace("\r", "")
+    bare_, out, at = plain(text), [], 0
+    for line in text.split("\n"):
+        flat = bare_[at:at + len(line)]
+        # In `plain` a comment is spaces up to the end of the line, and so is a text. Only behind // it is a comment.
+        end = len(flat.rstrip())
+        cut = re.compile(r"\s*//").match(line, end)
+        out.append(line[:end] if cut else line.rstrip())
+        at += len(line) + 1
+    return "\n".join(line for line in out if line.strip())
 
 
 # ---------------------------------------------------------------- the development build
@@ -364,19 +428,21 @@ class Build:
     def __init__(self, app, port, key):
         self.app, self.port, self.key = app, port, key
         self.info = plistlib.loads((app / "Info.plist").read_bytes())
+        self.saves = 0
         self.id, self.name = self.info["CFBundleIdentifier"], self.info["CFBundleExecutable"]
-        self.told = None
+        self.told = self.forms = self.locked = self.done = None
+        # For a real iPhone the app gets the interpreter for modules, see tools/names.py.
+        self.env = {**os.environ, "BONE_LIVE_MODULE": "1"} if port == 0 else dict(os.environ)
 
     def blood(self, *words, **more):
-        call = shlex.split(os.environ.get("BLOOD", "blood"))
-        return subprocess.run([shutil.which(call[0]) or call[0], *call[1:], *words], cwd=TREE, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", **more)
+        return subprocess.run([*(doctor.blood() or ["blood"]), *words], cwd=TREE, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", **more)
 
     def framework(self):
         """The framework, with the development part in it."""
         for folder in ("bone", "entry", "droid", "tools"):
             here = {path.relative_to(ROOT) for path in files(ROOT / folder) if path.name != "package.blood"}
             for path in here:
-                if path.parts[:2] != ("tools", "live") and path.as_posix() not in ("entry/door.blood", "droid/door.blood"):
+                if path.parts[:2] != ("tools", "live") and path.as_posix() not in ("entry/door.blood", "droid/door.blood", "bone/look_in.blood"):
                     put(TREE / path, (ROOT / path).read_bytes())
             if (TREE / folder).is_dir():
                 for path in list(files(TREE / folder)):
@@ -411,20 +477,25 @@ class Build:
         for path in list(files(TREE / "app")):
             if path.relative_to(TREE / "app") not in here and path.name != "live_types.blood":
                 path.unlink()
-        lost = write_forms(TREE, bare)
+        lost, self.forms = write_forms(TREE, bare)
         if lost != self.told and lost:
             say(f"cannot be kept, so they begin anew with each change: {', '.join(lost)}")
         self.told = lost
         return lost
 
     def lock(self):
-        done = run_all([sys.executable, "tools/names.py", "app"], cwd=TREE)
+        done = run_all([sys.executable, "tools/names.py", "app"], cwd=TREE, env=self.env)
         if done.returncode:
             # Such as a mistake in the app's words.
             raise Broken((done.stderr or done.stdout).strip())
+        # The packages are looked up again only when one of them says something else.
+        now = {path: path.read_bytes() for path in [TREE / "workspace.blood", *TREE.glob("*/package.blood"), *TREE.glob("build/addons/*/package.blood")] if path.is_file()}
+        if now == self.locked and (TREE / "package.lock").is_file():
+            return
         done = self.blood("pkg", "lock")
         if done.returncode:
             raise Broken(self.readable(done))
+        self.locked = now
 
     def readable(self, done):
         """What Blood said, with the names of the app's own files."""
@@ -434,7 +505,7 @@ class Build:
         text = "\n".join(line.replace("app/", "") if re.search(r"\bapp/[\w/]+\.blood", line) else line for line in lines)
         first = re.search(r"([\w/]+\.blood)(?: at [\w/.]+)?:(\d+):(\d+)", text)
         head = f"{first[1]}, line {first[2]}\n\n" if first else ""
-        return head + "\n".join(text.split("\n")[:40])
+        return head + "\n".join(text.split("\n")[:int(os.environ.get("BONE_LINES", 40))])
 
     def make(self, what):
         """Builds with `what`, a function that returns a finished process. Tries without the state when only that is the trouble."""
@@ -526,7 +597,7 @@ class Android:
 
     def whole(self):
         key = ROOT / "build/android/debug.keystore"
-        env = {**os.environ, "BONE_BUILD": "--dev"}
+        env = {**os.environ, "BONE_BUILD": "--dev", "BONE_READY": "1"}
         if key.is_file() and "BONE_KEY" not in env:
             env["BONE_KEY"] = key.as_posix()
         for name in ("ANDROID_HOME", "ANDROID_NDK_HOME"):
@@ -544,15 +615,23 @@ class Android:
 
     def swap(self, kind):
         out = TREE / "build/swap.so"
+        # Several phones get the same code, so it is built once.
+        if self.build.done == self.build.saves and out.is_file():
+            return send(self.port, self.build.key, kind, out.read_bytes())
+        self.build.done = None
         out.unlink(missing_ok=True)
         out.parent.mkdir(exist_ok=True)
         # BLOOD_CC may name the clang for this computer, which knows nothing of Android. See tools/android.sh.
         env = {**os.environ, "BLOOD_CC": str(doctor.ndk_clang())} if WINDOWS and os.environ.get("BLOOD_CC") and doctor.ndk_clang() else None
         self.build.make(lambda: self.build.blood("build", "droid", "--dev", "--emit", "cdylib", "--target", "android-arm64", "-o", "build/swap.so", env=env))
+        self.build.done = self.build.saves
         return send(self.port, self.build.key, kind, out.read_bytes())
 
     def tell(self, kind, text=""):
         return send(self.port, self.build.key, kind, text.encode())
+
+    def ask(self, text):
+        return send(self.port, self.build.key, "ask", text.encode())
 
     def end(self):
         run([self.adb(), "-s", self.serial, "forward", "--remove", f"tcp:{self.port}"])
@@ -566,7 +645,7 @@ class Apple:
         self.build, self.device, self.name = build, device, "simulator" if self.kind == "sim" else f"iPhone {device}"
 
     def script(self, **more):
-        return subprocess.run(["bash", "tools/iphone.sh", self.kind, "app"], cwd=TREE, env={**os.environ, "BONE_BUILD": "--dev", **more}, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        return subprocess.run(["bash", "tools/iphone.sh", self.kind, "app"], cwd=TREE, env={**self.build.env, "BONE_BUILD": "--dev", "BONE_READY": "1", **more}, stdin=subprocess.DEVNULL, capture_output=True, text=True)
 
     @property
     def app(self):
@@ -596,13 +675,21 @@ class Simulator(Apple):
     def tell(self, kind, text=""):
         return send(self.build.port, self.build.key, kind, text.encode())
 
+    def ask(self, text):
+        return send(self.build.port, self.build.key, "ask", text.encode())
+
     def end(self):
         pass
 
 
 class Phone(Apple):
-    """A real iPhone runs only what was signed with the app. So each change installs the app again, and it goes on where it was."""
+    """A real iPhone runs only machine code that was signed with the app. So new code comes as a module for the interpreter, and what a module cannot
+    bring is installed again. The iPhone listens to nobody: questions and answers are files in the app's own folder, which goes only over
+    the connection that Xcode has."""
     kind = "phone"
+    asked = 0
+    parts = None
+    door = threading.Lock()
 
     @staticmethod
     def all():
@@ -632,22 +719,67 @@ class Phone(Apple):
 
     def start(self, keep):
         self.build.make(self.script)
+        self.parts = self.parts_in(TREE)
         self.sign()
         run(["xcrun", "devicectl", "device", "install", "app", "--device", self.device, self.app])
         words = ["--environment-variables", json.dumps({"BONE_LIVE": "1"})] if keep else []
         run(["xcrun", "devicectl", "device", "process", "launch", "--device", self.device, "--terminate-existing", *words, self.build.id])
 
+    @staticmethod
+    def parts_in(tree):
+        return [line for line in (tree / "bone/parts.blood").read_text("utf-8").splitlines() if line.startswith("pub const HAS_")]
+
     def swap(self, kind):
-        self.start(keep=kind == "code")
-        return "ok"
+        self.build.copy()
+        out = TREE / "build/live.wasm"
+        out.unlink(missing_ok=True)
+        done = run_all([sys.executable, ROOT / "tools/ota_module.py", self.build.app, "--any", "-o", out], cwd=ROOT, env=self.build.env)
+        if done.returncode:
+            raise Broken(self.build.readable(done))
+        # A part of the framework that the app on the phone does not have, or no longer needs.
+        if self.parts != self.parts_in(ROOT / "build/ota/tree"):
+            say(f"{self.name}: this needs another part of Bone Native, so the app is installed again")
+            self.start(keep=kind == "code")
+            return "ok"
+        with self.door:
+            name = f"bone-live-{self.asked + 1}.wasm"
+            self.copy_to(out, f"tmp/{name}")
+            answer = self.visit("module", name + (" fresh" if kind == "fresh" else ""))
+        if answer is None or answer.startswith("no: "):
+            say(f"{self.name}: {answer[4:] if answer else 'the app does not answer.'} So it is installed again")
+            self.start(keep=kind == "code")
+            return "ok"
+        return answer
+
+    def copy_to(self, file, to):
+        run(["xcrun", "devicectl", "device", "copy", "to", "--device", self.device, "--domain-type", "appDataContainer", "--domain-identifier", self.build.id, "--source", file, "--destination", to])
+
+    def visit(self, kind, text="", wait=True):
+        """Puts a question into the app's folder and fetches the answer. None when there is none."""
+        self.asked += 1
+        with tempfile.TemporaryDirectory() as folder:
+            file, answer = pathlib.Path(folder) / "bone-live.txt", pathlib.Path(folder) / "answer.txt"
+            file.write_bytes(f"{kind} {self.asked}\n{text}".encode())
+            self.copy_to(file, "tmp/bone-live.txt")
+            end = time.time() + 25
+            while wait and time.time() < end:
+                time.sleep(0.5)
+                run_all(["xcrun", "devicectl", "device", "copy", "from", "--device", self.device, "--domain-type", "appDataContainer", "--domain-identifier", self.build.id,
+                         "--source", "tmp/bone-live-answer.txt", "--destination", answer])
+                if answer.is_file():
+                    first, _, rest = answer.read_text("utf-8", "replace").partition("\n")
+                    if first == str(self.asked):
+                        return rest
+        return None
 
     def tell(self, kind, text=""):
-        with tempfile.TemporaryDirectory() as folder:
-            file = pathlib.Path(folder) / "bone-live.txt"
-            file.write_text(text, "utf-8")
-            run(["xcrun", "devicectl", "device", "copy", "to", "--device", self.device, "--domain-type", "appDataContainer", "--domain-identifier", self.build.id,
-                 "--source", file, "--destination", "tmp/bone-live.txt"])
+        with self.door:
+            self.visit(kind, text, wait=False)
         return "ok"
+
+    def ask(self, text):
+        with self.door:
+            return self.visit("ask", text)
 
     def end(self):
         pass
@@ -736,7 +868,7 @@ def main():
     except (Broken, RuntimeError) as e:
         sys.exit(str(e))
 
-    was = look(app)
+    was, meant = look(app), {name: sense(app / name) for name in look(app)}
     wrong = False
     for place in places:
         say(f"{place.name}: building {build.name}")
@@ -747,6 +879,9 @@ def main():
             wrong = True
             say(f"{place.name}: {e}")
 
+    recorder = look_in.Recorder(app, places, say)
+    page = look_in.serve(build, places, recorder)
+    say(f"the inspector, for a browser on this computer: {page}")
     keys = queue.Queue()
     threading.Thread(target=lambda: [keys.put(line.strip()) for line in sys.stdin], daemon=True).start()
     try:
@@ -755,8 +890,15 @@ def main():
             key = None if keys.empty() else keys.get()
             if key == "q":
                 break
+            if key in ("t", "tt"):
+                recorder.press(typed=key == "tt")
+                continue
+            recorder.look()
             if key == "r":
+                build.saves += 1
+                recorder.pause()
                 wrong = changed(places, "fresh")
+                recorder.go_on()
                 continue
             now = look(app)
             if key != "b" and now == was:
@@ -768,6 +910,13 @@ def main():
             was = now
             if names:
                 say("saved: " + ", ".join(sorted(names)[:5]))
+                before_, meant = meant, {name: sense(app / name) for name in now if (app / name).is_file()}
+                # A comment or a test. After a mistake it is built all the same, so that nobody waits for nothing.
+                if key != "b" and not wrong and not {n for n in {*before_, *meant} if before_.get(n, "") != meant.get(n, "")}:
+                    say("nothing in it changes the app")
+                    continue
+            build.saves += 1
+            recorder.pause()
             before = wrong
             try:
                 wrong = changed(places, "code" if key != "b" and only_code(names) else "start")
@@ -776,8 +925,10 @@ def main():
                         place.tell("fine")
             except (OSError, RuntimeError, KeyError) as e:
                 say(str(e))
+            recorder.go_on()
     except KeyboardInterrupt:
         pass
+    recorder.end()
     for place in places:
         try:
             place.end()
