@@ -33,6 +33,25 @@ v.col("photo", bone.Style { flex: 1.0 }) { mut v =>
 
 `v.on_swipe_any` hears all four directions in one message.
 
+## Two taps
+
+```blood
+v.col("card", bone.Style { padding: 16.0, radius: 12.0, press_opacity: if v.env.platform is .Ios { 0.6 } else { bone.UNSET } }) { mut v =>
+    v.on_press(.Next)
+    v.on_double_press(.Louder)
+    v.on_long_press(.Delete)
+    v.ripple(bone.CLEAR)
+    v.text("name", "Photo", bone.Style {})
+}
+```
+
+All three kinds of presses live side by side. A single tap on such a view is told about a quarter of a second later, because only then it is known to be single, so do not use it on buttons that must be quick. Not everybody can tap twice:
+offer the same with a button or with `v.action`.
+
+## Android's ripple
+
+`v.ripple` in a box that can be pressed lets a wave run from the finger, as in Android's own apps. `bone.CLEAR` stands for a light shade of the ink. An iPhone has no such thing and shows `press_opacity` instead.
+
 ## Two fingers
 
 ```blood

@@ -9,6 +9,8 @@ priv struct Part {
     born: u32 = 0
     goes: Comes = Comes { ms: 0.0 }
     glides: bool = false
+    /// It shows a ripple.
+    waves: bool = false
     /// What is marked in a field. The width of a line at its full size, below 0 when it is not known, and how far it shrank.
     marked: u64 = 0
     wide: f32 = -1.0
@@ -89,6 +91,10 @@ pub struct DroidHost<S, Msg> {
     come: ComeState = ComeState {}
     /// The slots of the views that blur what lies behind them.
     glasses: Vec<u64> = []
+    /// Where the last finger came down in its view, in dots, and the view that Android takes for pressed.
+    spot_x: f32 = 0.0
+    spot_y: f32 = 0.0
+    waving: u32 = NONE
     /// Whose finger it is, as `Runtime` says: `TELL_FREE` and the others.
     grip: u32 = 0
     /// Fingers beside a view that has room around it: the view that hears them, and the one that they are for.
@@ -256,7 +262,10 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         return
     } else if what == AT_TOUCH {
         let e = d.item(args, 1)
-        if d.first_finger(e) { h.grip = TELL_FREE }
+        if d.first_finger(e) {
+            h.grip = TELL_FREE
+            if HAS_RIPPLE { h.ripple_spot(e) }
+        }
         let near = if HAS_AREA { h.area_of(slot, e) } else { NONE }
         let on_it = if near == NONE { slot } else { near }
         if h.grip != TELL_FREE || !h.tug(mut w, on_it, e) { h.touch(mut w, on_it, e) }
@@ -382,6 +391,7 @@ priv fn DroidHost.send<S: std.Storable, Msg: std.Clone + std.Storable>(
         h.apply()
         w = std.mem.replace(mut h.replies, Wire {})
     }
+    if HAS_RIPPLE { h.ripple_now() }
 }
 
 priv fn DroidHost.read_env<S, Msg>(h: DroidHost<S, Msg>) -> Env needs { Vm, std.Unsafe } {
@@ -694,6 +704,7 @@ priv fn DroidHost.dress_box<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u64,
     d.run(o, SET_ELEVATION, [jf(if s.shadow_color.argb != 0 { s.shadow_blur * k / 2.0 } else { 0.0 })])
     if s.shadow_color.argb != 0 { d.run(o, SET_SHADOW, [argb(s.shadow_color)]) }
     if HAS_BLUR { h.dress_glass(o, slot, s) }
+    if HAS_RIPPLE { h.dress_ripple(o, slot, s) }
 }
 
 priv fn DroidHost.dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) needs { Vm, std.Unsafe } {

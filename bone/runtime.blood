@@ -59,6 +59,7 @@ pub struct Runtime<S, Msg> {
     pub out: Wire = Wire {}
     env: Env = Env {}
     press: Press = Press {}
+    first: FirstTap = FirstTap {}
     grip: Grip = Grip {}
     release: u32 = 0
     timers: Vec<Timer<Msg>> = []
@@ -267,7 +268,7 @@ pub fn Runtime.set_timer<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: 
     r.token
 }
 
-priv fn Runtime.clear_timer<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, token: u32) {
+pub fn Runtime.clear_timer<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, token: u32) {
     if token == 0 { return }
     r.out.word(OP_CLEAR_TIMER)
     r.out.word(token)
@@ -283,6 +284,10 @@ priv fn Runtime.timer<S: std.Storable, Msg: std.Clone + std.Storable>(
     if token == r.press.show {
         r.press.show = 0
         r.hold(r.press.id)
+        return
+    }
+    if HAS_TWICE && token != 0 && token == r.first.wait {
+        r.single(on)
         return
     }
     if token == r.release {
@@ -441,7 +446,11 @@ priv fn Runtime.touch_end<S: std.Storable, Msg: std.Clone + std.Storable>(mut r:
     let nothing = Id {}
     if r.view.tree.nodes[at.to_u64()].flags & F_TAB != 0 && r.view.focus != nothing { r.pending.push(.Blur) }
     if r.view.tree.nodes[at.to_u64()].flags & F_TAB_ON != 0 { r.tab_again(at, on) }
-    let m = r.view.tree.nodes[at.to_u64()].press
+    if HAS_TWICE && r.tapped(id, on) { return }
+    // The answer to the tap before may have changed the page.
+    let now = if HAS_TWICE { r.view.tree.find(id) } else { at }
+    if now == NONE { return }
+    let m = r.view.tree.nodes[now.to_u64()].press
     if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
 }
 

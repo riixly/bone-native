@@ -105,6 +105,8 @@ pub struct View<Msg> {
     sorts: Vec<Sorting> = []
     tabbed: Vec<Tabbed> = []
     swipes: Vec<SwipeWish> = []
+    /// Views that hear two quick taps, and their messages.
+    doubles: Vec<(Id, u32)> = []
     moving: bool = false
     turn: u32 = 0
     needs: u32 = 0
@@ -137,6 +139,7 @@ pub fn View.start<Msg>(mut v: View<Msg>, env: Env) {
     v.open.clear()
     v.tasks.clear()
     v.swipes.clear()
+    v.doubles.clear()
     v.reply = .None
     v.moving = false
     v.under_bar = NONE

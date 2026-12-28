@@ -10,9 +10,9 @@ priv const D_GLASS_NEW: u64 = 4068
 
 priv const ABOUT: Java = Java { at: 2720, on: c"android/graphics/drawable/Drawable", name: c"getCallback", sig: c"()Landroid/graphics/drawable/Drawable$$Callback;" }
 priv const DRAW_IT: Java = Java { at: 2721, on: c"android/graphics/drawable/Drawable", name: c"draw", sig: c"(Landroid/graphics/Canvas;)V" }
-priv const NEW_PILE: Java = Java { at: 2722, on: c"android/graphics/drawable/LayerDrawable", name: c"<init>", sig: c"([Landroid/graphics/drawable/Drawable;)V" }
+pub const NEW_PILE: Java = Java { at: 2722, on: c"android/graphics/drawable/LayerDrawable", name: c"<init>", sig: c"([Landroid/graphics/drawable/Drawable;)V" }
 priv const DRAW_AGAIN: Java = Java { at: 2723, on: c"android/view/View", name: c"invalidate", sig: c"()V" }
-priv const BACK_OF: Java = Java { at: 2724, on: c"android/view/View", name: c"getBackground", sig: c"()Landroid/graphics/drawable/Drawable;" }
+pub const BACK_OF: Java = Java { at: 2724, on: c"android/view/View", name: c"getBackground", sig: c"()Landroid/graphics/drawable/Drawable;" }
 priv const LEFT_OF: Java = Java { at: 2725, on: c"android/view/View", name: c"getLeft", sig: c"()I" }
 priv const TOP_OF: Java = Java { at: 2726, on: c"android/view/View", name: c"getTop", sig: c"()I" }
 priv const AT_X: Java = Java { at: 2727, on: c"android/view/View", name: c"getTranslationX", sig: c"()F" }
