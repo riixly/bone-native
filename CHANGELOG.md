@@ -23,6 +23,8 @@ None of this has run on a phone, a simulator or an emulator yet. It is only comp
 - **Lists open lighter:** first only the rows on the screen, the others a moment later. A quick scroll prepares more rows in its direction, before they are missing.
 - **Fixed:** on Android a strip ended at its last view and forgot the space behind it, and a list that was moved while it glided jumped back. After Android made the page anew, lists stay where they were.
 - **Chats:** `v.chat` opens at its end, follows new rows only while the person is there, and lets older rows come in above without a jump. `v.on_near_top` and `v.on_near_end` say when it is time to load more.
+- **Grids:** `v.grid` with a number of columns or a least width, and `v.mosaic` for things of different heights. Only what is near the screen exists.
+- **Headings that stay:** `v.sections` keeps the heading of the section that is read at the top. The phone moves it by itself, so it never lags behind.
 - **What is allowed:** `cmds.allow_look`, `allow_ask` and `open_settings` for the camera, the place and notifications.
 
 ## 0.1.0 - 27 December 2026

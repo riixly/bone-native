@@ -59,13 +59,25 @@ pub fn Scroll.whole(s: Scroll) -> f32 { if s.full > 0.0 { s.full } else if s.acr
 pub fn Scroll.seen(s: Scroll) -> (u64, u64) {
     if s.count == 0 { return (0, 0) }
     let end = s.at() + s.room() - 0.5
-    if s.feed { return (s.row_under(s.y + 0.5), s.row_under(end) + 1) }
-    (std.num.min(s.line_at(s.at() + 0.5), s.count - 1), std.num.min(s.line_at(end) + 1, s.count))
+    if s.feed {
+        let (first, last) = (s.row_under(s.y + 0.5), s.row_under(end) + 1)
+        return if s.items == 0 { (first, last) } else { (first * s.per, std.num.min(last * s.per, s.items)) }
+    }
+    if !s.tops.is_empty() {
+        // Of a mosaic, from the first that reaches into the screen to the last that begins in it.
+        let first: u64 = 0
+        while first + 1 < s.ends.len() && s.ends[first] <= s.y + 0.5 { first += 1 }
+        let last = first
+        while last < s.tops.len() && s.tops[last] < end { last += 1 }
+        return (first, std.num.max(last, first + 1))
+    }
+    let (first, last) = (std.num.min(s.line_at(s.at() + 0.5), s.count - 1), std.num.min(s.line_at(end) + 1, s.count))
+    if s.items == 0 { (first, last) } else { (first * s.per, std.num.min(last * s.per, s.items)) }
 }
 
 /// Stands for the rows of a list, so that the same news is not told twice for the same rows.
 priv fn Scroll.edge_key(s: Scroll, end: bool) -> u64 {
-    if s.marks.is_empty() { return if s.row > 0.0 { s.count } else { s.whole().to_bits().to_u64() } }
+    if s.marks.is_empty() { return if s.items > 0 { s.items } else if s.row > 0.0 { s.count } else { s.whole().to_bits().to_u64() } }
     s.marks[if end { s.marks.len() - 1 } else { 0 }]
 }
 

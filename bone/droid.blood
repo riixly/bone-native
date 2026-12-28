@@ -308,6 +308,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
     } else if what == AT_SCROLL {
         let o = d.item(args, 0)
         let k = h.env.scale
+        if HAS_FOLLOW { h.follow_pages(slot) }
         view_moved(mut w, E_SCROLL, slot, [
             (d.int(o, SCROLL_X, [0]).to_f32() / k).to_f64(), (d.int(o, SCROLL_Y, [0]).to_f32() / k).to_f64()
             (d.int(o, WIDTH, [0]).to_f32() / k).to_f64(), (d.int(o, HEIGHT, [0]).to_f32() / k).to_f64()
@@ -611,6 +612,7 @@ priv fn DroidHost.dress_all<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Rul
     }
     h.speak_top()
     h.speak_around()
+    if HAS_FOLLOW { h.follow_pages(NONE) }
 }
 
 priv fn or(v: f32, other: f32) -> f32 { if v == UNSET { other } else { v } }
@@ -618,7 +620,7 @@ priv fn or(v: f32, other: f32) -> f32 { if v == UNSET { other } else { v } }
 priv fn argb(c: Color) -> u64 { c.argb.to_u64() }
 
 /// What an animation changes in every frame.
-priv fn Droid.place_moves(d: Droid, o: u64, s: Style, k: f32) needs { Vm, std.Unsafe } {
+pub fn Droid.place_moves(d: Droid, o: u64, s: Style, k: f32) needs { Vm, std.Unsafe } {
     d.run(o, SET_ALPHA, [jf(or(s.opacity, 1.0))])
     d.run(o, SET_ROTATE, [jf(s.rotate)])
     d.run(o, SET_SCALE_X, [jf(s.scale)])

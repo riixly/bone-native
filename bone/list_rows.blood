@@ -64,6 +64,9 @@ pub struct Feeding {
     keyed: bool = false
     chat: bool = false
     marks: Vec<u64> = []
+    /// The rows that are headings, in their order, and how tall each is.
+    heads: Vec<u64> = []
+    head: f32 = 0.0
 }
 
 /// The keys of all rows. An event changes no list, so then they are not needed.
@@ -112,29 +115,43 @@ pub fn Style.paddings(s: Style) -> (f32, f32, f32, f32) {
 
 /// Rows of any height, below each other in the ordinary layout.
 pub fn View.feed_rows<Msg>(mut v: View<Msg>, key: str, count: u64, guess: f32, s: Style, move how: Feeding, name: |u64| -> str, body: |mut View<Msg>, u64| -> ()) {
+    let keyed = how.keyed
+    let at = v.feed_open(key, count, guess, s, move how)
+    let seen: Vec<u64> = []
+    for n in v.scrolls[at].first..std.num.min(v.scrolls[at].last, count) {
+        let called = if keyed { v.row_key(name(n), n, mut seen) } else { name(n) }
+        v.feed_cell(at, n, called)
+        if !v.skips() { body(mut v, n) }
+        v.close()
+    }
+    v.feed_shut()
+}
+
+/// Such a list, still without its rows. Returns its place in `scrolls`, which knows the first and the last row to draw. Each of them begins with
+/// `feed_cell` and ends with `close`, and after them comes `feed_shut`.
+pub fn View.feed_open<Msg>(mut v: View<Msg>, key: str, count: u64, guess: f32, s: Style, move how: Feeding) -> u64 {
     let id = v.id(key)
     let s = v.above_home(s)
     let i = v.open_scroll(key, s, ScrollOptions {}, false)
     v.tree.nodes[i.to_u64()].flags |= F_LIST
-    defer v.close()
     let gap = pick(s.row_gap, UNSET, s.gap)
     let (_, lead, _, tail) = s.paddings()
     let page = v.open_content(Style { gap: UNSET, row_gap: UNSET, ..s }, false)
-    defer v.close()
-    let keyed = how.keyed
     let at = v.ready_feed(id, count, std.num.max(guess, 1.0), gap, lead, tail, move how)
-    let (first, last) = (v.scrolls[at].first, v.scrolls[at].last)
-    let above = std.num.max(0.0, v.scrolls[at].row_top(first) - lead)
+    let above = std.num.max(0.0, v.scrolls[at].row_top(v.scrolls[at].first) - lead)
     v.tree.nodes[page.to_u64()].style.height = v.scrolls[at].row_top(count) + tail
     v.space("~above", Style { height: above })
-    let seen: Vec<u64> = []
-    for n in first..std.num.min(last, count) {
-        let called = if keyed { v.row_key(name(n), n, mut seen) } else { name(n) }
-        let cell = v.begin(called, V_VIEW, Style { margin_bottom: if n + 1 < count { gap } else { 0.0 } })
-        v.tree.nodes[cell.to_u64()].flags |= F_ROW
-        if !v.skips() { body(mut v, n) }
-        v.close()
-    }
+    at
+}
+
+pub fn View.feed_cell<Msg>(mut v: View<Msg>, at: u64, n: u64, name: str) {
+    let cell = v.begin(name, V_VIEW, Style { margin_bottom: if n + 1 < v.scrolls[at].count { v.scrolls[at].gap } else { 0.0 } })
+    v.tree.nodes[cell.to_u64()].flags |= F_ROW
+}
+
+pub fn View.feed_shut<Msg>(mut v: View<Msg>) {
+    v.close()
+    v.close()
 }
 
 /// The place of a list in `scrolls`, a new one if need be.
@@ -177,6 +194,10 @@ priv fn View.ready_feed<Msg>(mut v: View<Msg>, id: Id, count: u64, guess: f32, g
         v.scrolls[at].glide_new = !v.env.reduce_motion
     }
     if how.keyed { v.scrolls[at].rekey(move how.marks) }
+    if !how.heads.is_empty() {
+        while v.scrolls[at].heights.len() < count { v.scrolls[at].heights.push(-1.0) }
+        for h in how.heads { v.scrolls[at].heights[h] = how.head }
+    }
     v.scrolls[at].calms(v.now)
     v.scrolls[at].ready(count, guess, gap, lead, tail)
     let (first, last) = v.scrolls[at].window()

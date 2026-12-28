@@ -52,6 +52,36 @@ if s.more { v.on_near_top(.Older) }
 
 `on_near_top` stands right after the list and sends one message when less than a screen is left above. It sends the next one only when other rows are there. `on_near_end` does the same for the end, to load what comes next in any list. After one's own message, `cmds.scroll_to_end("page/talk")` goes to the end from anywhere.
 
+## Side by side
+
+```blood
+v.grid("photos", s.photos.len(), bone.Grid { least: 110.0, aspect: 1.0, gap: 2.0 }, bone.Style { flex: 1.0 }) { mut v, i =>
+    v.image("photo", s.photos[i].url, .Cover, bone.Style { flex: 1.0 })
+}
+```
+
+As many stand side by side as fit, each at least 110 points wide. `columns: 3` gives a fixed number instead. Every line has the height `row`, or the one that `aspect` makes of the width: 1 for squares. Without both, a line is as tall as the tallest thing in it, and `guess` is about how tall that is. When the phone is turned, the grid is divided anew.
+
+For photos that keep their shape, like a wall, `mosaic` puts each into the column that ends highest. It asks how tall a thing is at the width it gets:
+
+```blood
+v.mosaic("wall", s.photos.len(), bone.Grid { columns: 2, gap: 8.0 }, bone.Style { flex: 1.0 }, { i, wide => wide * s.photos[i].high / s.photos[i].wide }) { mut v, i =>
+    v.image("photo", s.photos[i].url, .Cover, bone.Style { flex: 1.0 })
+}
+```
+
+`grid_by` and `mosaic_by` take a key for each thing, like `list_by`. Only what is near the screen exists.
+
+## Headings that stay
+
+```blood
+v.sections("people", s.counts, 56.0, 32.0, bone.Style { flex: 1.0 }, { mut v, part =>
+    v.row("line", bone.Style { flex: 1.0, padding_x: 20.0, align: .Center, background: v.paper() }) { mut v => v.text("letter", s.letters[part], bone.HEADING) }
+}, { mut v, part, i => v.text("name", s.name(part, i), bone.BODY) })
+```
+
+`s.counts` says how many rows each section has. 56 is about how tall a row is, 32 is how tall a heading is. The heading of the section that is read stays at the top until the next one pushes it away. Give it a background, because rows pass below it. With `sections_by` each row has a key. For `cmds.scroll_to_row` the headings count as rows.
+
 ## Swiped aside
 
 ```blood

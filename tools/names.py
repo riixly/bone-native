@@ -129,7 +129,9 @@ def parts():
                        ("AREA", r"\bpress_area:"), ("TOUCHES", r"\.touches\("), ("CLEAR", r"\bclear_button:"),
                        ("FILL", r"\bpurpose:"), ("SELECT", r"\bselectable:"),
                        # What lists tell the app.
-                       ("HEARS", r"\.(?:on_scroll|on_rows|on_near_top|on_near_end|pages)\("),
+                       ("HEARS", r"\.(?:on_scroll|on_rows|on_near_top|on_near_end|pages|pages_by)\("),
+                       # Views that the phone moves along with a page.
+                       ("FOLLOW", r"\.(?:sections|sections_by|with_scroll|shrink_header)\("),
                        ("RTL", r"\.(?:rtl|is_rtl)\b|\b(?:padding|margin)_(?:start|end):")):
         out.append(f"pub const HAS_{name}: bool = " + ("true" if re.search(sign, code) or signs and name == "NET" else "false"))
     # Pictures from an address. Those of the app itself, `asset:`, need none of it when the code says so in the same place.

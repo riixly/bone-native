@@ -201,6 +201,7 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         let p = Kit.offset(o)
         let r = Kit.bounds(o)
         let long = Kit.content(o)
+        if HAS_FOLLOW && what == AT_SCROLL && slot_of(o) != NONE { h.follow_pages(slot_of(o)) }
         view_moved(mut w, if what == AT_SCROLL { E_SCROLL } else { E_SCROLL_BEGIN_DRAG }, slot_of(o), [p.x, p.y, r.c, r.d, long.y, long.x])
     } else if what == AT_TYPE {
         view_says(mut w, slot_of(Obj { raw: a }), Kit.utf8(Obj { raw: Kit.text(Obj { raw: a }) }) ?? "")
@@ -538,6 +539,7 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameK
         }
     }
     h.speak_top()
+    if HAS_FOLLOW { h.follow_pages(NONE) }
     Kit.commit(still)
     h.turn_wheels()
 }
@@ -545,7 +547,7 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameK
 priv fn known(v: f32, other: f32) -> f64 { (if v == UNSET { other } else { v }).to_f64() }
 
 /// What an animation changes in every frame.
-priv fn place_moves(o: Obj, s: Style) needs { Kit } {
+pub fn place_moves(o: Obj, s: Style) needs { Kit } {
     Kit.set_alpha(o, known(s.opacity, 1.0))
     let turn = s.rotate.to_f64() * std.f64.PI / 180.0
     let size = s.scale.to_f64()

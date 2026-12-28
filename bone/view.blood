@@ -95,6 +95,11 @@ pub struct Scroll {
     told_end: Option<u64> = .None
     quiet: u32 = 0
     still: bool = false
+    /// How many things stand in one row, and how many there are, when that is not one each. Where each begins and ends, for a `View.mosaic`.
+    per: u64 = 1
+    items: u64 = 0
+    tops: Vec<f32> = []
+    ends: Vec<f32> = []
 }
 
 pub struct Task {

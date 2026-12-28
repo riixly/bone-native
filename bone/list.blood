@@ -101,8 +101,13 @@ pub fn Scroll.stale(s: Scroll) -> bool {
 /// Shows the row `aim`, when all have one height: at once or gliding.
 pub fn Scroll.aims(mut s: Scroll) {
     if s.aim == NO_ROW { return }
-    let line = if s.count == 0 { 0 } else { std.num.min(s.aim, s.count - 1) }
-    let to = std.num.clamp(line.to_f32() * s.row, 0.0, std.num.max(s.full - s.room(), 0.0))
+    let line = if s.count == 0 { 0 } else { std.num.min(s.aim / s.per, s.count - 1) }
+    s.aims_at(line.to_f32() * s.row)
+}
+
+/// The same for a place in points.
+pub fn Scroll.aims_at(mut s: Scroll, place: f32) {
+    let to = std.num.clamp(place, 0.0, std.num.max(s.full - s.room(), 0.0))
     s.goes(to, s.soft && (to - s.at()).abs() <= s.room() * GLIDE_MOST)
     s.aim = NO_ROW
     s.soft = false
@@ -185,7 +190,7 @@ pub fn Scroll.ready(mut s: Scroll, count: u64, guess: f32, gap: f32, lead: f32, 
     }
     if s.chat { s.follows(had) }
     if s.aim != NO_ROW {
-        let aim = if count == 0 { 0 } else { std.num.min(s.aim, count - 1) }
+        let aim = if count == 0 { 0 } else { std.num.min(s.aim / s.per, count - 1) }
         let to = s.place_of(aim)
         s.soft = s.soft && (to - s.y).abs() <= s.height * GLIDE_MOST
         if s.soft {
