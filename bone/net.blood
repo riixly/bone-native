@@ -78,6 +78,14 @@ pub fn Test.fail_fetch<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Te
     t.feed(w)
 }
 
+/// Seconds until the next try after `tries` that failed in a row: about 1, 2, 4 and so on up to a minute. `dice` is any number from 0 to 1. With it the
+/// phones of many people do not all come back in the same moment when a server is there again.
+pub fn net_pause(tries: u32, dice: f64) -> f64 {
+    let most: f64 = 1.0
+    for _ in 0u32..std.num.min(tries, 6u32) { most = std.num.min(most * 2.0, 60.0) }
+    most * (0.5 + 0.5 * std.num.max(std.num.min(dice, 1.0), 0.0))
+}
+
 /// How long a request may take as a whole when it does not say, in seconds.
 pub const NET_WHOLE: f64 = 300.0
 

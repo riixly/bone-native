@@ -68,6 +68,7 @@ pub fn DroidHost.more_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
         27 => if HAS_CRASH { h.crash_event(mut w, what, about) } else { false }
         35 => if HAS_ADDON || HAS_OWN_JAVA { h.addon_event(mut w, what, about) } else { false }
         36 => if HAS_SIGN { h.sign_event(mut w, what, about) } else { false }
+        37 => h.background_event(mut w, what, about, args)
         _ => false
     }
 }
@@ -79,6 +80,7 @@ pub fn DroidHost.more_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, first:
     if HAS_SHOP { h.shop_look(mut w, first) }
     // After the links, which `person_look` has read.
     if HAS_SIGN { h.sign_look(mut w, first) }
+    if HAS_LATER && first { h.later_open(mut w) }
     h.live_look(mut w, first)
     if HAS_OWN_JAVA && first { let _ = h.d.addon_own("app", "ready", "[]") }
 }
@@ -115,6 +117,7 @@ pub fn Droid.more_work(d: Droid, kind: u32, about: u64, args: u64) -> bool needs
         26 => if HAS_NETSEND { d.transfer_work(kind, about) } else {  }
         27 => if HAS_CRASH { d.crash_work(kind, about, args) } else {  }
         36 => if HAS_SIGN { d.sign_work(kind, about) } else {  }
+        37 => d.background_work(kind, about, args)
         _ => {}
     }
     true

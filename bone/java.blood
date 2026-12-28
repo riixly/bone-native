@@ -493,6 +493,15 @@ pub fn Droid.teach(d: Droid, move bone: Behind, move role: Behind, move keys: Ve
     d.calm()
 }
 
+/// Only what listeners need, for work in a process that has no page: see `later_droid.blood`. `heard` is the function behind `bone.Bone`.
+pub fn Droid.learn_ears(d: Droid, heard: u64) -> bool needs { Vm, std.Unsafe } {
+    let loader = d.hold(d.obj(d.get(D_ACTIVITY), LOADER, [0]))
+    let class = d.learn(loader, "bone.Bone", [Behind { name: "invoke", types: "(Ljava/lang/Object;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object;", call: heard }])
+    d.set(D_LOADER, loader)
+    d.set(D_CLASS, class)
+    class != 0
+}
+
 /// One class, for good.
 priv fn Droid.learn(d: Droid, loader: u64, name: str, methods: Vec<Behind>) -> u64 needs { Vm, std.Unsafe } {
     let class = d.obj(loader, LOAD, [d.words(name)])

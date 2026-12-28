@@ -115,6 +115,8 @@ def parts():
         others = re.findall(r"^pub (?:fn|struct|enum) (\w+)\b(?!\.)", offers, re.M)
         used = any(info.get(k) for k in wants) or re.search(r"\.(?:" + "|".join(calls) + r")\b", code) or re.search(r"\bbone\.(?:" + "|".join(others) + r")\b", code)
         out.append(f"pub const HAS_{part.upper()}: bool = {'true' if used else 'false'}")
+    # Work without the app is a question of Info.plist, because Android gets a service for it. It serves transfers.
+    out.append(f"pub const HAS_LATER: bool = {'true' if info.get('BoneBackground') and 'pub const HAS_NETSEND: bool = true' in out else 'false'}")
     # Signing in keeps its tokens as `keep_secret` does, hears links and asks a server.
     signs = "pub const HAS_SIGN: bool = true" in out
     if signs:

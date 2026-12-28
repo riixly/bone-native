@@ -394,6 +394,28 @@ pub extern service Kit {
     @c_symbol("bone_transfer_sent") fn transfer_on_sent() -> std.ffi.CFn<fn(u64, u64, u64, u64, i64, i64, i64) -> ()>;
     @c_symbol("bone_transfer_came") fn transfer_on_came() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
     @c_symbol("bone_transfer_end") fn transfer_on_end() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
+    // The same without the app, see `later_phone.blood`.
+    @objc("backgroundSessionConfigurationWithIdentifier:") fn later_manner(class: Obj, name: Obj) -> Obj;
+    @objc("setSessionSendsLaunchEvents:") fn later_wakes(manner: Obj, on: bool);
+    @objc("setAllowsCellularAccess:") fn later_mobile(request: Obj, on: bool);
+    @objc("downloadTaskWithRequest:") fn later_load(o: Obj, request: Obj) -> Obj;
+    @objc("downloadTaskWithResumeData:") fn later_go_on(o: Obj, data: Obj) -> Obj;
+    @objc("setTaskDescription:") fn later_set_note(task: Obj, note: Obj);
+    @objc("taskDescription") fn later_note(task: Obj) -> u64;
+    @objc("getAllTasksWithCompletionHandler:") fn later_all(o: Obj, block: u64);
+    @objc("path") fn later_path(url: Obj) -> u64;
+    @objc("bundleIdentifier") fn later_app(bundle: Obj) -> u64;
+    @objc("copyItemAtPath:toPath:error:") fn later_copy(o: Obj, from: Obj, to: Obj, error: u64) -> bool;
+    @c_symbol("bone_later_ready") fn later_on_ready() -> std.ffi.CFn<fn(u64) -> ()>;
+    @c_symbol("bone_later_loaded") fn later_on_loaded() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_later_moves") fn later_on_moves() -> std.ffi.CFn<fn(u64, u64, u64, u64, i64, i64, i64) -> ()>;
+    @c_symbol("bone_later_sent") fn later_on_sent() -> std.ffi.CFn<fn(u64, u64, u64, u64, i64, i64, i64) -> ()>;
+    @c_symbol("bone_later_came") fn later_on_came() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_later_end") fn later_on_end() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_later_told") fn later_on_told() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_later_wake") fn later_on_wake() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_later_tasks") fn later_on_tasks() -> std.ffi.CFn<fn(u64, u64) -> ()>;
+    @c_symbol("bone_later_thanks") fn later_on_thanks() -> std.ffi.CFn<fn(u64) -> ()>;
     // Crash reports, see `crash.blood`. `crash_guarded` is in entry/entry.blood.
     fn crash_open() = "bone_crash_open";
     fn crash_stop(why: u64) = "bone_crash_stop";

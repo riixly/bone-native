@@ -7,8 +7,8 @@ priv struct TransferRun { serial: u64, name: str, task: u64 = 0, gone: bool = fa
 
 pub struct TransferPhone { session: u64 = 0, queue: u64 = 0, serial: u64 = 0, runs: Vec<TransferRun> = [] }
 
-/// One that is being put together. `path` is the file to send, "" for `bytes`. `why` is empty when all is well.
-priv struct TransferJob { serial: u64, args: str, ask: TransferAsk = TransferAsk {}, path: str = "", is_ours: bool = false, bytes: Vec<u8> = [], why: str = "" }
+/// One that is being put together. `wifi` is for those of `later_phone.blood`. `path` is the file to send, "" for `bytes`. `why` is empty when all is well.
+priv struct TransferJob { serial: u64, args: str, ask: TransferAsk = TransferAsk {}, path: str = "", is_ours: bool = false, bytes: Vec<u8> = [], why: str = "", wifi: bool = false }
 
 /// What the session's thread remembers of one. `box` has a `TransferNote`, all others are numbers.
 @repr(C) @derive(Copy)
@@ -40,10 +40,12 @@ priv fn Host.transfer_session<S, Msg>(mut h: Host<S, Msg>) -> Obj needs { Kit } 
     Obj { raw: h.transfer.session }
 }
 
-pub fn Host.transfer_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> Did needs { Kit } {
-    let t = list_words(args)
+pub fn Host.transfer_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> Did needs { Kit, std.Unsafe } {
+    // Without `BoneBackground` it runs while the app does.
+    if !HAS_LATER && method == "later" { return h.transfer_call("begin", later_ask(args).inner) }
+    let t = list_words(if method == "later" { later_ask(args).inner } else { args.clone() })
     if t.is_empty() { return .No }
-    let found = false
+    let found = HAS_LATER && h.later_stop(t[0])
     for i in 0..h.transfer.runs.len() {
         if h.transfer.runs[i].gone || h.transfer.runs[i].name != t[0] { continue }
         // iOS still says that it ended, and only then is it given back.
@@ -52,6 +54,7 @@ pub fn Host.transfer_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -
         if task != 0 { Kit.net_stop(Obj { raw: task }) }
         found = true
     }
+    if HAS_LATER && method == "later" { return h.later_begin(args) }
     if method != "begin" { return if found { .Yes } else { .No } }
     if h.transfer.queue == 0 { h.transfer.queue = Kit.off_queue(c"bone.transfer", 0) }
     h.transfer.serial += 1
@@ -113,7 +116,12 @@ priv fn transfer_gather(mut j: TransferJob) -> str needs { Kit, std.Unsafe } {
     }
     j.path = "$folder/${j.serial}.body"
     j.is_ours = true
-    let out = files_open(j.path, c"wb")
+    transfer_pour(j, j.path)
+}
+
+/// Writes all that is sent into one file. "" when it is ready.
+priv fn transfer_pour(j: TransferJob, path: str) -> str needs { Kit, std.Unsafe } {
+    let out = files_open(path, c"wb")
     if out == 0 { return transfer_no_file(j.ask.name, .Broken) }
     let why = ""
     let piece = Kit.memory(65536, 1)
@@ -271,6 +279,19 @@ priv fn transfer_said_yes(task: u64) -> bool needs { Kit } {
     answer != 0 && transfer_yes(Kit.status(Obj { raw: answer }).to_u32())
 }
 
+/// The status and the lines of an answer.
+priv fn transfer_head(answer: u64) -> TransferReply needs { Kit } {
+    let r = TransferReply { status: Kit.status(Obj { raw: answer }).to_u32() }
+    let all = Kit.transfer_headers(Obj { raw: answer })
+    let names = Kit.transfer_names(all)
+    for i in 0..Kit.count(names) {
+        let key = Kit.item(names, i)
+        let value = Kit.at_key(all, key)
+        if value != 0 { r.headers.push((transfer_small(Kit.utf8(key) ?? ""), Kit.utf8(Obj { raw: value }) ?? "")) }
+    }
+    r
+}
+
 /// It ended, one way or the other. After this iOS says nothing more of it.
 @c_fn("bone_transfer_end")
 pub fn transfer_end(this: u64, cmd: u64, session: u64, task: u64, error: u64) {
@@ -302,14 +323,7 @@ pub fn transfer_end(this: u64, cmd: u64, session: u64, task: u64, error: u64) {
         } else if answer == 0 {
             text = transfer_failed(note.name, "broken")
         } else {
-            let r = TransferReply { status: Kit.status(Obj { raw: answer }).to_u32() }
-            let all = Kit.transfer_headers(Obj { raw: answer })
-            let names = Kit.transfer_names(all)
-            for i in 0..Kit.count(names) {
-                let key = Kit.item(names, i)
-                let value = Kit.at_key(all, key)
-                if value != 0 { r.headers.push((transfer_small(Kit.utf8(key) ?? ""), Kit.utf8(Obj { raw: value }) ?? "")) }
-            }
+            let r = transfer_head(answer)
             if yes {
                 files_make_folder(files_above(note.to))
                 if ota_same_name(words(note.part), words(note.to)) { r.file = note.into.clone() }

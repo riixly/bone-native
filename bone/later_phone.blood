@@ -1,0 +1,451 @@
+/// Transfers without the app on the iPhone. A background session gives them to a service of iOS, which goes on while the app sleeps or is gone, waits for
+/// the internet by itself and asks for the rest of a file with a range. When all are done iOS starts the app behind the screen for a moment: `later_wake`.
+/// There may be no page then, so nothing here asks for one. iOS calls the functions of the session on a thread of its own, one after the other.
+///
+/// What this part must know of a task is a text on the task itself, which iOS keeps for us: see `later_note`.
+///
+/// It ends when the person swipes the app away. iOS then cancels all of them, and the app hears it at its next start.
+namespace bone
+
+/// A text on a task: ID, name, `into`, `most`, how often it was tried, the key of its first half, and until when it may last (0 is for ever).
+priv struct LaterNote { id: u64 = 0, name: str = "", into: str = "", most: u64 = 0, tries: u32 = 0, key: str = "", until: f64 = 0.0 }
+
+priv fn LaterNote.text(n: LaterNote) -> str { off_list(["${n.id}", n.name.clone(), n.into.clone(), "${n.most}", "${n.tries}", n.key.clone(), "${n.until}"]) }
+
+priv fn later_note(task: u64) -> LaterNote needs { Kit } {
+    let text = Kit.later_note(Obj { raw: task })
+    let t = if text == 0 { [] } else { list_words(Kit.utf8(Obj { raw: text }) ?? "") }
+    if t.len() != 7 { return LaterNote {} }
+    let until = list_numbers(t[6])
+    LaterNote {
+        id: pick_number(t[0]), name: t[1].clone(), into: t[2].clone(), most: std.num.parse_u64(t[3]) ?? 0, tries: std.num.parse_u32(t[4]) ?? 0, key: t[5].clone()
+        until: if until.len() == 1 { until[0] } else { 0.0 }
+    }
+}
+
+/// `what`: run, ended, body (what is sent), answer (what came), rest (what iOS needs to go on with a file).
+priv fn later_at(what: str, name: str) -> str needs { Kit } { "${Kit.utf8(Kit.pic_home()) ?? ""}/Library/Application Support/bone_later/$what/$name" }
+
+priv fn later_there(path: str) -> bool needs { Kit } { !(files_look(path) is .None) }
+
+/// True when it was there.
+priv fn later_drop(path: str) -> bool needs { Kit } { Kit.pic_drop(files_manager(), words(path), 0) }
+
+/// iOS writes it under another name first, so it is whole or not there.
+priv fn later_put(path: str, data: Obj) -> bool needs { Kit } {
+    files_make_folder(files_above(path))
+    Kit.files_write(data, words(path), 1, 0)
+}
+
+priv fn later_put_text(path: str, text: str) -> bool needs { Kit } { later_put(path, ota_bytes_of(files_given("t", text))) }
+
+priv fn later_names(what: str) -> Vec<str> needs { Kit } {
+    let out: Vec<str> = []
+    let list = Kit.pic_list(files_manager(), words(later_at(what, "")), 0)
+    if list != 0 { for i in 0..Kit.count(Obj { raw: list }) { out.push(Kit.utf8(Kit.item(Obj { raw: list }, i)) ?? "") } }
+    out
+}
+
+priv fn later_tidy(id: u64) needs { Kit } { for what in ["body", "answer"] { let _ = later_drop(later_at(what, "$id")) } }
+
+/// Seconds since 1970.
+priv fn later_now() -> f64 needs { Kit } { Kit.unix() + 978_307_200.0 }
+
+/// Writes down that it has ended, and lets the page look, if there is one. Nothing when the app has stopped it.
+priv fn later_ends(id: u64, text: str) needs { Kit } {
+    if !later_there(later_at("run", "$id")) { return }
+    let _ = later_put_text(later_at("ended", "$id"), text)
+    let _ = later_drop(later_at("run", "$id"))
+    tell_page("\u{1}later look")
+}
+
+/// The one session of this app. iOS knows it by its name, also after the app was gone: whoever makes it again hears what happened meanwhile. Main thread.
+priv fn later_session() -> Obj needs { Kit } {
+    let old = Kit.tied(Kit.class(c"BoneApp"), Kit.sel(c"boneLater"))
+    if old != 0 { return Obj { raw: old } }
+    let c = Kit.new_class(Kit.class(c"NSObject"), c"BoneLater", 0)
+    adopt(c, c"NSURLSessionDownloadDelegate")
+    adopt(c, c"NSURLSessionDataDelegate")
+    let _ = Kit.add_method(c, Kit.sel(c"URLSession:downloadTask:didFinishDownloadingToURL:"), Kit.later_on_loaded().raw(), c"v@:@@@")
+    let _ = Kit.add_method(c, Kit.sel(c"URLSession:downloadTask:didWriteData:totalBytesWritten:totalBytesExpectedToWrite:"), Kit.later_on_moves().raw(), c"v@:@@qqq")
+    let _ = Kit.add_method(c, Kit.sel(c"URLSession:task:didSendBodyData:totalBytesSent:totalBytesExpectedToSend:"), Kit.later_on_sent().raw(), c"v@:@@qqq")
+    let _ = Kit.add_method(c, Kit.sel(c"URLSession:dataTask:didReceiveData:"), Kit.later_on_came().raw(), c"v@:@@@")
+    let _ = Kit.add_method(c, Kit.sel(c"URLSession:task:didCompleteWithError:"), Kit.later_on_end().raw(), c"v@:@@@")
+    let _ = Kit.add_method(c, Kit.sel(c"URLSessionDidFinishEventsForBackgroundURLSession:"), Kit.later_on_told().raw(), c"v@:@")
+    Kit.end_class(c)
+    let who = Kit.make(c)
+    let manner = Kit.later_manner(Kit.class(c"NSURLSessionConfiguration"), words(later_session_name()))
+    Kit.later_wakes(manner, true)
+    let session = Kit.hold(Kit.transfer_session(Kit.class(c"NSURLSession"), manner, who, 0))
+    Kit.release(who)
+    Kit.tie(Kit.class(c"BoneApp"), Kit.sel(c"boneLater"), session.raw, 0)
+    session
+}
+
+priv fn later_session_name() -> str needs { Kit } {
+    let id = Kit.later_app(Kit.bundle(Kit.class(c"NSBundle")))
+    "${if id == 0 { "app" } else { Kit.utf8(Obj { raw: id }) ?? "app" }}.bone.later"
+}
+
+/// Before the app starts: iOS says to the app's class that transfers have ended.
+pub fn later_classes(app: Obj) needs { Kit } {
+    let _ = Kit.add_method(app, Kit.sel(c"application:handleEventsForBackgroundURLSession:completionHandler:"), Kit.later_on_wake().raw(), c"v@:@@@?")
+}
+
+/// The app may have been started only for this. With the session iOS begins to tell, and `later_told` hears when that was all.
+@c_fn("bone_later_wake")
+pub fn later_wake(this: u64, cmd: u64, app: u64, name: u64, done: u64) {
+    if !HAS_LATER { return }
+    provide { std.Unsafe } { provide { Kit, Blocks } {
+        if name == 0 || (Kit.utf8(Obj { raw: name }) ?? "") != later_session_name() {
+            Blocks.none(block_code(done), done)
+            return
+        }
+        let old = Kit.tied(Kit.class(c"BoneApp"), Kit.sel(c"boneLaterDone"))
+        Kit.tie(Kit.class(c"BoneApp"), Kit.sel(c"boneLaterDone"), Kit.copy_block(done), 0)
+        if old != 0 {
+            Blocks.none(block_code(old), old)
+            Kit.drop_block(old)
+        }
+        let _ = later_session()
+    } }
+}
+
+/// All is told. iOS wants to hear that on the main thread, and then lets the app sleep again.
+@c_fn("bone_later_told")
+pub fn later_told(this: u64, cmd: u64, session: u64) {
+    if !HAS_LATER { return }
+    provide { std.Unsafe } { provide { Kit } { Kit.off_go(Kit.symbol(-2, c"_dispatch_main_q"), 0, Kit.later_on_thanks().raw()) } }
+}
+
+@c_fn("bone_later_thanks")
+pub fn later_thanks(about: u64) {
+    if !HAS_LATER { return }
+    provide { std.Unsafe } { provide { Kit, Blocks } {
+        let done = Kit.tied(Kit.class(c"BoneApp"), Kit.sel(c"boneLaterDone"))
+        if done == 0 { return }
+        Kit.tie(Kit.class(c"BoneApp"), Kit.sel(c"boneLaterDone"), 0, 0)
+        Blocks.none(block_code(done), done)
+        Kit.drop_block(done)
+    } }
+}
+
+// ---------------------------------------------------------------- the app's side, on the main thread
+
+/// `Cmds.transfer` with `background`. What is sent is put into one file first, on the queue, because iOS reads it when the app may be gone.
+pub fn Host.later_begin<S, Msg>(mut h: Host<S, Msg>, args: str) -> Did needs { Kit } {
+    let a = later_ask(args)
+    let t = list_words(a.inner)
+    if t.is_empty() { return .No }
+    let id = h.later.fresh((later_now() * 1000.0).to_u64())
+    if !later_put_text(later_at("run", "$id"), t[0]) {
+        say_news(mut h.replies, transfer_no_file(t[0], .Full))
+        return .Yes
+    }
+    h.later.runs.push(LaterRun { id, name: t[0].clone() })
+    if h.later.queue == 0 { h.later.queue = Kit.off_queue(c"bone.later", 0) }
+    Kit.off_go(h.later.queue, std.hot.box_new_shared<TransferJob>(TransferJob { serial: id, args: a.inner.clone(), wifi: a.wifi }), Kit.later_on_ready().raw())
+    .Yes
+}
+
+/// True when there was one with this name.
+pub fn Host.later_stop<S, Msg>(mut h: Host<S, Msg>, name: str) -> bool needs { Kit, std.Unsafe } {
+    let ids = h.later.leave(name)
+    for id in ids {
+        let _ = later_drop(later_at("run", "$id"))
+        let _ = later_drop(later_at("ended", "$id"))
+    }
+    // Whatever has no `run` any more is stopped there.
+    if !ids.is_empty() { Kit.later_all(later_session(), plain_block(0, Kit.later_on_tasks().raw())) }
+    !ids.is_empty()
+}
+
+@c_fn("bone_later_ready")
+pub fn later_ready(box: u64) {
+    if !HAS_LATER { return }
+    provide { std.Unsafe } { provide { Kit } {
+        let pool = Kit.pool()
+        let j = std.hot.box_into_inner<TransferJob>(box)
+        let now = std.f64.to_bits(Kit.unix() + Kit.seconds() * 1000.0)
+        j.ask = transfer_ask(j.args, "bone-${std.hash.fnv1a("$now ${j.serial}")}-${std.hash.fnv1a("$box $now")}")
+        if net_host(j.ask.url) == "" {
+            j.why = transfer_failed(j.ask.name, "address")
+        } else if j.ask.into.len() > 0 && files_place(j.ask.into, false) is .None {
+            j.why = transfer_no_file(j.ask.name, .Name)
+        } else if j.ask.has_body {
+            files_make_folder(later_at("body", ""))
+            j.path = later_at("body", "${j.serial}")
+            j.why = later_gather(mut j)
+        }
+        tell_page("\u{1}later ready ${std.hot.box_new_shared<TransferJob>(move j)}")
+        Kit.end_pool(pool)
+    } }
+}
+
+/// A file alone is copied as a whole: on the disk of an iPhone the copy shares its bytes with the old one and takes no room. "" when it is ready.
+priv fn later_gather(mut j: TransferJob) -> str needs { Kit, std.Unsafe } {
+    let _ = later_drop(j.path)
+    if j.ask.pieces.len() != 1 || j.ask.pieces[0].file.len() == 0 { return transfer_pour(j, j.path) }
+    match transfer_file(j.ask.pieces[0].file) {
+        .Ok(from) => {
+            let cell = files_cell()
+            if Kit.later_copy(files_manager(), words(from), words(j.path), cell) {
+                Kit.give_back(cell)
+                return ""
+            }
+            transfer_no_file(j.ask.name, files_fault(cell))
+        }
+        .Err(why) => transfer_no_file(j.ask.name, why)
+    }
+}
+
+/// All is there, so iOS gets it.
+priv fn Host.later_go<S, Msg>(mut h: Host<S, Msg>, j: TransferJob) needs { Kit } {
+    let id = j.serial
+    // The app may have stopped it already.
+    if !h.later.has(id) {
+        later_tidy(id)
+        return
+    }
+    let url = if j.why.len() == 0 { Kit.url(Kit.class(c"NSURL"), words(j.ask.url)) } else { 0 }
+    if url == 0 {
+        later_tidy(id)
+        later_ends(id, if j.why.len() > 0 { j.why.clone() } else { transfer_failed(j.ask.name, "address") })
+        return
+    }
+    let q = Kit.request(Kit.class(c"NSMutableURLRequest"), Obj { raw: url })
+    Kit.set_method(q, words(j.ask.method))
+    for a in j.ask.headers { Kit.set_header(q, words(a.1), words(a.0)) }
+    if j.wifi { Kit.later_mobile(q, false) }
+    let key = "${later_key(j.ask)}${if j.wifi { "w" } else { "" }}"
+    let rest = later_at("rest", key)
+    let half = if j.ask.has_body { 0 } else { Kit.pic_read(Kit.class(c"NSData"), words(rest)) }
+    let session = later_session()
+    let task = if j.ask.has_body {
+        Kit.transfer_upload(session, q, Kit.file_url(Kit.class(c"NSURL"), words(j.path)))
+    } else if half != 0 {
+        // iOS asks the server whether the file is still the same, and begins anew when it is not.
+        Kit.later_go_on(session, Obj { raw: half })
+    } else {
+        Kit.later_load(session, q)
+    }
+    let _ = later_drop(rest)
+    let note = LaterNote { id, name: j.ask.name.clone(), into: j.ask.into.clone(), most: j.ask.most, key, until: if j.ask.timeout > 0.0 { later_now() + j.ask.timeout } else { 0.0 } }
+    Kit.later_set_note(task, words(note.text()))
+    Kit.net_go(task)
+    if j.ask.timeout > 0.0 { Kit.net_later(Obj { raw: h.root }, Kit.sel(c"boneNews:"), words("\u{1}later late"), j.ask.timeout + 0.5) }
+}
+
+/// What `more_news` hears for this part.
+pub fn Host.later_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) needs { Kit, std.Unsafe } {
+    let (word, rest) = pick_split(text)
+    if word == "ready" {
+        h.later_go(std.hot.box_into_inner<TransferJob>(pick_number(rest)))
+    } else if word == "moves" {
+        let said = std.hot.box_into_inner<TransferSaid>(pick_number(rest))
+        if h.later.has(said.serial) { say_news(mut w, said.text) }
+    } else if word == "late" {
+        // Whose time is over is stopped there.
+        Kit.later_all(later_session(), plain_block(0, Kit.later_on_tasks().raw()))
+    } else if word == "lost" {
+        Kit.later_all(later_session(), plain_block(pick_number(rest), Kit.later_on_tasks().raw()))
+    } else {
+        h.later_look(mut w)
+    }
+}
+
+/// Tells the app each end that is written down, and takes it away.
+priv fn Host.later_look<S, Msg>(mut h: Host<S, Msg>, mut w: Wire) needs { Kit } {
+    for name in later_names("ended") {
+        let id = pick_number(name)
+        let path = later_at("ended", name)
+        let text = ota_text_in(Kit.pic_read(Kit.class(c"NSData"), words(path)))
+        // Only who takes it away may tell it.
+        if !later_drop(path) { continue }
+        let _ = later_drop(later_at("run", name))
+        if h.later.over(id) && text.len() > 0 { say_news(mut w, text) }
+    }
+}
+
+/// The first page is there. Ends that nobody has heard yet are told, and those that still run are found again.
+pub fn Host.later_open<S, Msg>(mut h: Host<S, Msg>, mut w: Wire) needs { Kit, std.Unsafe } {
+    if h.later.opened { return }
+    h.later.opened = true
+    h.later_look(mut w)
+    for name in later_names("run") {
+        let id = pick_number(name)
+        let called = ota_text_in(Kit.pic_read(Kit.class(c"NSData"), words(later_at("run", name))))
+        h.later.runs.push(LaterRun { id, name: called.clone() })
+        h.later.last = std.num.max(h.later.last, id)
+        say_news(mut w, transfer_moves(called, 0, 0, 0, 0))
+    }
+    // What iOS needs to go on is a few KB for each, but nobody may ever ask for some of them again.
+    if later_names("rest").len() > 40 { let _ = later_drop(later_at("rest", "")) }
+    if h.later.runs.is_empty() { return }
+    // With the session iOS tells what happened meanwhile. One that iOS does not know after that is lost.
+    let _ = later_session()
+    Kit.net_later(Obj { raw: h.root }, Kit.sel(c"boneNews:"), words("\u{1}later lost ${h.later.last}"), 20.0)
+}
+
+/// iOS lists its tasks. Those that the app has stopped or whose time is over end here. With a number in the block, those up to this ID that iOS does not
+/// know any more have ended too.
+@c_fn("bone_later_tasks")
+pub fn later_tasks(block: u64, list: u64) {
+    if !HAS_LATER { return }
+    provide { std.Unsafe } { provide { Kit } {
+        let known: Vec<u64> = []
+        for i in 0..(if list == 0 { 0 } else { Kit.count(Obj { raw: list }) }) {
+            let task = Kit.item(Obj { raw: list }, i)
+            let note = later_note(task.raw)
+            known.push(note.id)
+            if note.id != 0 && (!later_there(later_at("run", "${note.id}")) || note.until > 0.0 && later_now() > note.until) { Kit.net_stop(task) }
+        }
+        let last = std.ffi.MutPtr.from_raw<u64>(block + 32).read()
+        Kit.give_back(block)
+        if last == 0 { return }
+        for name in later_names("run") {
+            let id = pick_number(name)
+            let found = id > last
+            for k in known { if k == id { found = true } }
+            if found { continue }
+            let called = ota_text_in(Kit.pic_read(Kit.class(c"NSData"), words(later_at("run", name))))
+            later_tidy(id)
+            later_ends(id, transfer_failed(called, "broken"))
+        }
+    } }
+}
+
+// ---------------------------------------------------------------- what iOS tells of a task, on the session's thread
+
+/// Tells how far it is, at most ten times a second. When that was last is noted on the task.
+priv fn later_step(task: u64, sent: i64, of: i64, got: i64, whole: i64) needs { Kit, std.Unsafe } {
+    if page_now() == 0 { return }
+    let at = Kit.tied(Obj { raw: task }, Kit.sel(c"boneLaterStep"))
+    if at == 0 {
+        at = Kit.memory(1, 8)
+        Kit.tie(Obj { raw: task }, Kit.sel(c"boneLaterStep"), at, 0)
+    }
+    let last = std.ffi.MutPtr.from_raw<f64>(at)
+    let now = Kit.seconds()
+    if now - last.read() < 0.1 { return }
+    last.write(now)
+    let note = later_note(task)
+    if note.until > 0.0 && later_now() > note.until {
+        Kit.net_stop(Obj { raw: task })
+        return
+    }
+    let said = std.hot.box_new_shared<TransferSaid>(TransferSaid { serial: note.id, text: transfer_moves(note.name, sent, std.num.max(of, 0), got, std.num.max(whole, 0)), is_end: false })
+    tell_page("\u{1}later moves $said")
+}
+
+@c_fn("bone_later_moves")
+pub fn later_moves(this: u64, cmd: u64, session: u64, task: u64, part: i64, got: i64, whole: i64) {
+    if !HAS_LATER { return }
+    provide { std.Unsafe } { provide { Kit } { later_step(task, 0, 0, got, whole) } }
+}
+
+@c_fn("bone_later_sent")
+pub fn later_sent(this: u64, cmd: u64, session: u64, task: u64, part: i64, sent: i64, of: i64) {
+    if !HAS_LATER { return }
+    provide { std.Unsafe } { provide { Kit } { later_step(task, sent, of, 0, 0) } }
+}
+
+/// Some bytes of the answer to something that was sent. They are kept in a file: the app may be gone before the next ones come.
+@c_fn("bone_later_came")
+pub fn later_came(this: u64, cmd: u64, session: u64, task: u64, data: u64) {
+    if !HAS_LATER { return }
+    provide { std.Unsafe } { provide { Kit } {
+        let note = later_note(task)
+        if note.id == 0 || data == 0 { return }
+        files_make_folder(later_at("answer", ""))
+        let n = Kit.pic_long(Obj { raw: data })
+        let file = files_open(later_at("answer", "${note.id}"), c"ab")
+        let ok = file != 0 && (n == 0 || Kit.transfer_write(Kit.sock_bytes(Obj { raw: data }), 1, n, file) == n)
+        if file != 0 && Kit.files_close(file) != 0 { ok = false }
+        // A half answer would look like a whole one.
+        if !ok { Kit.net_stop(Obj { raw: task }) }
+    } }
+}
+
+/// A file is there. iOS throws it away after this call, so it is taken at once.
+@c_fn("bone_later_loaded")
+pub fn later_loaded(this: u64, cmd: u64, session: u64, task: u64, url: u64) {
+    if !HAS_LATER { return }
+    provide { std.Unsafe } { provide { Kit } {
+        let note = later_note(task)
+        let from = if url == 0 { 0 } else { Kit.later_path(Obj { raw: url }) }
+        if note.id == 0 || from == 0 { return }
+        files_make_folder(later_at("answer", ""))
+        let _ = ota_same_name(Obj { raw: from }, words(later_at("answer", "${note.id}")))
+    } }
+}
+
+/// It ended, one way or the other.
+@c_fn("bone_later_end")
+pub fn later_end(this: u64, cmd: u64, session: u64, task: u64, error: u64) {
+    if !HAS_LATER { return }
+    provide { std.Unsafe } { provide { Kit } {
+        let cell = Kit.tied(Obj { raw: task }, Kit.sel(c"boneLaterStep"))
+        if cell != 0 {
+            Kit.tie(Obj { raw: task }, Kit.sel(c"boneLaterStep"), 0, 0)
+            Kit.give_back(cell)
+        }
+        let note = later_note(task)
+        if note.id == 0 { return }
+        if !later_there(later_at("run", "${note.id}")) {
+            later_tidy(note.id)
+            return
+        }
+        if error != 0 && later_again(session, note, error) { return }
+        let text = if error == 0 {
+            later_done(note, task)
+        } else {
+            transfer_failed(note.name, if note.until > 0.0 && later_now() > note.until { "timeout" } else { net_why_code(Kit.net_code(Obj { raw: error })) })
+        }
+        later_tidy(note.id)
+        later_ends(note.id, text)
+    } }
+}
+
+/// With what iOS has kept of a file it goes on from there, some times. Otherwise that waits for the app to ask for the same once more. True when it goes on.
+priv fn later_again(session: u64, note: LaterNote, error: u64) -> bool needs { Kit, std.Unsafe } {
+    let info = Kit.info(Obj { raw: error })
+    let half = thing_in(info, c"NSURLSessionDownloadTaskResumeData")
+    if half == 0 { return false }
+    let late = note.until > 0.0 && later_now() > note.until
+    // -999 is a stop: here by the person, who swiped the app away, or because its time was over.
+    if Kit.net_code(Obj { raw: error }) == -999 || late || note.tries >= 8 {
+        let _ = later_put(later_at("rest", note.key), Obj { raw: half })
+        return false
+    }
+    let task = Kit.later_go_on(Obj { raw: session }, Obj { raw: half })
+    let next = LaterNote { id: note.id, name: note.name.clone(), into: note.into.clone(), most: note.most, tries: note.tries + 1, key: note.key.clone(), until: note.until }
+    Kit.later_set_note(task, words(next.text()))
+    Kit.net_go(task)
+    true
+}
+
+/// The server has answered. Gives the news for the app.
+priv fn later_done(note: LaterNote, task: u64) -> str needs { Kit, std.Unsafe } {
+    let answer = Kit.transfer_answer(Obj { raw: task })
+    if answer == 0 { return transfer_failed(note.name, "broken") }
+    let r = transfer_head(answer)
+    // The rest of a file that was there by half: for the app it is the whole.
+    if r.status == 206 && note.into.len() > 0 { r.status = 200 }
+    let came = later_at("answer", "${note.id}")
+    let size = if files_look(came) is .Some(it) { it.0 } else { 0 }
+    let keeps = note.into.len() > 0 && transfer_yes(r.status)
+    if size > (if note.most > 0 { note.most } else if keeps { size } else { TRANSFER_MOST }) { return transfer_failed(note.name, "large") }
+    if !keeps {
+        r.bytes = files_bytes_of(Kit.pic_read(Kit.class(c"NSData"), words(came)))
+        return transfer_done(note.name, r)
+    }
+    let .Some(place) = files_place(note.into, false) else { return transfer_no_file(note.name, .Name) }
+    let to = "${files_folder(place.0)}/${place.1}"
+    // An empty answer makes an empty file. A download that came without its file has failed.
+    if !later_there(came) && !later_put(came, Kit.make(Kit.class(c"NSMutableData"))) { return transfer_no_file(note.name, .Full) }
+    files_make_folder(files_above(to))
+    if !ota_same_name(words(came), words(to)) { return transfer_no_file(note.name, .Broken) }
+    r.file = note.into.clone()
+    transfer_done(note.name, r)
+}

@@ -25,18 +25,22 @@ priv struct TransferRunDroid { serial: u64, name: u64, box: u64, stop: u64, late
 
 pub struct TransferDroid { serial: u64 = 0, runs: Vec<TransferRunDroid> = [] }
 
-priv struct TransferWork { serial: u64, args: str, stop: u64 }
+/// `half` is for those that go on where they stopped, see `later_droid.blood`: the file that keeps the first half, or "".
+priv struct TransferWork { serial: u64, args: str, stop: u64, half: str = "" }
 
 pub fn DroidHost.transfer_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
-    let t = list_words(args)
+    // Without `BoneBackground` it runs while the app does.
+    if !HAS_LATER && method == "later" { return h.transfer_call("begin", later_ask(args).inner) }
+    let t = list_words(if method == "later" { later_ask(args).inner } else { args.clone() })
     if t.is_empty() { return .No }
-    let found = false
+    let found = HAS_LATER && h.later_stop(t[0])
     for i in 0..h.transfer.runs.len() {
         if h.transfer.runs[i].gone || h.transfer.runs[i].name != std.hash.fnv1a(t[0]) { continue }
         h.transfer_leave(i)
         found = true
     }
     h.transfer_tidy()
+    if HAS_LATER && method == "later" { return h.later_begin(args, t[0]) }
     if method != "begin" { return if found { .Yes } else { .No } }
     h.transfer.serial += 1
     // What an earlier run left behind, before the first one writes there.
@@ -100,13 +104,17 @@ pub fn DroidHost.transfer_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, w
 }
 
 /// How far it is, on its thread.
-priv struct TransferCount { serial: u64, name: str, sent: i64 = 0, of: i64 = 0, got: i64 = 0, whole: i64 = 0, last: u64 = 0 }
+priv struct TransferCount { serial: u64, name: str, sent: i64 = 0, of: i64 = 0, got: i64 = 0, whole: i64 = 0, last: u64 = 0, is_later: bool = false, until: u64 = 0 }
 
 /// Tells it, but not all the time.
 priv fn Droid.transfer_step(d: Droid, mut c: TransferCount) needs { Vm, std.Unsafe } {
     let now = d.still_long(UPTIME, [0])
     if now < c.last + 100 { return }
     c.last = now
+    if HAS_LATER && c.is_later {
+        d.later_step(c)
+        return
+    }
     d.frame()
     let said = TransferSaid { serial: c.serial, text: transfer_moves(c.name, c.sent, c.of, c.got, c.whole), is_end: false }
     d.later(AT_TRANSFER_SAID, std.hot.box_new_shared<TransferSaid>(move said), 0)
@@ -120,7 +128,8 @@ pub fn Droid.transfer_work(d: Droid, kind: u32, box: u64) needs { Vm, std.Unsafe
     let j = std.hot.box_into_inner<TransferWork>(box)
     let now = d.still_long(CLOCK, [0])
     let ask = transfer_ask(j.args, "bone-${std.hash.fnv1a("$now ${j.serial}")}-${std.hash.fnv1a("$box $now")}")
-    let text = d.transfer_do(ask, j)
+    let count = TransferCount { serial: j.serial, name: ask.name.clone() }
+    let text = d.transfer_do(ask, j, mut count)
     d.later(AT_TRANSFER_SAID, std.hot.box_new_shared<TransferSaid>(TransferSaid { serial: j.serial, text: move text, is_end: true }), 0)
     d.end_frame()
 }
@@ -136,7 +145,7 @@ priv fn Droid.transfer_broke(d: Droid, name: str, link: u64, stop: u64, fault: u
 }
 
 /// All of it. Gives the news for the app.
-priv fn Droid.transfer_do(d: Droid, ask: TransferAsk, j: TransferWork) -> str needs { Vm, std.Unsafe } {
+pub fn Droid.transfer_do(d: Droid, ask: TransferAsk, j: TransferWork, mut count: TransferCount) -> str needs { Vm, std.Unsafe } {
     let name = ask.name.clone()
     if net_host(ask.url) == "" { return transfer_failed(name, "address") }
     let to = ""
@@ -145,7 +154,6 @@ priv fn Droid.transfer_do(d: Droid, ask: TransferAsk, j: TransferWork) -> str ne
         to = "${d.files_folder(place.0)}/${place.1}"
     }
     // How long all of it is, before the first byte goes out: the server is told.
-    let count = TransferCount { serial: j.serial, name: name.clone() }
     let paths: Vec<str> = []
     for p in ask.pieces {
         if p.file.len() == 0 {
@@ -170,6 +178,19 @@ priv fn Droid.transfer_do(d: Droid, ask: TransferAsk, j: TransferWork) -> str ne
     d.run(link, HTTP_READ_WAIT, [ji(std.num.max(quiet, 1.0).to_i32())])
     d.run(link, HTTP_METHOD, [d.words(ask.method)])
     for h in ask.headers { d.run(link, HTTP_HEADER, [d.words(h.0), d.words(h.1)]) }
+    // The rest of a file, if the server still has the same one. Java would unpack a packed answer, and then its bytes are not those of the half.
+    let halves = HAS_LATER && j.half.len() > 0 && to.len() > 0
+    let there: i64 = 0
+    if halves {
+        if d.files_look(j.half) is .Some(it) { there = it.0.to_i64() }
+        let tag = d.later_read("${j.half}.tag")
+        if tag.len() == 0 { there = 0 }
+        d.run(link, HTTP_HEADER, [d.words("Accept-Encoding"), d.words("identity")])
+        if there > 0 {
+            d.run(link, HTTP_HEADER, [d.words("Range"), d.words("bytes=$there-")])
+            d.run(link, HTTP_HEADER, [d.words("If-Range"), d.words(tag)])
+        }
+    }
     // Android has nothing to end before it begins to connect, so look once more.
     if !d.yes(j.stop, NET_STOP_FIRST, [link, link]) { return transfer_failed(name, "timeout") }
     let piece = d.new_bytes(TRANSFER_PIECE)
@@ -233,13 +254,31 @@ priv fn Droid.transfer_do(d: Droid, ask: TransferAsk, j: TransferWork) -> str ne
         i += 1
     }
     count.whole = std.num.max(d.long(link, TRANSFER_LONG, [0]), 0)
+    if halves && (status == 416 || status == 206) && !(status == 206 && there > 0 && later_goes_on(r.header("content-range"), there.to_u64())) {
+        // What is there does not fit any more, so the next try begins anew.
+        d.run(link, NET_END, [0])
+        let _ = d.files_drop(j.half)
+        return transfer_failed(name, "broken")
+    }
+    if status != 206 { there = 0 }
+    if halves && there > 0 {
+        // For the app it is the whole file.
+        r.status = 200
+        count.got = there
+        if count.whole > 0 { count.whole += there }
+    }
     let from = if status >= 400 { d.obj(link, HTTP_ERR, [0]) } else { d.attempt(link, HTTP_IN, JAVA_OBJECT, [0], mut fault) }
     if fault != 0 { return d.transfer_broke(name, link, j.stop, fault) }
     let keeps = to.len() > 0 && r.ok
     let parts = "${d.files_folder(.Parts)}_transfer"
-    let part = "$parts/${j.serial}"
-    if keeps { d.files_make_folder(parts) }
-    let pile = if keeps { d.make(FILES_OUT, [d.words(part), 0]) } else { d.make(NET_NEW_PILE, [0]) }
+    let part = if halves { j.half.clone() } else { "$parts/${j.serial}" }
+    if keeps && halves && there == 0 {
+        // Before the first byte, so that no half stands beside the word of another file.
+        let _ = d.files_drop(part)
+        let _ = d.later_write("$part.tag", later_tag(r.header("etag"), r.header("last-modified")))
+    }
+    if keeps && !halves { d.files_make_folder(parts) }
+    let pile = if keeps { d.make(FILES_OUT, [d.words(part), jb(there > 0)]) } else { d.make(NET_NEW_PILE, [0]) }
     if pile == 0 { return if keeps { transfer_no_file(name, .Broken) } else { transfer_failed(name, "large") } }
     let most = if ask.most == 0 && !keeps { TRANSFER_MOST } else { ask.most }
     let written: u64 = 0
@@ -281,7 +320,10 @@ priv fn Droid.transfer_do(d: Droid, ask: TransferAsk, j: TransferWork) -> str ne
         r.bytes = d.read_bytes(all, d.count_bytes(all))
         text = transfer_done(name, r)
     }
-    if keeps { let _ = d.yes(d.files_at(part), FILES_DROP, [0]) }
+    // A half stays for the next try when its server can tell whether the file is still the same.
+    let stays = halves && !large && written == 0 && (fault != 0 || short)
+    if keeps && !stays { let _ = d.yes(d.files_at(part), FILES_DROP, [0]) }
+    if keeps && halves && !stays { let _ = d.yes(d.files_at("$part.tag"), FILES_DROP, [0]) }
     text
 }
 

@@ -1,5 +1,5 @@
 /// Writes the Java classes that a bone app needs on Android, byte by byte, so there is no Java file and no Java compiler:
-/// blood run tools/classes.blood -- build/classes.dex [alarm] [notes] [face] [camera] [web] [push] [box] [share]
+/// blood run tools/classes.blood -- build/classes.dex [alarm] [notes] [face] [camera] [web] [push] [box] [share] [later]
 ///
 /// They are part of the app and not made when it starts, because Android itself must find them. A method without `code` is `native`,
 /// which means that it is written in Blood. In Java the first five would be:
@@ -145,7 +145,25 @@ fn all(wants: Vec<str>) -> Vec<Class> {
     if place_in(wants, "push") { list.push(push_class()) }
     if place_in(wants, "box") { list.push(box_class()) }
     if place_in(wants, "share") { list.push(share_class()) }
+    if place_in(wants, "later") { list.push(later_class()) }
     list
+}
+
+/// Work without the app, such as a transfer that goes on: see bone/later_droid.blood. Android may start the process only for this, so it loads the Blood of
+/// the app itself, and finds the three methods there by their names.
+fn later_class() -> Class {
+    let above = "Landroid/app/job/JobService;"
+    let job = "Landroid/app/job/JobParameters;"
+    Class {
+        name: "Lbone/Later;", above: above.clone()
+        methods: [
+            Method { name: "<init>", gives: "V", code: "direct p0 : $above.<init>() void\nreturn" }
+            Method { name: "onCreate", gives: "V", room: 1, code: "super p0 : Service.onCreate() void\ntext v0 app\nstatic v0 : System.loadLibrary(String) void\nreturn" }
+            Method { name: "onStartCommand", gives: "I", takes: ["Landroid/content/Intent;", "I", "I"] }
+            Method { name: "onStartJob", gives: "Z", takes: [job.clone()] }
+            Method { name: "onStopJob", gives: "Z", takes: [job.clone()] }
+        ]
+    }
 }
 
 /// A box that lets go of every touch while its number is 1, so that Android asks what lies below: see `View.touches`.

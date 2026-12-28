@@ -97,6 +97,7 @@ pub struct Host<S, Msg> {
     files: Off = Off {}
     db: Off = Off {}
     transfer: TransferPhone = TransferPhone {}
+    later: LaterList = LaterList {}
     may: AllowPhone = AllowPhone {}
     ota: OtaShip = OtaShip {}
     addon: AddonDesk = AddonDesk {}
@@ -164,6 +165,7 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
             h.ready()
             let late = Wire {}
             for text in std.mem.take(mut h.notes.early) { if !h.more_news(mut late, text) { h.outside_news(mut late, text) } }
+            if HAS_LATER { h.later_open(mut late) }
             h.send(move late, draw, on)
             return
         }

@@ -7,7 +7,8 @@
 /// times a second, and then once how it ended. A file is read and written in small pieces, so its size does not matter to the phone's memory. Names of
 /// files are those of `files.blood`. Addresses without https and wrong certificates are refused, as in `View.fetch`.
 ///
-/// It runs only while the app does: when the person leaves for long, the phone may cut it off, and the app hears a failure.
+/// It runs only while the app does: when the person leaves for long, the phone may cut it off, and the app hears a failure. With `background: true` it goes
+/// on without the app, see `later.blood`.
 namespace bone
 
 /// One field of a form: either a `value`, or a `file` with the name that the server sees.
@@ -44,6 +45,12 @@ pub struct Transfer {
     pub most: u64 = 0
     /// So many seconds it may take as a whole. 0 is as usual: as long as something moves.
     pub timeout: f32 = 0.0
+    /// It goes on when the person moves to another app, and when the phone ends this one. The app needs `BoneBackground` in its Info.plist.
+    pub background: bool = false
+    /// With `background`: it waits for Wi-Fi and never uses mobile data.
+    pub wifi_only: bool = false
+    /// With `background`: what Android's notification says. Without it the name of the app. The iPhone shows none.
+    pub title: str = ""
 }
 
 /// How the server answered, also when it said no.
@@ -86,11 +93,12 @@ pub fn View.on_transfer<Msg>(mut v: View<Msg>, send: |move TransferNews| -> Msg)
 
 /// Begins one. `name` is any word by which the app knows it again; one with this name that still runs is stopped.
 pub fn Cmds.transfer<Msg>(mut c: Cmds<Msg>, name: str, t: Transfer) {
-    let args = transfer_words(name, t)
-    c.call("transfer", "begin", args)
+    let words = transfer_words(name, t)
+    let args = if t.background { later_words(t, words) } else { words }
+    c.call("transfer", if t.background { "later" } else { "begin" }, args)
 }
 
-/// Stops it. Nothing more is heard of it, and no half of a file stays.
+/// Stops it, also one in the background. Nothing more is heard of it, and no half of a file stays.
 pub fn Cmds.transfer_stop<Msg>(mut c: Cmds<Msg>, name: str) {
     let args = off_list([name.clone()])
     c.call("transfer", "stop", args)
@@ -287,9 +295,10 @@ priv struct TransferSaid { serial: u64, text: str, is_end: bool }
 priv fn Test.transfer_wants<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, name: str, take: bool) {
     let at = t.screen.calls.len()
     for i in 0..t.screen.calls.len() {
-        let mine = t.screen.calls[i].module == "transfer" && list_words(t.screen.calls[i].args)[0] == name
+        if t.screen.calls[i].module != "transfer" { continue }
+        let words = if t.screen.calls[i].method == "later" { later_ask(t.screen.calls[i].args).inner } else { t.screen.calls[i].args.clone() }
         // A stop ends what was begun before it.
-        if mine { at = if t.screen.calls[i].method == "begin" { i } else { t.screen.calls.len() } }
+        if list_words(words)[0] == name { at = if t.screen.calls[i].method == "stop" { t.screen.calls.len() } else { i } }
     }
     assert at < t.screen.calls.len()
     if take { let _ = t.screen.calls.remove(at) catch { _ => Call { token: 0, module: "", method: "", args: "" } } }

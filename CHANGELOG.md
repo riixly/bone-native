@@ -20,6 +20,7 @@ None of this has run on a phone, a simulator or an emulator yet. It is only comp
 - **Leaving and coming back:** `v.on_leave` and `v.on_return`.
 - **Fixed:** every Android app had version 0.1 and the number 1. Now both come from `Info.plist`, so that Android takes an update.
 - **What is allowed:** `cmds.allow_look`, `allow_ask` and `open_settings` for the camera, the place and notifications.
+- **Transfers that go on without the app:** `background: true` in `bone.Transfer`, also only on Wi-Fi, with the rest of a broken download instead of all of it. It needs `BoneBackground` in `Info.plist`.
 
 ## 0.1.0 - 27 December 2026
 

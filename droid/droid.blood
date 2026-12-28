@@ -186,6 +186,18 @@ pub fn on_night(env: u64, this: u64, intent: u64, flags: i32, id: i32) -> i32 {
     2
 }
 
+/// `bone.Later`, for work without the app: see `later_droid.blood`. Android may have started the process only for this, and then nobody has told Java
+/// which functions are ours. It finds these three by their names.
+@export("Java_bone_Later_onStartJob")
+pub fn on_job(env: u64, this: u64, job: u64) -> u64 { provide { std.Unsafe } { provide { bone.Vm, Calls } { if bone.later_started(env, this, job, Calls.heard().raw()) { 1 } else { 0 } } } }
+
+@export("Java_bone_Later_onStopJob")
+pub fn on_job_stop(env: u64, this: u64, job: u64) -> u64 { provide { std.Unsafe } { provide { bone.Vm } { if bone.later_stopped(env, job) { 1 } else { 0 } } } }
+
+/// 1: when Android ends the process, it starts the service again. 2: it does not.
+@export("Java_bone_Later_onStartCommand")
+pub fn on_later(env: u64, this: u64, intent: u64, flags: i32, id: i32) -> i32 { provide { std.Unsafe } { provide { bone.Vm, Calls } { if bone.later_started(env, this, 0, Calls.heard().raw()) { 1 } else { 2 } } } }
+
 /// Buttons outside the app: the lock screen, the notification, a headset. `on_news` also hears of the alarm.
 @c_fn("bone_droid_play")
 pub fn on_play(env: u64, this: u64) { provide { std.Unsafe } { provide { bone.Vm, bone.Audio } { provide { bone.DroidRuler } { tell(bone.Droid { env, at: bone.app_of(env) }, bone.AT_PLAY, 0, 0) } } } }

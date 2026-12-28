@@ -1,0 +1,74 @@
+/// Transfers that go on without the app: `Cmds.transfer` with `background: true`. What both phones share.
+///
+/// The iPhone hands them to a service of its own (`later_phone.blood`), on Android a job or a service of this app does them (`later_droid.blood`). Either way
+/// the app may be gone when one ends. So everything about them is in files, in a folder that the app does not see:
+///
+///     run/ID      it was begun and has not ended
+///     ended/ID    it has ended, and this is what the app must hear
+///
+/// ID is the time of its beginning. Whoever ends one writes `ended` first and takes `run` away then, and whoever tells the app takes `ended` away. So each
+/// end is told once, also when the app was away. One whose `run` is gone was stopped by the app, and nobody hears of it.
+namespace bone
+
+/// The app's own words for it, and what only this part needs.
+priv struct LaterAsk { title: str = "", wifi: bool = false, inner: str = "[]" }
+
+priv fn later_words(t: Transfer, inner: str) -> str { off_list([t.title.clone(), if t.wifi_only { "1" } else { "0" }, inner.clone()]) }
+
+priv fn later_ask(args: str) -> LaterAsk {
+    let t = list_words(args)
+    if t.len() != 3 { return LaterAsk {} }
+    LaterAsk { title: t[0].clone(), wifi: t[1] == "1", inner: t[2].clone() }
+}
+
+/// One that runs, as the app's side knows it.
+priv struct LaterRun { id: u64, name: str }
+
+/// All of them. `gone` are those that the app stopped in this run: their end may still be on its way.
+pub struct LaterList { runs: Vec<LaterRun> = [], gone: Vec<u64> = [], opened: bool = false, last: u64 = 0, queue: u64 = 0 }
+
+/// A new ID, from the time in milliseconds.
+pub fn LaterList.fresh(mut l: LaterList, now: u64) -> u64 {
+    l.last = std.num.max(now, l.last + 1)
+    l.last
+}
+
+/// Takes those with this name out, and gives their IDs.
+pub fn LaterList.leave(mut l: LaterList, name: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for r in l.runs { if r.name == name { out.push(r.id) } }
+    for id in out { l.gone.push(id) }
+    l.runs.retain { r => r.name != name }
+    out
+}
+
+/// It has ended. True when the app must hear of it.
+pub fn LaterList.over(mut l: LaterList, id: u64) -> bool {
+    l.runs.retain { r => r.id != id }
+    for g in l.gone { if g == id { return false } }
+    true
+}
+
+pub fn LaterList.has(l: LaterList, id: u64) -> bool {
+    for r in l.runs { if r.id == id { return true } }
+    false
+}
+
+/// Whether another try may help.
+priv fn later_may_help(why: NetWhy) -> bool { why == .Offline || why == .Timeout || why == .NoHost || why == .Refused || why == .Broken }
+
+/// Under this name the first half of a file is kept, and found again when the same is asked for once more.
+priv fn later_key(ask: TransferAsk) -> str {
+    let w: Vec<str> = [ask.name.clone(), ask.url.clone(), ask.into.clone()]
+    for h in ask.headers {
+        w.push(h.0.clone())
+        w.push(h.1.clone())
+    }
+    "${std.hash.fnv1a(off_list(w))}"
+}
+
+/// By what a server knows that its file is still the same one, or "" when it does not say. An ETag that begins with W/ only means that it is alike.
+priv fn later_tag(etag: str, modified: str) -> str { if etag.len() > 0 && !etag.starts_with("W/") { etag.clone() } else { modified.clone() } }
+
+/// Whether the answer goes on at this byte: "bytes 500-999/1000".
+priv fn later_goes_on(range: str, from: u64) -> bool { range.starts_with("bytes $from-") }

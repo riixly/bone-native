@@ -76,4 +76,27 @@ v.on_transfer { move news => .Transfer(move news) }
 - The body is `.Text`, `.Bytes`, `.File` for a whole file, or `.Parts` for a form. A photo that the person chose goes in by its link.
 - With `into` the answer goes into a file, which is there only when all of it came. For names of files see [Saving](saving.md).
 - `cmds.transfer_stop("photo")` stops it.
-- When the person leaves the app for long, the phone may cut it off, and the app hears a failure.
+- When the person leaves the app for long, the phone may cut it off, and the app hears a failure. The next part is about those that go on.
+
+### Going on without the app
+
+A large download, such as the levels of a game, goes on when the person does something else, and also when the phone ends the app:
+
+```blood
+cmds.transfer("game", bone.Transfer { url: "https://example.com/levels.zip", into: "packs/levels.zip", background: true, wifi_only: true, title: "Level pack" })
+```
+
+The app needs `<key>BoneBackground</key><true/>` in its `Info.plist`. Without it the transfer runs only while the app does.
+
+- The news are the same, in `v.on_transfer`. How one ended is told once. When the app was away, it hears that at its next start, so listen from the first page on. One that still runs is told as `.Moves` with zeros then.
+- It waits for the internet. With `wifi_only: true` it also waits for Wi-Fi, or another network that costs nothing.
+- A download that broke off goes on where it stopped, when the server allows it: it must send an `ETag` or `Last-Modified` and understand `Range`. Otherwise it begins anew. What is sent always begins anew.
+- After a stop, asking for the same address with the same name, file and headers uses the half that is there.
+- A file that is sent must stay as it is until the end.
+- Something that is sent with `POST` is not sent a second time on Android when nobody knows whether it arrived. The iPhone may repeat it by itself, so let your server notice the same thing twice.
+
+What the phones do differently:
+
+- **iPhone:** iOS does the work and decides about the pace. There is no notification. **Swiping the app away stops all transfers.** The app hears `.Failed` at its next start.
+- **Android:** a notification with a bar shows while it runs, with `title` or the name of the app. From Android 13 on the person must allow notifications to see it (`cmds.allow_ask(.Notifications)`), but it runs without that too. **A forced stop in the settings, or switching the phone off, ends the work** until the app is opened again; then it goes on. When the app is out of sight and something has to begin again, Android may give it only a few minutes at a time.
+- On Android they go one after the other.
