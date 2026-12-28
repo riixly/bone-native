@@ -365,7 +365,11 @@ priv fn Runtime.native<S: std.Storable, Msg: std.Clone + std.Storable>(
     } else if e.name == E_CHANGE {
         r.changed(e, draw, on)
     } else if e.name == E_FOCUS || e.name == E_BLUR {
+        let (slot, got) = (e.slot, e.name == E_FOCUS)
         r.focused(e)
+        if HAS_TYPING { r.keys_news(slot, got, draw, on) }
+    } else if HAS_TYPING && e.name == E_MARKED {
+        r.marked(e.slot, e.n[0], e.n[1], draw, on)
     } else if e.name == E_INSETS_CHANGE {
         r.insets(e)
     } else if e.name == E_HEADER_HEIGHT_CHANGE {
@@ -935,6 +939,7 @@ priv fn Runtime.after_commit<S: std.Storable, Msg: std.Clone + std.Storable>(mut
     for c in move list {
         match move c {
             .Focus { id } => r.command(id, C_FOCUS, "[]")
+            .Mark { id, from, to } => r.mark(id, from, to)
             .Blur => r.command(r.view.focus, C_BLUR, "[]")
             .ScrollTo { id, x, y, animated } => {
                 let to = r.landing(id, y)

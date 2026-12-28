@@ -218,6 +218,7 @@ pub fn DroidHost.rich_words<S, Msg>(h: DroidHost<S, Msg>, i: u64, s: Style) -> u
     for r in t.runs(i) {
         let v = r.style
         end = r.from + r.len
+        if HAS_FINDS && r.link != NONE { d.span(rich, d.link_span(t.nodes[i].slot, r.link), r.from, end) }
         // The brush draws these letters, and their lines.
         let drawn = brush != 0 && v.has_look()
         if drawn { d.span(rich, d.make(SPAN_COLOR, [0]), r.from, end) } else if v.color != s.color { d.span(rich, d.make(SPAN_COLOR, [v.color.argb.to_u64()]), r.from, end) }

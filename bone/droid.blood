@@ -9,6 +9,10 @@ priv struct Part {
     born: u32 = 0
     goes: Comes = Comes { ms: 0.0 }
     glides: bool = false
+    /// What is marked in a field. The width of a line at its full size, below 0 when it is not known, and how far it shrank.
+    marked: u64 = 0
+    wide: f32 = -1.0
+    shrunk: f32 = 1.0
     /// For a screen reader: left out, the sum of what our helper was told, and the number of the view that is read before it.
     unheard: bool = false
     reads: u64 = 0
@@ -226,6 +230,7 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
             }
         }
         h.env = env
+        if HAS_TYPING { for i in 0..h.app.view.tree.nodes.len() { h.shrink_forget(i, h.app.view.tree.nodes[i].slot.to_u64()) } }
         h.layout.forget_all()
         h.resized = true
         // Dark icons on a light page.
@@ -611,6 +616,7 @@ priv fn DroidHost.dress_all<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Rul
         if HAS_PIC && h.parts[slot].view == V_IMAGE { h.pic_fit(i, slot, f) }
         h.draw_ink(i, slot, f)
         if HAS_ANIMATE && o != 0 { h.come(o, i, slot) }
+        if HAS_TYPING && o != 0 && h.parts[slot].view == V_TEXT { h.shrink(o, i, slot, f.w) }
         if !resized || o == 0 { continue }
         let measured = h.parts[slot].measured
         h.parts[slot].measured = false
@@ -714,6 +720,7 @@ priv fn DroidHost.dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) nee
             if view == V_TEXT {
                 // The look stays, and to set it again would lay out the whole window.
                 d.run(o, FORGET_SIZE, [0])
+                if HAS_TYPING { h.shrink_forget(i, slot) }
                 d.run(o, SET_TEXT, [h.rich_words(i, s)])
                 h.parts[slot].measured = true
             }
@@ -891,6 +898,7 @@ priv fn DroidHost.dress_field<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u6
     d.run(o, TEXT_ALIGN, [ji(look | (if many { 0x30 } else { 0x10 }))])
     if fresh {
         d.run(o, SET_TEXT, [d.words(t.attr_str(node, K_TEXT))])
+        if HAS_TYPING { h.typing_dress(o, slot) }
         if t.attr_true(node, K_AUTO_FOCUS) { let _ = d.yes(o, FOCUS, [0]) }
     }
     if HAS_CLEAR { h.dress_cross(slot, d.str(d.obj(o, GET_TEXT, [0])).len() > 0) }
@@ -966,6 +974,7 @@ priv fn DroidHost.dress_text<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, s
     let d = h.d
     let slot = h.app.view.tree.nodes[i].slot.to_u64()
     h.dress_letters(o, s)
+    h.parts[slot].wide = -1.0
     if HAS_LOOKS { h.dress_looks(o, i, h.app.view.tree.nodes[i].slot.to_u64()) }
     let align: i32 = match s.text_align {
         .Center => 1
@@ -981,6 +990,7 @@ priv fn DroidHost.dress_text<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, s
         h.parts[slot].marks = true
         d.run(o, TEXT_MARKS, [1])
     }
+    if HAS_FINDS { h.link_dress(o, i) }
     d.run(o, SET_TEXT, [h.rich_words(i, s)])
 }
 
@@ -1001,6 +1011,7 @@ priv fn DroidHost.command<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, name: u32
         h.d.run(o, BLUR, [0])
         let _ = h.d.yes(keys, KEYS_HIDE, [h.d.obj(o, TOKEN, [0]), 0])
     }
+    if HAS_TYPING && name == C_MARK && n.len() == 2 { h.d.mark(o, n[0], n[1]) }
     if name == C_SET_TEXT_AND_SELECTION {
         let texts = list_words(args)
         if texts.len() == 1 {
@@ -1008,6 +1019,7 @@ priv fn DroidHost.command<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, name: u32
             let long: i32 = 0
             for c: u32 in texts[0].chars() { long += if c >= 0x10000 { 2 } else { 1 } }
             h.d.run(o, SELECT, [ji(long)])
+            if HAS_TYPING { h.typing_dress(o, slot) }
             if HAS_CLEAR { h.dress_cross(slot, long > 0) }
         }
     }

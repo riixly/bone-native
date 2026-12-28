@@ -1,0 +1,71 @@
+/// The cursor on Android, and lines that shrink: see `looks_typing.blood`.
+namespace bone
+
+/// Something in a field's text moved, straight from Android, and the same a moment later. droid/droid.blood makes the second out of the first.
+pub const AT_MARKING: u32 = 4104
+pub const AT_MARKED: u32 = 4105
+
+priv const TEXT_NOW: Java = Java { at: 2760, on: c"android/widget/EditText", name: c"getText", sig: c"()Landroid/text/Editable;" }
+priv const WATCH_IT: Java = Java { at: 2761, on: c"android/text/Spannable", name: c"setSpan", sig: c"(Ljava/lang/Object;III)V" }
+priv const TEXT_LONG: Java = Java { at: 2762, on: c"android/widget/TextView", name: c"length", sig: c"()I" }
+priv const MARK_FROM: Java = Java { at: 2763, on: c"android/widget/TextView", name: c"getSelectionStart", sig: c"()I" }
+priv const MARK_TO: Java = Java { at: 2764, on: c"android/widget/TextView", name: c"getSelectionEnd", sig: c"()I" }
+priv const MARK_BOTH: Java = Java { at: 2765, on: c"android/widget/EditText", name: c"setSelection", sig: c"(II)V" }
+
+/// Android tells nobody of the cursor. But it keeps it as a mark in the text itself, and a `SpanWatcher` in there hears when marks move. A new text has
+/// none, so this comes after each.
+pub fn DroidHost.typing_dress<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, slot: u64) needs { Vm, std.Unsafe } {
+    let node = h.nodes[slot]
+    if node == NONE || !h.app.view.tree.attr_true(node, K_MARKS) { return }
+    let d = h.d
+    // From its beginning to its end, and what is written there later belongs to it too.
+    d.run(d.obj(o, TEXT_NOW, [0]), WATCH_IT, [d.listener(c"android/text/SpanWatcher", AT_MARKING, slot), 0, ji(d.int(o, TEXT_LONG, [0])), ji(18)])
+}
+
+/// Many marks move with each letter. Only another cursor is news.
+pub fn DroidHost.typing_news<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, slot: u64) needs { Vm, std.Unsafe } {
+    if slot >= h.parts.len() || h.parts[slot].obj == 0 { return }
+    let o = h.parts[slot].obj
+    let (a, b) = (h.d.int(o, MARK_FROM, [0]), h.d.int(o, MARK_TO, [0]))
+    if a < 0 || b < 0 { return }
+    let (from, to) = (std.num.min(a, b).to_u32(), std.num.max(a, b).to_u32())
+    let now = from.to_u64() << 32 | to.to_u64() | 1u64 << 63
+    if now == h.parts[slot].marked { return }
+    h.parts[slot].marked = now
+    marked_news(mut w, slot.to_u32(), from, to)
+}
+
+pub fn Droid.mark(d: Droid, o: u64, from: f64, to: f64) needs { Vm, std.Unsafe } {
+    let long = d.int(o, TEXT_LONG, [0])
+    d.run(o, MARK_BOTH, [ji(std.num.min(from.to_i32(), long)), ji(std.num.min(to.to_i32(), long))])
+}
+
+/// With `dress_all`, when the place of a text is known: one line that shrinks. `dress_text` has just given it its full size when `wide` is below 0.
+pub fn DroidHost.shrink<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u64, room: f32) needs { Ruler, Vm, std.Unsafe } {
+    let least = h.app.view.tree.attr_num(i.to_u32(), K_SHRINKS)
+    if least <= 0.0 || room <= 0.0 { return }
+    if h.parts[slot].wide < 0.0 {
+        h.parts[slot].wide = Ruler.size(h.parts[slot].note, FREE).0
+        h.parts[slot].shrunk = 1.0
+    }
+    let s = h.app.view.tree.nodes[i].style
+    let inside = room - known_or(s.padding_left, s.padding_x, s.padding) - known_or(s.padding_right, s.padding_x, s.padding)
+    // A little less than the whole, because letters do not grow by quite the same.
+    let by = if h.parts[slot].wide <= inside { 1.0f32 } else { std.num.max(least, inside / h.parts[slot].wide * 0.985) }
+    if (by - h.parts[slot].shrunk).abs() < 0.004 { return }
+    h.parts[slot].shrunk = by
+    h.parts[slot].measured = true
+    h.d.run(o, TEXT_SIZE, [ji(1), jf((if s.font_size == UNSET { 14.0 } else { s.font_size }) * by)])
+}
+
+/// Its room is asked for anew, and that must be done at its full size.
+pub fn DroidHost.shrink_forget<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) needs { Vm, std.Unsafe } {
+    if slot >= h.parts.len() || h.parts[slot].obj == 0 || h.parts[slot].view != V_TEXT { return }
+    h.parts[slot].wide = -1.0
+    if h.parts[slot].shrunk == 1.0 { return }
+    h.parts[slot].shrunk = 1.0
+    let size = h.app.view.tree.nodes[i].style.font_size
+    h.d.run(h.parts[slot].obj, TEXT_SIZE, [ji(1), jf(if size == UNSET { 14.0 } else { size })])
+}
+
+priv fn known_or(a: f32, b: f32, c: f32) -> f32 { if a != UNSET { a } else if b != UNSET { b } else if c != UNSET { c } else { 0.0 } }

@@ -86,6 +86,25 @@ field, and `cmds.blur()` closes the keyboard.
 `purpose` in `bone.Field` tells the phone what the field is for, so that it can offer to fill it in: `.Email`, `.Password`, `.NewPassword`, `.OneTimeCode`, `.Name`, `.Phone`, `.Address`, `.CardNumber` and more. `clear_button: true` shows a small
 cross that empties the field.
 
+### The cursor and the keyboard
+
+```blood
+v.field("note", s.note, bone.Field { placeholder: "Note" }, bone.Style { padding: 12.0 }) { move text => .Note(move text) }
+v.on_marked { from, to => .Marked(from, to) }
+v.on_keyboard(.Typing(true), .Typing(false))
+```
+
+Both stand right after their field. `v.on_marked` says where the cursor is, or which letters are marked, counted from 0; both numbers are the same when nothing is marked. `v.on_keyboard` tells when the field gets the keyboard and when it
+loses it. In `on`, `cmds.mark("page/note", 0, 4)` marks the first four letters, `cmds.mark("page/note", 4, 4)` puts the cursor behind them, and `cmds.mark_all("page/note")` marks everything. The field gets the keyboard with it.
+
+### A bar above the keyboard
+
+```blood
+v.key_bar("tools", bone.Style { height: 44.0, background: v.paper() }) { mut v => v.button("bold", "Mark", .Bold, bone.Style { padding: 10.0 }) }
+```
+
+It is there only while the keyboard is open. Put it last, directly into the page that has the size of the screen. `v.focused("note")` says which field is typed in, for a bar that belongs to only one.
+
 ## Switches, sliders, wheels
 
 ```blood

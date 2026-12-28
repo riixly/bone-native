@@ -19,6 +19,8 @@ None of this has run on a phone, a simulator or an emulator yet. It is only comp
 - **Screen readers:** hints, values, off, open and closed.
 - **Leaving and coming back:** `v.on_leave` and `v.on_return`.
 - **Fixed:** every Android app had version 0.1 and the number 1. Now both come from `Info.plist`, so that Android takes an update.
+- **Fields:** `v.on_marked` and `cmds.mark` read and set the cursor, `v.on_keyboard` tells who has the keyboard, and `v.key_bar` stands above it.
+- **Texts:** `v.fitting` shrinks a line until it fits, `caps` in a style writes capital letters, `v.linked` finds addresses, phone numbers and days, and `v.most_letters` limits how far large text goes.
 - **Blur behind a view:** `v.blur_behind`. Android from version 12 on, and a plain color before that.
 - **Coming and going:** `v.comes` and `v.goes` fade, slide or grow a view in and out, and its neighbours slide into the free place.
 - **`cmds.animate()` and `cmds.animate_bouncy()` had no effect on the phones** and now do what the guide says. `cmds.animate_for` takes a time.

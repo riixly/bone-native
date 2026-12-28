@@ -1,0 +1,221 @@
+/// More about fields and letters: the cursor and what is marked, who has the keyboard, a bar above it, text that shrinks until it fits, capital
+/// letters by style, and how far the phone's large text goes. `looks_typing_phone.blood` and `looks_typing_droid.blood` do the phones' part.
+namespace bone
+
+/// What is marked in a field, and that a field got or lost the keyboard.
+pub const P_MARKED: u32 = 12
+pub const P_KEYS: u32 = 13
+
+/// Right after a `View.field`: one message whenever the cursor moves or something else is marked, from the first letter to before the last, counted
+/// from 0. Both are the same when nothing is marked.
+pub fn View.on_marked<Msg>(mut v: View<Msg>, send: |u32, u32| -> Msg) {
+    let i = v.tree.nodes.len() - 1
+    if v.tree.nodes[i].flags & F_FIELD == 0 { return }
+    v.set_bool(i.to_u32(), K_MARKS, true)
+    if v.probing(v.tree.nodes[i].id, P_MARKED) { v.reply = .Some(send(v.probe.x.to_u32(), v.probe.y.to_u32())) }
+}
+
+/// Right after a `View.field`: a message when it gets the keyboard, and one when it loses it.
+pub fn View.on_keyboard<Msg>(mut v: View<Msg>, move got: Msg, move lost: Msg) {
+    let i = v.tree.nodes.len() - 1
+    if v.tree.nodes[i].flags & F_FIELD == 0 || !v.probing(v.tree.nodes[i].id, P_KEYS) { return }
+    v.reply = .Some(if v.probe.flag { move got } else { move lost })
+}
+
+/// Puts the cursor before the letter `from`, counted from 0, or marks all letters from there to before `to`. The field gets the keyboard.
+pub fn Cmds.mark<Msg>(mut c: Cmds<Msg>, path: str, from: u32, to: u32) {
+    c.focus(path)
+    c.list.push(.Mark { id: Id.of(path), from, to })
+}
+
+/// Marks all of a field, so that the next letter takes its place.
+pub fn Cmds.mark_all<Msg>(mut c: Cmds<Msg>, path: str) { c.mark(path, 0, 0xFFFF_FFFF) }
+
+/// A row with the app's own buttons, right above the keyboard, only while that is open. Put it last, directly into the page that has the size of the
+/// screen: it stands `v.env.keyboard` above its lower edge.
+pub fn View.key_bar<Msg>(mut v: View<Msg>, key: str, s: Style, body: |mut View<Msg>| -> ()) {
+    if v.env.keyboard <= 0.0 { return }
+    v.row(key, Style { position: .Absolute, left: 0.0, right: 0.0, bottom: v.env.keyboard, align: .Center, ..s }, body)
+}
+
+/// One line that becomes smaller until it fits into its room, down to `least` times its size: 0.5 is half. Only what does not fit even then ends in
+/// three dots.
+pub fn View.fitting<Msg>(mut v: View<Msg>, key: str, text: str, least: f32, s: Style) {
+    let i = v.tree.nodes.len().to_u32()
+    v.lines(key, text, 1, s)
+    v.set_num(i, K_SHRINKS, std.num.max(0.1, std.num.min(1.0, least)))
+}
+
+/// The letters in the view that is open grow at most so many times when the person asked for large text. Use it with care, and rarely below 1.5: who asks
+/// for large text needs it. It is for places that cannot grow, such as a round button with a number.
+pub fn View.most_letters<Msg>(mut v: View<Msg>, most: f32) { v.set_num(v.parent(), K_LETTER_MOST, std.num.max(1.0, most)) }
+
+/// How far each letter may grow, by its node. Empty when nobody said anything about it.
+pub fn Tree.letters_most(t: Tree) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for i in 0..t.nodes.len() {
+        let at = t.attr(i.to_u32(), K_LETTER_MOST)
+        if at == NONE { continue }
+        let most = t.attr_num(i.to_u32(), K_LETTER_MOST)
+        while out.len() < t.nodes.len() { out.push(FREE) }
+        for n in i..t.nodes[i].end.to_u64() { out[n] = std.num.min(out[n], most) }
+    }
+    out
+}
+
+pub fn Caps.of(c: Caps, text: str) -> str {
+    if c is .AsIs { return text.clone() }
+    let out = std.bytes.Bytes.new()
+    let begins = true
+    for n: u32 in text.chars() {
+        // A German sharp s has no large letter in common use.
+        if n == 0xDF && c is .Upper {
+            out.push_str("SS")
+            continue
+        }
+        let to = match c {
+            .Upper => large(n)
+            .Lower => small(n)
+            _ => if begins { large(n) } else { n }
+        }
+        push_letter(mut out, to)
+        begins = n == 32 || n == 10 || n == 9 || n == 0xA0 || n == '-' || n == '(' || n == 0x201C
+    }
+    out.into_str_lossy()
+}
+
+/// Latin letters with all their marks, Greek and Cyrillic. Other scripts know no large letters, but for a few rare ones that stay as they are.
+priv fn large(n: u32) -> u32 {
+    if n >= 'a' && n <= 'z' || n >= 0xE0 && n <= 0xFE && n != 0xF7 { return n - 32 }
+    if n < 0xFF { return n }
+    if n == 0xFF { return 0x178 }
+    if n == 0x131 { return 'I' }
+    if paired(n) {
+        // The small letter follows its large one.
+        let is_small = if odd_pair(n) { n % 2 == 0 } else { n % 2 == 1 }
+        return if is_small { n - 1 } else { n }
+    }
+    if n >= 0x3B1 && n <= 0x3C9 { return if n == 0x3C2 { 0x3A3 } else { n - 32 } }
+    if n == 0x3AC { return 0x386 }
+    if n >= 0x3AD && n <= 0x3AF { return n - 37 }
+    if n == 0x3CC { return 0x38C }
+    if n == 0x3CD || n == 0x3CE { return n - 63 }
+    if n >= 0x430 && n <= 0x44F { return n - 32 }
+    if n >= 0x450 && n <= 0x45F { return n - 80 }
+    n
+}
+
+priv fn small(n: u32) -> u32 {
+    if n >= 'A' && n <= 'Z' || n >= 0xC0 && n <= 0xDE && n != 0xD7 { return n + 32 }
+    if n < 0x100 { return n }
+    if n == 0x178 { return 0xFF }
+    if n == 0x130 { return 'i' }
+    if paired(n) { return if large(n + 1) == n { n + 1 } else { n } }
+    if n >= 0x391 && n <= 0x3A9 { return n + 32 }
+    if n == 0x386 { return 0x3AC }
+    if n >= 0x388 && n <= 0x38A { return n + 37 }
+    if n == 0x38C { return 0x3CC }
+    if n == 0x38E || n == 0x38F { return n + 63 }
+    if n >= 0x410 && n <= 0x42F { return n + 32 }
+    if n >= 0x400 && n <= 0x40F { return n + 80 }
+    n
+}
+
+/// Where a large letter and its small one stand side by side.
+priv fn paired(n: u32) -> bool {
+    n >= 0x100 && n <= 0x137 && n != 0x130 && n != 0x131 || n >= 0x139 && n <= 0x148 || n >= 0x14A && n <= 0x177 || n >= 0x179 && n <= 0x17E || n >= 0x1E00 && n <= 0x1E95
+        || n >= 0x1EA0 && n <= 0x1EFF || n >= 0x460 && n <= 0x481 || n >= 0x48A && n <= 0x4BF || n >= 0x4D0 && n <= 0x52F
+}
+
+/// In these the large letter has the odd number.
+priv fn odd_pair(n: u32) -> bool { n >= 0x139 && n <= 0x148 || n >= 0x179 && n <= 0x17E }
+
+/// One letter as the bytes of UTF-8.
+pub fn push_letter(mut out: std.bytes.Bytes, n: u32) {
+    if n < 0x80 {
+        out.push_byte(n.to_u8())
+    } else if n < 0x800 {
+        out.push_byte((0xC0 | n >> 6).to_u8())
+        out.push_byte((0x80 | n & 63).to_u8())
+    } else if n < 0x1_0000 {
+        out.push_byte((0xE0 | n >> 12).to_u8())
+        out.push_byte((0x80 | n >> 6 & 63).to_u8())
+        out.push_byte((0x80 | n & 63).to_u8())
+    } else {
+        out.push_byte((0xF0 | n >> 18).to_u8())
+        out.push_byte((0x80 | n >> 12 & 63).to_u8())
+        out.push_byte((0x80 | n >> 6 & 63).to_u8())
+        out.push_byte((0x80 | n & 63).to_u8())
+    }
+}
+
+// Both phones count a letter such as a smiley twice. Apps count what they see in `chars()`.
+
+pub fn units_of(text: str, letters: u32) -> u32 {
+    let (at, units) = (0u32, 0u32)
+    for c: u32 in text.chars() {
+        if at == letters { break }
+        at += 1
+        units += if c >= 0x1_0000 { 2 } else { 1 }
+    }
+    units
+}
+
+pub fn letters_of(text: str, units: u32) -> u32 {
+    let (at, done) = (0u32, 0u32)
+    for c: u32 in text.chars() {
+        if done >= units { break }
+        at += 1
+        done += if c >= 0x1_0000 { 2 } else { 1 }
+    }
+    at
+}
+
+/// The phone says what is marked, in its own count.
+pub fn marked_news(mut w: Wire, slot: u32, from: u32, to: u32) { view_moved(mut w, E_MARKED, slot, [from.to_f64(), to.to_f64()]) }
+
+pub fn Runtime.marked<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut r: Runtime<S, Msg>, slot: u32, from: f32, to: f32, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) {
+    let at = r.view.tree.find_slot(slot)
+    if at == NONE || from < 0.0 || to < 0.0 { return }
+    let text = r.field_text(at)
+    r.ask_view(Probe {
+        id: r.view.tree.nodes[at.to_u64()].id, kind: P_MARKED, trail: r.trail(r.view.tree.nodes[at.to_u64()].parent)
+        x: letters_of(text, from.to_u32()).to_f32(), y: letters_of(text, to.to_u32()).to_f32()
+    }, draw, on)
+}
+
+/// What is in a field now, as far as the phone has said.
+priv fn Runtime.field_text<S: std.Storable, Msg: std.Clone + std.Storable>(r: Runtime<S, Msg>, at: u32) -> str {
+    let id = r.view.tree.nodes[at.to_u64()].id
+    for one in r.view.inputs { if one.id == id { return one.text.clone() } }
+    r.view.tree.attr_str(at, K_TEXT)
+}
+
+pub fn Runtime.keys_news<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut r: Runtime<S, Msg>, slot: u32, got: bool, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) {
+    let at = r.view.tree.find_slot(slot)
+    if at == NONE { return }
+    r.ask_view(Probe { id: r.view.tree.nodes[at.to_u64()].id, kind: P_KEYS, trail: r.trail(r.view.tree.nodes[at.to_u64()].parent), flag: got }, draw, on)
+}
+
+/// `Cmds.mark`, once the changes are on the screen.
+pub fn Runtime.mark<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, id: Id, from: u32, to: u32) {
+    let at = r.view.tree.find(id)
+    if at == NONE { return }
+    let text = r.field_text(at)
+    let (a, b) = (units_of(text, std.num.min(from, to)), units_of(text, std.num.max(from, to)))
+    r.command(id, C_MARK, "[$a,$b]")
+}
+
+/// In a test: the person marks the letters from `from` to before `to`.
+pub fn Test.marks<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str, from: u32, to: u32) {
+    let at = t.app.view.tree.find(Id.of(path))
+    assert at != NONE
+    let text = t.app.field_text(at)
+    let w = Wire {}
+    marked_news(mut w, t.app.view.tree.nodes[at.to_u64()].slot, units_of(text, from), units_of(text, to))
+    t.feed(w)
+}

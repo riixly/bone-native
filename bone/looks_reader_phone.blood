@@ -32,6 +32,12 @@ priv fn reader_tells(this: u64, name: str) needs { Kit } {
 
 /// What a message for the looks says, behind the word "look".
 pub fn Host.look_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) needs { Kit, std.Unsafe } {
+    if HAS_TYPING && text.starts_with("marked ") { h.typing_news(mut w, text[7..text.len()]) }
+    if HAS_FINDS && text.starts_with("link ") {
+        // Its slot, and "bone:3", in which the word counts as a number too.
+        let n = list_numbers(text[5..text.len()])
+        if n.len() == 3 { view_says(mut w, n[0].to_u32(), "${n[2].to_u32()}") }
+    }
     if HAS_READER && text.starts_with("act ") {
         let i: u64 = 4
         while i < text.len() && text.byte(i) != ' ' { i += 1 }

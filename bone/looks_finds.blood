@@ -1,0 +1,248 @@
+/// Addresses, phone numbers and days that stand in a text, and can be pressed there. The app switches each kind on, and hears what was pressed.
+/// `looks_finds_phone.blood` and `looks_finds_droid.blood` make them a part of the text that a finger and a screen reader find.
+namespace bone
+
+/// What to look for.
+@derive(Copy, Eq)
+pub struct Links {
+    pub web: bool = false
+    pub mail: bool = false
+    pub phone: bool = false
+    pub date: bool = false
+    /// How they look. Without a color they have that of the text, and a line under them.
+    pub color: Color = Color { argb: 0 }
+}
+
+/// What was found, as it stands in the text. A day is year, month and day.
+@derive(Eq)
+pub enum Found {
+    Web(str)
+    Mail(str)
+    Phone(str)
+    Date(i64, i64, i64)
+}
+
+/// The address to open it with, for `Cmds.open_url`. "" for a day: what to do with that is up to the app.
+pub fn Found.address(f: Found) -> str {
+    match f {
+        .Web(text) => if text.starts_with("http") { text.clone() } else { "https://$text" }
+        .Mail(text) => "mailto:$text"
+        .Phone(text) => {
+            let out = "tel:"
+            for i in 0..text.len() { if found_is_digit(text.byte(i)) || text.byte(i) == '+' { out.push(text[i..i + 1]) } }
+            out
+        }
+        .Date(_, _, _) => ""
+    }
+}
+
+pub struct FoundAt { pub from: u64, pub to: u64, pub what: Found }
+
+/// A text whose addresses, phone numbers and days can be pressed. Not inside something that is pressed as a whole.
+pub fn View.linked<Msg>(mut v: View<Msg>, key: str, text: str, find: Links, s: Style, send: |move Found| -> Msg) {
+    let i = v.paragraph("$key~linked", s)
+    let id = v.tree.nodes[i.to_u64()].id
+    v.tree.nodes[i.to_u64()].flags |= F_TELLS
+    v.set_bool(i, K_LINKED, true)
+    v.set_name(i, K_ELLIPSIZE_MODE, S_TAIL)
+    let list = find_links(text, find)
+    let look = Style { color: find.color, line: if find.color.argb == 0 { .Under } else { .None } }
+    let at: u64 = 0
+    for n in 0..list.len() {
+        if list[n].from > at { v.raw("text$n", text[at..list[n].from]) }
+        let j = v.tree.nodes.len().to_u32()
+        v.span("link$n", text[list[n].from..list[n].to], look)
+        v.set_num(j, K_LINK_NO, n.to_f32())
+        at = list[n].to
+    }
+    if at < text.len() || list.is_empty() { v.raw("rest", text[at..text.len()]) }
+    v.close()
+    if !v.probing(id, P_TEXT) { return }
+    let n = list_numbers(v.probe.text)
+    if n.len() == 1 && n[0].to_u64() < list.len() { v.reply = .Some(send(list[n[0].to_u64()].what.clone())) }
+}
+
+priv fn found_is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+priv fn found_is_letter(b: u8) -> bool { b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= 128 }
+
+/// Whether `word` stands at `i`, large or small.
+priv fn found_stands_at(text: str, i: u64, word: str) -> bool {
+    if i + word.len() > text.len() { return false }
+    for k in 0..word.len() {
+        let b = text.byte(i + k)
+        let low = if b >= 'A' && b <= 'Z' { b + 32 } else { b }
+        if low != word.byte(k) { return false }
+    }
+    true
+}
+
+/// All that is asked for, in the order of the text.
+pub fn find_links(text: str, find: Links) -> Vec<FoundAt> {
+    let out: Vec<FoundAt> = []
+    let i: u64 = 0
+    while i < text.len() {
+        // Only where a word begins.
+        let before = if i == 0 { 32u8 } else { text.byte(i - 1) }
+        if found_is_letter(before) || found_is_digit(before) || before == '@' || before == '/' || before == '_' {
+            i += 1
+            continue
+        }
+        let end = i
+        let b = text.byte(i)
+        if find.web && (b == 'h' || b == 'H' || b == 'w' || b == 'W') {
+            end = found_web_end(text, i)
+            if end > i { out.push(FoundAt { from: i, to: end, what: .Web(text[i..end].clone()) }) }
+        }
+        if end == i && find.mail && (found_is_letter(b) || found_is_digit(b)) {
+            end = found_mail_end(text, i)
+            if end > i { out.push(FoundAt { from: i, to: end, what: .Mail(text[i..end].clone()) }) }
+        }
+        if end == i && (found_is_digit(b) || found_is_letter(b)) {
+            // A day is never a phone number, also when nobody asked for days.
+            let (stop, year, month, day) = found_date_at(text, i)
+            if stop > i {
+                if find.date { out.push(FoundAt { from: i, to: stop, what: .Date(year, month, day) }) }
+                end = stop
+            }
+        }
+        if end == i && find.phone && (found_is_digit(b) || b == '+' || b == '(') {
+            end = found_phone_end(text, i)
+            if end > i { out.push(FoundAt { from: i, to: end, what: .Phone(text[i..end].clone()) }) }
+        }
+        i = if end > i { end } else { i + 1 }
+    }
+    out
+}
+
+priv fn found_web_end(text: str, from: u64) -> u64 {
+    let start = from + (if found_stands_at(text, from, "https://") { 8 } else if found_stands_at(text, from, "http://") { 7 } else if found_stands_at(text, from, "www.") { 4 } else { 0 })
+    if start == from { return from }
+    let end = start
+    let open: i32 = 0
+    while end < text.len() {
+        let b = text.byte(end)
+        if b <= 32 || b == '<' || b == '>' || b == '"' { break }
+        if b == '(' { open += 1 }
+        if b == ')' {
+            // One that was opened outside the address does not belong to it.
+            if open == 0 { break }
+            open -= 1
+        }
+        end += 1
+    }
+    // The point at the end is that of the sentence.
+    while end > start && found_is_stop(text.byte(end - 1)) { end -= 1 }
+    if end < start + 3 || !found_is_letter(text.byte(start)) && !found_is_digit(text.byte(start)) { from } else { end }
+}
+
+priv fn found_is_stop(b: u8) -> bool { b == '.' || b == ',' || b == ';' || b == ':' || b == '!' || b == '?' || b == '\'' }
+
+priv fn found_mail_end(text: str, from: u64) -> u64 {
+    let i = from
+    while i < text.len() && (found_is_letter(text.byte(i)) && text.byte(i) < 128 || found_is_digit(text.byte(i)) || text.byte(i) == '.' || text.byte(i) == '_' || text.byte(i) == '%' || text.byte(i) == '+' || text.byte(i) == '-') { i += 1 }
+    if i >= text.len() || text.byte(i) != '@' || i == from { return from }
+    let start = i + 1
+    let end = start
+    let dot: u64 = 0
+    while end < text.len() && (found_is_letter(text.byte(end)) || found_is_digit(text.byte(end)) || text.byte(end) == '.' || text.byte(end) == '-') {
+        if text.byte(end) == '.' && end + 1 < text.len() && found_is_letter(text.byte(end + 1)) { dot = end }
+        end += 1
+    }
+    while end > start && (text.byte(end - 1) == '.' || text.byte(end - 1) == '-') { end -= 1 }
+    // At least "a.de" behind the sign.
+    if dot <= start || end < dot + 3 { from } else { end }
+}
+
+/// Seven to fifteen digits with the signs that people put between them. It begins with +, 0 or a bracket, or has the form of a number of North America:
+/// prices and other numbers are no phone numbers.
+priv fn found_phone_end(text: str, from: u64) -> u64 {
+    let (i, end, digits, gaps) = (from, from, 0u32, 0u32)
+    while i < text.len() {
+        let b = text.byte(i)
+        if found_is_digit(b) {
+            digits += 1
+            end = i + 1
+        } else if b == '+' && i == from || (b == '(' || b == ')') {
+        } else if (b == ' ' || b == '-' || b == '.' || b == '/') && i > from && text.byte(i - 1) != ' ' {
+            gaps += 1
+        } else if b == ' ' && i > from && text.byte(i - 1) == ')' {
+        } else {
+            break
+        }
+        i += 1
+    }
+    if end < text.len() && found_is_letter(text.byte(end)) { return from }
+    let b = text.byte(from)
+    let known = b == '+' || b == '0' || b == '(' || digits == 10 && gaps >= 2 || digits == 11 && b == '1' && gaps >= 3
+    if known && digits >= 7 && digits <= 15 { end } else { from }
+}
+
+priv const FOUND_MONTHS: [str; 12] = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
+
+/// A number of `least` to `most` digits: where it ends and what it is.
+priv fn found_number_at(text: str, from: u64, least: u64, most: u64) -> (u64, i64) {
+    let i = from
+    let n: i64 = 0
+    while i < text.len() && found_is_digit(text.byte(i)) && i < from + most {
+        n = n * 10 + (text.byte(i) - '0').to_i64()
+        i += 1
+    }
+    if i < from + least || i < text.len() && found_is_digit(text.byte(i)) { (from, 0) } else { (i, n) }
+}
+
+priv fn found_month_at(text: str, from: u64) -> (u64, i64) {
+    for m in 0u64..12u64 {
+        let end = if found_stands_at(text, from, FOUND_MONTHS[m]) { from + FOUND_MONTHS[m].len() } else if found_stands_at(text, from, FOUND_MONTHS[m][0..3]) { from + 3 } else { from }
+        if end > from && (end == text.len() || !found_is_letter(text.byte(end))) { return (end, m.to_i64() + 1) }
+    }
+    (from, 0)
+}
+
+priv fn found_real_day(year: i64, month: i64, day: i64) -> bool {
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+    let long = if month == 2 { if leap { 29i64 } else { 28i64 } } else if month == 4 || month == 6 || month == 9 || month == 11 { 30i64 } else { 31i64 }
+    year >= 1000 && month >= 1 && month <= 12 && day >= 1 && day <= long
+}
+
+/// "2027-03-12", "12.03.2027", "12 March 2027" and "March 12, 2027". One such as 03/12/2027 is another day in other countries, so it is none here.
+priv fn found_date_at(text: str, from: u64) -> (u64, i64, i64, i64) {
+    let none = (from, 0i64, 0i64, 0i64)
+    let (a, first) = found_number_at(text, from, 1, 4)
+    if a == from {
+        let (m, month) = found_month_at(text, from)
+        if m == from || m >= text.len() || text.byte(m) != ' ' { return none }
+        let (d, day) = found_number_at(text, m + 1, 1, 2)
+        if d == m + 1 || d >= text.len() { return none }
+        let next = if text.byte(d) == ',' { d + 1 } else { d }
+        if next >= text.len() || text.byte(next) != ' ' { return none }
+        let (y, year) = found_number_at(text, next + 1, 4, 4)
+        return if y > next + 1 && found_real_day(year, month, day) { (y, year, month, day) } else { none }
+    }
+    if a >= text.len() { return none }
+    let sign = text.byte(a)
+    if sign == '-' && a == from + 4 || sign == '.' && a <= from + 2 {
+        let (b, month) = found_number_at(text, a + 1, 1, 2)
+        if b == a + 1 || b >= text.len() || text.byte(b) != sign { return none }
+        let (c, last) = found_number_at(text, b + 1, if sign == '-' { 1 } else { 4 }, if sign == '-' { 2 } else { 4 })
+        if c == b + 1 { return none }
+        let (year, day) = if sign == '-' { (first, last) } else { (last, first) }
+        return if found_real_day(year, month, day) { (c, year, month, day) } else { none }
+    }
+    if a > from + 2 { return none }
+    // "12. March 2027" too.
+    let gap = if sign == '.' { a + 1 } else { a }
+    if gap >= text.len() || text.byte(gap) != ' ' { return none }
+    let (m, month) = found_month_at(text, gap + 1)
+    if m == gap + 1 || m >= text.len() || text.byte(m) != ' ' { return none }
+    let (y, year) = found_number_at(text, m + 1, 4, 4)
+    if y > m + 1 && found_real_day(year, month, first) { (y, year, month, first) } else { none }
+}
+
+/// In a test: the person presses the link with this number in a `View.linked`, counted from 0. `path` ends in its key.
+pub fn Test.follow<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str, n: u32) {
+    let at = t.app.view.tree.find(Id.of("$path~linked"))
+    assert at != NONE
+    let w = Wire {}
+    view_says(mut w, t.app.view.tree.nodes[at.to_u64()].slot, "$n")
+    t.feed(w)
+}

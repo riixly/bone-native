@@ -332,7 +332,7 @@ pub fn View.space<Msg>(mut v: View<Msg>, key: str, s: Style) { let _ = v.leaf(ke
 
 pub fn View.text<Msg>(mut v: View<Msg>, key: str, text: str, s: Style) { v.lines(key, text, 0, s) }
 
-priv fn View.paragraph<Msg>(mut v: View<Msg>, key: str, s: Style) -> u32 {
+pub fn View.paragraph<Msg>(mut v: View<Msg>, key: str, s: Style) -> u32 {
     // A text that can be marked is another view on the iPhone, so it needs a name of its own when that changes.
     let i = v.begin(if s.selectable { "$key~select" } else { key.clone() }, V_TEXT, v.inked(s))
     if v.env.platform is .Ios { v.set_bool(i, K_ACCESSIBLE, true) }
@@ -345,7 +345,7 @@ pub fn View.lines<Msg>(mut v: View<Msg>, key: str, text: str, max: u32, s: Style
         v.set_num(i, K_NUMBER_OF_LINES, max.to_f32())
     }
     v.set_name(i, K_ELLIPSIZE_MODE, S_TAIL)
-    v.raw("text", text)
+    v.raw("text", if s.caps is .AsIs { text.clone() } else { s.caps.of(text) })
     v.close()
 }
 
@@ -362,7 +362,7 @@ pub fn View.rich<Msg>(mut v: View<Msg>, key: str, s: Style, body: |mut View<Msg>
 
 pub fn View.span<Msg>(mut v: View<Msg>, key: str, text: str, s: Style) {
     let _ = v.begin(key, V_SPAN, s)
-    v.raw("text", text)
+    v.raw("text", if s.caps is .AsIs { text.clone() } else { s.caps.of(text) })
     v.close()
 }
 
@@ -434,6 +434,7 @@ pub fn Style.type_part(s: Style) -> Style {
         line: s.line
         tabular: s.tabular
         text_align: s.text_align
+        caps: s.caps
     }
 }
 

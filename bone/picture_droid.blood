@@ -181,6 +181,8 @@ pub fn DroidHost.reel_ready<S, Msg>(mut h: DroidHost<S, Msg>, at: u64) needs { V
 /// What Android tells the looks. False when the app need not hear of it.
 pub fn DroidHost.look_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, about: u64, args: u64) -> bool needs { Vm, std.Unsafe } {
     if HAS_GIF && what == AT_REEL { h.reel_ready(about) }
+    if HAS_TYPING && what == AT_MARKED { h.typing_news(mut w, about) }
+    if HAS_FINDS && what == AT_LINK { view_says(mut w, (about & 0xFFFF_FFFF).to_u32(), "${about >> 32}") }
     if HAS_ANIMATE && what == AT_GONE { h.d.gone(about) }
     // The page reads all settings again.
     if HAS_READER && what == AT_READER { h.d.later(AT_LAYOUT, 0, 0) }

@@ -43,6 +43,8 @@ pub extern service Vm {
     // Our own functions in `looks_reader_droid.blood`.
     @c_symbol("bone_reader_describe") fn reader_on_describe() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
     @c_symbol("bone_reader_does") fn reader_on_act() -> std.ffi.CFn<fn(u64, u64, u64, i32, u64) -> u8>;
+    /// Our own function in `looks_finds_droid.blood`.
+    @c_symbol("bone_link_press") fn link_on_press() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     /// Our own function in `looks_glass_droid.blood`.
     @c_symbol("bone_glass_draw") fn glass_on_draw() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
     @indirect fn ask_above(f: u64, env: u64, o: u64, class: u64, m: u64, @ptr args: [u64]) -> u64;

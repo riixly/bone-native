@@ -130,6 +130,10 @@ def parts():
                        ("FILL", r"\bpurpose:"), ("SELECT", r"\bselectable:"),
                        # Pictures with looks, and GIFs that move.
                        ("PICTURE", r"\.picture(?:_icon)?\("), ("GIF", r"\bmoving:"),
+                       # Links in a text.
+                       ("FINDS", r"\.linked\("),
+                       # The cursor, who has the keyboard, lines that shrink, and a limit for large text.
+                       ("TYPING", r"\.(?:on_marked|on_keyboard|mark|mark_all|fitting|most_letters)\("),
                        # Blur behind a view.
                        ("BLUR", r"\.blur_behind\("),
                        # Views that come and go, and layouts that slide.
