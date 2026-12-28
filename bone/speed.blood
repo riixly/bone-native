@@ -1,0 +1,12 @@
+/// What keeps an app quick and light, each part behind a constant of its own. With `false` the compiler leaves a part out, so that it can be measured with and
+/// without. None of them changes what an app shows.
+namespace bone
+
+/// Views that a list or a page gives up are used again for others of the same kind: see `reuse.blood`.
+pub const REUSE: bool = true
+/// `View.keep_drawn` takes over what was drawn before. Without it the code inside runs each time.
+pub const KEEP_DRAWN: bool = true
+/// Boxes that only arrange others get no view of the phone: see `flat.blood`.
+pub const LESS_VIEWS: bool = true
+/// A finger on the screen goes before rows that are only made ready: see `Runtime.list_yields`.
+pub const TOUCH_FIRST: bool = true

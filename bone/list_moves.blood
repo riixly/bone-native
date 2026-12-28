@@ -31,17 +31,27 @@ pub fn Runtime.list_timer<S: std.Storable, Msg: std.Clone + std.Storable>(mut r:
         }
         if r.view.scrolls[i].warming == token {
             r.view.scrolls[i].warming = 0
+            if TOUCH_FIRST && r.list_yields(i) { return true }
             if r.view.moving && r.view.scrolls[i].waits < LIST_WAITS {
                 r.view.scrolls[i].waits += 1
                 r.view.scrolls[i].warming = r.set_timer(LIST_WARM)
                 return true
             }
-            r.view.scrolls[i].warm = true
+            if TOUCH_FIRST { r.view.scrolls[i].warms() } else { r.view.scrolls[i].warm = true }
             r.dirty = true
             return true
         }
     }
     false
+}
+
+/// Rows beside the screen can wait. While a finger is down none are made, so that what the finger does is seen in the next frame. True when they wait. A finger
+/// that lies still for long does not keep them away for ever.
+priv fn Runtime.list_yields<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, i: u64) -> bool {
+    if r.fingers == 0 || r.view.scrolls[i].waits >= LIST_YIELDS { return false }
+    r.view.scrolls[i].waits += 1
+    r.view.scrolls[i].warming = r.set_timer(LIST_WARM)
+    true
 }
 
 /// A command names a row. The next drawing knows where that is.
@@ -60,6 +70,7 @@ pub fn Runtime.list_aims<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: 
 pub fn Runtime.list_goes<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
     for i in 0..r.view.scrolls.len() {
         if r.view.scrolls[i].count > 0 && !r.view.scrolls[i].warm && r.view.scrolls[i].warming == 0 { r.view.scrolls[i].warming = r.set_timer(LIST_WARM) }
+        if TOUCH_FIRST && r.view.scrolls[i].warm && r.view.scrolls[i].chill > 0 && r.view.scrolls[i].warming == 0 { r.view.scrolls[i].warming = r.set_timer(LIST_PIECE) }
         let id = r.view.scrolls[i].id
         let across = r.view.scrolls[i].across
         if r.view.scrolls[i].push {

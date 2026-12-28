@@ -463,6 +463,16 @@ pub extern service Kit {
     fn off_queue(name: std.ffi.CStr, how: u64) -> u64 = "dispatch_queue_create";
     fn off_go(queue: u64, about: u64, call: u64) = "dispatch_async_f";
     @c_symbol("bone_off_work") fn off_on_work() -> std.ffi.CFn<fn(u64) -> ()>;
+    // Boxes without a view, see `flat_phone.blood`.
+    @objc("subviews") fn views_in(o: Obj) -> u64;
+    // Views used again, see `reuse_phone.blood`.
+    @c_symbol("bone_pool_tight") fn pool_on_tight() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    // Heavy work of the app, see `heavy_phone.blood`. `work_guarded` is in the front door.
+    fn work_threads(how: i64, flags: u64) -> u64 = "dispatch_get_global_queue";
+    @c_symbol("bone_work_thread") fn work_on_thread() -> std.ffi.CFn<fn(u64) -> ()>;
+    fn work_guarded(job: u64) -> u64 = "bone_work_guarded";
+    // Code of the app without a page, see `away.blood`. In the front door too.
+    fn away_guarded(box: u64) -> u64 = "bone_away_guarded";
     @objc("fileType") fn files_kind(facts: Obj) -> u64;
     @objc("getBytes:length:") fn files_take(data: Obj, @ptr mut out: [u8], n: u64);
     @objc("dataWithContentsOfFile:options:error:") fn files_read(class: Obj, path: Obj, how: u64, error: u64) -> u64;

@@ -47,6 +47,7 @@ pub fn DroidHost.more_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module:
     if HAS_HOLD && module == "hold" { did = h.hold_call(args) }
     if HAS_MENU && module == "menu" { did = h.menu_call(token, args) }
     if HAS_SIGN && module == "sign" { did = h.sign_call(token, method, args) }
+    if HAS_WORK && (module == "work" || module == "work_stop") { did = h.work_call(token, module, method, args) }
     if did == .Unknown { did = h.live_call(token, module, method, args) }
     if HAS_OWN_JAVA && did == .Unknown && h.d.addon_own(module, method, args) { did = .Yes }
     did
@@ -103,6 +104,10 @@ pub fn DroidHost.more_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
         38 => if HAS_RECORD && what >= 3820 { h.record_event(mut w, what, about) } else if HAS_PLAYER { h.player_event(mut w, what, about, args) } else { false }
         44 => if HAS_INSIDE && what == AT_HOST { h.inside_event(mut w, about) } else if HAS_FOLD && what == AT_FOLD { h.fold_event(about) } else if HAS_OWN { h.own_event(mut w, what, about) } else { false }
         41 => h.look_event(mut w, what, about, args)
+        43 => {
+            if REUSE && what == AT_POOL_TIGHT { h.pool_empty() }
+            HAS_WORK && h.work_event(mut w, what, about)
+        }
         _ => false
     }
 }
@@ -162,6 +167,7 @@ pub fn Droid.more_work(d: Droid, kind: u32, about: u64, args: u64) -> bool needs
         37 => d.background_work(kind, about, args)
         44 => if HAS_FOLD && kind == AT_FOLD_HEARD { d.fold_work(args) } else if HAS_OWN { d.own_work(kind, about, args) } else {  }
         41 => d.look_work(kind, about)
+        43 => if HAS_WORK { d.work_thread(kind, about) } else {  }
         _ => {}
     }
     true

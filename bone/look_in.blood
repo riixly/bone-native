@@ -9,6 +9,9 @@ pub struct LookIn<Msg> {}
 /// The view that was put into the tree last has this name.
 pub fn Tree.look_key(mut t: Tree, key: str) { }
 
+/// The view that was put into the tree last is view `i` of the drawing before.
+pub fn Tree.look_again(mut t: Tree, old: Tree, i: u64) { }
+
 /// The app hears of its news in a moment.
 pub fn Runtime.look_news<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, input: [u8]) { }
 

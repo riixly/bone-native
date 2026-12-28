@@ -1,0 +1,46 @@
+/// Views used again on the iPhone. See `reuse.blood`.
+namespace bone
+
+/// The view from before gets the number of its new slot. False when there is none.
+pub fn Host.pool_take<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) -> bool needs { Kit } {
+    let raw = h.pool.takes(view)
+    if raw == 0 { return false }
+    Kit.set_tag(Obj { raw }, slot.to_i64() + 1)
+    // No place is like this one, so it gets its new one for certain.
+    h.pieces[slot] = Piece { obj: raw, view, changed: true, frame: Frame { w: -1.0 } }
+    true
+}
+
+/// A view that has left the page. True when it was kept, with all put back that `dress` does not set each time.
+pub fn Host.pool_put<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, p: Piece) -> bool needs { Kit } {
+    if !p.plain || !h.pool.wants(p.view) { return false }
+    // Layers and labels of its own, and what was only told once.
+    if p.gradient != 0 || p.glass != 0 || p.under != 0 || p.over != 0 || p.painted || p.ink != 0 || p.behind != 0 || p.letters != 0 || p.marks || p.told != 0 || p.serial != 0 { return false }
+    if p.hidden || p.shut || p.wants != 0 || p.above != 0.0 || p.helps || p.said || p.opens || p.holds { return false }
+    // A finger may still be on it, and iOS goes on telling about that finger by the view.
+    if h.hand.to_u64() == slot { return false }
+    pool_listen(mut h.pool, h.root)
+    Kit.set_tag(o, 0)
+    Kit.set_label(o, NIL)
+    // A label is a text for VoiceOver by itself, a box is nothing.
+    let text = p.view == V_TEXT
+    Kit.set_readable(o, text)
+    Kit.set_traits(o, if text { 0x40 } else { 0 })
+    if p.reach != 0 { Kit.tie(o, Kit.sel(c"boneReach"), 0, 0) }
+    if text { Kit.set_text(o, words("")) }
+    h.pool.gets(p.view, o.raw)
+    true
+}
+
+/// iOS says when memory is short, from the first view on that waits.
+priv fn pool_listen(mut p: ViewPool, root: u64) needs { Kit } {
+    if p.hears { return }
+    p.hears = true
+    let _ = Kit.add_method(Kit.class(c"BoneRoot"), Kit.sel(c"boneTight:"), Kit.pool_on_tight().raw(), c"v@:@")
+    Kit.listen(Kit.center(Kit.class(c"NSNotificationCenter")), Obj { raw: root }, Kit.sel(c"boneTight:"), words("UIApplicationDidReceiveMemoryWarningNotification"), 0)
+}
+
+@c_fn("bone_pool_tight")
+pub fn pool_tight(this: u64, cmd: u64, note: u64) { provide { Kit } { tell_page("\u{1}pool tight") } }
+
+pub fn Host.pool_empty<S, Msg>(mut h: Host<S, Msg>) needs { Kit } { for raw in h.pool.empty() { Kit.release(Obj { raw }) } }

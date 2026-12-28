@@ -94,6 +94,25 @@ def ota_words(info):
             f"pub const OTA_BASE: u32 = {base}", f"pub const OTA_LOCAL: bool = {'true' if local else 'false'}"]
 
 
+def own(kind, code):
+    """What the app may have besides `draw` and `on`, for the front doors: `work` runs beside the main thread, `away` runs without a page. An app without them has
+    empty ones."""
+    return (f"/// What the app has besides `draw` and `on`. Written by tools/names.py.\nnamespace {kind}\n\n"
+            f"fn own_work(job: bone.Work) -> str {{ {'app.work(job)' if has_own('work', code) else chr(34) * 2} }}\n\n"
+            "/// A fault of Blood in it gives 0, and then only this piece of work is lost: see bone/heavy.blood.\n"
+            '@c_fn("bone_work_guarded")\n'
+            "pub fn work_guarded(job: u64) -> u64 {\n    if !bone.HAS_WORK { return 0 }\n    bone.work_does(job) { w => own_work(w) }\n}\n\n"
+            f"fn own_away(mut a: bone.Away) {{ {'app.away(mut a)' if has_own('away', code) else ''} }}\n\n"
+            "/// The same for the code without a page: see bone/away.blood.\n"
+            '@c_fn("bone_away_guarded")\n'
+            "pub fn away_guarded(box: u64) -> u64 {\n    if !bone.HAS_AWAY { return 0 }\n    bone.away_does(box) { mut a => own_away(mut a) }\n}\n")
+
+
+def has_own(name, code):
+    kind = {"work": r"\w+: bone\.Work", "away": r"mut \w+: bone\.Away"}[name]
+    return bool(re.search(rf"^pub fn {name}\({kind}\)", code, re.M))
+
+
 def parts():
     """Which of the larger parts the app uses: those of which it calls something, or that its Info.plist asks for. The others stay out."""
     keys = {"pick": ["BoneCamera"], "frame": ["BoneVideo", "BoneWeb", "BoneMaps"], "person": ["BoneLocation", "BoneFace", "BoneDomain", "CFBundleURLTypes"],
@@ -130,6 +149,13 @@ def parts():
         sys.exit("cmds.refresh_every needs <key>BoneRefresh</key><true/> in Info.plist.")
     # Sound files that go on without the app.
     out.append(f"pub const HAS_AUDIO: bool = {'true' if info.get('BoneAudio') else 'false'}")
+    # Heavy work beside the main thread is a function of the app.
+    if re.search(r"\.(?:on_work|work_stop)\(|\b(?:v|c|cmds)\.work\(", code) and not has_own("work", code):
+        sys.exit("v.work and cmds.work need a function in the app: pub fn work(job: bone.Work) -> str { .. }")
+    out.append(f"pub const HAS_WORK: bool = {'true' if has_own('work', code) else 'false'}")
+    out.append(f"pub const HAS_AWAY: bool = {'true' if has_own('away', code) else 'false'}")
+    for door in ("entry", "droid"):
+        write(f"{door}/own.blood", own(door, code))
     # Whether there is internet needs a framework of the iPhone and a permission of Android.
     if re.search(r"\.on_net\(|\.net_look\(", code) and not info.get("BoneOnline"):
         sys.exit("v.on_net needs <key>BoneOnline</key><true/> in Info.plist.")
@@ -151,6 +177,8 @@ def parts():
                        ("PICTURE", r"\.picture(?:_icon)?\("), ("GIF", r"\bmoving:"),
                        # Rare looks of a box, and other colors for a picture.
                        ("PAINT", r"\.(?:gradient|mask|shadows|dashed|turned|mixed)\("), ("FILTER", r"\bbone\.Filter\b"),
+                       # Parts of a page that are drawn only when their value changes, see bone/kept.blood.
+                       ("KEPT", r"\.keep_drawn\("),
                        # Two taps, and Android's ripple.
                        ("TWICE", r"\.on_double_press\("), ("RIPPLE", r"\.ripple\("),
                        # Links in a text.

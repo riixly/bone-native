@@ -34,7 +34,7 @@ pub fn DroidHost.note_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args: 
         let t = list_words(args)
         if t.len() != 1 { return false }
         h.notes.waiting = without(std.mem.take(mut h.notes.waiting), t[0])
-        d.still_run(NOTE_OFF, [d.whole(), d.words(t[0])])
+        d.note_off(t[0])
     } else {
         if HAS_NOTES_MORE && (method == "plans" || method == "badge" || method == "channel") {
             let done = d.notice_ask(mut w, method, args)
@@ -64,16 +64,20 @@ priv fn DroidHost.notes_go<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs 
         say_news(mut w, "notify denied")
         return
     }
-    let now = d.still_long(CLOCK, [0])
-    for n in list {
-        let at = now + (n.seconds * 1000.0).round().to_u64()
-        let id = d.words(n.id)
-        if HAS_NOTES_MORE { d.notice_write(n) }
-        d.still_run(NOTE_SET, [d.whole(), id, d.words(n.title), d.words(n.text), at, ji(n.minute.to_i32())])
-        // Now means now: Android's alarms take their time.
-        d.still_run(if n.minute < 0 && n.seconds < 0.1 { NOTE_SHOW } else { NOTE_ONE }, [d.whole(), id])
-    }
+    for n in list { d.note_put(n) }
 }
+
+/// Plans one, when the app has `bone.Notes` and the person has allowed it. On any thread.
+pub fn Droid.note_put(d: Droid, n: Note) needs { Vm, std.Unsafe } {
+    let at = d.still_long(CLOCK, [0]) + (n.seconds * 1000.0).round().to_u64()
+    let id = d.words(n.id)
+    if HAS_NOTES_MORE { d.notice_write(n) }
+    d.still_run(NOTE_SET, [d.whole(), id, d.words(n.title), d.words(n.text), at, ji(n.minute.to_i32())])
+    // Now means now: Android's alarms take their time.
+    d.still_run(if n.minute < 0 && n.seconds < 0.1 { NOTE_SHOW } else { NOTE_ONE }, [d.whole(), id])
+}
+
+pub fn Droid.note_off(d: Droid, id: str) needs { Vm, std.Unsafe } { d.still_run(NOTE_OFF, [d.whole(), d.words(id)]) }
 
 /// The page is back in front: perhaps with an answer, perhaps because a notification was tapped.
 pub fn DroidHost.notes_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs { Vm, std.Unsafe } {

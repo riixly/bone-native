@@ -5,6 +5,11 @@ namespace bone
 /// The iOS view of one slot.
 @derive(Copy)
 priv struct Piece {
+    /// All that was ever written on its node can be put back: see `reuse.blood`.
+    plain: bool = true
+    /// A box without a view, and one that has moved and so keeps its view: see `flat.blood`.
+    flat: bool = false
+    lively: bool = false
     /// The change that it was made in, and how it goes: see `looks_comes.blood`.
     born: u32 = 0
     goes: Comes = Comes { ms: 0.0 }
@@ -114,6 +119,10 @@ pub struct Host<S, Msg> {
     record: RecordDesk = RecordDesk {}
     may: AllowPhone = AllowPhone {}
     ota: OtaShip = OtaShip {}
+    /// Heavy work of the app beside the main thread.
+    work: WorkList = WorkList {}
+    pool: ViewPool = ViewPool {}
+    flat: FlatDesk = FlatDesk {}
     addon: AddonDesk = AddonDesk {}
     sign: SignDesk = SignDesk {}
     bars: BarsPhone = BarsPhone {}
@@ -347,6 +356,7 @@ priv fn Host.touch<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, what: u32, touches:
         if what == AT_TOUCH { h.hand = slot }
         // How many are down after this one. Those that come or go at the same time are told one by one.
         let down = if gone { all - std.num.min(all, i + 1) } else if what == AT_TOUCH { all - std.num.min(all, n - 1 - i) } else { all }
+        if LESS_VIEWS { h.flat.fingers = down.to_u32() }
         let event = if what == AT_TOUCH { E_TOUCH_START } else if what == AT_MOVE { E_TOUCH_MOVE } else if what == AT_LIFT { E_TOUCH_END } else { E_TOUCH_CANCEL }
         // A touch keeps its address for as long as the finger is down. A few bits of it are enough to tell fingers apart.
         view_moved(mut w, event, slot, [down.to_f64(), (t.raw >> 4 & 0xFFFF).to_f64(), p.x, p.y])
@@ -363,18 +373,19 @@ pub fn Host.apply<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: Host<S,
     while c.change(w) is .Some(change) {
         match move change {
             .Make { slot, view, kids } => {
-                h.make(slot, view)
+                if LESS_VIEWS && h.nodes[slot] != NONE && h.app.view.tree.is_flat(h.nodes[slot].to_u64()) { h.pieces[slot] = Piece { view, flat: true, changed: true } } else { h.make(slot, view) }
                 h.pieces[slot].born = h.come.turn
                 h.resized = true
-                h.adopt(slot, kids)
+                if LESS_VIEWS { h.flat.adopt(slot) } else { h.adopt(slot, kids) }
             }
             .Dress { slot, does, kids } => {
                 h.pieces[slot].changed = true
                 h.pieces[slot].does |= does
                 if does & CHANGE_REST != 0 { h.resized = true }
-                if kids is .Some(list) { h.adopt(slot, list) }
+                if kids is .Some(list) { if LESS_VIEWS { h.flat.adopt(slot) } else { h.adopt(slot, list) } }
             }
             .Root { slot } => {
+                if LESS_VIEWS && !drawn { h.flat_fit() }
                 if !drawn { h.dress_all() }
                 drawn = true
                 if h.pieces[slot].obj != 0 { Kit.add(Obj { raw: h.root }, Obj { raw: h.pieces[slot].obj }) }
@@ -386,7 +397,10 @@ pub fn Host.apply<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: Host<S,
             .Call { token, module, method, args } => h.call(token, module, method, args)
             .Back { on } => h.hear_back(on)
             .Measure { slot } => h.measure(slot)
-            .Cancel { token } => h.net_cancel(token)
+            .Cancel { token } => {
+                h.net_cancel(token)
+                if HAS_WORK { h.work_cancel(token) }
+            }
             .Animate { ms, bouncy } => {
                 h.come.ms = ms
                 h.come.bouncy = bouncy
@@ -426,8 +440,17 @@ pub fn Host.later<S, Msg>(h: Host<S, Msg>, token: u32, ms: f32) needs { Kit } {
 
 priv fn Host.measure<S, Msg>(mut h: Host<S, Msg>, slot: u32) needs { Kit } {
     let o = Obj { raw: h.pieces[slot.to_u64()].obj }
+    let part: Option<Frame> = .None
+    if LESS_VIEWS && h.pieces[slot.to_u64()].flat && h.nodes[slot.to_u64()] != NONE {
+        let (around, f) = h.flat_place(h.nodes[slot.to_u64()])
+        o = Obj { raw: around }
+        part = .Some(f)
+    }
     if o.raw == 0 { return }
-    let r = Kit.convert(o, Kit.bounds(o), Obj { raw: h.root })
+    let r = Kit.convert(o, match part {
+        .Some(f) => Four { a: f.x.to_f64(), b: f.y.to_f64(), c: f.w.to_f64(), d: f.h.to_f64() }
+        .None => Kit.bounds(o)
+    }, Obj { raw: h.root })
     h.replies.word(EV_RECT)
     h.replies.word(slot)
     h.replies.num(r.a.to_f32())
@@ -436,7 +459,7 @@ priv fn Host.measure<S, Msg>(mut h: Host<S, Msg>, slot: u32) needs { Kit } {
     h.replies.num(r.d.to_f32())
 }
 
-priv fn Host.make<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) needs { Kit, PickKit, FrameKit, PersonKit, ShopKit, LiveKit, std.Unsafe } {
+pub fn Host.make<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) needs { Kit, PickKit, FrameKit, PersonKit, ShopKit, LiveKit, std.Unsafe } {
     if is_more(view) {
         let o = h.more_make(slot, view)
         Kit.set_tag(o, slot.to_i64() + 1)
@@ -446,6 +469,7 @@ priv fn Host.make<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) needs { Kit
     let many = false
     let links = HAS_FINDS && view == V_TEXT && h.nodes[slot] != NONE && h.app.view.tree.attr(h.nodes[slot], K_LINKED) != NONE
     let marks = links || HAS_SELECT && view == V_TEXT && h.nodes[slot] != NONE && h.app.view.tree.nodes[h.nodes[slot].to_u64()].style.selectable
+    if REUSE && !marks && h.pool_take(slot, view) { return }
     let class = if marks {
         // A label knows no marking, so this is a text view that nobody can type in.
         Kit.class(c"UITextView")
@@ -516,7 +540,7 @@ priv fn Host.make<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) needs { Kit
     h.pieces[slot] = Piece { obj: o.raw, view, changed: true, many, marks }
 }
 
-priv fn Host.adopt<S, Msg>(mut h: Host<S, Msg>, slot: u64, kids: Vec<u64>) needs { Kit } {
+pub fn Host.adopt<S, Msg>(mut h: Host<S, Msg>, slot: u64, kids: Vec<u64>) needs { Kit } {
     let o = h.pieces[slot].obj
     for at in kids {
         let child = h.pieces[at].obj
@@ -539,9 +563,11 @@ priv fn Host.drop<S, Msg>(mut h: Host<S, Msg>, slot: u64) needs { Kit, PickKit, 
         Kit.release(o)
         return
     }
+    let was = h.pieces[slot]
     h.pieces[slot] = Piece {}
     if o.raw == 0 { return }
     Kit.leave(o)
+    if REUSE && h.pool_put(o, slot, was) { return }
     Kit.release(o)
 }
 
@@ -568,7 +594,7 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameK
     for i in 0..n {
         let slot = h.app.view.tree.nodes[i].slot.to_u64()
         let o = Obj { raw: h.pieces[slot].obj }
-        let f = h.layout.frames[i]
+        let f = if LESS_VIEWS { h.flat_shift(i) } else { h.layout.frames[i] }
         if HAS_LOOKS && o.raw != 0 { h.paint_looks(o, i, slot, f) }
         if HAS_PIC && h.pieces[slot].view == V_IMAGE { h.pic_fit(i, slot, f) }
         if HAS_PAINT && o.raw != 0 && (h.pieces[slot].stale || f != h.pieces[slot].frame) {
@@ -579,8 +605,9 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameK
         if HAS_ANIMATE && o.raw != 0 { h.come(o, i, slot) }
         if !resized { continue }
         if o.raw != 0 && f != h.pieces[slot].frame && h.pieces[slot].view != V_REFRESH {
+            // One that has another view around it since this change does not slide there.
+            let from: (u64, u64) = if HAS_ANIMATE && h.pieces[slot].frame.w >= 0.0 { h.slides_from(o, slot) } else { (0, 0) }
             h.pieces[slot].frame = f
-            let from: (u64, u64) = if HAS_ANIMATE { h.slides_from(o, slot) } else { (0, 0) }
             // The middle and the size, because a frame means nothing while a view is turned or scaled.
             let r = Kit.bounds(o)
             Kit.set_bounds(o, Four { a: r.a, b: r.b, c: f.w.to_f64(), d: f.h.to_f64() })
@@ -671,6 +698,7 @@ priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit, 
         return
     }
     h.layout.forget(slot)
+    if (REUSE || LESS_VIEWS) && h.pieces[slot].plain { h.pieces[slot].plain = h.app.view.tree.is_plain(i) }
     let layer = Kit.layer(o)
     h.pieces[slot].stale = true
     h.dress_box(o, slot, s)

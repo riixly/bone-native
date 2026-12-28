@@ -38,6 +38,8 @@ pub fn Tree.look_key(mut t: Tree, key: str) {
     t.look.names.push(key.clone())
 }
 
+pub fn Tree.look_again(mut t: Tree, old: Tree, i: u64) { t.look_key(if i < old.look.names.len() { old.look.names[i].clone() } else { "" }) }
+
 /// A view as a test finds it: "#name" for a `View.test_name`, else its path, or its number when the names say too little.
 priv fn look_path(t: Tree, node: u32) -> str {
     if node == NONE { return "" }

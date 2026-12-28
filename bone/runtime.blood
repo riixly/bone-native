@@ -69,6 +69,8 @@ pub struct Runtime<S, Msg> {
     asks: Vec<Ask<Msg>> = []
     pending: Vec<Cmd<Msg>> = []
     flips: Vec<(u32, bool)> = []
+    /// How many fingers are on the screen, as far as the app hears of them.
+    fingers: u32 = 0
     pulls: Vec<u32> = []
     tap: ZoomTap = ZoomTap {}
     heights: Vec<BarHeight> = []
@@ -382,6 +384,9 @@ priv fn Runtime.native<S: std.Storable, Msg: std.Clone + std.Storable>(
     draw: fn(S, mut View<Msg>) -> (),
     on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
 ) {
+    if TOUCH_FIRST && (e.name == E_TOUCH_START || e.name == E_TOUCH_MOVE || e.name == E_TOUCH_END || e.name == E_TOUCH_CANCEL) {
+        r.fingers = if e.n[0] == UNSET || e.n[0] < 0.0 { 0 } else { e.n[0].to_u32() }
+    }
     if e.name == E_TOUCH_START {
         if HAS_ZOOM { r.zoom_tap(e, true) }
         if r.grip_start(e, draw, on) { r.touch_start(e) }
@@ -896,9 +901,11 @@ pub fn Runtime.draw_anew<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: 
     r.dirty = false
     if !r.pending.is_empty() { r.aim() }
     r.lend()
+    if KEEPS { r.kept_lend() }
     r.spare.start(r.env)
     draw(r.state, mut r.spare)
     r.spare.finish()
+    if KEEPS { r.kept_back() }
     // Dates and money that the phone has not written yet: it is asked first, and the page is drawn again.
     !(HAS_MONEY && r.said_first())
 }
@@ -914,6 +921,8 @@ pub fn Runtime.compare<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Ru
     r.before_commit()
     // In an update the app itself compares, see ota_wire.blood.
     if OTA_INSIDE {
+        // The app outside need not know which views were taken over.
+        if KEEPS { for i in 0..r.spare.tree.nodes.len() { r.spare.tree.nodes[i].flags &= ~F_KEPT } }
         r.ota_match()
     } else {
         let _ = reconcile(r.view.tree, mut r.spare.tree, mut r.slots, mut r.scratch, mut r.out, r.env.platform)

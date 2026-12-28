@@ -25,7 +25,7 @@ pub struct Colors {
     pub warning: Color = Color { argb: 0 }
 }
 
-@derive(Copy)
+@derive(Copy, Eq)
 pub struct Theme {
     pub light: Colors = Colors {}
     pub dark: Colors = Colors {}

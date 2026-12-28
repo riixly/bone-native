@@ -13,6 +13,7 @@ Package {
             "Java_bone_Later_onStopJob"
             "Java_bone_Screen_close"
             "Java_bone_Screen_say"
+            "bone_away_guarded"
             "bone_describe"
             "bone_droid_answered"
             "bone_droid_broken"
@@ -30,6 +31,7 @@ Package {
             "bone_guarded_droid"
             "bone_heard"
             "bone_own_door_droid"
+            "bone_work_guarded"
             "dlopen"
         ]
     }

@@ -7,6 +7,11 @@ priv const SPARE_ROWS: u64 = 6
 pub const LIST_WARM: f32 = 80.0
 /// While something moves, such as a page that arrives, it waits so many times more.
 pub const LIST_WAITS: u32 = 8
+/// With a finger on the screen it waits so many times.
+pub const LIST_YIELDS: u32 = 40
+/// Those rows come in so many pieces, one in a frame, so that a finger is heard between them.
+priv const LIST_PIECES: u32 = 4
+pub const LIST_PIECE: f32 = 16.0
 /// How much travel ahead is prepared in a quick scroll, how soon new rows are asked for, both in milliseconds, and the most in screens.
 priv const AHEAD: f32 = 250.0
 priv const AHEAD_LEAST: f32 = 80.0
@@ -39,7 +44,11 @@ pub fn Scroll.moved(mut s: Scroll, x: f32, y: f32, now: i64) {
         s.speed = if v * s.speed > 0.0 { (v + s.speed) / 2.0 } else { v }
         s.moved_at = now
     }
-    if by.abs() > 1.0 { s.warm = true }
+    if by.abs() > 1.0 {
+        s.warm = true
+        // It moves, so all of them are needed now.
+        s.chill = 0
+    }
     if s.to != UNSET && (s.at() - s.to).abs() < 1.0 { s.to = UNSET }
     if !s.chat { return }
     if y >= s.full - s.height - NEAR_END {
@@ -53,6 +62,17 @@ pub fn Scroll.moved(mut s: Scroll, x: f32, y: f32, now: i64) {
 
 /// Before a drawing: an old speed is none.
 pub fn Scroll.calms(mut s: Scroll, now: i64) { if now - s.moved_at > PACE_OLD { s.speed = 0.0 } }
+
+/// The next piece of the rows around the screen.
+pub fn Scroll.warms(mut s: Scroll) {
+    if !s.warm {
+        s.warm = true
+        s.chill = LIST_PIECES - 1
+    } else if s.chill > 0 { s.chill -= 1 }
+}
+
+/// How much of the rows around the screen is made, of 1.
+priv fn Scroll.warmth(s: Scroll) -> f32 { if !s.warm { 0.0 } else { 1.0 - s.chill.to_f32() / LIST_PIECES.to_f32() } }
 
 /// The part that must be drawn: where the page is, and where it glides to.
 priv fn Scroll.span(s: Scroll) -> (f32, f32) { if s.to == UNSET { (s.at(), s.at()) } else { (std.num.min(s.at(), s.to), std.num.max(s.at(), s.to)) } }
@@ -72,9 +92,10 @@ pub fn Scroll.window(s: Scroll) -> (u64, u64) {
         let first = s.line_at(low + 0.5)
         let last = s.line_at(high + s.width - 0.5) + 1
         if !s.warm { return (std.num.min(first, s.count), std.num.min(last, s.count)) }
-        return (if first > 0 { std.num.min(first - 1, s.count) } else { 0 }, std.num.min(last + 1, s.count))
+        // The next one first.
+        return (if first > 0 && s.chill < 2 { std.num.min(first - 1, s.count) } else { std.num.min(first, s.count) }, std.num.min(last + 1, s.count))
     }
-    let spare = if s.warm { SPARE_ROWS } else { 0 }
+    let spare = (SPARE_ROWS.to_f32() * s.warmth()).ceil().to_u64()
     let more = if s.warm { (s.travel(AHEAD, AHEAD_MOST) / s.row).to_u64() } else { 0 }
     let before = spare + (if s.speed < 0.0 { more } else { 0 })
     let after = spare + (if s.speed > 0.0 { more } else { 0 })
@@ -159,7 +180,7 @@ pub fn Scroll.row_under(s: Scroll, y: f32) -> u64 {
 priv fn Scroll.feed_window(s: Scroll) -> (u64, u64) {
     if s.count == 0 { return (0, 0) }
     let (low, high) = s.span()
-    let spare = if s.warm { s.height / 2.0 } else { 0.0 }
+    let spare = s.height / 2.0 * s.warmth()
     let more = if s.warm { s.travel(AHEAD, AHEAD_MOST) } else { 0.0 }
     (s.row_under(low - spare - (if s.speed < 0.0 { more } else { 0.0 })), s.row_under(high + s.height + spare + (if s.speed > 0.0 { more } else { 0.0 })) + 1)
 }

@@ -23,6 +23,7 @@ How to make iPhone and Android apps with Bone Native. Begin with the first lesso
 
 **What an app does**
 
+- [Quick and light](speed.md): heavy work beside the page, parts that are drawn only when they change
 - [Internet](internet.md): requests, and lines that stay open
 - [Saving](saving.md): data, secrets, files
 - [Sound](sound.md): sound that the app calculates, small sounds

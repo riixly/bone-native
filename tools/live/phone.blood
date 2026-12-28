@@ -159,6 +159,7 @@ pub fn Host.look_answer<S: std.Storable + LiveWhole, Msg: std.Clone + std.Storab
 
 /// The new code has taken over: the views and the sound of the old one go.
 pub fn Host.live_leave<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameKit, PersonKit, ShopKit, LiveKit, std.Unsafe } {
+    if REUSE { h.pool_empty() }
     for slot in 0..h.pieces.len() {
         let o = Obj { raw: h.pieces[slot].obj }
         let view = h.pieces[slot].view

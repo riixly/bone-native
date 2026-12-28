@@ -1,0 +1,198 @@
+/// Heavy work of the app beside the main thread, so that the page goes on moving: what an app writes, and what both phones share.
+///
+/// The app has one function for all of it, beside `draw` and `on`. It gets a name and a text and gives a text back:
+///
+///     pub fn work(job: bone.Work) -> str {
+///         if job.name == "primes" { return count_primes(job) }
+///         ""
+///     }
+///
+/// and asks for it from `draw`, for as long as the page wants it, or from `on`:
+///
+///     v.work("found", "primes", s.most) { move w => .Found(w) }
+///
+///     cmds.work("primes", s.most)
+///     v.on_work({ move w => .Found(w) })
+///
+/// `work` sees nothing of the state, because it runs at the same time as `on` and `draw`: what it needs goes in as text, and a copy comes back. When it is not
+/// wanted any more it is told so, but nobody can end it from outside: a long loop asks `job.stopped()` now and then and returns.
+///
+/// A fault of Blood in it, such as a place behind the end of a list, ends only this piece of work. `Worked.ok` is false then, and `why` says what it was.
+///
+/// In an update without a store, `work` stays the one that was installed, as the app's `Sound` does.
+namespace bone
+
+/// So many pieces of work run at once. The others wait in the order they came.
+pub const WORK_MOST: u64 = 2
+
+/// One piece of work, as the app's function sees it.
+pub linear struct Work { pub name: str, pub input: str, brake: std.tasks.CancelSource }
+
+/// Nobody wants it any more: return soon, the answer goes nowhere.
+pub fn Work.stopped(w: Work) -> bool { w.brake.is_cancelled() }
+
+/// What came of it. When `ok` is false `text` is empty and `why` says what stopped it, for the one who writes the app.
+pub struct Worked { pub name: str, pub ok: bool, pub text: str = "", pub why: str = "" }
+
+/// Runs for as long as `draw` asks for it, once for each `input`. When the page goes, or the input is another one, the old one is stopped.
+pub fn View.work<Msg>(mut v: View<Msg>, key: str, name: str, input: str, send: |move Worked| -> Msg) {
+    v.call(key, "work", name, input) { move r => send(work_done(name, r.ok, r.body)) }
+}
+
+/// Runs until it is done, whatever page shows. `View.on_work` hears of it. The same name again stops the one before.
+pub fn Cmds.work<Msg>(mut c: Cmds<Msg>, name: str, input: str) { c.call("work", name, input) }
+
+/// Stops one of `Cmds.work`. The app hears nothing of it any more.
+pub fn Cmds.work_stop<Msg>(mut c: Cmds<Msg>, name: str) { c.call("work_stop", name, "") }
+
+/// Hears what `Cmds.work` brought, from `draw`: `v.on_work({ move w => .Found(w) })`.
+pub fn View.on_work<Msg>(mut v: View<Msg>, send: |move Worked| -> Msg) {
+    if v.probe.kind != P_NEWS || !(v.reply is .None) { return }
+    if read_work(v.probe.text) is .Some(w) { v.reply = .Some(send(move w)) }
+}
+
+/// The same from `View.on_news`: None for all other news.
+pub fn read_work(news: str) -> Option<Worked> {
+    if !news.starts_with("work ") || news.len() < 7 { return .None }
+    // The name ends with a sign that no name has. The text behind it may be long, so nothing in it is looked at.
+    let end: u64 = 6
+    while end < news.len() && news.byte(end) != 1 { end += 1 }
+    if end == news.len() { return .None }
+    let name = news[6..end].clone()
+    let text = news[end + 1..news.len()].clone()
+    .Some(work_done(name, news.byte(5) == '1', text))
+}
+
+priv fn work_done(name: str, ok: bool, text: str) -> Worked {
+    if ok { Worked { name: name.clone(), ok, text: text.clone() } } else { Worked { name: name.clone(), ok, why: text.clone() } }
+}
+
+priv fn work_says(name: str, ok: bool, text: str) -> str { "work ${if ok { "1" } else { "0" }}$name\u{1}$text" }
+
+/// On its way to the thread. `brake` is a box with the thread's own handle.
+pub struct WorkJob { pub serial: u64, pub name: str, pub input: str, pub brake: u64 }
+
+/// On its way back.
+pub struct WorkSaid { pub serial: u64, pub ok: bool, pub text: str }
+
+priv struct WorkRun {
+    serial: u64
+    /// 0 for one of `Cmds.work`.
+    token: u32
+    name: str
+    input: str
+    /// A box with our handle, while it runs.
+    brake: u64 = 0
+    /// Nobody waits for it, but its thread is not back yet.
+    gone: bool = false
+}
+
+/// All that the app wants, on the main thread.
+pub struct WorkList { runs: Vec<WorkRun> = [], last: u64 = 0 }
+
+pub fn WorkList.add(mut l: WorkList, token: u32, name: str, input: str) {
+    if token == 0 { l.stop(0, name) }
+    l.last += 1
+    l.runs.push(WorkRun { serial: l.last, token, name: name.clone(), input: input.clone() })
+}
+
+/// Stops the one with this token, or with this name when it has none.
+pub fn WorkList.stop(mut l: WorkList, token: u32, name: str) {
+    for i in 0..l.runs.len() {
+        if l.runs[i].gone || l.runs[i].token != token || token == 0 && l.runs[i].name != name { continue }
+        l.runs[i].gone = true
+        if l.runs[i].brake != 0 { std.hot.with_box_mut<std.tasks.CancelSource, ()>(l.runs[i].brake) { mut c => c.cancel() } }
+    }
+    // One that never began has no thread to wait for.
+    l.runs.retain { r => !r.gone || r.brake != 0 }
+}
+
+/// The next one that may begin, as a box for its thread, or 0.
+pub fn WorkList.next(mut l: WorkList) -> u64 {
+    let busy: u64 = 0
+    let at = l.runs.len()
+    for i in 0..l.runs.len() { if l.runs[i].brake != 0 { busy += 1 } else if at == l.runs.len() { at = i } }
+    if at == l.runs.len() || busy >= WORK_MOST { return 0 }
+    let mine = std.tasks.CancelSource.new()
+    let its = work_box(mine.share())
+    l.runs[at].brake = work_box(move mine)
+    std.hot.box_new_shared<WorkJob>(WorkJob { serial: l.runs[at].serial, name: l.runs[at].name.clone(), input: std.mem.take(mut l.runs[at].input), brake: its })
+}
+
+priv fn work_box(move c: std.tasks.CancelSource) -> u64 {
+    match std.hot.try_box_new_shared<std.tasks.CancelSource>(move c) {
+        .Ok(at) => at
+        .Err(back) => {
+            back.close()
+            0
+        }
+    }
+}
+
+/// A thread is back. The app hears of it when somebody still waits.
+pub fn WorkList.ends(mut l: WorkList, mut w: Wire, said: WorkSaid) {
+    for i in 0..l.runs.len() {
+        if l.runs[i].serial != said.serial { continue }
+        if l.runs[i].brake != 0 { std.hot.box_into_inner<std.tasks.CancelSource>(l.runs[i].brake).close() }
+        if !l.runs[i].gone {
+            if l.runs[i].token == 0 { say_news(mut w, work_says(l.runs[i].name, said.ok, said.text)) } else { say_reply(mut w, l.runs[i].token, said.ok, 0, said.text) }
+        }
+        l.runs.retain { r => r.serial != said.serial }
+        return
+    }
+}
+
+/// On the thread: does it with the app's function `work`. The answer is a box with a `WorkSaid`. A front door calls this behind a function of C, because there a
+/// fault of Blood ends with a 0 and not with the app.
+pub fn work_does(box: u64, work: |Work| -> str) -> u64 {
+    let j = std.hot.box_into_inner<WorkJob>(box)
+    if j.brake == 0 { return work_failed(j.serial, "no memory") }
+    let w = Work { name: j.name.clone(), input: j.input.clone(), brake: std.hot.box_into_inner<std.tasks.CancelSource>(j.brake) }
+    let text = if w.stopped() { "" } else { work(w).clone() }
+    let Work { brake, .. } = move w
+    brake.close()
+    std.hot.box_new_shared<WorkSaid>(WorkSaid { serial: j.serial, ok: true, text: move text })
+}
+
+/// Why the thread that asks this stopped last: a text of C.
+priv fn work_why(at: u64) -> str needs { std.Unsafe } {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while at != 0 && i < 400 {
+        let c = std.ffi.MutPtr.from_raw<u8>(at + i).read()
+        if c == 0 { break }
+        out.push_byte(c)
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+/// After a fault.
+priv fn work_failed(serial: u64, why: str) -> u64 { std.hot.box_new_shared<WorkSaid>(WorkSaid { serial, ok: false, text: if why.len() > 0 { why.clone() } else { "stopped" } }) }
+
+/// In a test: work is done at once by this function of the app, `t.works(work)`. Without it each piece waits for `t.reply("work", 200, "..")`.
+pub fn Test.works<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, work: fn(Work) -> str) {
+    t.work = .Some(work)
+    t.work_now()
+}
+
+/// Does what waits, and what the app asks for in its answer.
+pub fn Test.work_now<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>) {
+    let .Some(work) = t.work else { return }
+    let turns: u32 = 0
+    while turns < 1000 {
+        turns += 1
+        let at = t.screen.calls.len()
+        for i in 0..t.screen.calls.len() { if at == t.screen.calls.len() && t.screen.calls[i].module == "work" { at = i } }
+        if at == t.screen.calls.len() { return }
+        let (token, name) = (t.screen.calls[at].token, t.screen.calls[at].method.clone())
+        let w = Work { name: name.clone(), input: t.screen.calls[at].args.clone(), brake: std.tasks.CancelSource.new() }
+        let _ = t.screen.calls.remove(at) catch { _ => Call { token: 0, module: "", method: "", args: "" } }
+        let text = work(w).clone()
+        let Work { brake, .. } = move w
+        brake.close()
+        let news = Wire {}
+        if token == 0 { say_news(mut news, work_says(name, true, text)) } else { say_reply(mut news, token, true, 0, text) }
+        t.step(news)
+    }
+}

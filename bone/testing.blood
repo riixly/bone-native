@@ -178,6 +178,8 @@ pub struct Test<S, Msg> {
     pub now: i64 = 1_767_258_000_000
     /// Minutes east of UTC, see `Test.time_zone`.
     offset: i64 = 0
+    /// The app's function for heavy work, see heavy.blood.
+    work: Option<fn(Work) -> str> = .None
 }
 
 pub fn Test.open<S: std.Storable, Msg: std.Clone + std.Storable>(
@@ -233,12 +235,16 @@ pub fn Env.write(e: Env, mut w: Wire) {
 
 pub fn Test.feed<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, input: Wire) {
     t.step(input)
+    t.work_now()
     let same = t.same_key()
     if same.len() > 0 { let _ = dbg(same.clone()) }
     assert same == ""
     let old = t.out_of_date()
     if old.len() > 0 { let _ = dbg(old.clone()) }
     assert old == ""
+    // A part of the page shows something old: all that it shows must be in the value of its `keep_drawn`.
+    let forgotten = t.forgotten()
+    assert !forgotten
 }
 
 /// Uses the app like somebody who presses whatever is there: `steps` presses, and now and then a wait, the other theme or a phone held

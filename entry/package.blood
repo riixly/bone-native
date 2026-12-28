@@ -15,6 +15,7 @@ Package {
             "bone_answer"
             "bone_answered"
             "bone_arrives"
+            "bone_away_guarded"
             "bone_bar"
             "bone_cancel"
             "bone_done"
@@ -59,6 +60,7 @@ Package {
             "bone_touch"
             "bone_type"
             "bone_words"
+            "bone_work_guarded"
         ]
     }
 }

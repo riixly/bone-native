@@ -57,6 +57,7 @@ pub fn View.rtl_here<Msg>(v: View<Msg>, s: Style) -> Style {
 /// Once all is drawn: every view learns its direction, and the styles name real sides only. So the phones need to know nothing of this.
 pub fn View.rtl_settle<Msg>(mut v: View<Msg>) {
     for i in 0..v.tree.nodes.len() {
+        if KEEPS && v.tree.nodes[i].flags & F_KEPT != 0 { continue }
         let parent = v.tree.nodes[i].parent
         let around = parent != NONE && v.tree.nodes[parent.to_u64()].flags & F_RTL != 0
         let still_around = parent != NONE && v.tree.nodes[parent.to_u64()].flags & F_RTL_STILL != 0

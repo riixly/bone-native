@@ -1,0 +1,49 @@
+/// Heavy work of the app on the iPhone: threads of Grand Central Dispatch. See `heavy.blood`.
+namespace bone
+
+/// The app asks for it, or no longer.
+pub fn Host.work_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: str, args: str) -> Did needs { Kit } {
+    if module == "work_stop" {
+        h.work.stop(0, method)
+        return .Yes
+    }
+    h.work.add(token, method, args)
+    h.work_begin()
+    .Later
+}
+
+pub fn Host.work_cancel<S, Msg>(mut h: Host<S, Msg>, token: u32) needs { Kit } { if token != 0 { h.work.stop(token, "") } }
+
+priv fn Host.work_begin<S, Msg>(mut h: Host<S, Msg>) needs { Kit } {
+    loop {
+        let job = h.work.next()
+        if job == 0 { return }
+        // iOS gives the app a little time for it when it goes out of sight.
+        h.jobs += 1
+        // 25: the person waits for it.
+        Kit.off_go(Kit.work_threads(25, 0), job, Kit.work_on_thread().raw())
+    }
+}
+
+/// On a thread of iOS. It must not touch the app.
+@c_fn("bone_work_thread")
+pub fn work_thread(job: u64) {
+    if !HAS_WORK { return }
+    provide { std.Unsafe } { provide { Kit } {
+        let pool = Kit.pool()
+        let serial = std.hot.with_box_mut<WorkJob, u64>(job) { mut j => j.serial }
+        let said = Kit.work_guarded(job)
+        if said == 0 { said = work_failed(serial, work_why(Kit.crash_why())) }
+        tell_page("\u{1}work $said")
+        Kit.end_pool(pool)
+    } }
+}
+
+/// What `more_news` hears for this part.
+pub fn Host.work_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) needs { Kit } {
+    let box = pick_number(text)
+    if box == 0 { return }
+    h.job_ended()
+    h.work.ends(mut w, std.hot.box_into_inner<WorkSaid>(box))
+    h.work_begin()
+}

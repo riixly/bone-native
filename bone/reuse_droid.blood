@@ -1,0 +1,48 @@
+/// Views used again on Android. See `reuse.blood`. Its Java method has the place 2387, its news are 4301.
+namespace bone
+
+/// Android wants memory, or has other settings.
+pub const AT_POOL_TIGHT: u32 = 4301
+
+priv const POOL_HEAR: Java = Java { at: 2387, on: c"android/content/Context", name: c"registerComponentCallbacks", sig: c"(Landroid/content/ComponentCallbacks;)V" }
+
+/// The view from before gets a new slot. False when there is none.
+pub fn DroidHost.pool_take<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, view: u32) -> bool needs { Vm, std.Unsafe } {
+    let note = h.pool.takes(view)
+    if note == 0 { return false }
+    // No place is like this one, so it gets its new one for certain.
+    h.parts[slot] = Part { obj: std.ffi.MutPtr.from_raw<u64>(note).read(), note, view, changed: true, frame: Frame { w: -1.0 } }
+    true
+}
+
+/// A view that has left the page. True when it was kept, with all put back that `dress` does not set each time. Its listeners know the old slot, so they go.
+pub fn DroidHost.pool_put<S, Msg>(mut h: DroidHost<S, Msg>, p: Part) -> bool needs { Vm, std.Unsafe } {
+    if !p.plain || p.note == 0 || !h.pool.wants(p.view) { return false }
+    if p.waves || p.painted || p.turns || p.glides || p.unheard || p.reads != 0 || p.after != 0 || p.ball != 0 || p.brush != 0 || p.inked || p.serial != 0 || p.told != 0 { return false }
+    if p.holds || p.hidden || p.above != 0.0 || p.said || p.marks || p.spares || p.through { return false }
+    let d = h.d
+    if !h.pool.hears {
+        h.pool.hears = true
+        d.run(d.whole(), POOL_HEAR, [d.listener(c"android/content/ComponentCallbacks2", AT_POOL_TIGHT, 0)])
+    }
+    if p.hears { d.run(p.obj, ON_TOUCH, [0]) }
+    if p.clicks {
+        d.run(p.obj, ON_CLICK, [0])
+        // It became one that can be clicked with its listener.
+        d.run(p.obj, SET_CLICKABLE, [0])
+    }
+    d.run(p.obj, SET_LABEL, [0])
+    if p.role != 0 {
+        d.run(p.obj, SET_HEADING, [0])
+        d.run(p.obj, SET_DELEGATE, [0])
+    }
+    h.pool.gets(p.view, p.note)
+    true
+}
+
+pub fn DroidHost.pool_empty<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    for note in h.pool.empty() {
+        h.d.let_go(std.ffi.MutPtr.from_raw<u64>(note).read())
+        Vm.give_back(note)
+    }
+}

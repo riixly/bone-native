@@ -71,6 +71,8 @@ pub struct Scroll {
     /// The rows around the screen are ready too, the timer for that, and how often it was put off.
     warm: bool = false
     warming: u32 = 0
+    /// How many pieces of that are still to come, see `Runtime.list_yields`.
+    chill: u32 = 0
     waits: u32 = 0
     /// Points in a millisecond, and when the phone last said where the page is.
     speed: f32 = 0.0
@@ -204,9 +206,13 @@ pub struct View<Msg> {
     /// What flies between pages, and the page that a finger draws aside, see fly.blood.
     flies: Vec<(u32, Id)> = []
     pulled: FlyPull = FlyPull {}
+    /// The parts of `keep_drawn` in this drawing, the drawing before, and whether the present part can not be kept: see kept.blood.
+    keeps: KeptAll = KeptAll {}
+    before: KeptBefore<Msg>
+    unkept: bool = false
 }
 
-pub fn View.new<Msg>() -> View<Msg> { View<Msg> { tree: Tree { text: std.bytes.Bytes.new() } } }
+pub fn View.new<Msg>() -> View<Msg> { View<Msg> { tree: Tree { text: std.bytes.Bytes.new() }, before: KeptBefore<Msg> { tree: Tree { text: std.bytes.Bytes.new() } } } }
 
 pub fn View.start<Msg>(mut v: View<Msg>, env: Env) {
     v.env = env
@@ -364,7 +370,7 @@ priv fn View.attr<Msg>(mut v: View<Msg>, node: u32, key: u32, kind: u32, bits: u
     v.link(node, Attr { key, kind, bits })
 }
 
-priv fn View.link<Msg>(mut v: View<Msg>, node: u32, move a: Attr) {
+pub fn View.link<Msg>(mut v: View<Msg>, node: u32, move a: Attr) {
     let at = v.tree.attrs.len().to_u32()
     v.tree.attrs.push(move a)
     let n = node.to_u64()

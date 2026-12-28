@@ -28,6 +28,7 @@ pub fn View.scale_letters<Msg>(mut v: View<Msg>) {
     for i in 0..v.tree.nodes.len() {
         if v.tree.nodes[i].flags & F_SCREEN != 0 { bars.push(v.tree.nodes[i].id.child("~header")) }
         for b in bars { if b == v.tree.nodes[i].id { bar_end = v.tree.nodes[i].end.to_u64() } }
+        if KEEPS && v.tree.nodes[i].flags & F_KEPT != 0 { continue }
         let view = v.tree.nodes[i].view
         if view != V_TEXT && view != V_SPAN && v.tree.nodes[i].flags & F_FIELD == 0 { continue }
         let by = if i < bar_end { std.num.min(k, BAR_MOST) } else { k }
