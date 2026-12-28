@@ -27,6 +27,7 @@ None of this has run on a phone, a simulator or an emulator yet. It is only comp
 - **Battery and phone:** `cmds.battery_now`, `battery_follow`, `brightness_now` and `device_facts`, with nothing that follows a person.
 - **Addresses:** `cmds.find_address` gives the place of an address, `address_at` the address of a place.
 - **Screenshots:** `v.hide_page` keeps a page out of recordings and the app switcher, and on Android out of screenshots. `v.on_screenshot` hears of them.
+- **Tracking:** `cmds.track_ask` asks Apple's question, `track_look` only looks.
 
 ## 0.1.0 - 27 December 2026
 

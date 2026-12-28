@@ -1,0 +1,66 @@
+/// Apple's question whether the app may follow the person across apps and web sites of other companies. What an app writes, the same for both phones.
+///
+///     cmds.track_ask()
+///     v.on_track({ t => .Track(t) })
+///
+/// Apple wants this question before an app joins what it knows with data of others for advertising, or hands it to those who sell it. An app that does none
+/// of this must not ask. bone itself follows nobody and has no call for the number for advertising.
+///
+/// It needs `BoneTrack` in the Info.plist, and in `NSUserTrackingUsageDescription` the reason, which the person reads.
+namespace bone
+
+@derive(Copy, Eq)
+pub enum Track {
+    Yes
+    No
+    /// Nobody was asked yet.
+    Ask
+    /// The phone does not let this person decide, such as a child's.
+    Barred
+    /// The Info.plist lacks one of the two keys.
+    Missing
+    /// Android has no such question. What the law wants there, the app must ask by itself.
+    Unknown
+}
+
+/// Tells how it is, and asks nobody.
+pub fn Cmds.track_look<Msg>(mut c: Cmds<Msg>) { c.call("track", "look", "[]") }
+
+/// Asks the person. Apple shows the question once in the life of the app, and only while the app is in front: not in the first moment of its start, and not
+/// while another question is open. Afterwards this only tells the answer.
+pub fn Cmds.track_ask<Msg>(mut c: Cmds<Msg>) { c.call("track", "ask", "[]") }
+
+/// Hears the answer, from `draw`: `v.on_track({ t => .Track(t) })`.
+pub fn View.on_track<Msg>(mut v: View<Msg>, send: |Track| -> Msg) {
+    if v.probe.kind != P_NEWS || !(v.reply is .None) { return }
+    if read_track(v.probe.text) is .Some(t) { v.reply = .Some(send(t)) }
+}
+
+pub fn Track.word(t: Track) -> str {
+    match t {
+        .Yes => "yes"
+        .No => "no"
+        .Ask => "ask"
+        .Barred => "barred"
+        .Missing => "missing"
+        .Unknown => "unknown"
+    }
+}
+
+/// The same from `View.on_news`: None for all other news.
+pub fn read_track(news: str) -> Option<Track> {
+    if !news.starts_with("track ") { return .None }
+    for t in [Track.Yes, Track.No, Track.Ask, Track.Barred, Track.Missing, Track.Unknown] { if news[6..news.len()] == t.word() { return .Some(t) } }
+    .None
+}
+
+/// In a test: answers the oldest of these calls.
+pub fn Test.track<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, answer: Track) {
+    let _ = t.oldest("track")
+    t.news("track ${answer.word()}")
+}
+
+pub fn DroidHost.track_call<S, Msg>(mut h: DroidHost<S, Msg>) -> Did {
+    h.reply_news("track ${Track.Unknown.word()}")
+    .Yes
+}

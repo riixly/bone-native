@@ -19,6 +19,7 @@ pub const HAS_PHOTO: bool = false
 pub const HAS_DEVICE: bool = false
 pub const HAS_DEVICE_PLACE: bool = false
 pub const HAS_DEVICE_SCREEN: bool = false
+pub const HAS_DEVICE_TRACK: bool = false
 pub const HAS_NET: bool = false
 pub const HAS_LOOKS: bool = false
 pub const HAS_BLIP: bool = false

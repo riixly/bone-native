@@ -21,6 +21,7 @@ What needs a permission or a library is switched on in `Info.plist`, so an app w
 | `BonePhotos` | reading the whole library | `NSPhotoLibraryUsageDescription` |
 | `BoneAddress` | on the iPhone, addresses and their places | |
 | `BoneScreenshots` | on Android, news of screenshots | |
+| `BoneTrack` | Apple's question about tracking | `NSUserTrackingUsageDescription` |
 
 The long names are Apple's. Their text tells the person why you ask.
 
@@ -186,6 +187,18 @@ cmds.watch_screenshots(true)
 - As long as `draw` calls `v.hide_page()`, the app is covered in recordings and in the app switcher.
 - Android makes screenshots black as well. **The iPhone does not:** Apple gives apps no way to stop a screenshot, only news after it was taken.
 - `.Taken` comes on every iPhone, on Android from 14 on. `.Recorded { on }` comes on Android from 15 on. Android needs `BoneScreenshots` for both.
+
+## Apple's question about tracking
+
+```blood
+cmds.track_ask()
+```
+
+```blood
+v.on_track({ may => .Track(may) })
+```
+
+Only an app that joins what it knows with data of other companies for advertising, or passes it on, must ask this. It needs `BoneTrack` and `NSUserTrackingUsageDescription`. Ask while the app is in front, and not in its first moment. The answer is `.Yes`, `.No`, `.Ask`, `.Barred` or `.Missing`, and `.Unknown` on Android, which has no such question.
 
 ## Purchases
 
