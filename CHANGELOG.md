@@ -1,5 +1,15 @@
 # Changes
 
+## Not released yet
+
+None of this has run on a phone, a simulator or an emulator yet. It is only compiled.
+
+- **Languages:** a text file for each in the folder `words`, with values by name and the plurals that each language has. The app begins in the person's own language, and remembers another choice. Mistakes in the files are found when building.
+- **Icons:** one `icon.png` is enough for both phones, and Android cuts it into its own shape. Own layers, icons in one color, and dark and tinted ones for the iPhone are possible.
+- **Start screen:** a background for light and dark, and a logo, with keys in `Info.plist`.
+- **A guide** in `docs/guide`, which begins with a first app, and an `AGENTS.md` for coding agents in each new app.
+- **Fixed:** `bone new` stopped with the Python 3.9 that Apple ships.
+
 ## 0.1.0 - 27 December 2026
 
 The first release. Real iPhone and Android apps in Blood: one file, the phone's own views, no Java, Kotlin or JavaScript file. Needs Blood 0.0.24.
@@ -32,5 +42,5 @@ New since the first look at Bone Native on 25 December:
 - The tools run with the Python that Apple ships.
 
 **Know before you start**
-- It has run on one real iPhone with one app, and on no real Android phone. No app made with it has been through App Store review yet.
+- It has run on one real iPhone with one app, and on no real Android phone. No app made with it had been through App Store review then; [Dozewave](https://apps.apple.com/us/app/dozewave/id6852057073) has since.
 - What an app may write can still change between versions.
