@@ -119,6 +119,19 @@ Apps are built for size. If yours calculates a lot, put `BONE_OPT=3` before the 
 
 ## When the app stopped
 
+A mistake such as reading past the end of a list stops your code. The app then ends, on both phones, and does not stay on the screen as if it were frozen. The reason is in the phone's log, with the file and the line:
+
+```
+The app has stopped. trap: bounds_check in app:app.on at app.blood:41: index 9 out of bounds for len 2
+```
+
+- **iPhone:** in Xcode or the app Console on a Mac, under the subsystem `bone`. For a simulator: `xcrun simctl spawn booted log stream --predicate 'subsystem == "bone"'`
+- **Android:** `adb logcat -s bone`
+
+Under `bone dev` the app stays, shows the reason over the page, and goes on with the next code that you save. A [screen inside another app](inside.md) closes, and does not end the other app.
+
+To hear of it in the app too:
+
 ```blood
 v.on_crash({ move c => .Crashed(c) })
 ```
@@ -127,5 +140,5 @@ With this line in `draw`, before `v.on_news`, the app hears at its next start wh
 
 - Nothing is sent by itself. Show it, or ask the person whether your server may have it.
 - What the person typed is not in it, and the reason of an exception is left out for that.
-- A stop in your code then ends the app. Without the line the app stays on the screen and hears nothing any more.
+- The line only keeps the report. The app ends with or without it.
 - It does not see when the phone itself ended the app, for example for want of memory.

@@ -49,6 +49,21 @@ bone.Screen.say("a new price")
 
 The screen is an activity of its own above yours. The person may also leave it with the back gesture.
 
+## When its code stops
+
+A mistake in the code of the screen does not end your app. Your app hears it with the reason, as a text that begins with `bone stopped: `, and then the screen goes away:
+
+```kotlin
+bone.Screen.open(this, "order 12") { text ->
+    if (text.startsWith("bone stopped: ")) report(text)
+}
+```
+
+- On the iPhone it goes back when it was pushed, and down when it was presented. One in a place of its own, such as a tab, becomes empty: take it away yourself. If you already do so when you hear the text, nothing more happens.
+- The next `open` begins with a new screen.
+- The reason is in the phone's log too.
+- A stop in `cmds.work` ends only that work, as always. A crash that is not Blood's own, such as in a library, ends your app as any other.
+
 ## One after the other
 
 Each time it opens, the screen begins with a new `State`. Whatever should last, say it to the other app or [save it](saving.md). What `Sound` was doing stays until the next one, but nothing is heard in between.
