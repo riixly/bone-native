@@ -68,6 +68,8 @@ pub struct Runtime<S, Msg> {
     asks: Vec<Ask<Msg>> = []
     pending: Vec<Cmd<Msg>> = []
     flips: Vec<(u32, bool)> = []
+    /// How many fingers are on the screen, as far as the app hears of them.
+    fingers: u32 = 0
     pulls: Vec<u32> = []
     tap: ZoomTap = ZoomTap {}
     heights: Vec<BarHeight> = []
@@ -375,6 +377,9 @@ priv fn Runtime.native<S: std.Storable, Msg: std.Clone + std.Storable>(
     draw: fn(S, mut View<Msg>) -> (),
     on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
 ) {
+    if TOUCH_FIRST && (e.name == E_TOUCH_START || e.name == E_TOUCH_MOVE || e.name == E_TOUCH_END || e.name == E_TOUCH_CANCEL) {
+        r.fingers = if e.n[0] == UNSET || e.n[0] < 0.0 { 0 } else { e.n[0].to_u32() }
+    }
     if e.name == E_TOUCH_START {
         if HAS_ZOOM { r.zoom_tap(e, true) }
         if r.grip_start(e, draw, on) { r.touch_start(e) }

@@ -71,6 +71,8 @@ pub struct Scroll {
     /// The rows around the screen are ready too, the timer for that, and how often it was put off.
     warm: bool = false
     warming: u32 = 0
+    /// How many pieces of that are still to come, see `Runtime.list_yields`.
+    chill: u32 = 0
     waits: u32 = 0
     /// Points in a millisecond, and when the phone last said where the page is.
     speed: f32 = 0.0
