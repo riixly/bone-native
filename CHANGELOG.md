@@ -20,6 +20,7 @@ None of this has run on a phone, a simulator or an emulator yet. It is only comp
 - **Leaving and coming back:** `v.on_leave` and `v.on_return`.
 - **Fixed:** every Android app had version 0.1 and the number 1. Now both come from `Info.plist`, so that Android takes an update.
 - **Google Play:** `bone build android --bundle` makes a signed `.aab` with the same content as the `.apk`. The password of a key is no longer in the list of running programs, and a wrong path in `BONE_KEY` stops the build.
+- **Apple's privacy file:** the build writes `PrivacyInfo.xcprivacy` from the calls that are left in the finished app, and from `BoneCollects` in `Info.plist` for the data that an app takes. Add-ons bring their own.
 - **What is allowed:** `cmds.allow_look`, `allow_ask` and `open_settings` for the camera, the place and notifications.
 
 ## 0.1.0 - 27 December 2026

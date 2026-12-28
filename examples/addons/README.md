@@ -33,7 +33,7 @@ v.ask_addon("power", "battery.get", "[]") { move r => .Battery(r) }   // asks on
 | --- | --- |
 | `addon.json` | what it is and what it needs, see below |
 | `*.blood` | its code, all in `namespace NAME`, with a `pub struct Addon` and `Addon.phone`, `Addon.droid` |
-| `ios/` | Swift, Objective-C or C, if there is any |
+| `ios/` | Swift, Objective-C or C, if there is any, and `PrivacyInfo.xcprivacy` when the add-on takes data or makes calls that need a reason at Apple |
 | `android/` | Java or Kotlin, and perhaps an `AndroidManifest.xml` with pages and services, and `keep.pro` |
 | `libraries.lock` | the checksums of its libraries from Maven, written by `bone addon-libs FOLDER` |
 

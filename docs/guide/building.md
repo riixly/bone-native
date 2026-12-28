@@ -35,6 +35,27 @@ TEAM=.. ASC_KEY_ID=.. ASC_ISSUER_ID=.. tools/testflight.sh ../shopping
 
 This builds the app, signs it and sends it to TestFlight. In App Store Connect you then write the description, add pictures and send it to review. Dozewave went into the App Store with Bone Native.
 
+### Apple's privacy file
+
+The build writes `PrivacyInfo.xcprivacy` into the app by itself. It looks into the finished program for the calls that Apple wants a reason for, such as saved settings and the dates of files, and gives the reason that is true for Bone Native. A part that your app does not use is not in there.
+
+Two things only you can know. Which data you take from people, for example when they sign in at your server:
+
+```xml
+<key>BoneCollects</key><dict>
+  <key>EmailAddress</key><dict>
+    <key>for</key><array><string>AppFunctionality</string></array>
+    <key>linked</key><true/>
+  </dict>
+</dict>
+```
+
+The names are Apple's [kinds of data](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacycollecteddatatypes/nsprivacycollecteddatatype) and [purposes](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacycollecteddatatypes/nsprivacycollecteddatatypepurposes) without their long beginning, and a wrong one stops the build. `linked` says whether you can tell whose data it is. Data that is used for tracking also has `tracking`, and `BoneTracks` then lists the addresses it goes to. Bone Native itself collects nothing.
+
+And why the app asks for free space or for the keyboards, if it does: put Apple's code into `BoneReasons`, a list. The build says when one is missing, and `tools/testflight.sh` stops then.
+
+An add-on brings its own in `ios/PrivacyInfo.xcprivacy`, and `bone add` shows which data it takes. Whoever has such a file already can put it beside `Info.plist`: both become one. The questions about privacy in App Store Connect you answer yourself.
+
 ## Google Play
 
 Google Play takes new apps as a bundle, an `.aab`. Make a key of your own once and keep it in a safe place, for every later version needs the same one:

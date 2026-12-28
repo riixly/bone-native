@@ -9,6 +9,8 @@ cd "$(dirname "$0")/.."
 name=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
 id=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
 bash tools/iphone.sh phone "$app"
+# Apple refuses an app that does not say why it asks for some things.
+python3 tools/privacy.py sure "$app" "build/phone/$name.app"
 pack=build/store/$name.xcarchive; rm -rf build/store; mkdir -p "$pack/Products/Applications"
 cp -R "build/phone/$name.app" "$pack/Products/Applications/"
 inside="$pack/Products/Applications/$name.app"

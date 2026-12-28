@@ -16,6 +16,8 @@ Nothing of an add-on is ever run here: it is read, copied and compiled. There is
 import hashlib, io, json, os, pathlib, plistlib, re, shutil, subprocess, sys, tempfile, urllib.error, urllib.request, zipfile
 import xml.etree.ElementTree as xml
 
+import privacy
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "build/addons"
 WINDOWS = os.name == "nt"
@@ -233,8 +235,21 @@ class Addon:
         for key in out["rights"]:
             if not re.fullmatch(r"com\.apple\.[\w.-]+", key):
                 raise Wrong(f"addon.json: iphone.rights has {key!r}. Only Apple's own, com.apple.*, can be asked for.")
-        out["sources"] = self.sources("ios", (".swift", ".m", ".c", ".h"))
+        out["sources"] = self.sources("ios", (".swift", ".m", ".c", ".h"), (privacy.NAME,))
+        out["takes"] = self.privacy()
         return self.native("iphone", out, r"[A-Za-z_]\w*", "phone")
+
+    def privacy(self):
+        """Which data it takes, by its own words. tools/privacy.py puts them into the app's file for Apple."""
+        name = "ios/" + privacy.NAME
+        if name not in self.files:
+            return []
+        try:
+            facts = privacy.read(self.files[name], name)
+        except privacy.Wrong as error:
+            raise Wrong(str(error))
+        return [f"{kind} for {', '.join(purposes)}" + (", linked to the person" if linked else "") + (", used for tracking" if tracking else "")
+                for kind, (purposes, linked, tracking) in sorted(facts.data.items())] + [f"the address {host}, used for tracking" for host in facts.hosts]
 
     def for_android(self, table):
         only("android", table, ("min", "permissions", "libraries", "class"))
@@ -318,6 +333,8 @@ class Addon:
                 out.append(f"    the key {key} in Info.plist: {why}")
             for key in table.get("rights", {}):
                 out.append(f"    the entitlement {key}, which your App ID at Apple must have too")
+            for what in table.get("takes", []):
+                out.append(f"    data it takes: {what}")
             if table.get("frameworks"):
                 out.append(f"    Apple's {', '.join(table['frameworks'])}")
             for key, why in table.get("permissions", {}).items():

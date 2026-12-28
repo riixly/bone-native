@@ -10,6 +10,8 @@ name=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
 python3 tools/names.py "$app"
 # What the app's add-ons need, before anything takes long. See tools/addons.py.
 python3 tools/addons.py check iphone "$app/Info.plist"
+# What the app says for Apple's privacy file.
+python3 tools/privacy.py check "$app"
 blood pkg lock >/dev/null
 if [ "$kind" = sim ]; then sdk=iphonesimulator; target=ios-sim-arm64; triple=arm64-apple-ios17.4-simulator
 else sdk=iphoneos; target=ios-arm64; triple=arm64-apple-ios17.4; fi
@@ -85,5 +87,8 @@ if [ -d "$set_" ]; then
 fi
 # The languages of the app, when it has a folder `words`: named in Info.plist, with the app's name and its questions in each of them.
 if [ -d "$app/words" ]; then python3 tools/words.py iphone "$app" "$out"; fi
+# Apple's privacy file, from the calls that are left in the finished program. An extension was signed before it got its own.
+python3 tools/privacy.py write "$app" "$out"
+for part in "$out"/PlugIns/*.appex; do if [ -d "$part" ]; then codesign -s - -f --preserve-metadata=identifier,entitlements,flags "$part" 2>/dev/null; fi; done
 codesign -s - -f "$out" 2>/dev/null
 ls -l "$out/$name"
