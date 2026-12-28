@@ -1,0 +1,170 @@
+/// Fields with a label, a check and a message below, and suggestions while typing.
+namespace bone
+
+/// What a text must be, each with the message for when it is not.
+pub enum Check {
+    /// Not empty, and not only spaces.
+    Needed(str)
+    Email(str)
+    /// Digits, and at most one point or comma.
+    Number(str)
+    /// At least, and at most, so many letters.
+    Least(u64, str)
+    Most(u64, str)
+    /// The same as this other text, such as a password that is typed twice.
+    Same(str, str)
+    /// Anything else that the app has looked at itself: whether it is right.
+    Right(bool, str)
+}
+
+/// The message of the first check that fails, or "". An empty text fails only at `Needed` and `Same`: what may be left out may be left out.
+pub fn check(text: str, rules: Vec<Check>) -> str {
+    let plain = text.trim()
+    let empty = plain.len() == 0
+    for rule in rules {
+        let (right, words) = match rule {
+            .Needed(words) => (!empty, words.clone())
+            .Email(words) => (empty || is_email(plain), words.clone())
+            .Number(words) => (empty || is_number(plain), words.clone())
+            .Least(n, words) => (empty || letters_in(text) >= n, words.clone())
+            .Most(n, words) => (letters_in(text) <= n, words.clone())
+            .Same(other, words) => (text == other, words.clone())
+            .Right(right, words) => (right, words.clone())
+        }
+        if !right { return words }
+    }
+    ""
+}
+
+/// Whether none of these messages says anything: the form may be sent.
+pub fn all_right(messages: Vec<str>) -> bool {
+    for m in messages { if m.len() > 0 { return false } }
+    true
+}
+
+priv fn letters_in(s: str) -> u64 {
+    let n: u64 = 0
+    for c: u32 in s.chars() { if c > 0 { n += 1 } }
+    n
+}
+
+/// One "@" with something before it, and a point inside what follows. Only a mail can tell whether there is such an address.
+pub fn is_email(s: str) -> bool {
+    let at = s.len()
+    let point = false
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c <= 32 || c == ',' || c == ';' { return false }
+        if c == '@' {
+            if at != s.len() || i == 0 { return false }
+            at = i
+        }
+        if c == '.' && at != s.len() && i > at + 1 && i + 1 < s.len() { point = true }
+        if c == '.' && i > 0 && s.byte(i - 1) == '.' { return false }
+    }
+    at != s.len() && point
+}
+
+pub fn is_number(s: str) -> bool {
+    let digits = 0u32
+    let points = 0u32
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= '0' && c <= '9' { digits += 1 } else if c == '.' || c == ',' { points += 1 } else if c != '-' || i > 0 { return false }
+    }
+    digits > 0 && points < 2
+}
+
+pub struct FormField {
+    /// Stands above the field, and names it for a screen reader.
+    pub label: str
+    /// Small, below it, as long as there is no message.
+    pub help: str = ""
+    /// What is wrong with the text, as `bone.check` says it, or "". It shows once the person has left the field, so nobody is corrected while typing.
+    pub error: str = ""
+    /// Shows it at once, for all fields after the person wanted to send the form.
+    pub show: bool = false
+    /// Keyboard, placeholder and all the rest.
+    pub field: Field = Field {}
+}
+
+/// A field with its label and its message. `v.on_submit` right after it hears the return key.
+///
+///     v.form_field("mail", s.mail, bone.FormField { label: "E-mail", error: bone.check(s.mail, rules), show: s.sent }, bone.Style {}) { move t => .Mail(move t) }
+pub fn View.form_field<Msg>(mut v: View<Msg>, key: str, value: str, f: FormField, s: Style, send: |move str| -> Msg) {
+    let c = v.colors()
+    let _ = v.wrap("$key~form", V_VIEW, s.outer_part().upon(Style { gap: 6.0 }))
+    let bad = f.error.len() > 0 && (f.show || v.has_left(key))
+    v.text("$key~label", f.label, v.letters(.Label))
+    let edge = if bad { c.danger } else if v.focused(key) { c.accent } else { CLEAR }
+    let look = s.inner_part().upon(Style { min_height: 48.0, padding_x: 14.0, padding_y: 12.0, radius: v.corner(.Medium), background: c.fill, border_width: 1.5, border_color: edge })
+    let faint = f.field.placeholder_color.argb == 0
+    let field = f.field.clone()
+    if faint { field.placeholder_color = c.soft }
+    v.field(key, value, field, look.with_type(s.type_part().upon(Style { color: c.ink, font_size: 17.0, font: v.suit.font })), send)
+    let i = v.tree.nodes.len().to_u32() - 1
+    v.name_field(i, if bad { "${f.label}, ${f.error}" } else { f.label.clone() })
+    if bad {
+        // Said when it appears, because the finger is elsewhere by then.
+        v.say_once("$key~wrong", "${f.label}: ${f.error}")
+        let _ = v.wrap("$key~message", V_VIEW, Style { dir: .Row, align: .Start, gap: 6.0 })
+        v.icon("$key~sign", ICON_WARNING, 16.0, c.danger)
+        v.text("$key~error", f.error, Style { shrink: 1.0, color: c.danger, ..v.letters(.Caption) })
+        v.close()
+    } else if f.help.len() > 0 {
+        v.text("$key~help", f.help, v.letters(.Caption))
+    }
+    v.close()
+}
+
+priv fn Style.with_type(s: Style, t: Style) -> Style { t.upon(s) }
+
+/// What a screen reader says for a field. Android would read a label instead of what is typed, so there it is said as the field's state, from Android 11 on.
+pub fn View.name_field<Msg>(mut v: View<Msg>, i: u32, text: str) {
+    if v.tree.nodes[i.to_u64()].flags & F_FIELD == 0 { return }
+    v.set_str(i, if v.env.platform is .Android { K_SAID } else { K_ACCESSIBILITY_LABEL }, text)
+}
+
+/// Whether the person was in this field and has left it.
+pub fn View.has_left<Msg>(v: View<Msg>, key: str) -> bool {
+    let id = v.id(key)
+    for i in v.inputs { if i.id == id { return i.left } }
+    false
+}
+
+/// A field that shows what of `options` fits, while the person types: at most five, first those that begin with the text. A press takes one of them. They stand
+/// below the field and move the rest of the page down.
+pub fn View.suggest_field<Msg>(mut v: View<Msg>, key: str, value: str, f: FormField, options: Vec<str>, s: Style, send: |move str| -> Msg) {
+    v.form_field(key, value, f, s, send)
+    if !v.focused(key) { return }
+    let list = suggestions(value, options, 5)
+    if list.is_empty() { return }
+    let c = v.colors()
+    let _ = v.wrap("$key~list", V_VIEW, Style { background: c.fill, radius: v.corner(.Medium), padding_y: 4.0, overflow: .Hidden })
+    for n in 0..list.len() {
+        let _ = v.begin("$key~option$n", V_VIEW, Style { min_height: TOUCH, padding_x: 14.0, padding_y: 8.0, justify: .Center, press_background: c.line })
+        v.on_press(send(options[list[n]].clone()))
+        v.hint("Fills it in")
+        v.text("~word", options[list[n]], v.letters(.Body))
+        v.close()
+    }
+    v.close()
+}
+
+/// The places in `options` of those that fit to a text. None when the text is empty, or already is one of them.
+pub fn suggestions(text: str, options: Vec<str>, most: u64) -> Vec<u64> {
+    let want = fold_word(text.trim())
+    let first: Vec<u64> = []
+    if want.len() == 0 { return first }
+    let later: Vec<u64> = []
+    for i in 0..options.len() {
+        let one = fold_word(options[i])
+        if one == want { return [] }
+        if one.starts_with(want) { first.push(i) } else if one.contains(want) { later.push(i) }
+    }
+    for i in later { first.push(i) }
+    while first.len() > most { let _ = first.pop() catch { _ => 0 } }
+    first
+}
+
+priv fn fold_word(s: str) -> str { s.lower() }

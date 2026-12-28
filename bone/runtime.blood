@@ -48,6 +48,8 @@ pub struct Input {
     id: Id
     count: u32 = 0
     text: str = ""
+    /// The person was in it and has left it.
+    left: bool = false
 }
 
 pub struct Runtime<S, Msg> {
@@ -591,6 +593,7 @@ priv fn Runtime.focused<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: R
         r.dirty = true
     } else if r.view.focus == id {
         r.view.focus = Id {}
+        for i in 0..r.view.inputs.len() { if r.view.inputs[i].id == id { r.view.inputs[i].left = true } }
         r.dirty = true
         if r.env.platform is .Ios {
             r.left = id
@@ -691,7 +694,7 @@ priv fn Runtime.sync_inputs<S: std.Storable, Msg: std.Clone + std.Storable>(mut 
             let q = quoted(want)
             r.command(id, C_SET_TEXT_AND_SELECTION, "[$count,$q,-1,-1]")
         }
-        kept.push(Input { id, count, text: move want })
+        kept.push(Input { id, count, text: move want, left: r.view.inputs[at].left })
     }
     r.view.inputs = move kept
 }

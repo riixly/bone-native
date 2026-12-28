@@ -11,6 +11,7 @@ None of this has run on a phone, a simulator or an emulator yet. It is only comp
 - **Short messages and hints:** `v.toast` at the bottom, with an action, and `v.tip` beside a button. Screen readers say both.
 - **Sheets:** as high as their content with `fit`, or with several `stops` between which the person drags them; without the small line, and with `open_behind` beside a page that stays usable.
 - **Pages:** `v.header_search` puts a search field into the header, `v.hide_status_bar` and `v.lock_direction` count for one page, and `bone.link_pages` finds the pages of a link in a small table.
+- **Cards and forms:** `v.card`, `v.divider`, `v.chip`, `v.list_row`, `v.fold` and `v.table`; `v.form_field` with `bone.check` shows what is wrong at the field, and `v.suggest_field` offers texts while typing.
 - **Icons by name:** 95 line icons such as `bone.ICON_TRASH`, with `v.icon` and `v.icon_button`. Only those that an app names are in it.
 - **Icons:** one `icon.png` is enough for both phones, and Android cuts it into its own shape. Own layers, icons in one color, and dark and tinted ones for the iPhone are possible.
 - **Start screen:** a background for light and dark, and a logo, with keys in `Info.plist`.

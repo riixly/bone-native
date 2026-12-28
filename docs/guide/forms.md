@@ -23,3 +23,27 @@ v.dropdown("land", bone.Dropdown { label: "Country" }, ["Austria", "Malaysia"], 
 ```
 
 It opens the phone's own menu, with a tick at the present choice. `placeholder` stands there while `s.land` is `.None`.
+
+## Fields that are checked
+
+```blood
+let wrong = bone.check(s.mail, [.Needed("Write your address"), .Email("This is no address")])
+v.form_field("mail", s.mail, bone.FormField {
+    label: "E-mail", help: "Only for your receipt", error: wrong.clone(), show: s.tried
+    field: bone.Field { keyboard: .Email, purpose: .Email, capitalize: .None }
+}, bone.Style {}) { move t => .Mail(move t) }
+v.on_submit(.Send)
+```
+
+`bone.check` gives the message of the first check that fails, or "". There are `.Needed`, `.Email`, `.Number`, `.Least(8, ..)` and `.Most(200, ..)` for letters, `.Same(s.password, ..)`, and `.Right(anything, ..)` for a check of your own.
+
+The message shows when the person has left the field, so nobody is corrected while typing. `show` shows it at once: set it when somebody wants to send the form, and send only when `bone.all_right([wrong])`. Check again in `on` and on your server, because a
+field only shows what is wrong. A screen reader says the message when it appears.
+
+## Suggestions while typing
+
+```blood
+v.suggest_field("town", s.town, bone.FormField { label: "Town" }, s.towns, bone.Style {}) { move t => .Town(move t) }
+```
+
+Below the field stand up to five of your texts that fit, first those that begin with what was typed. The person may also type something else.

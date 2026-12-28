@@ -103,7 +103,9 @@ priv fn View.count_of<Msg>(v: View<Msg>, id: Id) -> u32 {
 }
 
 pub fn View.on_submit<Msg>(mut v: View<Msg>, move msg: Msg) {
+    // The field is the last one that was drawn, though a message may stand below it.
     let i = v.tree.nodes.len() - 1
+    while i > 0 && v.tree.nodes[i].flags & F_FIELD == 0 { i -= 1 }
     v.tree.nodes[i].signal = v.keep(move msg)
 }
 

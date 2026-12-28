@@ -37,12 +37,12 @@ pub fn View.search_row<Msg>(mut v: View<Msg>, p: SearchPart) {
     let _ = v.wrap("~search", V_VIEW, Style { height: SEARCH_HIGH, padding_left: 16.0 + v.env.left, padding_right: 16.0 + v.env.right, padding_top: 2.0, padding_bottom: 10.0 })
     let _ = v.wrap("~search-box", V_VIEW, Style { flex: 1.0, dir: .Row, align: .Center, gap: 8.0, padding_x: 12.0, radius: v.corner(.Medium), background: c.fill })
     v.icon("~search-icon", ICON_SEARCH, 20.0, c.soft)
-    let hint = if p.look.label.len() > 0 { p.look.label.clone() } else { p.look.placeholder.clone() }
     let i = v.field_drawn(p.key, p.value, Field {
         placeholder: p.look.placeholder.clone(), placeholder_color: c.soft, keyboard: .Search, return_key: .Search, capitalize: .None, autocorrect: false
         autofocus: p.look.autofocus, clear_button: true
     }, Style { flex: 1.0, height: TOUCH, color: c.ink, font_size: 17.0, font: v.suit.font })
-    v.set_str(i, K_ACCESSIBILITY_LABEL, hint)
+    // Both phones read the placeholder by themselves.
+    if p.look.label.len() > 0 { v.name_field(i, p.look.label) }
     v.close()
     v.close()
 }
