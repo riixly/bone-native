@@ -38,6 +38,8 @@ done
 if ! command -v clang >/dev/null; then export BLOOD_CC=${BLOOD_CC:-$(ls "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin/clang{,.exe} 2>/dev/null | head -1)}; fi
 wants=" $(python3 tools/features.py classes "$app/Info.plist") "
 libs=$(python3 tools/features.py libs "$app/Info.plist")
+# `v.touches` needs a class too, and that is a question of the code: see tools/names.py.
+if grep -q 'HAS_TOUCHES: bool = true' bone/parts.blood; then wants="${wants}box "; fi
 alarm=; notes=
 if [[ "$wants" == *" alarm "* ]]; then alarm=alarm; fi
 if [[ "$wants" == *" notes "* ]]; then notes=notes; fi

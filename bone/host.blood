@@ -26,6 +26,9 @@ priv struct Piece {
     wants: u32 = 0
     hidden: bool = false
     above: f32 = 0.0
+    /// What is written on it about fingers, and whether they go through it.
+    reach: u64 = 0
+    shut: bool = false
     /// The two labels of a text with looks: what lies behind, and the letters.
     behind: u64 = 0
     letters: u64 = 0

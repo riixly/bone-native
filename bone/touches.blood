@@ -1,0 +1,35 @@
+/// Room around a view for fingers, and views that fingers do not notice. `Style.press_area` lets a press begin that many points outside of a view that can be
+/// pressed, without a change to what it looks like. It ends at the edge of the view around it, and whatever can be touched itself comes first.
+namespace bone
+
+/// Who gets a touch on a view.
+@derive(Copy, Eq)
+pub enum Touches {
+    /// As usual: what is in the view, then the view itself.
+    Take
+    /// Only what is in it. Between that the touch goes to what lies below, as with a layer over the whole page that holds a few buttons.
+    Inside
+    /// Neither the view nor anything in it: for a picture or a shade laid over something that shall still be pressed.
+    Through
+}
+
+/// Lets touches through the view that is open, to what lies below it. A screen reader still finds what is in it.
+pub fn View.touches<Msg>(mut v: View<Msg>, how: Touches) {
+    let i = v.parent()
+    let name = match how {
+        .Take => S_AUTO
+        .Inside => S_BOX_NONE
+        .Through => S_NONE
+    }
+    let at = v.tree.attr(i, K_POINTER_EVENTS)
+    if at == NONE { v.set_name(i, K_POINTER_EVENTS, name) } else { v.tree.attrs[at.to_u64()].bits = name }
+}
+
+/// Whether nothing in the view can be touched: it lets everything through, or it keeps its place unseen.
+pub fn Tree.untouched(t: Tree, node: u32) -> bool { t.attr_bits(node, K_POINTER_EVENTS) == S_NONE || t.attr_true(node, K_HIDDEN) }
+
+/// How far around the node a press may begin, or 0.
+pub fn Tree.press_room(t: Tree, i: u64) -> f32 {
+    let room = t.nodes[i].style.press_area
+    if t.nodes[i].flags & F_PRESS == 0 || room == UNSET || room < 0.0 { 0.0 } else { room }
+}

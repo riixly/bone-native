@@ -162,6 +162,7 @@ priv fn diff_layout(mut w: Wire, mut n: u32, a: Style, b: Style) {
     put(mut w, mut n, K_BOTTOM, a.bottom, b.bottom)
     put(mut w, mut n, K_LEFT, a.left, b.left)
     put(mut w, mut n, K_Z_INDEX, a.z, b.z)
+    put(mut w, mut n, K_HIT_SLOP, a.press_area, b.press_area)
     put_name(mut w, mut n, K_FLEX_DIRECTION, dir_name(a.dir), dir_name(b.dir))
     put_name(mut w, mut n, K_ALIGN_ITEMS, align_name(a.align), align_name(b.align))
     put_name(mut w, mut n, K_ALIGN_SELF, align_name(a.align_self), align_name(b.align_self))

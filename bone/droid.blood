@@ -30,6 +30,9 @@ priv struct Part {
     clicks: bool = false
     hidden: bool = false
     above: f32 = 0.0
+    /// Whether it hears of fingers beside its children, and whether they go through it.
+    spares: bool = false
+    through: bool = false
     /// Who paints the letters of a text with looks.
     brush: u64 = 0
 }
@@ -63,6 +66,8 @@ pub struct DroidHost<S, Msg> {
     pull: Tug = Tug {}
     /// Whose finger it is, as `Runtime` says: `TELL_FREE` and the others.
     grip: u32 = 0
+    /// Fingers beside a view that has room around it: the view that hears them, and the one that they are for.
+    areas: Vec<(u32, u32)> = []
     /// All views are new, though the app is not.
     fresh: bool = false
     pic: PicState = PicState {}
@@ -219,7 +224,17 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
     } else if what == AT_TOUCH {
         let e = d.item(args, 1)
         if d.first_finger(e) { h.grip = TELL_FREE }
-        if h.grip != TELL_FREE || !h.tug(mut w, slot, e) { h.touch(mut w, slot, e) }
+        let near = if HAS_AREA { h.area_of(slot, e) } else { NONE }
+        let on_it = if near == NONE { slot } else { near }
+        if h.grip != TELL_FREE || !h.tug(mut w, on_it, e) { h.touch(mut w, on_it, e) }
+    } else if HAS_AREA && what == AT_AREA {
+        let e = d.item(args, 1)
+        let near = h.area_of(slot, e)
+        if near == NONE { return }
+        // It is ours now, so Android goes on telling about this finger.
+        d.set(D_PULL, 1)
+        if d.first_finger(e) { h.grip = TELL_FREE }
+        if h.grip != TELL_FREE || !h.tug(mut w, near, e) { h.touch(mut w, near, e) }
     } else if what == AT_PULL {
         // The finger is on a scroll view itself. It scrolls only when this is not taken for something else.
         let e = d.item(args, 1)
@@ -442,7 +457,7 @@ pub fn DroidHost.make<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, view: u32) ne
         h.parts[slot] = Part { obj: made, note: about, view, changed: true }
         return
     }
-    let o = d.hold(d.make(match view {
+    let o = d.hold(if view_is_box(view) { d.new_box() } else { d.make(match view {
         V_TEXT => NEW_TEXT
         V_SCROLL => NEW_SCROLL
         V_HSCROLL_ANDROID => NEW_STRIP
@@ -452,9 +467,8 @@ pub fn DroidHost.make<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, view: u32) ne
         V_SWITCH_ANDROID => NEW_SWITCH
         V_SPINNER_ANDROID => NEW_SPINNER
         V_INPUT_ANDROID => NEW_FIELD
-        V_IMAGE => NEW_IMAGE
-        _ => NEW_BOX
-    }, [me]))
+        _ => NEW_IMAGE
+    }, [me]) })
     if view == V_TEXT { d.run(o, TEXT_PADDING, [0]) }
     if view == V_SLIDER {
         d.run(o, SEEK_MAX, [ji(10000)])
@@ -655,8 +669,9 @@ priv fn DroidHost.dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) nee
     h.parts[slot].stale = true
     h.dress_box(o, slot, s)
     d.place_moves(o, s, k)
+    h.dress_touches(o, i, slot)
     // A page keeps touches away from the page below it.
-    if h.app.view.tree.nodes[i].flags & F_SCREEN != 0 { d.run(o, SET_CLICKABLE, [1]) }
+    if h.app.view.tree.nodes[i].flags & F_SCREEN != 0 && h.app.view.tree.attr_bits(node, K_POINTER_EVENTS) != S_BOX_NONE { d.run(o, SET_CLICKABLE, [1]) }
     h.voice(o, i, slot)
     let press = h.app.view.tree.nodes[i].flags & F_PRESS != 0
     if (press || h.app.view.tree.nodes[i].wants != 0) && !h.parts[slot].hears {

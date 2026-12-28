@@ -27,6 +27,8 @@ pub struct Press {
     inside: bool = false
     fired: bool = false
     known: bool = false
+    /// How far around the view the finger may be.
+    slop: f32 = SLOP
     show: u32 = 0
     long: u32 = 0
     left: f32 = 0.0
@@ -387,7 +389,7 @@ priv fn Runtime.touch_start<S: std.Storable, Msg: std.Clone + std.Storable>(mut 
         up = r.view.tree.nodes[up.to_u64()].parent
     }
     let id = r.view.tree.nodes[i].id
-    r.press = Press { id, finger: e.n[1], live: true, inside: true }
+    r.press = Press { id, finger: e.n[1], live: true, inside: true, slop: SLOP + r.view.tree.press_room(i) }
     r.out.word(OP_MEASURE)
     r.out.word(r.view.tree.nodes[i].slot)
     if r.view.tree.nodes[i].long_press != NONE && r.view.tree.nodes[i].flags & F_SPOKEN == 0 { r.press.long = r.set_timer(LONG_PRESS) }
@@ -398,7 +400,8 @@ priv fn Runtime.touch_move<S: std.Storable, Msg: std.Clone + std.Storable>(mut r
     if !r.press.live || !r.press.known || e.n[1] != r.press.finger { return }
     let x = e.n[2]
     let y = e.n[3]
-    let p = r.press.left - SLOP <= x && x <= r.press.right + SLOP && r.press.top - SLOP <= y && y <= r.press.bottom + SLOP
+    let slop = r.press.slop
+    let p = r.press.left - slop <= x && x <= r.press.right + slop && r.press.top - slop <= y && y <= r.press.bottom + slop
     if p == r.press.inside { return }
     r.press.inside = p
     if !p { r.clear_timer(r.press.long) }

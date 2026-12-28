@@ -527,6 +527,10 @@ pub fn ota_put_style(mut w: Wire, s: Style) {
             m |= 8388608
             w.word(s.press_background.argb)
         }
+        if s.press_area != UNSET {
+            m |= 16777216
+            w.num(s.press_area)
+        }
         w.words[at] = m
     }
 }
@@ -629,7 +633,8 @@ pub fn OtaReader.style(mut r: OtaReader, w: Vec<u32>) -> Style {
         if m & 2097152 != 0 { s.press_opacity = r.num(w) }
         if m & 4194304 != 0 { s.press_scale = r.num(w) }
         if m & 8388608 != 0 { s.press_background = Color { argb: r.word(w) } }
-        if m >> 24 != 0 { r.bad = true }
+        if m & 16777216 != 0 { s.press_area = r.num(w) }
+        if m >> 25 != 0 { r.bad = true }
     }
     s
 }

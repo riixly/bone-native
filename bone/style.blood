@@ -150,4 +150,6 @@ pub struct Style {
     pub press_opacity: f32 = UNSET
     pub press_scale: f32 = UNSET
     pub press_background: Color = Color { argb: 0 }
+    /// So many points around a view that can be pressed belong to it too, on every side. Nothing looks or stands different.
+    pub press_area: f32 = UNSET
 }
