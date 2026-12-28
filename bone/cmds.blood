@@ -11,7 +11,7 @@ pub enum Cmd<Msg> {
     Animate { ms: f32, bouncy: bool }
     Mark { id: Id, from: u32, to: u32 }
     Call { module: str, method: str, args: str }
-    Ask { title: str, message: str, choices: Vec<Choice<Msg>> }
+    Ask { title: str, message: str, choices: Vec<Choice<Msg>>, sheet: bool }
 }
 
 pub struct Choice<Msg> {
@@ -184,5 +184,5 @@ pub fn Cmds.save<Msg>(mut c: Cmds<Msg>, name: str, value: str) {
 }
 
 pub fn Cmds.ask<Msg>(mut c: Cmds<Msg>, title: str, message: str, move choices: Vec<Choice<Msg>>) {
-    c.list.push(.Ask { title: title.clone(), message: message.clone(), choices: move choices })
+    c.list.push(.Ask { title: title.clone(), message: message.clone(), choices: move choices, sheet: false })
 }

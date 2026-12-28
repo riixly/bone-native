@@ -43,6 +43,8 @@ pub fn DroidHost.more_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module:
     if HAS_DEVICE_TRACK && module == "track" { did = h.track_call() }
     if HAS_ALLOW && module == "allow" { did = h.allow_call(method, args) }
     if HAS_ADDON && module == "addon" { did = h.addon_call(token, method, args) }
+    if HAS_HOLD && module == "hold" { did = h.hold_call(args) }
+    if HAS_MENU && module == "menu" { did = h.menu_call(token, args) }
     if HAS_SIGN && module == "sign" { did = h.sign_call(token, method, args) }
     if did == .Unknown { did = h.live_call(token, module, method, args) }
     if HAS_OWN_JAVA && did == .Unknown && h.d.addon_own(module, method, args) { did = .Yes }
@@ -91,6 +93,7 @@ pub fn DroidHost.more_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
         7 => if HAS_SOCK { h.sock_event(mut w, what, about) } else { false }
         23 => if HAS_OTA { h.ota_ship_event(mut w, what, about) } else { false }
         24 => if HAS_FILES || HAS_DB || HAS_PHOTO { h.off_event(mut w, what, about) } else { false }
+        25 => if HAS_MENU { h.menu_event(mut w, what, about, args) } else { false }
         26 => if HAS_NETSEND { h.transfer_event(mut w, what, about) } else { false }
         27 => if HAS_CRASH { h.crash_event(mut w, what, about) } else { false }
         35 => if HAS_ADDON || HAS_OWN_JAVA { h.addon_event(mut w, what, about) } else { false }
@@ -125,6 +128,7 @@ pub fn Droid.more_answer(d: Droid, kind: u32, name: str, args: u64) -> u64 needs
         2 => if HAS_PERSON { d.person_answer(kind, name, args) } else { 0 }
         3 => if HAS_SHOP { d.shop_answer(kind, name, args) } else { 0 }
         4 => d.live_answer(kind, name, args)
+        25 => if HAS_MENU { d.menu_answer(kind) } else { 0 }
         _ => 0
     }
 }

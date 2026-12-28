@@ -30,6 +30,12 @@ pub struct Field {
 }
 
 pub fn View.field<Msg>(mut v: View<Msg>, key: str, value: str, f: Field, s: Style, send: |move str| -> Msg) {
+    let _ = v.field_drawn(key, value, f, s)
+    if v.probing(v.id(key), P_TEXT) { v.reply = .Some(send(v.probe.text.clone())) }
+}
+
+/// A field without its message. Whoever draws it asks for what was typed.
+pub fn View.field_drawn<Msg>(mut v: View<Msg>, key: str, value: str, f: Field, s: Style) -> u32 {
     let id = v.id(key)
     let android = v.env.platform is .Android
     let look = v.inked(s)
@@ -70,11 +76,12 @@ pub fn View.field<Msg>(mut v: View<Msg>, key: str, value: str, f: Field, s: Styl
     v.set_bool(i, K_EDITABLE, f.editable && !v.tree.is_off(i))
     if f.autofocus { v.set_bool(i, K_AUTO_FOCUS, true) }
     if f.max_length > 0 { v.set_num(i, K_MAX_LENGTH, f.max_length.to_f32()) }
-    if f.tint.argb != 0 {
-        v.set_color(i, K_SELECTION_COLOR, f.tint)
+    let tint = v.accent_for(f.tint)
+    if tint.argb != 0 {
+        v.set_color(i, K_SELECTION_COLOR, tint)
         if android {
-            v.set_color(i, K_CURSOR_COLOR, f.tint)
-            v.set_color(i, K_SELECTION_HANDLE_COLOR, f.tint)
+            v.set_color(i, K_CURSOR_COLOR, tint)
+            v.set_color(i, K_SELECTION_HANDLE_COLOR, tint)
         }
     }
     v.set_name(i, K_SUBMIT_BEHAVIOR, if f.multiline { S_NEWLINE } else if f.keep_focus { S_SUBMIT } else { S_BLUR_AND_SUBMIT })
@@ -85,7 +92,7 @@ pub fn View.field<Msg>(mut v: View<Msg>, key: str, value: str, f: Field, s: Styl
     } else {
         v.set_num(i, K_MOST_RECENT_EVENT_COUNT, 0.0)
     }
-    if v.probing(id, P_TEXT) { v.reply = .Some(send(v.probe.text.clone())) }
+    i
 }
 
 priv fn View.count_of<Msg>(v: View<Msg>, id: Id) -> u32 {
@@ -96,7 +103,9 @@ priv fn View.count_of<Msg>(v: View<Msg>, id: Id) -> u32 {
 }
 
 pub fn View.on_submit<Msg>(mut v: View<Msg>, move msg: Msg) {
+    // The field is the last one that was drawn, though a message may stand below it.
     let i = v.tree.nodes.len() - 1
+    while i > 0 && v.tree.nodes[i].flags & F_FIELD == 0 { i -= 1 }
     v.tree.nodes[i].signal = v.keep(move msg)
 }
 
@@ -105,6 +114,7 @@ pub fn View.focused<Msg>(v: View<Msg>, key: str) -> bool { v.id(key) == v.focus 
 pub fn View.switch<Msg>(mut v: View<Msg>, key: str, on: bool, tint: Color, send: |bool| -> Msg) {
     let id = v.id(key)
     let android = v.env.platform is .Android
+    let tint = v.accent_for(tint)
     let i = v.leaf(key, if android { V_SWITCH_ANDROID } else { V_SWITCH }, Style {})
     v.needs |= N_SWITCH
     v.tree.nodes[i.to_u64()].flags |= F_SWITCH
@@ -132,6 +142,7 @@ pub fn View.switch<Msg>(mut v: View<Msg>, key: str, on: bool, tint: Color, send:
 /// The phone's own slider, from 0 to 1.
 pub fn View.slider<Msg>(mut v: View<Msg>, key: str, value: f32, tint: Color, s: Style, send: |f32| -> Msg) {
     let id = v.id(key)
+    let tint = v.accent_for(tint)
     let i = v.leaf(key, V_SLIDER, s)
     v.tree.nodes[i.to_u64()].flags |= F_SLIDER
     v.set_num(i, K_VALUE, value)

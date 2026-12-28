@@ -648,6 +648,33 @@ pub extern service Kit {
     @objc("setShowsHorizontalScrollIndicator:") fn show_bar_h(o: Obj, on: bool);
     @objc("setShowsVerticalScrollIndicator:") fn show_bar_v(o: Obj, on: bool);
 
+    // Menus, see `menuphone.blood`.
+    @objc("actionWithTitle:image:identifier:handler:") fn menu_action(class: Obj, title: Obj, image: u64, id: u64, block: u64) -> Obj;
+    @objc("setAttributes:") fn menu_set_facts(o: Obj, facts: u64);
+    @objc("setState:") fn menu_set_state(o: Obj, state: i64);
+    @objc("menuWithTitle:image:identifier:options:children:") fn menu_of(class: Obj, title: Obj, image: u64, id: u64, options: u64, children: Obj) -> Obj;
+    @objc("setMenu:") fn menu_set_menu(o: Obj, menu: Obj);
+    @objc("setShowsMenuAsPrimaryAction:") fn menu_set_primary(o: Obj, on: bool);
+    @objc("performPrimaryAction") fn menu_perform(o: Obj);
+    @objc("setUserInteractionEnabled:") fn menu_set_touchable(o: Obj, on: bool);
+    @objc("setAccessibilityElementsHidden:") fn menu_set_unread(o: Obj, on: bool);
+    @objc("viewWithTag:") fn menu_find(o: Obj, tag: i64) -> u64;
+    @objc("imageWithRenderingMode:") fn menu_template(o: Obj, mode: i64) -> Obj;
+    fn menu_add_path(canvas: u64, path: u64) = "CGContextAddPath";
+    fn menu_stroke_color(canvas: u64, color: Obj) = "CGContextSetStrokeColorWithColor";
+    fn menu_stroke_width(canvas: u64, wide: f64) = "CGContextSetLineWidth";
+    fn menu_stroke_cap(canvas: u64, cap: i32) = "CGContextSetLineCap";
+    fn menu_stroke_join(canvas: u64, join: i32) = "CGContextSetLineJoin";
+    fn menu_stroke(canvas: u64) = "CGContextStrokePath";
+    @objc("setValue:forKey:") fn menu_unset(o: Obj, none: u64, name: Obj);
+
+    // What the page on top asks of the screen, see `nav_hold.blood`.
+    @c_symbol("bone_hold_bare") fn hold_on_bare() -> std.ffi.CFn<fn(u64, u64) -> u64>;
+    @c_symbol("bone_hold_ways") fn hold_on_ways() -> std.ffi.CFn<fn(u64, u64) -> u64>;
+    @objc("currentDevice") fn hold_device(class: Obj) -> Obj;
+    @objc("setNeedsStatusBarAppearanceUpdate") fn hold_bar_again(o: Obj);
+    @objc("setNeedsUpdateOfSupportedInterfaceOrientations") fn hold_ways_again(o: Obj);
+
     // The screen at night, the alarm, and the iPad.
     @objc("setIdleTimerDisabled:") fn set_awake(o: Obj, on: bool);
     @objc("brightness") fn brightness(o: Obj) -> f64;

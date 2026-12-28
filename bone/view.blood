@@ -103,6 +103,8 @@ pub struct View<Msg> {
     /// Rows that can be moved aside, lists that can be put in order, tabs, and the strokes that the app waits for.
     asides: Vec<Aside> = []
     sorts: Vec<Sorting> = []
+    /// Sheets that a finger can move, see nav_sheet.blood.
+    sheets: Vec<SheetGrip> = []
     tabbed: Vec<Tabbed> = []
     swipes: Vec<SwipeWish> = []
     /// Views that hear two quick taps, and their messages.
@@ -117,6 +119,11 @@ pub struct View<Msg> {
     pull: Pull = Pull {}
     bar: StatusBar = .Auto
     top_bar: Option<StatusBar> = .None
+    /// What the page on top asks of the screen, see nav_hold.blood.
+    hold: PageHold = PageHold {}
+    top_hold: Option<PageHold> = .None
+    /// The pages that are drawn now stand beside others, see nav_split.blood.
+    beside: bool = false
     fonts: Vec<str> = []
     now: i64 = 0
     offset: i64 = 0
@@ -132,6 +139,11 @@ pub struct View<Msg> {
     said: Said = Said {}
     /// Whether this page stays out of screenshots, see device_screen.blood.
     hidden: bool = false
+    /// The look of the app, see theme.blood, and whether it gave one.
+    suit: Theme = Theme {}
+    suited: bool = false
+    /// The menus of this drawing, see menu.blood.
+    menus: Vec<MenuSpot> = []
 }
 
 pub fn View.new<Msg>() -> View<Msg> { View<Msg> { tree: Tree { text: std.bytes.Bytes.new() } } }
@@ -156,6 +168,11 @@ pub fn View.start<Msg>(mut v: View<Msg>, env: Env) {
     v.hidden = false
     v.bar = .Auto
     v.top_bar = .None
+    v.hold = PageHold {}
+    v.top_hold = .None
+    v.beside = false
+    v.suited = false
+    v.menus.clear()
     v.turn += 1
     v.tree.nodes.push(Node { id: ROOT, scope: ROOT, view: V_ROOT, parent: NONE, style: Style { height_pct: 100.0, background: v.paper() } })
     v.open.push(0)
@@ -163,10 +180,10 @@ pub fn View.start<Msg>(mut v: View<Msg>, env: Env) {
 
 pub fn View.finish<Msg>(mut v: View<Msg>) { v.close() }
 
-pub fn View.ink<Msg>(v: View<Msg>) -> Color { if v.env.dark { WHITE } else { BLACK } }
+pub fn View.ink<Msg>(v: View<Msg>) -> Color { if HAS_THEME && v.suited { v.colors().ink } else if v.env.dark { WHITE } else { BLACK } }
 
 pub fn View.paper<Msg>(v: View<Msg>) -> Color {
-    if !v.env.dark { WHITE } else if v.env.platform is .Android { rgb(0x111111) } else { BLACK }
+    if HAS_THEME && v.suited { v.colors().paper } else if !v.env.dark { WHITE } else if v.env.platform is .Android { rgb(0x111111) } else { BLACK }
 }
 
 pub fn View.inked<Msg>(v: View<Msg>, s: Style) -> Style { if s.color.argb != 0 { s } else { Style { color: v.ink(), ..s } } }

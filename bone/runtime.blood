@@ -48,6 +48,8 @@ pub struct Input {
     id: Id
     count: u32 = 0
     text: str = ""
+    /// The person was in it and has left it.
+    left: bool = false
 }
 
 pub struct Runtime<S, Msg> {
@@ -73,7 +75,11 @@ pub struct Runtime<S, Msg> {
     now: i64 = 0
     offset: i64 = 0
     named: u64 = 0
+    /// The number of the menu that was opened last.
+    menu: u32 = 0
     bar: Option<StatusBar> = .None
+    hold: PageHold = PageHold {}
+    hold_told: bool = true
     back: bool = false
     token: u32 = 0
     listening: u32 = 0
@@ -130,6 +136,7 @@ pub fn Runtime.step<S: std.Storable, Msg: std.Clone + std.Storable>(
         } else if kind == EV_ENV {
             r.env = Env.read(mut src, input)
             r.bar = .None
+            r.hold_told = false
             r.dirty = true
         } else if kind == EV_NATIVE {
             let e = read_native(mut src, input)
@@ -310,7 +317,7 @@ priv fn Runtime.timer<S: std.Storable, Msg: std.Clone + std.Storable>(
         let at = r.view.tree.find(r.press.id)
         if at == NONE { return }
         let m = r.view.tree.nodes[at.to_u64()].long_press
-        if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
+        if HAS_MENU && m == MENU_OPEN { r.menu_open(at, true) } else if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
         return
     }
     for i in 0..r.view.scrolls.len() {
@@ -454,7 +461,7 @@ priv fn Runtime.touch_end<S: std.Storable, Msg: std.Clone + std.Storable>(mut r:
     let now = if HAS_TWICE { r.view.tree.find(id) } else { at }
     if now == NONE { return }
     let m = r.view.tree.nodes[now.to_u64()].press
-    if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
+    if HAS_MENU && m == MENU_OPEN { r.menu_open(now, false) } else if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
 }
 
 /// A long press without a finger, from a screen reader.
@@ -466,7 +473,7 @@ priv fn Runtime.held<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runt
         r.spoken_does(at, m, draw, on)
         return
     }
-    if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
+    if HAS_MENU && m == MENU_OPEN { r.menu_open(at, true) } else if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
 }
 
 priv fn Runtime.end_press<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
@@ -602,6 +609,7 @@ priv fn Runtime.focused<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: R
         r.dirty = true
     } else if r.view.focus == id {
         r.view.focus = Id {}
+        for i in 0..r.view.inputs.len() { if r.view.inputs[i].id == id { r.view.inputs[i].left = true } }
         r.dirty = true
         if r.env.platform is .Ios {
             r.left = id
@@ -702,7 +710,7 @@ priv fn Runtime.sync_inputs<S: std.Storable, Msg: std.Clone + std.Storable>(mut 
             let q = quoted(want)
             r.command(id, C_SET_TEXT_AND_SELECTION, "[$count,$q,-1,-1]")
         }
-        kept.push(Input { id, count, text: move want })
+        kept.push(Input { id, count, text: move want, left: r.view.inputs[at].left })
     }
     r.view.inputs = move kept
 }
@@ -801,6 +809,7 @@ pub fn Runtime.take_back<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: 
     r.view.springs = std.mem.take(mut r.spare.springs)
     r.view.asides = std.mem.take(mut r.spare.asides)
     r.view.sorts = std.mem.take(mut r.spare.sorts)
+    r.view.sheets = std.mem.take(mut r.spare.sheets)
     r.view.tabbed = std.mem.take(mut r.spare.tabbed)
     r.view.inputs = std.mem.take(mut r.spare.inputs)
     r.view.fonts = std.mem.take(mut r.spare.fonts)
@@ -812,6 +821,7 @@ priv fn Runtime.lend<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runt
     r.spare.springs = std.mem.take(mut r.view.springs)
     r.spare.asides = std.mem.take(mut r.view.asides)
     r.spare.sorts = std.mem.take(mut r.view.sorts)
+    r.spare.sheets = std.mem.take(mut r.view.sheets)
     r.spare.tabbed = std.mem.take(mut r.view.tabbed)
     r.spare.inputs = std.mem.take(mut r.view.inputs)
     r.spare.fonts = std.mem.take(mut r.view.fonts)
@@ -890,6 +900,7 @@ priv fn Runtime.render<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Ru
     if !r.pulls.is_empty() { r.sync_pulls() }
     r.after_commit()
     r.sync_bar()
+    if HAS_HOLD { r.sync_hold() }
     let back = r.view.back_msg() != NONE
     if back != r.back {
         r.back = back
@@ -977,7 +988,7 @@ priv fn Runtime.after_commit<S: std.Storable, Msg: std.Clone + std.Storable>(mut
                 r.out.str(method)
                 r.out.str(args)
             }
-            .Ask { title, message, choices } => r.begin_ask(title, message, move choices)
+            .Ask { title, message, choices, sheet } => r.begin_ask(title, message, move choices, sheet)
             _ => ()
         }
     }
@@ -998,7 +1009,7 @@ pub fn Runtime.command<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Ru
     r.out.str(args)
 }
 
-priv fn Runtime.begin_ask<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, title: str, message: str, move choices: Vec<Choice<Msg>>) {
+priv fn Runtime.begin_ask<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, title: str, message: str, move choices: Vec<Choice<Msg>>, sheet: bool) {
     r.token += 1
     let out = std.bytes.Bytes.new()
     out.push_str("[")
@@ -1019,6 +1030,6 @@ priv fn Runtime.begin_ask<S: std.Storable, Msg: std.Clone + std.Storable>(mut r:
     r.out.word(OP_CALL)
     r.out.word(r.token)
     r.out.str("alert")
-    r.out.str("ask")
+    r.out.str(if sheet { "sheet" } else { "ask" })
     r.out.str(out.into_str_lossy())
 }

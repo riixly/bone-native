@@ -21,6 +21,9 @@ pub fn OtaModule.call<S: std.Storable, Msg: std.Clone + std.Storable>(
         m.run.token = src.word(input)
         m.run.slots.next = src.word(input)
         m.run.back = src.word(input) != 0
+        // What ran before may have hidden the status bar or held the direction, so this one says what it wants even when that is nothing.
+        m.run.hold = PageHold { bare: true, direction: .Landscape }
+        m.run.hold_told = false
         for _ in 0..src.word(input) { m.run.view.fonts.push(src.str(input)) }
         m.run.named = m.run.view.fonts.len()
         w.word(if form == OTA_FORM { OTA_FORM } else { 0 })

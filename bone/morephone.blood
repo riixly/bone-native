@@ -49,6 +49,8 @@ pub fn Host.more_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, meth
     if HAS_DEVICE_TRACK && module == "track" { did = h.track_call(method) }
     if HAS_ALLOW && module == "allow" { did = h.allow_call(method, args) }
     if HAS_ADDON && module == "addon" { did = h.addon_call(token, method, args) }
+    if HAS_HOLD && module == "hold" { did = h.hold_call(args) }
+    if HAS_MENU && module == "menu" { did = h.menu_call(token, args) }
     if HAS_SIGN && module == "sign" { did = h.sign_call(token, method, args) }
     if did == .Unknown { did = h.live_call(token, module, method, args) }
     did

@@ -5,6 +5,16 @@
 None of this has run on a phone, a simulator or an emulator yet. It is only compiled.
 
 - **Languages:** a text file for each in the folder `words`, with values by name and the plurals that each language has. The app begins in the person's own language, and remembers another choice. Mistakes in the files are found when building.
+- **A theme:** `v.theme` gives the whole app its colors for light and dark, corners, distances and kinds of text. The ready-made parts use it. `v.push_button` is a button in its look.
+- **Menus:** `v.menu` on a button and `v.hold_menu` on a long press show the phone's own menus, with icons, ticks, groups, menus inside, red lines and lines that are off. `cmds.action_sheet` asks from below.
+- **Choices:** `v.checkbox`, `v.choices` for round ones of which one counts, and `v.dropdown`. Screen readers say each as what it is.
+- **Short messages and hints:** `v.toast` at the bottom, with an action, and `v.tip` beside a button. Screen readers say both.
+- **Sheets:** as high as their content with `fit`, or with several `stops` between which the person drags them; without the small line, and with `open_behind` beside a page that stays usable.
+- **Pages:** `v.header_search` puts a search field into the header, `v.hide_status_bar` and `v.lock_direction` count for one page, and `bone.link_pages` finds the pages of a link in a small table.
+- **Cards and forms:** `v.card`, `v.divider`, `v.chip`, `v.list_row`, `v.fold` and `v.table`; `v.form_field` with `bone.check` shows what is wrong at the field, and `v.suggest_field` offers texts while typing.
+- **Drawer, two pages, colors:** `v.drawer` from the side, `v.side_by_side` for wide screens, and `v.color_picker`.
+- **From the right:** page changes, the swipe back on the iPhone and the buttons of `v.swipe_row` turn with `v.rtl`. In such an app the two lists of `v.swipe_row` now change sides.
+- **Icons by name:** 95 line icons such as `bone.ICON_TRASH`, with `v.icon` and `v.icon_button`. Only those that an app names are in it.
 - **Icons:** one `icon.png` is enough for both phones, and Android cuts it into its own shape. Own layers, icons in one color, and dark and tinted ones for the iPhone are possible.
 - **Start screen:** a background for light and dark, and a logo, with keys in `Info.plist`.
 - **A guide** in `docs/guide`, which begins with a first app, and an `AGENTS.md` for coding agents in each new app.

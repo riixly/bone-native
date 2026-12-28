@@ -1,0 +1,182 @@
+/// The phone's own menus, on a button and on a long press, and questions that come up from below. `menuphone.blood` and `menudroid.blood` show them.
+namespace bone
+
+/// One line of a menu.
+pub struct MenuItem<Msg> {
+    pub label: str
+    /// What choosing it does. A line without one only opens its `items`, or is off.
+    pub msg: Option<Msg> = .None
+    /// A drawing on a field of 24 by 24, as lines, such as `bone.ICON_TRASH`. Android shows it from version 10 on.
+    pub icon: str = ""
+    /// A tick beside it, for what is chosen now.
+    pub on: bool = false
+    /// Red, for what cannot be taken back.
+    pub danger: bool = false
+    /// There, but it cannot be chosen now.
+    pub off: bool = false
+    /// A thin line above it: a new group begins.
+    pub line: bool = false
+    /// A menu inside the menu. Android opens only one inside another, so what lies deeper stands in the same list there.
+    pub items: Vec<MenuItem<Msg>> = []
+}
+
+/// Stands where the number of a message stands, in `press` and `long_press`: it opens the menu of this view.
+pub const MENU_OPEN: u32 = 0xFFFF_FFFC
+
+/// A line as the phone gets it. `deep` counts from 0. `msg` is the number of a message, or `NONE`.
+priv struct MenuRow { label: str, icon: str, msg: u32, on: bool, danger: bool, off: bool, line: bool, opens: bool, deep: u32 }
+
+pub struct MenuSpot { id: Id, hold: bool, title: str, rows: Vec<MenuRow> }
+
+/// A press on the view that is open now shows a menu of the phone beside it. `title` stands above, and may be "".
+///
+///     v.row("more", box) { mut v =>
+///         v.menu("", [bone.MenuItem { label: "Rename", msg: .Some(.Rename), icon: bone.ICON_PENCIL }])
+///         v.label("More")
+///         v.icon("dots", bone.ICON_MORE, 24.0, c.ink)
+///     }
+pub fn View.menu<Msg>(mut v: View<Msg>, title: str, move items: Vec<MenuItem<Msg>>) {
+    let i = v.parent().to_u64()
+    v.tree.nodes[i].press = MENU_OPEN
+    v.menu_kept(i, false, title, move items)
+}
+
+/// The same after a long press. What a short press does stays as it is. A screen reader offers it as "Menu", or as `hold_label` says.
+pub fn View.hold_menu<Msg>(mut v: View<Msg>, title: str, move items: Vec<MenuItem<Msg>>) {
+    let i = v.parent().to_u64()
+    v.tree.nodes[i].long_press = MENU_OPEN
+    if v.tree.attr(i.to_u32(), K_HOLD_LABEL) == NONE { v.set_str(i.to_u32(), K_HOLD_LABEL, "Menu") }
+    v.menu_kept(i, true, title, move items)
+}
+
+priv fn View.menu_kept<Msg>(mut v: View<Msg>, i: u64, hold: bool, title: str, move items: Vec<MenuItem<Msg>>) {
+    v.pressable(i)
+    let rows: Vec<MenuRow> = []
+    v.menu_rows(mut rows, move items, 0)
+    v.menus.push(MenuSpot { id: v.tree.nodes[i].id, hold, title: title.clone(), rows: move rows })
+}
+
+priv fn View.menu_rows<Msg>(mut v: View<Msg>, mut rows: Vec<MenuRow>, move items: Vec<MenuItem<Msg>>, deep: u32) {
+    for item in move items {
+        let MenuItem { label, msg, icon, on, danger, off, line, items: inside } = move item
+        let opens = !inside.is_empty()
+        let msg = if move msg is .Some(m) { v.keep(move m) } else { NONE }
+        rows.push(MenuRow { label: move label, icon: move icon, msg, on, danger, off: off || msg == NONE && !opens, line, opens, deep })
+        if opens { v.menu_rows(mut rows, move inside, deep + 1) }
+    }
+}
+
+/// Shows the menu of the view at `at`. The answer comes like that to a question, with the number of the line.
+pub fn Runtime.menu_open<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, at: u32, hold: bool) {
+    let id = r.view.tree.nodes[at.to_u64()].id
+    for i in 0..r.view.menus.len() {
+        if r.view.menus[i].id != id || r.view.menus[i].hold != hold { continue }
+        let out = std.bytes.Bytes.new()
+        out.push_str("[${r.view.tree.nodes[at.to_u64()].slot},")
+        quote(mut out, r.view.menus[i].title)
+        let msgs: Vec<Msg> = []
+        for row in r.view.menus[i].rows {
+            // A line that says nothing still counts, so that the numbers stay the same on both sides.
+            out.push_str(",")
+            quote(mut out, row.flags(if row.msg == NONE { 0 } else { msgs.len().to_u32() }))
+            out.push_str(",")
+            quote(mut out, row.label)
+            out.push_str(",")
+            quote(mut out, row.icon)
+            if row.msg != NONE { msgs.push(r.view.msgs[row.msg.to_u64()].clone()) }
+        }
+        out.push_str("]")
+        if msgs.is_empty() { return }
+        // Only one can be open, and the phone does not say when one is closed without a choice.
+        let old = r.menu
+        r.asks.retain { a => a.token != old }
+        r.token += 1
+        r.menu = r.token
+        r.asks.push(Ask<Msg> { token: r.token, msgs: move msgs })
+        r.out.word(OP_CALL)
+        r.out.word(r.token)
+        r.out.str("menu")
+        r.out.str("open")
+        r.out.str(out.into_str_lossy())
+        return
+    }
+}
+
+/// `DEEP PICK LETTERS`: how deep, which answer, and what it is.
+priv fn MenuRow.flags(row: MenuRow, pick: u32) -> str {
+    let out = "${row.deep} $pick "
+    if row.opens { out.push("s") }
+    if row.on { out.push("c") }
+    if row.danger { out.push("r") }
+    if row.off { out.push("o") }
+    if row.line { out.push("l") }
+    out
+}
+
+/// A line of a menu as the two hosts read it.
+pub struct MenuLine { pub deep: u32 = 0, pub pick: u32 = 0, pub opens: bool = false, pub on: bool = false, pub danger: bool = false, pub off: bool = false, pub line: bool = false, pub label: str = "", pub icon: str = "" }
+
+/// `t` is the title, then three texts for each line.
+pub fn menu_lines(t: Vec<str>) -> Vec<MenuLine> {
+    let out: Vec<MenuLine> = []
+    for i in 0..(std.num.max(t.len(), 1) - 1) / 3 {
+        let flags = t[1 + i * 3].clone()
+        let n = list_numbers(flags)
+        let line = MenuLine { label: t[2 + i * 3].clone(), icon: t[3 + i * 3].clone() }
+        if n.len() >= 2 {
+            line.deep = n[0].to_u32()
+            line.pick = n[1].to_u32()
+        }
+        for at in 0..flags.len() {
+            let c = flags.byte(at)
+            if c == 's' { line.opens = true }
+            if c == 'c' { line.on = true }
+            if c == 'r' { line.danger = true }
+            if c == 'o' { line.off = true }
+            if c == 'l' { line.line = true }
+        }
+        out.push(move line)
+    }
+    out
+}
+
+/// The drawing of a line of a menu, `size` points wide and high, in one color.
+pub fn menu_ink(icon: str, size: f32, ink: Color) -> Vec<InkShape> {
+    if icon.len() == 0 { return [] }
+    let path = read_path(icon)
+    let k = (size / 24.0).to_f64()
+    path.fit(k, k, 0.0, 0.0)
+    [InkShape { path: move path, stroke: ink, width: 2.0 * size / 24.0, cap: 1, join: 1 }]
+}
+
+/// Asks from below, with one choice for each line, such as "Delete photo". One with `danger` is red. One with `cancel` stands apart, and is
+/// also what a press beside it means. `title` and `message` may be "".
+///
+/// On an iPad and on Android it stands in the middle of the screen.
+pub fn Cmds.action_sheet<Msg>(mut c: Cmds<Msg>, title: str, message: str, move choices: Vec<Choice<Msg>>) {
+    c.list.push(.Ask { title: title.clone(), message: message.clone(), choices: move choices, sheet: true })
+}
+
+/// For tests: chooses the line with this label in the menu, the choices from below or the question that opened last.
+///
+///     t.tap("page/more")
+///     t.choose("Delete")
+pub fn Test.choose<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, label: str) {
+    let found: Option<(u32, u32)> = .None
+    for c in t.screen.calls {
+        let words = list_words(c.args)
+        if c.module == "menu" {
+            found = .None
+            for line in menu_lines(words) { if line.label == label && !line.off && !line.opens { found = .Some((c.token, line.pick)) } }
+        } else if c.module == "alert" {
+            found = .None
+            for i in 0..(std.num.max(words.len(), 2) - 2) / 2 { if words[2 + i * 2] == label { found = .Some((c.token, i.to_u32())) } }
+        }
+    }
+    assert found is .Some(_)
+    if found is .Some(it) {
+        let w = Wire {}
+        say_reply(mut w, it.0, true, it.1, "")
+        t.feed(w)
+    }
+}

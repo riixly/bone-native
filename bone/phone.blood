@@ -72,7 +72,8 @@ pub fn Tree.top_page(t: Tree) -> (u32, u32) {
     let top = NONE
     let count: u32 = 0
     for i in 0..t.nodes.len() {
-        if t.nodes[i].flags & F_SCREEN != 0 {
+        // A sheet that leaves the page behind it usable is not the top: both are read.
+        if t.nodes[i].flags & F_SCREEN != 0 && !t.is_layer(i) {
             top = i.to_u32()
             count += 1
         }

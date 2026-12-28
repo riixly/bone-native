@@ -18,3 +18,14 @@ pub fn rtl_field_gap(o: Obj, right: f32) needs { Kit } {
     Kit.set_right_mode(o, 3)
     Kit.release(gap)
 }
+
+/// Whether the page on top runs from the right.
+pub fn Host.top_turned<S, Msg>(h: Host<S, Msg>) -> bool {
+    if !HAS_RTL { return false }
+    let (top, _) = h.app.view.tree.top_page()
+    let at = if top == NONE { 0u64 } else { top.to_u64() }
+    at < h.app.view.tree.nodes.len() && h.app.view.tree.nodes[at].flags & F_RTL != 0
+}
+
+/// The swipe that leads back begins at the edge where the page came from: 2 is the left one, 8 the right one.
+pub fn Host.turn_edge<S, Msg>(h: Host<S, Msg>) needs { Kit } { if h.edge != 0 { Kit.set_edges(Obj { raw: h.edge }, if h.top_turned() { 8 } else { 2 }) } }

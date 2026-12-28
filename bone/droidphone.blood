@@ -202,6 +202,7 @@ pub fn DroidHost.voice<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u
     }
     let state: u32 = if t.attr(node, K_CHECKED) == NONE { 0 } else if t.attr_true(node, K_CHECKED) { 2 } else { 1 }
     let kind = role | state << 16 | (if t.attr_true(node, K_DISABLED) { 1u32 << 19 } else { 0u32 }) | (if label.len() > 0 { 1u32 << 20 } else { 0u32 })
+        | (if role == S_CHECKBOX && t.attr(node, K_SELECTED) != NONE { 1u32 << 21 } else { 0u32 })
     if HAS_READER && h.reader_dress(o, i, slot, kind) {
         if kind != h.parts[slot].role { d.run(o, SET_HEADING, [jb(role == S_HEADER)]) }
         h.parts[slot].role = kind
@@ -253,7 +254,8 @@ pub fn describe(env: u64, this: u64, view: u64, info: u64) needs { Vm, std.Unsaf
         0 => "android.widget.Button"
         2 => "android.widget.ImageView"
         3 => "android.widget.Switch"
-        4 => "android.widget.CheckBox"
+        // One of several is a round choice.
+        4 => if e.what.to_u32() >> 21 & 1 != 0 { "android.widget.RadioButton" } else { "android.widget.CheckBox" }
         6 => "android.widget.ProgressBar"
         _ => ""
     }
@@ -272,9 +274,10 @@ pub fn describe(env: u64, this: u64, view: u64, info: u64) needs { Vm, std.Unsaf
 /// A screen reader hears only the page on top.
 pub fn DroidHost.speak_top<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
     let (top, count) = h.app.view.tree.top_page()
-    if count == 0 { return }
+    // Pages beside each other are none of them on top, but one may have gone from above them.
+    if count == 0 && !HAS_SPLIT { return }
     for i in 0..h.app.view.tree.nodes.len() {
         if h.app.view.tree.nodes[i].flags & F_SCREEN == 0 { continue }
-        h.d.run(h.parts[h.app.view.tree.nodes[i].slot.to_u64()].obj, SET_HEARD, [ji(if i.to_u32() == top { 0 } else { 4 })])
+        h.d.run(h.parts[h.app.view.tree.nodes[i].slot.to_u64()].obj, SET_HEARD, [ji(if h.app.view.tree.is_read(i, top) { 0 } else { 4 })])
     }
 }
