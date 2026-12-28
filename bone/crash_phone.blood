@@ -54,6 +54,8 @@ pub fn crash_thrown(error: u64) {
 @c_fn("bone_crash_open")
 pub fn crash_open() {
     provide { std.Unsafe } { provide { Kit, CrashKit, CrashPhone } {
+        let me = CrashPhone.on_signal().raw()
+        if crash_listens(me) { return }
         let pool = Kit.pool()
         let folder = "${Kit.utf8(Kit.pic_home()) ?? ""}/Library/Application Support"
         let _ = Kit.pic_folder(Kit.pic_files(Kit.class(c"NSFileManager")), words(folder), true, 0, 0)
@@ -69,7 +71,6 @@ pub fn crash_open() {
         }
         Kit.give_back(names)
         let about: Vec<str> = ["${crash_key("CFBundleShortVersionString")} (${crash_key("CFBundleVersion")})", "${Kit.utf8(CrashPhone.system(device)) ?? ""} ${Kit.utf8(CrashPhone.version(device)) ?? ""}", machine]
-        let me = CrashPhone.on_signal().raw()
         let news = crash_begin("$folder/bone_crash", about, me)
         // A stack of its own for the main thread, or there is no room to say that the stack was full. It stays for good.
         let room = Kit.memory(1, 65536)

@@ -38,6 +38,8 @@ pub fn crash_droid(signal: i32, info: u64, context: u64) needs { CrashKit } {
 @c_fn("bone_crash_open_droid")
 pub fn crash_open_droid(env: u64, at: u64) {
     provide { std.Unsafe } { provide { Vm, CrashKit, CrashDroid } {
+        let ours = CrashDroid.on_signal().raw()
+        if crash_listens(ours) { return }
         let d = Droid { env, at }
         d.frame()
         let me = d.get(D_ACTIVITY)
@@ -47,7 +49,6 @@ pub fn crash_open_droid(env: u64, at: u64) {
         let maker = d.str(d.constant(c"android/os/Build", c"MANUFACTURER", c"Ljava/lang/String;"))
         let model = d.str(d.constant(c"android/os/Build", c"MODEL", c"Ljava/lang/String;"))
         let about: Vec<str> = ["$version (${d.long(info, CRASH_NUMBER, [0])})", "Android $system", "$maker $model"]
-        let ours = CrashDroid.on_signal().raw()
         let news = crash_begin("${d.str(d.obj(me, CRASH_HOME, [0]))}/bone_crash", about, ours)
         // `struct sigaction`: the flags SA_SIGINFO and SA_ONSTACK, the function, and which signals wait meanwhile. Android gives each thread a stack for this.
         crash_listen([0x0800_0004, ours, 0, 0], 32, 7)

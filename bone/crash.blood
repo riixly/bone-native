@@ -184,6 +184,13 @@ priv fn crash_begin(path: str, about: Vec<str>, me: u64) -> str needs { CrashKit
     news
 }
 
+/// Whether our function hears the signals already, such as when iOS makes a second scene. Kept as its own forerunner it would call itself for ever.
+priv fn crash_listens(me: u64) -> bool needs { CrashKit } {
+    let now: [u64; 4] = [0, 0, 0, 0]
+    // The function is the first word on the iPhone, and the second on Android.
+    CrashKit.hears(11, 0, mut now) == 0 && (now[0] == me || now[1] == me)
+}
+
 /// Hears the signals from now on. `how` is a `struct sigaction` for our function.
 priv fn crash_listen(how: [u64; 4], size: u64, bus: i32) needs { CrashKit } {
     for i in 0..CRASH_HEARS.len() {
