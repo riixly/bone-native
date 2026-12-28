@@ -35,3 +35,28 @@ cmds.action_sheet("Delete this photo?", "It cannot be brought back.", [
 A touch beside it means `cancel`, so give one. Android and the iPad show the choices as a small window.
 
 In a test, `t.choose("Delete photo")` takes a line of the menu or of the choices that opened last.
+
+## Short messages
+
+```blood
+if s.toast is .Some(text) {
+    v.toast("toast", bone.Toast { text: text.clone(), action: "Undo" }, .Undo, .ToastGone)
+}
+```
+
+It stands at the bottom above everything drawn before it, so call it last. `.ToastGone` comes after four seconds, or eight with an action; `ms` says it otherwise. Take the text out of your state then. A screen reader says it at once. `above`
+leaves room below it, such as for tabs.
+
+## Small hints
+
+```blood
+v.col("star", bone.Style { width: 44.0, height: 44.0 }) { mut v =>
+    v.on_press(.Star)
+    v.label("Star")
+    v.icon("icon", bone.ICON_STAR, 24.0, bone.CLEAR)
+    if s.hint { v.tip("Keeps the letter at the top", 200.0, .Below, .HintGone) }
+}
+```
+
+The hint hangs on the view that it is called in, 200 points wide here, and moves nothing. `.AboveStart` and the like let it reach to one side, for buttons at the edge of the screen. It goes after five seconds. A box around it that hides what reaches over its
+edge cuts it off.
