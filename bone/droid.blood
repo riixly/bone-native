@@ -66,6 +66,8 @@ priv struct Part {
     shade: u64 = 0
     /// The looks that it had, for one that glides to new ones. See `glide_droid.blood`.
     moved: Option<Style> = .None
+    /// Which listeners of a mouse it has, see `pointer_droid.blood`.
+    points: u32 = 0
 }
 
 pub struct DroidHost<S, Msg> {
@@ -138,6 +140,8 @@ pub struct DroidHost<S, Msg> {
     sketch: SketchDesk = SketchDesk {}
     shade: ShadeDroid = ShadeDroid {}
     hand_tie: TieHand = TieHand {}
+    keys: KeyDesk = KeyDesk {}
+    pen: PenHand = PenHand {}
 }
 
 /// News that only Android has.
@@ -465,8 +469,10 @@ priv fn DroidHost.read_env<S, Msg>(h: DroidHost<S, Msg>) -> Env needs { Vm, std.
     if HAS_READER { d.sense(e, config) } else { e }
 }
 
-priv fn DroidHost.touch<S, Msg>(h: DroidHost<S, Msg>, mut w: Wire, slot: u32, e: u64) needs { Vm, std.Unsafe } {
+priv fn DroidHost.touch<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, slot: u32, e: u64) needs { Vm, std.Unsafe } {
     let d = h.d
+    if HAS_RIGHT && h.right_touch(mut w, slot, e) { return }
+    if HAS_POINTER && h.pen_touch(mut w, slot, e) { return }
     let act = d.int(e, ACTION, [0])
     let lift = act == 1 || act == 6
     let all = d.int(e, FINGERS, [0])

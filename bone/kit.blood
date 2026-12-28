@@ -246,6 +246,33 @@ pub extern service Kit {
     @objc("sublayers") fn layers(o: Obj) -> u64;
     @objc("setMaskedCorners:") fn set_corners(o: Obj, which: u64);
 
+    // Real keys, see `keys_phone.blood`.
+    @c_symbol("bone_key_list") fn key_on_list() -> std.ffi.CFn<fn(u64, u64) -> u64>;
+    @c_symbol("bone_key_may") fn key_on_may() -> std.ffi.CFn<fn(u64, u64) -> u64>;
+    @c_symbol("bone_key_press") fn key_on_press() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @objc("commandWithTitle:image:action:input:modifierFlags:propertyList:") fn key_command(class: Obj, title: Obj, image: u64, sel: Sel, input: Obj, with: u64, note: Obj) -> Obj;
+    @objc("setDiscoverabilityTitle:") fn key_title(o: Obj, title: Obj);
+    @objc("setWantsPriorityOverSystemBehavior:") fn key_first(o: Obj, on: bool);
+    @objc("propertyList") fn key_note(o: Obj) -> u64;
+    @objc("isFirstResponder") fn key_is_first(o: Obj) -> bool;
+    @objc("scrollRectToVisible:animated:") fn key_show(o: Obj, move r: Four, soft: bool);
+    // The pencil, the mouse and the trackpad, see `pointer_phone.blood`.
+    @c_symbol("bone_point_hover") fn point_on_hover() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_point_wheel") fn point_on_wheel() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_point_right") fn point_on_right() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @objc("state") fn point_state(g: Obj) -> i64;
+    @objc("setTranslation:inView:") fn point_from(g: Obj, move at: Pair, view: Obj);
+    @objc("hitTest:withEvent:") fn point_hit(o: Obj, move p: Pair, event: u64) -> u64;
+    @objc("setButtonMaskRequired:") fn point_button(g: Obj, which: i64);
+    @objc("setAllowedScrollTypesMask:") fn point_rolls(g: Obj, which: u64);
+    @objc("setAllowedTouchTypes:") fn point_touches(g: Obj, list: Obj);
+    @objc("type") fn point_type(t: Obj) -> i64;
+    @objc("coalescedTouchesForTouch:") fn point_between(event: Obj, t: Obj) -> u64;
+    @objc("preciseLocationInView:") fn point_exact(t: Obj, view: Obj) -> Pair;
+    @objc("force") fn point_force(t: Obj) -> f64;
+    @objc("maximumPossibleForce") fn point_most(t: Obj) -> f64;
+    @objc("altitudeAngle") fn point_height(t: Obj) -> f64;
+    @objc("azimuthAngleInView:") fn point_turn(t: Obj, view: Obj) -> f64;
     // Movements without the app, see `glide_phone.blood`.
     @objc("setToValue:") fn glide_to(o: Obj, value: Obj);
     @objc("removeAnimationForKey:") fn glide_none(layer: Obj, key: Obj);

@@ -26,6 +26,8 @@ priv struct Piece {
     shade: u64 = 0
     /// The looks that it had, for one that glides to new ones. See `glide_phone.blood`.
     moved: Option<Style> = .None
+    /// Which gestures of a mouse it has, see `pointer_phone.blood`.
+    points: u32 = 0
     frame: Frame = Frame {}
     content: Frame = Frame {}
     changed: bool = false
@@ -81,6 +83,8 @@ pub struct Host<S, Msg> {
     come: ComeState = ComeState {}
     shade: ShadeDesk = ShadeDesk {}
     hand_tie: TieHand = TieHand {}
+    keys: KeyDesk = KeyDesk {}
+    pen: PenHand = PenHand {}
     /// The slot that a finger touched last.
     hand: u32 = NONE
     serial: u64 = 0
@@ -234,6 +238,7 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
     } else if what == AT_TYPE {
         view_says(mut w, slot_of(Obj { raw: a }), Kit.utf8(Obj { raw: Kit.text(Obj { raw: a }) }) ?? "")
     } else if what == AT_ENTER || what == AT_LEAVE || what == AT_SUBMIT {
+        if HAS_KEYS && what != AT_SUBMIT { h.keys_field(slot_of(Obj { raw: a }), what == AT_ENTER) }
         view_did(mut w, if what == AT_ENTER { E_FOCUS } else if what == AT_LEAVE { E_BLUR } else { E_SUBMIT_EDITING }, slot_of(Obj { raw: a }))
     } else if what == AT_PICK {
         let picked = Kit.big_number_of(Obj { raw: a })
@@ -350,6 +355,7 @@ priv fn Host.touch<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, what: u32, touches:
         let p = Kit.place(t, Obj { raw: h.root })
         let slot = slot_of(Obj { raw: Kit.touched(t) })
         if what == AT_TOUCH { h.hand = slot }
+        if HAS_POINTER && h.pen_touch(mut w, what, t, event, slot) { continue }
         // How many are down after this one. Those that come or go at the same time are told one by one.
         let down = if gone { all - std.num.min(all, i + 1) } else if what == AT_TOUCH { all - std.num.min(all, n - 1 - i) } else { all }
         let event = if what == AT_TOUCH { E_TOUCH_START } else if what == AT_MOVE { E_TOUCH_MOVE } else if what == AT_LIFT { E_TOUCH_END } else { E_TOUCH_CANCEL }
@@ -605,6 +611,7 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameK
     if HAS_READER { h.reader_orders() }
     if HAS_FOLLOW { h.follow_pages(NONE) }
     if HAS_GLIDE { h.tie_again() }
+    if HAS_KEYS { h.keys_fit() }
     Kit.commit(still)
     h.turn_wheels()
 }

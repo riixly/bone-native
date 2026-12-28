@@ -176,6 +176,8 @@ def parts():
                        ("FOLLOW", r"\.(?:sections|sections_by|with_scroll|shrink_header)\("),
                        # A free canvas, and shaders.
                        ("SKETCH", r"\.sketch(?:_with)?\("),
+                       # Real keys, the pencil and the mouse, and a right click for a menu.
+                       ("KEYS", r"\.(?:shortcut|key_moves)\("), ("POINTER", r"\.(?:on_pen|on_hover|on_wheel)\("), ("RIGHT", r"\.hold_menu\("),
                        # Movements that the phone carries out alone.
                        ("GLIDE", r"\.(?:glide|holds_finger|with_finger|with_keyboard)\("),
                        ("SHADE", r"\.shade(?:_with)?\("),

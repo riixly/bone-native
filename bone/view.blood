@@ -31,6 +31,7 @@ pub struct Probe {
     drag: Drag = Drag {}
     pinch: Pinch = Pinch {}
     swipe: Swipe = .Left
+    pen: Pen = Pen {}
 }
 
 pub struct Scroll {
@@ -196,6 +197,9 @@ pub struct View<Msg> {
     suited: bool = false
     /// The menus of this drawing, see menu.blood.
     menus: Vec<MenuSpot> = []
+    /// What keys do, and how the view is marked that they are on, see keys.blood.
+    shortcuts: Vec<KeyWish> = []
+    key_mark: Option<KeyMark> = .None
     /// In a test all rows around the screen are there at once.
     eager: bool = false
     /// The page that scrolls that was drawn last, and what the app wants to hear of these.
@@ -234,6 +238,8 @@ pub fn View.start<Msg>(mut v: View<Msg>, env: Env) {
     v.beside = false
     v.suited = false
     v.menus.clear()
+    v.shortcuts.clear()
+    v.key_mark = .None
     v.turn += 1
     v.tree.nodes.push(Node { id: ROOT, scope: ROOT, view: V_ROOT, parent: NONE, style: Style { height_pct: 100.0, background: v.paper() } })
     v.open.push(0)

@@ -50,6 +50,8 @@ priv fn moves_refuse(this: u64, g: u64) -> bool needs { Kit, MovesKit } {
     let at = MovesKit.hit(root, Pair { x: now.x - by.x, y: now.y - by.y }, 0)
     while at != 0 && at != page {
         if at == this { inside = false }
+        // A view that draws takes the finger at once, whatever its direction.
+        if HAS_POINTER && inside && Kit.tied(Obj { raw: at }, key) & M_PEN.to_u64() != 0 { return true }
         let wants = (Kit.tied(Obj { raw: at }, key) & 0xFFFF).to_u32()
         if two && inside && wants & M_PINCH != 0 { return true }
         if (inside || !along) && moves_win(wants, by.x.to_f32(), by.y.to_f32(), along) { return true }
@@ -85,6 +87,7 @@ pub fn Host.dress_moves<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64) 
         put_setting(Kit.layer(o), "zPosition", Kit.real(Kit.class(c"NSNumber"), above.to_f64()))
     }
     h.dress_touches(o, i, slot)
+    if HAS_POINTER || HAS_RIGHT { h.pointer_dress(o, i, slot) }
     if t.nodes[i].flags & F_TAB_BAR != 0 {
         // Then VoiceOver says "tab, 2 of 4" for what is in it.
         let tabs = Kit.symbol(-2, c"UIAccessibilityTraitTabBar")

@@ -56,6 +56,8 @@ pub struct Runtime<S, Msg> {
     pub state: S
     view: View<Msg>
     spare: View<Msg>
+    /// The shortcuts that the phone knows of.
+    keys_told: str = ""
     slots: Slots = Slots {}
     scratch: Scratch = Scratch {}
     pub out: Wire = Wire {}
@@ -210,6 +212,16 @@ pub fn Runtime.hear<S: std.Storable, Msg: std.Clone + std.Storable>(
         } else if HAS_MONEY && kind == EV_SAID {
             let text = src.str(input)
             r.said_heard(text)
+        } else if HAS_KEYS && kind == EV_KEY {
+            let keys = src.str(input)
+            r.key_pressed(keys, on)
+        } else if HAS_POINTER && kind == EV_POINT {
+            let what = src.word(input)
+            let slot = src.word(input)
+            let tool = src.word(input)
+            let numbers: Vec<f32> = []
+            for _ in 0..src.word(input) { numbers.push(src.num(input)) }
+            r.pointed(what, slot, tool, numbers, draw, on)
         } else if HAS_SKETCH && kind == EV_SIZE {
             let slot = src.word(input)
             let w = src.num(input)
@@ -929,6 +941,7 @@ pub fn Runtime.compare<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Ru
     r.after_commit()
     r.sync_bar()
     if HAS_HOLD { r.sync_hold() }
+    if HAS_KEYS { r.sync_keys() }
     let back = r.view.back_msg() != NONE
     if back != r.back {
         r.back = back
