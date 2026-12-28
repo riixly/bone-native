@@ -76,7 +76,7 @@ def ota_words(info):
 def parts():
     """Which of the larger parts the app uses: those of which it calls something, or that its Info.plist asks for. The others stay out."""
     keys = {"pick": ["BoneCamera"], "frame": ["BoneVideo", "BoneWeb", "BoneMaps"], "person": ["BoneLocation", "BoneFace", "BoneDomain", "CFBundleURLTypes"],
-            "shop": ["BoneShop", "BonePush"], "sock": []}
+            "shop": ["BoneShop", "BonePush"], "sock": [], "files": [], "db": []}
     info = plistlib.loads((source / "Info.plist").read_bytes()) if (source / "Info.plist").is_file() else {}
     # The app's own code, and that of packages beside it which it names.
     folders, code = [source], ""
@@ -102,6 +102,8 @@ def parts():
     # Pictures from an address. Those of the app itself, `asset:`, need none of it when the code says so in the same place.
     sign = r'\bimage\((?!\s*"[^"]*"\s*,\s*"asset:)|\bpicture(?:_on)?:(?!\s*"asset:)'
     out.append("pub const HAS_PIC: bool = " + ("true" if re.search(sign, code) else "false"))
+    # A class of its own, and a line in the manifest, only for an app that shares a file.
+    out.append("pub const HAS_SHARE: bool = " + ("true" if re.search(r"\.share_file\(", code) else "false"))
     out.append(f"pub const HAS_OTA: bool = {'true' if ota else 'false'}")
     out += ota_words(info if ota else None)
     # What an update must have been made for. tools/ota_module.py makes the inside of an update, of a copy.

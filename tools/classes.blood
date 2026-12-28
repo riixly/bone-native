@@ -1,5 +1,5 @@
 /// Writes the Java classes that a bone app needs on Android, byte by byte, so there is no Java file and no Java compiler:
-/// blood run tools/classes.blood -- build/classes.dex [alarm] [notes] [face] [camera] [web] [push]
+/// blood run tools/classes.blood -- build/classes.dex [alarm] [notes] [face] [camera] [web] [push] [share]
 ///
 /// They are part of the app and not made when it starts, because Android itself must find them. A method without `code` is `native`,
 /// which means that it is written in Blood. In Java the first five would be:
@@ -143,6 +143,7 @@ fn all(wants: Vec<str>) -> Vec<Class> {
         ]))
     }
     if place_in(wants, "push") { list.push(push_class()) }
+    if place_in(wants, "share") { list.push(share_class()) }
     list
 }
 
@@ -239,6 +240,73 @@ fn types(names: Vec<str>) -> Vec<str> {
 }
 
 fn step(name: str, gives: str, takes: Vec<str>, room: u32, code: str) -> Method { Method { name: name.clone(), gives: full(gives), takes: types(takes), still: true, room, code: code.clone() } }
+
+/// Hands a file of ours to another app: Android wants a class of the app for that. It gives only copies in the folder `bone_shares`, only to read, and only
+/// to the app that the person chose, because `exported` is off in the manifest. The last part of an address is taken for a name and never for a way.
+fn share_class() -> Class {
+    let (file, open, cursor) = ("Ljava/io/File;", "Landroid/os/ParcelFileDescriptor;", "Landroid/database/MatrixCursor;")
+    let above = "Landroid/content/ContentProvider;"
+    let find = "virtual p0 : $above.getContext() Context to v0\nstatic v0 p1 : Lbone/Share;.file(Context, Uri) $file to v0\n"
+    let texts = "[Ljava/lang/String;"
+    Class {
+        name: "Lbone/Share;", above: above.clone()
+        methods: [
+            Method { name: "<init>", gives: "V", code: "direct p0 : $above.<init>() void\nreturn" }
+            step("file", file, ["Context", "Uri"], 3, """
+                virtual p0 : Context.getCacheDir() $file to v0
+                new v1 $file
+                text v2 bone_shares
+                direct v1 v0 v2 : $file.<init>($file, String) void
+                virtual p1 : Uri.getLastPathSegment() String to v0
+                new v2 $file
+                direct v2 v0 : $file.<init>(String) void
+                virtual v2 : $file.getName() String to v0
+                new v2 $file
+                direct v2 v1 v0 : $file.<init>($file, String) void
+                return v2
+                """)
+            Method { name: "onCreate", gives: "Z", room: 1, code: "int v0 1\nreturn v0" }
+            // Read only, whatever is asked for.
+            Method { name: "openFile", gives: open.clone(), takes: types(["Uri", "String"]), room: 2, code: "${find}int v1 268435456\nstatic v0 v1 : $open.open($file, int) $open to v0\nreturn v0" }
+            Method { name: "getType", gives: full("String"), takes: types(["Uri"]), room: 2, code: """
+                virtual p1 : Uri.getLastPathSegment() String to v0
+                static v0 : Ljava/net/URLConnection;.guessContentTypeFromName(String) String to v0
+                some v0 known
+                text v0 application/octet-stream
+                label known
+                return v0
+                """ }
+            // The name and the size, which is all that others ask of a file.
+            Method { name: "query", gives: "Landroid/database/Cursor;", takes: ["Landroid/net/Uri;", texts.clone(), "Ljava/lang/String;", texts.clone(), "Ljava/lang/String;"], room: 7, code: """
+                virtual p0 : $above.getContext() Context to v0
+                static v0 p1 : Lbone/Share;.file(Context, Uri) $file to v0
+                int v1 2
+                array v2 v1 $texts
+                int v3 0
+                text v4 _display_name
+                into v4 v2 v3
+                int v3 1
+                text v4 _size
+                into v4 v2 v3
+                new v3 $cursor
+                direct v3 v2 : $cursor.<init>($texts) void
+                array v2 v1 [Ljava/lang/Object;
+                int v1 0
+                virtual v0 : $file.getName() String to v4
+                into v4 v2 v1
+                virtual v0 : $file.length() long to v5
+                static v5 v6 : Long.valueOf(long) Long to v4
+                int v1 1
+                into v4 v2 v1
+                virtual v3 v2 : $cursor.addRow([Ljava/lang/Object;) void
+                return v3
+                """ }
+            Method { name: "insert", gives: full("Uri"), takes: ["Landroid/net/Uri;", "Landroid/content/ContentValues;"], room: 1, code: "int v0 0\nreturn v0" }
+            Method { name: "update", gives: "I", takes: ["Landroid/net/Uri;", "Landroid/content/ContentValues;", "Ljava/lang/String;", texts.clone()], room: 1, code: "int v0 0\nreturn v0" }
+            Method { name: "delete", gives: "I", takes: ["Landroid/net/Uri;", "Ljava/lang/String;", texts.clone()], room: 1, code: "int v0 0\nreturn v0" }
+        ]
+    }
+}
 
 /// The alarm, as Android sees it. Its hour, minute, title and moment are in a small file that can be read before the first unlock
 /// after a restart. `told` in it is what the app must hear: 1 it rings, 2 it was stopped.

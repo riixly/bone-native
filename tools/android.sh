@@ -41,12 +41,15 @@ libs=$(python3 tools/features.py libs "$app/Info.plist")
 alarm=; notes=
 if [[ "$wants" == *" alarm "* ]]; then alarm=alarm; fi
 if [[ "$wants" == *" notes "* ]]; then notes=notes; fi
+# Sharing a file is seen in the code: tools/names.py has written it down.
+if grep -q 'HAS_SHARE: bool = true' bone/parts.blood; then wants="${wants}share "; fi
 blood run tools/classes.blood -- "$out/$name/classes.dex" $wants
 # The id and the name are in the app's Info.plist, for both phones.
 plist() { python3 -c 'import plistlib,sys; p=plistlib.load(open(sys.argv[1],"rb")); print(p.get(sys.argv[2]) or p["CFBundleName"])' "$app/Info.plist" "$1"; }
-sed -e "s/{id}/$(plist CFBundleIdentifier)/" -e "s/{name}/$(plist CFBundleDisplayName)/" tools/AndroidManifest.xml > "$out/$name/AndroidManifest.xml"
+sed -e "s/{id}/$(plist CFBundleIdentifier)/g" -e "s/{name}/$(plist CFBundleDisplayName)/" tools/AndroidManifest.xml > "$out/$name/AndroidManifest.xml"
 without() { sed -i.old "/<!-- $1/,/<!-- end of $1/d" "$out/$name/AndroidManifest.xml"; rm "$out/$name/AndroidManifest.xml.old"; }
 [ -n "$notes" ] || without notes
+[[ "$wants" == *" share "* ]] || without share
 [ -n "$alarm$notes" ] || without either
 if [ -n "$alarm" ]; then
   mkdir -p "$out/$name.res/raw"; blood run tools/ring.blood -- "$out/$name.res/raw/ring.wav"

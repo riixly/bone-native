@@ -73,6 +73,8 @@ pub struct DroidHost<S, Msg> {
     kept: str = ""
     net: NetLine = NetLine {}
     sock: SockList = SockList {}
+    files: Off = Off {}
+    db: Off = Off {}
     ota: OtaShip = OtaShip {}
 }
 

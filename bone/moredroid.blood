@@ -24,6 +24,8 @@ pub fn DroidHost.more_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, module:
     if HAS_BLIP && module == "blip" { did = h.blip_call(args) }
     if HAS_OTA && module == "ota" { did = h.ota_ship_call(token, method, args) }
     if HAS_SOCK && module == "sock" { did = h.sock_call(method, args) }
+    if HAS_FILES && module == "files" { did = h.files_call(method, args) }
+    if HAS_DB && module == "db" { did = h.db_call(method, args) }
     if did == .Unknown { did = h.live_call(token, module, method, args) }
     did
 }
@@ -55,6 +57,7 @@ pub fn DroidHost.more_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
         6 => h.net_event(mut w, what, about)
         7 => if HAS_SOCK { h.sock_event(mut w, what, about) } else { false }
         23 => if HAS_OTA { h.ota_ship_event(mut w, what, about) } else { false }
+        24 => if HAS_FILES || HAS_DB { h.off_event(mut w, what, about) } else { false }
         _ => false
     }
 }
@@ -95,6 +98,7 @@ pub fn Droid.more_work(d: Droid, kind: u32, about: u64, args: u64) -> bool needs
         6 => d.net_work(kind, about)
         7 => if HAS_SOCK { d.sock_work(kind, about) } else {  }
         23 => if HAS_OTA { d.ota_ship_work(kind, about) } else {  }
+        24 => if HAS_FILES || HAS_DB { d.off_work(kind, about) } else {  }
         _ => {}
     }
     true

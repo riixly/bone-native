@@ -357,6 +357,17 @@ pub extern service Kit {
     fn ota_key(point: Obj, facts: Obj, error: u64) -> u64 = "SecKeyCreateWithData";
     fn ota_verify(key: Obj, how: Obj, text: Obj, sign: Obj, error: u64) -> u8 = "SecKeyVerifySignature";
     @c_symbol("bone_ota_came") fn ota_on_came() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    // Work off the main thread, and files: see `off_phone.blood` and `files_phone.blood`.
+    fn off_queue(name: std.ffi.CStr, how: u64) -> u64 = "dispatch_queue_create";
+    fn off_go(queue: u64, about: u64, call: u64) = "dispatch_async_f";
+    @c_symbol("bone_off_work") fn off_on_work() -> std.ffi.CFn<fn(u64) -> ()>;
+    @objc("fileType") fn files_kind(facts: Obj) -> u64;
+    @objc("getBytes:length:") fn files_take(data: Obj, @ptr mut out: [u8], n: u64);
+    @objc("dataWithContentsOfFile:options:error:") fn files_read(class: Obj, path: Obj, how: u64, error: u64) -> u64;
+    @objc("writeToFile:options:error:") fn files_write(data: Obj, path: Obj, how: u64, error: u64) -> bool;
+    fn files_open(path: std.ffi.CStr, how: std.ffi.CStr) -> u64 = "fopen";
+    fn files_put(@ptr bytes: [u8], size: u64, n: u64, file: u64) -> u64 = "fwrite";
+    fn files_close(file: u64) -> i32 = "fclose";
     // Lines that stay open, see `sock_phone.blood`.
     @objc("defaultSessionConfiguration") fn sock_manner(class: Obj) -> Obj;
     @objc("mainQueue") fn sock_queue(class: Obj) -> Obj;

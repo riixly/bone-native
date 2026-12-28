@@ -13,6 +13,7 @@ pub extern service Vm {
     @indirect fn call_word(f: u64, env: u64, o: u64, m: u64, @ptr args: [u64]) -> u64;
     @indirect fn call_above(f: u64, env: u64, o: u64, class: u64, m: u64, @ptr args: [u64]);
     @indirect fn call_float(f: u64, env: u64, o: u64, m: u64, @ptr args: [u64]) -> f32;
+    @indirect fn call_double(f: u64, env: u64, o: u64, m: u64, @ptr args: [u64]) -> f64;
     @indirect fn call_none(f: u64, env: u64, o: u64, m: u64, @ptr args: [u64]);
     @indirect fn field_float(f: u64, env: u64, o: u64, m: u64) -> f32;
     @indirect fn set_float(f: u64, env: u64, o: u64, m: u64, v: f32);
@@ -178,6 +179,10 @@ pub fn Droid.float(d: Droid, o: u64, m: Java, args: [u64]) -> f32 needs { Vm, st
 pub const JAVA_OBJECT: u64 = 36
 pub const JAVA_INT: u64 = 51
 pub const JAVA_NOTHING: u64 = 63
+pub const JAVA_TRUTH: u64 = 39
+pub const JAVA_LONG: u64 = 54
+/// The same for `still_attempt`.
+pub const JAVA_STILL_OBJECT: u64 = 116
 
 /// A call that may well fail, and whose error tells why. It comes back in `fault`, and nothing is written into the phone's log. An int is in
 /// the lower half of the answer.
@@ -189,6 +194,28 @@ pub fn Droid.attempt(d: Droid, o: u64, m: Java, gives: u64, args: [u64], mut fau
     fault = Vm.word1(d.f(15), d.env, 0)
     Vm.none0(d.f(17), d.env)
     0
+}
+
+/// The same, for a method that belongs to the class itself.
+pub fn Droid.still_attempt(d: Droid, m: Java, gives: u64, args: [u64], mut fault: u64) -> u64 needs { Vm, std.Unsafe } {
+    let id = d.id(m, true)
+    if id == 0 { return 0 }
+    let r = Vm.call_word(d.f(gives), d.env, d.home(m), id, args)
+    if Vm.word1(d.f(228), d.env, 0) & 255 == 0 { return r }
+    fault = Vm.word1(d.f(15), d.env, 0)
+    Vm.none0(d.f(17), d.env)
+    0
+}
+
+/// Ends the use of an object before the frame that it was found in ends, in a long loop.
+pub fn Droid.drop_local(d: Droid, o: u64) needs { Vm, std.Unsafe } { if o != 0 { let _ = Vm.word1(d.f(23), d.env, o) } }
+
+/// For methods that answer with a number of twice the size of `float`.
+pub fn Droid.double(d: Droid, o: u64, m: Java, args: [u64]) -> f64 needs { Vm, std.Unsafe } {
+    let id = d.id(m, false)
+    if o == 0 || id == 0 { return 0.0 }
+    let r = Vm.call_double(d.f(60), d.env, o, id, args)
+    if d.calm() { r } else { 0.0 }
 }
 
 /// An empty `byte[]`.
