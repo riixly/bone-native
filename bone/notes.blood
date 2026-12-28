@@ -3,7 +3,7 @@ namespace bone
 
 pub const AT_ALLOWED: u32 = 73
 
-pub struct Note { id: str, title: str, text: str, seconds: f64 = 0.0, minute: i64 = -1 }
+pub struct Note { id: str, title: str, text: str, seconds: f64 = 0.0, minute: i64 = -1, more: str = "" }
 
 /// What `Cmds.notify` and `Cmds.notify_daily` wrote, when it makes sense. `minute` counts from midnight, below 0 it is for one time.
 pub fn read_note(args: str) -> Option<Note> {
@@ -13,6 +13,12 @@ pub fn read_note(args: str) -> Option<Note> {
     let t = list_words(args)
     if n.len() != 2 || t.len() != 3 || t[0].len() == 0 || !(n[0] >= 0.0) || n[1] >= 1440.0 || n[1] < -1.0 { return .None }
     .Some(Note { id: t[0].clone(), title: t[1].clone(), text: t[2].clone(), seconds: n[0], minute: n[1].to_i64() })
+}
+
+/// What a call wants to plan.
+priv fn notes_wish(method: str, args: str) -> Option<Note> {
+    if HAS_NOTES_MORE && method == "plan" { return read_plan(args) }
+    if method == "set" { read_note(args) } else { .None }
 }
 
 /// A note that is taken back before the person has answered.
@@ -31,6 +37,9 @@ pub extern service Blocks {
 /// The notes that wait for the person's answer, and news that came before the first page.
 pub struct Notes { waiting: Vec<Note> = [], early: Vec<str> = [], block: u64 = 0 }
 
+/// Banner and sound, and the number on the icon for apps that set one.
+priv const NOTES_WANTS: u64 = if HAS_NOTES_MORE { 7 } else { 6 }
+
 /// Whether the app's Info.plist asks for notifications.
 priv fn may_note() -> bool needs { Kit } { Kit.about_app(Kit.bundle(Kit.class(c"NSBundle")), words("BoneNotify")) != 0 && Kit.class_if(c"UNUserNotificationCenter") != 0 }
 
@@ -48,17 +57,19 @@ pub fn Host.note_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> bo
         let t = list_words(args)
         if t.len() != 1 { return false }
         h.notes.waiting = without(std.mem.take(mut h.notes.waiting), t[0])
-        let ids = Kit.array(Kit.class(c"NSArray"), [words(t[0])], 1)
+        let ids = notes_ids(t[0])
         Kit.drop_waiting(center(), ids)
         Kit.drop_shown(center(), ids)
         return true
     }
-    if method != "set" { return false }
-    let .Some(note) = read_note(args) else { return false }
+    if HAS_NOTES_MORE && (method == "plans" || method == "badge" || method == "channel") {
+        return Kit.device_door(DOOR_NOTICE, words(method).raw, words(args).raw) != 0
+    }
+    let .Some(note) = notes_wish(method, args) else { return false }
     h.notes.waiting.push(note)
-    // A badge would need more thought: only sound and banner. iOS asks once, and answers at once from then on.
+    // iOS asks once, and answers at once from then on.
     if h.notes.block == 0 { h.notes.block = plain_block(h.root, h.allow) }
-    Kit.ask_notes(center(), 6, h.notes.block)
+    Kit.ask_notes(center(), NOTES_WANTS, h.notes.block)
     true
 }
 
@@ -72,6 +83,14 @@ pub fn Host.notes_allowed<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, yes: bool) n
         return
     }
     for n in list {
+        if HAS_NOTES_MORE {
+            // One of this name may be there for several days.
+            Kit.drop_waiting(center(), notes_ids(n.id))
+            if n.more.len() > 0 {
+                let _ = Kit.device_door(DOOR_NOTICE, words("plan").raw, words(n.more).raw)
+                continue
+            }
+        }
         let what = Kit.make(Kit.class(c"UNMutableNotificationContent"))
         Kit.set_title(what, words(n.title))
         Kit.set_note_text(what, words(n.text))
@@ -91,6 +110,13 @@ pub fn Host.notes_allowed<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, yes: bool) n
     }
 }
 
+/// The names under which iOS may have this one: for chosen days it needs one for each.
+priv fn notes_ids(id: str) -> Obj needs { Kit } {
+    let all: Vec<Obj> = [words(id)]
+    if HAS_NOTES_MORE { for day in 1..8 { all.push(words("$id$NOTICE_DAY$day")) } }
+    Kit.array(Kit.class(c"NSArray"), all, all.len())
+}
+
 /// On any thread: the answer goes to the main one.
 pub fn heard_answer(block: u64, yes: bool) needs { Kit, std.Unsafe } {
     Kit.on_main(Obj { raw: block_page(block) }, Kit.sel(c"boneAllowed:"), Kit.number(Kit.class(c"NSNumber"), if yes { 1 } else { 0 }), false)
@@ -98,13 +124,19 @@ pub fn heard_answer(block: u64, yes: bool) needs { Kit, std.Unsafe } {
 
 /// A notification was tapped. `done` is a block that wants to be called.
 pub fn note_tapped(root: u64, response: u64, done: u64) needs { Kit, Blocks, std.Unsafe } {
-    let id = Kit.utf8(Kit.note_id(Kit.note_asked(Kit.note_shown(Obj { raw: response })))) ?? ""
-    again_later(root, c"boneNews:", words("opened $id").raw)
+    if HAS_NOTES_MORE {
+        let said = Kit.device_door(DOOR_NOTICE_TAPPED, response, 0)
+        // 0: it was only pushed aside.
+        if said != 0 { again_later(root, c"boneNews:", said) }
+    } else {
+        let id = Kit.utf8(Kit.note_id(Kit.note_asked(Kit.note_shown(Obj { raw: response })))) ?? ""
+        again_later(root, c"boneNews:", words("opened $id").raw)
+    }
     Blocks.none(block_code(done), done)
 }
 
 /// One arrives while the app is in front: it shows as well, with its sound.
-pub fn note_arrives(done: u64) needs { Blocks, std.Unsafe } { Blocks.one(block_code(done), done, 26) }
+pub fn note_arrives(done: u64) needs { Blocks, std.Unsafe } { Blocks.one(block_code(done), done, if HAS_NOTES_MORE { 27 } else { 26 }) }
 
 priv fn block_code(block: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(block + 16).read() }
 

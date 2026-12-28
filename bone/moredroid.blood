@@ -61,6 +61,7 @@ pub fn DroidHost.more_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
         2 => if HAS_PERSON { h.person_event(mut w, what, about, args) } else { false }
         3 => if HAS_SHOP { h.shop_event(mut w, what, about, args) } else { false }
         4 => h.live_event(mut w, what, about, args)
+        16 => if HAS_NOTES_MORE && what == 1650 { h.notice_event(mut w, what) } else { false }
         18 => if HAS_DEVICE_OUT { h.out_event(mut w, what, about, args) } else { false }
         21 => if HAS_PIC { h.pic_event(what, args) } else { false }
         6 => h.net_event(mut w, what, about)

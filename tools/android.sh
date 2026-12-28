@@ -47,6 +47,8 @@ code=$(python3 tools/addons.py code android "$app")
 alarm=; notes=
 if [[ "$wants" == *" alarm "* ]]; then alarm=alarm; fi
 if [[ "$wants" == *" notes "* ]]; then notes=notes; fi
+# Notifications with days, buttons and pictures: `cmds.notice` and its like.
+if [ -n "$notes" ] && grep -q 'HAS_NOTES_MORE: bool = true' bone/parts.blood; then wants="${wants}notes_more "; fi
 # Sharing a file is seen in the code: tools/names.py has written it down.
 if grep -q 'HAS_SHARE: bool = true' bone/parts.blood; then wants="${wants}share "; fi
 if grep -q 'HAS_PAPER: bool = true' bone/parts.blood; then wants="${wants}paper "; fi

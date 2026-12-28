@@ -61,7 +61,7 @@ pub fn allow_look(what: u64, ask: u64, near: u64, block: u64) -> u64 {
             if state < 3 { return ALLOW_NO }
             return if AllowKit.rough(Obj { raw: near }) == 1 { ALLOW_PARTLY } else { ALLOW_YES }
         }
-        if ask != 0 { Kit.ask_notes(center(), 6, block) } else { AllowKit.notes(center(), block) }
+        if ask != 0 { Kit.ask_notes(center(), NOTES_WANTS, block) } else { AllowKit.notes(center(), block) }
         0
     } }
 }

@@ -1,0 +1,72 @@
+/// Pictures on Android: reading them upright and in a size that fits, and writing them. See `photo.blood`. Its Java methods have the places 765 to 839.
+namespace bone
+
+priv const PHOTO_OPTIONS: Java = Java { at: 765, on: c"android/graphics/BitmapFactory$$Options", name: c"<init>", sig: c"()V" }
+priv const PHOTO_DECODE: Java = Java { at: 766, on: c"android/graphics/BitmapFactory", name: c"decodeFile", sig: c"(Ljava/lang/String;Landroid/graphics/BitmapFactory$$Options;)Landroid/graphics/Bitmap;" }
+priv const PHOTO_EXIF: Java = Java { at: 767, on: c"android/media/ExifInterface", name: c"<init>", sig: c"(Ljava/lang/String;)V" }
+priv const PHOTO_EXIF_INT: Java = Java { at: 768, on: c"android/media/ExifInterface", name: c"getAttributeInt", sig: c"(Ljava/lang/String;I)I" }
+priv const PHOTO_MATRIX: Java = Java { at: 769, on: c"android/graphics/Matrix", name: c"<init>", sig: c"()V" }
+priv const PHOTO_SCALE: Java = Java { at: 770, on: c"android/graphics/Matrix", name: c"postScale", sig: c"(FF)Z" }
+priv const PHOTO_TURN: Java = Java { at: 771, on: c"android/graphics/Matrix", name: c"postRotate", sig: c"(F)Z" }
+priv const PHOTO_PART: Java = Java { at: 772, on: c"android/graphics/Bitmap", name: c"createBitmap", sig: c"(Landroid/graphics/Bitmap;IIIILandroid/graphics/Matrix;Z)Landroid/graphics/Bitmap;" }
+priv const PHOTO_WIDE: Java = Java { at: 773, on: c"android/graphics/Bitmap", name: c"getWidth", sig: c"()I" }
+priv const PHOTO_HIGH: Java = Java { at: 774, on: c"android/graphics/Bitmap", name: c"getHeight", sig: c"()I" }
+priv const PHOTO_PRESS: Java = Java { at: 775, on: c"android/graphics/Bitmap", name: c"compress", sig: c"(Landroid/graphics/Bitmap$$CompressFormat;ILjava/io/OutputStream;)Z" }
+priv const PHOTO_END: Java = Java { at: 776, on: c"android/graphics/Bitmap", name: c"recycle", sig: c"()V" }
+priv const PHOTO_OUT: Java = Java { at: 777, on: c"java/io/FileOutputStream", name: c"<init>", sig: c"(Ljava/lang/String;)V" }
+
+/// How the camera held the picture, 1 to 8 as Exif counts. 1 when nothing is written.
+priv fn Droid.photo_held(d: Droid, path: str) -> i32 needs { Vm, std.Unsafe } {
+    let facts = d.make(PHOTO_EXIF, [d.words(path)])
+    if facts == 0 { return 1 }
+    let how = d.int(facts, PHOTO_EXIF_INT, [d.words("Orientation"), 1])
+    if how < 1 || how > 8 { 1 } else { how }
+}
+
+/// A part of a picture, turned and made `k` times as large. The one that was given ends, unless it comes back itself.
+priv fn Droid.photo_change(d: Droid, picture: u64, x: i32, y: i32, wide: i32, high: i32, matrix: u64) -> u64 needs { Vm, std.Unsafe } {
+    let made = d.still(PHOTO_PART, [picture, ji(x), ji(y), ji(wide), ji(high), matrix, 1])
+    if made != 0 && !d.same(made, picture) { d.run(picture, PHOTO_END, [0]) }
+    made
+}
+
+/// The picture in a file, upright, and with no side longer than `most` dots; 0 leaves its size. 0 when it is none, or too large for the phone's memory.
+/// `photo_end` gives its memory back.
+pub fn Droid.photo_open(d: Droid, path: str, most: i32) -> u64 needs { Vm, std.Unsafe } {
+    let how = d.make(PHOTO_OPTIONS, [0])
+    let class = c"android/graphics/BitmapFactory$$Options"
+    d.set_bool_field(how, class, c"inJustDecodeBounds", true)
+    let _ = d.still(PHOTO_DECODE, [d.words(path), how])
+    let long = std.num.max(d.int_field(how, class, c"outWidth"), d.int_field(how, class, c"outHeight"))
+    if long <= 0 { return 0 }
+    d.set_bool_field(how, class, c"inJustDecodeBounds", false)
+    // Android leaves out dots while it reads, by halves, so the large picture is never in memory.
+    let step: i32 = 1
+    if most > 0 { while long / (step * 2) >= most { step *= 2 } }
+    d.set_int_field(how, class, c"inSampleSize", step)
+    let picture = d.still(PHOTO_DECODE, [d.words(path), how])
+    if picture == 0 { return 0 }
+    let (wide, high) = (d.int(picture, PHOTO_WIDE, [0]), d.int(picture, PHOTO_HIGH, [0]))
+    let held = d.photo_held(path)
+    let k: f32 = if most > 0 && std.num.max(wide, high) > most { most.to_f32() / std.num.max(wide, high).to_f32() } else { 1.0 }
+    if held == 1 && k == 1.0 { return picture }
+    let m = d.make(PHOTO_MATRIX, [0])
+    // 2, 4, 5 and 7 are seen in a mirror.
+    let mirror = held == 2 || held == 4 || held == 5 || held == 7
+    let _ = d.yes(m, PHOTO_SCALE, [jf(if mirror { -k } else { k }), jf(k)])
+    let turn: f32 = if held == 3 || held == 4 { 180.0 } else if held == 6 || held == 7 { 90.0 } else if held == 5 || held == 8 { 270.0 } else { 0.0 }
+    if turn != 0.0 { let _ = d.yes(m, PHOTO_TURN, [jf(turn)]) }
+    d.photo_change(picture, 0, 0, wide, high, m)
+}
+
+/// Writes it as JPEG, `quality` from 0 to 100, or as PNG. Nothing of what the camera noted is in the file.
+pub fn Droid.photo_write(d: Droid, picture: u64, path: str, png: bool, quality: i32) -> bool needs { Vm, std.Unsafe } {
+    let out = d.make(PHOTO_OUT, [d.words(path)])
+    if out == 0 { return false }
+    let form = d.constant(c"android/graphics/Bitmap$$CompressFormat", if png { c"PNG" } else { c"JPEG" }, c"Landroid/graphics/Bitmap$$CompressFormat;")
+    let ok = d.yes(picture, PHOTO_PRESS, [form, ji(quality), out])
+    d.run(out, OUT_CLOSE, [0])
+    ok
+}
+
+pub fn Droid.photo_end(d: Droid, picture: u64) needs { Vm, std.Unsafe } { d.run(picture, PHOTO_END, [0]) }
