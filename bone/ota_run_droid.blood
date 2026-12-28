@@ -41,7 +41,7 @@ pub fn DroidHost.ota_run_step<S: std.Storable, Msg: std.Clone + std.Storable>(
     if !h.far.renew {
         h.far.note_first(w)
         if h.far.box == 0 {
-            h.app.step(input.view_of(), draw, on)
+            h.look_step(input.view_of(), draw, on)
             return
         }
         if h.ota_run_ask(input.view_of()) { return }

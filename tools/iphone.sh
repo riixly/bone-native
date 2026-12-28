@@ -7,10 +7,13 @@ app=$(cd "${2:-$(dirname "$0")/../examples/rain}" && pwd)   # from where you are
 cd "$(dirname "$0")/.."
 kind=${1:-sim}
 name=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
-python3 tools/names.py "$app"
+# tools/live.py has done this already, and says so.
+if [ -z "${BONE_READY:-}" ]; then python3 tools/names.py "$app"; fi
 # What the app's add-ons need, before anything takes long. See tools/addons.py.
 python3 tools/addons.py check iphone "$app/Info.plist"
-blood pkg lock >/dev/null
+# What the app says for Apple's privacy file.
+python3 tools/privacy.py check "$app"
+if [ -z "${BONE_READY:-}" ]; then blood pkg lock >/dev/null; fi
 if [ "$kind" = sim ]; then sdk=iphonesimulator; target=ios-sim-arm64; triple=arm64-apple-ios17.4-simulator
 else sdk=iphoneos; target=ios-arm64; triple=arm64-apple-ios17.4; fi
 export BLOOD_IOS_SDK=$(xcrun --sdk iphoneos --show-sdk-path) BLOOD_IOS_SIMULATOR_SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
@@ -94,5 +97,8 @@ if [ -d "$set_" ]; then
 fi
 # The languages of the app, when it has a folder `words`: named in Info.plist, with the app's name and its questions in each of them.
 if [ -d "$app/words" ]; then python3 tools/words.py iphone "$app" "$out"; fi
+# Apple's privacy file, from the calls that are left in the finished program. An extension was signed before it got its own.
+python3 tools/privacy.py write "$app" "$out"
+for part in "$out"/PlugIns/*.appex; do if [ -d "$part" ]; then codesign -s - -f --preserve-metadata=identifier,entitlements,flags "$part" 2>/dev/null; fi; done
 codesign -s - -f "$out" 2>/dev/null
 ls -l "$out/$name"

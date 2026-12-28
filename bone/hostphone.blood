@@ -130,6 +130,10 @@ pub fn Host.voice<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, view: u32) needs 
     let node = i.to_u32()
     let name = t.attr_str(node, K_ACCESSIBILITY_LABEL)
     if name.len() > 0 { Kit.set_label(o, words(name)) }
+    if HAS_TEST_NAME {
+        let mark = t.attr_str(node, K_TEST_ID)
+        Kit.set_test_name(o, if mark.len() > 0 { words(mark).raw } else { 0 })
+    }
     if HAS_READER { h.reader_dress(o, i, view) }
     // The phone's own controls speak for themselves.
     if view != V_VIEW && view != V_TEXT && view != V_IMAGE { return }

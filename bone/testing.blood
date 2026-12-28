@@ -176,6 +176,8 @@ pub struct Test<S, Msg> {
     typed: u32 = 0
     fingers: Vec<u32> = []
     pub now: i64 = 1_767_258_000_000
+    /// Minutes east of UTC, see `Test.time_zone`.
+    offset: i64 = 0
 }
 
 pub fn Test.open<S: std.Storable, Msg: std.Clone + std.Storable>(
@@ -313,7 +315,7 @@ priv fn Shot.prop(s: Shot, name: str) -> str {
 
 pub fn Test.step<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, input: Wire) {
     let bytes: Vec<u8> = []
-    let header: Vec<u32> = [(t.now & 0xFFFF_FFFF).to_u32(), (t.now >> 32).to_u32(), 0]
+    let header: Vec<u32> = [(t.now & 0xFFFF_FFFF).to_u32(), (t.now >> 32).to_u32(), (t.offset & 0xFFFF_FFFF).to_u32()]
     for word in header { push_word(mut bytes, word) }
     for word in input.words { push_word(mut bytes, word) }
     t.app.step(bytes.view_of(), t.draw, t.on)
@@ -365,7 +367,9 @@ priv fn Test.touch<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S
 }
 
 priv fn Test.slot<S: std.Storable, Msg: std.Clone + std.Storable>(t: Test<S, Msg>, path: str) -> u32 {
-    let at = t.app.view.tree.find(Id.of(path))
+    // "#add button" is the view with this name for tests, wherever it is. See `View.test_name`.
+    // "id:123" is how a recording calls one that its names do not lead to.
+    let at = if path.starts_with("id:") { t.app.view.tree.find(Id { bits: std.num.parse_u64(path[3..path.len()]) ?? 0 }) } else if path.starts_with("#") { t.app.view.tree.find_named(path[1..path.len()]) } else { t.app.view.tree.find(Id.of(path)) }
     if at == NONE { NONE } else { t.app.view.tree.nodes[at.to_u64()].slot }
 }
 

@@ -261,4 +261,5 @@ def put(out, apk):
             shutil.copyfile(file, abi / file.name)
 
 
-{"open": open_all, "names": write_names, "put": put}[sys.argv[1]](*sys.argv[2:])
+if __name__ == "__main__":
+    {"open": open_all, "names": write_names, "put": put}[sys.argv[1]](*sys.argv[2:])

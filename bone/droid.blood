@@ -417,7 +417,7 @@ priv fn DroidHost.send<S: std.Storable, Msg: std.Clone + std.Storable>(
     while !w.words.is_empty() && turns < 8 {
         turns += 1
         let now = h.d.still_long(CLOCK, [0])
-        if HAS_OTA { h.ota_run_step(w, now, draw, on) } else { h.app.step(w.stamped(now.to_i64(), h.d.zone_word(now)).view_of(), draw, on) }
+        if HAS_OTA { h.ota_run_step(w, now, draw, on) } else { h.look_step(w.stamped(now.to_i64(), h.d.zone_word(now)).view_of(), draw, on) }
         h.replies.words.clear()
         h.apply()
         w = std.mem.replace(mut h.replies, Wire {})

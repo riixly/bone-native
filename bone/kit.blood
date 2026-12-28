@@ -159,6 +159,7 @@ pub extern service Kit {
     @objc("colorNamed:") fn color_named(class: Obj, name: Obj) -> u64;
     @objc("setIsAccessibilityElement:") fn set_readable(o: Obj, on: bool);
     @objc("setAccessibilityLabel:") fn set_label(o: Obj, s: Obj);
+    @objc("setAccessibilityIdentifier:") fn set_test_name(o: Obj, s: u64);
     @objc("setAccessibilityTraits:") fn set_traits(o: Obj, traits: u64);
 
     // Layers.

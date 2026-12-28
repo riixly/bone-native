@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Checks that phones with memory pages of 16 KB can load the native libraries.
 
-    python tools/pages.py FILE...     a .so file, or an .apk with such files in it
+    python tools/pages.py FILE...     a .so file, or an .apk or .aab with such files in it
 
 In every library each part that is loaded must be aligned to 16 KB, and what becomes read-only must not share a page with what is written later.
-In an .apk the libraries must also lie unpacked at a multiple of 16 KB.
+In an .apk the libraries must also lie unpacked at a multiple of 16 KB. In an .aab they need not: Google Play makes the .apk files from it.
 Libraries for 32-bit phones are passed over, because those phones have pages of 4 KB."""
 import io, pathlib, struct, sys, zipfile
 
@@ -57,7 +57,7 @@ def look(name, data):
         for entry in pack.infolist():
             if entry.filename.endswith(".so"):
                 wrong = library(pack.read(entry))
-                if wrong is not None:
+                if wrong is not None and not name.endswith(".aab"):
                     if entry.compress_type != zipfile.ZIP_STORED:
                         wrong.append("it is compressed, so Android cannot load it from the .apk")
                     elif begins(pack, entry) % PAGE:

@@ -52,6 +52,17 @@ None of this has run on a phone, a simulator or an emulator yet. It is only comp
 - **Going to a place:** `cmds.glide_to_row`, `glide_to_end`, `scroll_at_once` and `scroll_across`. `scroll_to_row` now knows all lists and grids.
 - **Zoom:** `v.zoom` makes a photo or anything else larger with two fingers or a double tap and moves it, with limits, also inside `v.pages`.
 - **Headers that shrink or fade:** `v.shrink_header`, and `v.with_scroll` for any view that follows a page.
+- **Google Play:** `bone build android --bundle` makes a signed `.aab` with the same content as the `.apk`. The password of a key is no longer in the list of running programs, and a wrong path in `BONE_KEY` stops the build.
+- **Apple's privacy file:** the build writes `PrivacyInfo.xcprivacy` from the calls that are left in the finished app, and from `BoneCollects` in `Info.plist` for the data that an app takes. Add-ons bring their own.
+- **Android builds on Windows,** in Git's own bash and without WSL or `zip`. Not yet run to the end by anybody. `bone doctor` finds the SDK, the NDK, a JDK, Clang and Blood in their usual places.
+- **Fixed:** every Android app was put through the steps for Google's libraries, also one without any.
+- **Names for automatic tests:** `v.test_name` and `v.test_name_of`, which screen readers do not say.
+- **Your own tests** can open links, leave the app and come back, set the clock and the time zone, enlarge the letters and read what a screen reader says.
+- **An inspector:** `bone dev` shows the address of a page with the views, sizes, styles, the state, messages, requests, memory, and how long each drawing took. Only in development builds.
+- **Recording:** `t` in `bone dev` records what you do, and `bone replay` makes a test of it. What is typed stays out unless you ask for it, passwords always.
+- **A real iPhone in `bone dev`** gets new code as a module and need not be installed again each time. The app then begins anew with what `v.keep_state` kept.
+- **`bone dev` builds less:** nothing for comments and tests, once for several Android phones, and packages are looked up only when one of them changed.
+- **A new Blood:** `bone upgrade` shows which version is wanted, and corrects names that became others after a yes.
 - **What is allowed:** `cmds.allow_look`, `allow_ask` and `open_settings` for the camera, the place and notifications.
 - **Transfers that go on without the app:** `background: true` in `bone.Transfer`, also only on Wi-Fi, with the rest of a broken download instead of all of it. It needs `BoneBackground` in `Info.plist`.
 - **Is there internet:** `v.on_net` hears whether, over Wi-Fi or mobile data, whether it costs something, and every change. It needs `BoneOnline` in `Info.plist`.

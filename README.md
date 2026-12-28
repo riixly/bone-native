@@ -133,8 +133,8 @@ Seen in the iPhone simulator and in the Android emulator; a real iPhone has run 
 | Links that open the app | own links tried in both; links of a web site not yet | yes |
 | Purchases and subscriptions | built, but nothing was ever bought with it | add-on |
 | Notifications from a server | built, but none was ever sent | add-on |
-| Seeing a change in the running app, with its state kept | yes, 2 to 3 seconds in the simulator and the emulator; a real iPhone installs the app again, untried | yes |
-| Pages that run from the right, for Arabic and Hebrew | rows, texts and `padding_start` turn, tried in the simulator and the emulator; gestures, page transitions and sideways strips do not | yes |
+| Seeing a change in the running app, with its state kept | yes, 2 to 3 seconds in the simulator and the emulator; on a real iPhone untried | yes |
+| Pages that run from the right, for Arabic and Hebrew | rows, texts and `padding_start` turn, tried in the simulator and the emulator; swipes and page changes turn too, but only compiled so far; sideways strips do not | yes |
 | An app that opens where it was, after the phone ended it | yes, tried in the simulator and the emulator | add-on |
 | Updates without a store, signed, and back again when one fails | yes, tried in the simulator and the emulator | add-on |
 | An app in several languages, with plurals and a choice that is remembered | built, but only compiled so far | add-on |
@@ -142,13 +142,20 @@ Seen in the iPhone simulator and in the Android emulator; a real iPhone has run 
 
 ## Built, not tried yet
 
-These are in the code and compile for both phones. Nobody has seen them run yet, not even in a simulator: a database, files of the app's own, sending files with progress, crash reports, several languages, signing in, add-ons, a start screen,
-Android icons in the phone's own shape, progress bars, text that can be marked, filling in passwords, more buttons in the header, and more words for screen readers. [The guide](docs/guide/README.md) shows how each is used.
+These are in the code and compile for both phones, up to the last step, which needs Apple's and Google's tools. Nobody has seen them run yet, not even in a simulator. [The guide](docs/guide/README.md) shows how each is used, and what one of the phones lacks.
+
+- **Lists:** rows that keep their views when others go or move, chats, grids, headings that stay, swiped pages, zooming, headers that shrink.
+- **Pages and parts:** menus, a theme, checkboxes, choices, drop-downs, short messages, cards, forms, tables, 95 icons, a drawer, two pages side by side, sheets of any height, a search field in the header.
+- **Looks and text:** moving GIFs, blur, views that come and go, more gradients and shadows, masks, double tap, text that can be marked, links found in a text, buttons above the keyboard, progress bars.
+- **Data and internet:** a database, own files, sending files with progress, transfers that go on in the background, a refresh now and then, cookies, own server keys, hashes and encryption, signing in.
+- **The phone:** sound files, recording, saving and cutting photos, mail, messages, printing, battery, addresses, screenshots, planned notifications with buttons and answers.
+- **For everyone:** several languages, dates, numbers and money as the person writes them, more words and actions for screen readers.
+- **For developers:** add-ons, app bundles (`.aab`) for Google Play, Apple's privacy file, an inspector, recorded tests, Android builds on Windows, crash reports, new code on a real iPhone, help with new Blood versions.
 
 ## Not yet
 
 - Everything marked "not yet" above.
-- Bluetooth, motion sensors, contacts and calendars, home screen widgets, location and downloads while the app is closed.
+- Bluetooth, motion sensors, contacts and calendars, home screen widgets, location while the app is closed.
 - Web and desktop.
 
 If you need any of this today, take React Native.
@@ -239,7 +246,7 @@ bone new my-app                                            # a small app, shown 
 bone dev                                                   # shows every change at once
 bone test                                                  # the tests, without a phone
 bone build ios                                             # on a Mac: for the simulator, or with --phone for an iPhone
-bone build android                                         # an .apk
+bone build android                                         # an .apk, or with --bundle an .aab for Google Play
 ```
 
 It calls the scripts below. `doctor`, `new`, `test` and both builds run on GitHub's machines after every change, and the first three also on Windows. `bone dev` we have not tried yet, only the script behind it.
@@ -310,6 +317,11 @@ Other features ask in the same way, so that no app carries permissions or librar
 | `BoneFace` | face, fingerprint or PIN | `NSFaceIDUsageDescription` |
 | `CFBundleURLTypes`, `BoneDomain` | links that open the app | for a web site, its two files under `/.well-known` |
 | `BoneShop` | purchases | your products in the stores |
+| `BoneBackground`, `BoneRefresh`, `BoneOnline` | transfers without the app, a refresh now and then, whether there is internet | |
+| `BoneAudio`, `BoneMic` | sound files with the screen off, recording | `NSMicrophoneUsageDescription` for recording |
+| `BoneSave`, `BonePhotos` | saving to the photo library, reading all of it | see [the guide](docs/guide/phone.md) |
+| `BoneMail`, `BoneReview`, `BoneAddress`, `BoneScreenshots`, `BoneTrack` | mail and messages, a review, addresses, screenshots, Apple's question about tracking | see [the guide](docs/guide/phone.md) |
+| `BonePins` | only the keys of your own server | a spare key. Read [the guide](docs/guide/internet.md) first: a lost key locks everybody out |
 | `BonePush` | notifications from a server | Android: `google-services.json` in the app's folder. iPhone: push switched on for the App ID |
 
 With `BoneShop` or `BonePush` the Android build fetches Google's own Java libraries, each checked against [a list](tools/libs/lock.txt), and the app grows by about 1 MB.

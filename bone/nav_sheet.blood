@@ -2,7 +2,7 @@
 namespace bone
 
 /// What the finger does with a sheet. The lists in it come first.
-pub const M_SHEET: u32 = 8192
+pub const M_SHEET: u32 = 16384
 /// A page that stands beside another one, see nav_split.blood.
 pub const F_BESIDE: u32 = 1 << 29
 
