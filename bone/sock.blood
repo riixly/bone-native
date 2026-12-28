@@ -1,4 +1,4 @@
-/// WebSockets: a line to a server that stays open, on which both sides send texts at any time.
+/// WebSockets: a line to a server that stays open, on which both sides send texts and bytes at any time.
 ///
 ///     cmds.sock_open("chat", "wss://example.com/chat")
 ///     cmds.sock_send("chat", "hello")
@@ -15,7 +15,15 @@ pub struct SockOptions {
     pub headers: Vec<(str, str)> = []
     /// The longest text that may arrive, in bytes. A longer one ends the line with `.Failed(.TooLarge)`.
     pub limit: u64 = 1_048_576
+    /// A line that broke is opened again by itself: after about a second, then after longer and longer pauses up to a minute, each with some chance in it, and at
+    /// once when the app comes back in front. Each time it broke comes as `.Failed` and each new line as `.Opened`. What the app sends in between is lost, so
+    /// tell the server after `.Opened` who you are and what you have. It ends with `sock_close`, when the server ends it in order, and when the address or the
+    /// certificate is wrong.
+    pub again: bool = false
 }
+
+/// Bytes that the server has sent.
+pub struct SockBytes { pub name: str, pub bytes: Vec<u8> }
 
 pub enum SockWhat {
     Opened
@@ -33,12 +41,31 @@ pub struct SockNews { pub name: str, pub what: SockWhat }
 pub fn Cmds.sock_open<Msg>(mut c: Cmds<Msg>, name: str, url: str, options: SockOptions = SockOptions {}) {
     let args = "[${quoted(name)},${quoted(url)},${quoted(options.protocol)},\"${options.limit}\""
     for h in options.headers { args.push(",${quoted(h.0)},${quoted(h.1)}") }
+    // Alone after the pairs, so that nobody takes it for a header.
+    if options.again { args.push(",\"again\"") }
     args.push("]")
     c.call("sock", "open", args)
 }
 
 /// Sends a text. Those sent before the line is open wait for that. Without such a line nothing happens.
 pub fn Cmds.sock_send<Msg>(mut c: Cmds<Msg>, name: str, text: str) { c.call("sock", "send", "[${quoted(name)},${quoted(text)}]") }
+
+/// The same with bytes. `View.on_sock_bytes` hears those of the server.
+pub fn Cmds.sock_send_bytes<Msg>(mut c: Cmds<Msg>, name: str, bytes: Vec<u8>) { c.call("sock", "bytes", "[${quoted(name)},${quoted(off_letters(bytes))}]") }
+
+/// Hears bytes of any line, from `draw`: `v.on_sock_bytes({ move b => .Bytes(b) })`. `read_sock` says nothing about them.
+pub fn View.on_sock_bytes<Msg>(mut v: View<Msg>, send: |move SockBytes| -> Msg) {
+    if v.probe.kind != P_NEWS || !(v.reply is .None) { return }
+    if read_sock_bytes(v.probe.text) is .Some(b) { v.reply = .Some(send(move b)) }
+}
+
+/// The same from `View.on_news`: None for all other news.
+pub fn read_sock_bytes(text: str) -> Option<SockBytes> {
+    if !text.starts_with("sock [") { return .None }
+    let t = list_words(text)
+    if t.len() != 4 || t[1] != "bytes" { return .None }
+    .Some(SockBytes { name: t[0].clone(), bytes: off_bytes(t[2]) })
+}
 
 /// Ends it. `.Closed` comes when the server has agreed, or after a few seconds without it.
 pub fn Cmds.sock_close<Msg>(mut c: Cmds<Msg>, name: str) { c.call("sock", "close", "[${quoted(name)}]") }
@@ -94,15 +121,18 @@ pub struct SockLine {
     pub open: bool = false
     /// The app has ended it, and the server may still say something.
     pub closing: bool = false
-    /// Texts from before it was open.
-    pub waiting: Vec<str> = []
+    /// What was sent before it was open: the kind of the frame, and the text or the letters of the bytes.
+    pub waiting: Vec<(u8, str)> = []
     /// Beats without an answer.
     pub missed: u32 = 0
     pub hears: u64 = 0
     pub beats: u64 = 0
 }
 
-pub struct SockList { pub lines: Vec<SockLine> = [], pub serial: u64 = 0, pub session: u64 = 0, pub spare: Vec<u64> = [], pub sent: u64 = 0 }
+/// A line that is opened again when it breaks. `words` are those of `sock_open`, `number` that of the wait that counts, 0 while the line is there.
+pub struct SockAgain { name: str, words: Vec<str>, tries: u32 = 0, number: u64 = 0, opened: f64 = 0.0 }
+
+pub struct SockList { pub again: Vec<SockAgain> = [], pub turn: u64 = 0, pub lines: Vec<SockLine> = [], pub serial: u64 = 0, pub session: u64 = 0, pub spare: Vec<u64> = [], pub sent: u64 = 0 }
 
 pub fn SockList.named(l: SockList, name: str) -> Option<u64> {
     for i in 0..l.lines.len() { if l.lines[i].name == name { return .Some(i) } }
@@ -111,6 +141,54 @@ pub fn SockList.named(l: SockList, name: str) -> Option<u64> {
 
 pub fn SockList.numbered(l: SockList, serial: u64) -> Option<u64> {
     for i in 0..l.lines.len() { if l.lines[i].serial == serial { return .Some(i) } }
+    .None
+}
+
+/// The app opens a line with these words.
+pub fn SockList.keeps(mut l: SockList, t: Vec<str>) {
+    let _ = l.forgets(t[0])
+    if t.len() > 4 && t.len() % 2 == 1 && t[t.len() - 1] == "again" { l.again.push(SockAgain { name: t[0].clone(), words: t.clone() }) }
+}
+
+/// The app does not want it any more. True when it was waiting for its next try.
+pub fn SockList.forgets(mut l: SockList, name: str) -> bool {
+    let waits = false
+    for a in l.again { if a.name == name && a.number != 0 { waits = true } }
+    l.again.retain { a => a.name != name }
+    waits
+}
+
+pub fn SockList.opened(mut l: SockList, name: str, now: f64) { for i in 0..l.again.len() { if l.again[i].name == name { l.again[i].opened = now } } }
+
+/// A line has ended: `what` is "failed" or "closed", and `word` why or the code. Gives the number of the wait and its seconds when it is opened again.
+pub fn SockList.breaks(mut l: SockList, name: str, what: str, word: str, now: f64) -> Option<(u64, f64)> {
+    // 1001: the server goes away. 1011 to 1014: it has a trouble, or begins anew.
+    let ends = if what == "closed" { !(word == "1001" || word == "1011" || word == "1012" || word == "1013" || word == "1014") } else { word == "insecure" || word == "address" || word == "large" }
+    if ends {
+        let _ = l.forgets(name)
+        return .None
+    }
+    for i in 0..l.again.len() {
+        if l.again[i].name != name { continue }
+        // One that held for a while was a good one. A server that takes everybody in and throws them out at once must not be asked every second.
+        if l.again[i].opened > 0.0 && now - l.again[i].opened > 30.0 { l.again[i].tries = 0 }
+        l.again[i].opened = 0.0
+        let wait = net_pause(l.again[i].tries, (std.hash.fnv1a("$name $now") % 1000).to_f64() / 1000.0)
+        l.again[i].tries += 1
+        l.turn += 1
+        l.again[i].number = l.turn
+        return .Some((l.turn, wait))
+    }
+    .None
+}
+
+/// The wait with this number is over, or with 0 any wait: the words to open the line with.
+pub fn SockList.due(mut l: SockList, number: u64) -> Option<Vec<str>> {
+    for i in 0..l.again.len() {
+        if l.again[i].number == 0 || number != 0 && l.again[i].number != number { continue }
+        l.again[i].number = 0
+        return .Some(l.again[i].words.clone())
+    }
     .None
 }
 
@@ -170,8 +248,16 @@ pub fn Test.sock_fails<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Te
     t.news(sock_text(name, "failed", why.word(), ""))
 }
 
+/// The server sends bytes.
+pub fn Test.sock_says_bytes<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, name: str, bytes: Vec<u8>) {
+    assert t.sock_is_open(name)
+    t.news(sock_text(name, "bytes", off_letters(bytes), ""))
+}
+
 priv fn Test.sock_forget<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, name: str) {
     let mine = "[${quoted(name)}"
+    // A line that opens itself again is still wanted.
+    for c in t.screen.calls { if c.module == "sock" && c.method == "open" && c.args.starts_with("$mine,") && c.args.ends_with(",\"again\"]") { return } }
     t.screen.calls.retain { c => c.module != "sock" || !(c.args.starts_with("$mine,") || c.args.starts_with("$mine]")) }
 }
 
@@ -302,6 +388,7 @@ pub fn sock_hello(data: [u8], key: str, protocol: str) -> SockHello {
 // The frames.
 
 pub const SOCK_TEXT: u8 = 1
+pub const SOCK_BYTES: u8 = 2
 pub const SOCK_END: u8 = 8
 pub const SOCK_PING: u8 = 9
 pub const SOCK_PONG: u8 = 10
@@ -334,6 +421,7 @@ pub fn sock_goodbye(code: u32) -> std.bytes.Bytes {
 
 pub enum SockPiece {
     Text(str)
+    Bytes(Vec<u8>)
     /// Wants the same bytes back.
     Ping(Vec<u8>)
     Pong
@@ -346,7 +434,7 @@ pub enum SockPiece {
 pub struct SockReader {
     pub limit: u64
     waits: std.bytes.Bytes = std.bytes.Bytes.new()
-    /// A message that came in several frames so far, and its kind: 0 is none, 1 a text, 2 bytes, which nobody wants here.
+    /// A message that came in several frames so far, and its kind: 0 is none, 1 a text, 2 bytes.
     whole: std.bytes.Bytes = std.bytes.Bytes.new()
     kind: u8 = 0
     over: bool = false
@@ -404,12 +492,13 @@ priv fn SockReader.one(mut r: SockReader, mut out: Vec<SockPiece>) -> bool {
         r.control(kind, head, size, mut out)
     } else {
         if kind != 0 { r.kind = kind }
-        // Bytes that nobody wants are only counted.
         r.whole.push_bytes(r.waits.view_range(head, head + size))
         if last {
             if r.kind == 1 {
                 let text = std.mem.replace(mut r.whole, std.bytes.Bytes.new()).into_str() catch { _ => return r.breaks(mut out, 1007) }
                 out.push(.Text(move text))
+            } else {
+                out.push(.Bytes(std.mem.replace(mut r.whole, std.bytes.Bytes.new()).into_vec()))
             }
             r.whole.clear()
             r.kind = 0

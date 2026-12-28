@@ -78,6 +78,7 @@ fn talk(d: bone.Droid, args: Vec<str>) needs { bone.Vm, std.Unsafe, std.sys.Stdi
                     if open == 1 { assert d.sock_put(wire.to, wire.dice, bone.SOCK_END, bone.sock_goodbye(1000).view_of()) }
                     if open > 0 { open -= 1 }
                 }
+                .Bytes(b) => std.sys.Stdio.eprintln("bytes ${b.len()}")
                 .Ping(same) => {
                     std.sys.Stdio.eprintln("ping")
                     let _ = d.sock_put(wire.to, wire.dice, bone.SOCK_PONG, same)

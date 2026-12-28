@@ -64,15 +64,21 @@ pub fn Host.sock_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> Di
     let there = h.sock.named(t[0])
     if method == "open" {
         if there is .Some(i) { h.sock_leave(i) }
+        h.sock.keeps(t)
         h.sock_begin(sock_wish(t))
+        return .Yes
+    }
+    if method == "close" && h.sock.forgets(t[0]) && there is .None {
+        say_news(mut h.replies, sock_text(t[0], "closed", "1000", ""))
         return .Yes
     }
     let .Some(i) = there else { return .No }
     if h.sock.lines[i].closing { return .No }
     let task = Obj { raw: h.sock.lines[i].at }
-    if method == "send" && t.len() == 2 {
-        let text = sock_words(t[1])
-        let message = Kit.sock_message(Kit.alloc(Kit.class(c"NSURLSessionWebSocketMessage")), text)
+    if (method == "send" || method == "bytes") && t.len() == 2 {
+        let empty = Kit.alloc(Kit.class(c"NSURLSessionWebSocketMessage"))
+        let text = if method == "send" { sock_words(t[1]) } else { Kit.hold(ota_bytes_of(off_bytes(t[1]))) }
+        let message = if method == "send" { Kit.sock_message(empty, text) } else { Kit.sock_message_of(empty, text) }
         // One block for all: whether a text could be sent is heard from the line itself.
         if h.sock.sent == 0 { h.sock.sent = h.sock_block(Kit.sock_on_sent().raw(), 0) }
         Kit.sock_send(task, message, h.sock.sent)
@@ -119,11 +125,15 @@ priv fn Host.sock_leave<S, Msg>(mut h: Host<S, Msg>, i: u64) needs { Kit } {
 }
 
 /// `text` is a list: what, the number of the line, and two more words.
-pub fn Host.sock_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) needs { Kit } {
+pub fn Host.sock_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) needs { Kit, std.Unsafe } {
     let t = list_words(text)
     if t.len() != 4 { return }
     let n = list_numbers(t[1])
     if n.len() != 1 { return }
+    if t[0] == "again" {
+        if h.sock.due(n[0].to_u64()) is .Some(words) { h.sock_begin(sock_wish(words)) }
+        return
+    }
     let .Some(i) = h.sock.numbered(n[0].to_u64()) else { return }
     let task = Obj { raw: h.sock.lines[i].at }
     let serial = h.sock.lines[i].serial
@@ -132,12 +142,13 @@ pub fn Host.sock_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) needs
     let what = t[0]
     if what == "opened" {
         h.sock.lines[i].open = true
+        h.sock.opened(name, Kit.seconds())
         h.sock_later("beat", serial, SOCK_BEAT)
         if !closing { say_news(mut w, sock_text(name, "opened", "", "")) }
-    } else if what == "text" || what == "skip" {
+    } else if what == "text" || what == "bytes" || what == "skip" {
         // The next one only now, so a server that is quicker than the app has to wait.
         Kit.sock_hear(task, h.sock.lines[i].hears)
-        if what == "text" && !closing { say_news(mut w, sock_text(name, "text", t[2], "")) }
+        if what != "skip" && !closing { say_news(mut w, sock_text(name, what, t[2], "")) }
     } else if what == "pong" {
         h.sock.lines[i].missed = 0
     } else if what == "beat" && h.sock.lines[i].missed < 2 {
@@ -151,8 +162,13 @@ pub fn Host.sock_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) needs
         h.sock_leave(i)
         let why = if what == "beat" || what == "late" { "timeout" } else { t[2].clone() }
         say_news(mut w, if what == "closed" { sock_text(name, "closed", t[2], t[3]) } else if closing { sock_text(name, "closed", "1000", "") } else { sock_text(name, "failed", why, "") })
+        if closing { return }
+        if h.sock.breaks(name, if what == "closed" { "closed" } else { "failed" }, if what == "closed" { t[2].clone() } else { why }, Kit.seconds()) is .Some(next) { h.sock_later("again", next.0, next.1) }
     }
 }
+
+/// The app is in front again: lines that wait for their next try begin now.
+pub fn Host.sock_wakes<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } { while h.sock.due(0) is .Some(words) { h.sock_begin(sock_wish(words)) } }
 
 // What iOS calls.
 
@@ -168,7 +184,8 @@ pub fn sock_hears(block: u64, message: u64, error: u64) {
             return
         }
         let text = if message == 0 { 0 } else { Kit.sock_string(Obj { raw: message }) }
-        if text == 0 { sock_tell("skip", serial, "", "") } else { sock_tell("text", serial, sock_said(text, false), "") }
+        let data = if message == 0 || text != 0 { 0 } else { Kit.sock_data(Obj { raw: message }) }
+        if text != 0 { sock_tell("text", serial, sock_said(text, false), "") } else if data != 0 { sock_tell("bytes", serial, off_letters(files_bytes_of(data)), "") } else { sock_tell("skip", serial, "", "") }
     } }
 }
 

@@ -500,6 +500,8 @@ pub extern service Kit {
     @objc("sendMessage:completionHandler:") fn sock_send(o: Obj, message: Obj, block: u64);
     @objc("initWithString:") fn sock_message(o: Obj, s: Obj) -> Obj;
     @objc("string") fn sock_string(o: Obj) -> u64;
+    @objc("initWithData:") fn sock_message_of(o: Obj, data: Obj) -> Obj;
+    @objc("data") fn sock_data(o: Obj) -> u64;
     @objc("sendPingWithPongReceiveHandler:") fn sock_beat(o: Obj, block: u64);
     @objc("cancelWithCloseCode:reason:") fn sock_bye(o: Obj, code: i64, reason: u64);
     @objc("length") fn sock_length(o: Obj) -> u64;

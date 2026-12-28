@@ -24,6 +24,7 @@ priv fn told(pieces: Vec<SockPiece>) -> str {
     for p in pieces {
         match p {
             .Text(t) => out.push(if t.len() > 40 { "text of ${t.len()};" } else { "text $t;" })
+            .Bytes(b) => out.push("bytes ${b.len()};")
             .Ping(b) => out.push("ping ${b.len()};")
             .Pong => out.push("pong;")
             .Close(code, why) => out.push("close $code $why;")
@@ -63,7 +64,7 @@ test "the length of a frame is written in three ways" {
 test "frames may come in pieces of any size" {
     let all: Vec<u8> = []
     for one in [sent(0x81, "Grüße 🦴"), sent(0x01, "a"), sent(0x89, "beat"), sent(0x00, "b"), sent(0x80, "c"), sent(0x8A, ""), sent(0x82, "bytes"), sent(0x81, "after")] { for b in one { all.push(b) } }
-    let want = "text Grüße 🦴;ping 4;text abc;pong;text after;"
+    let want = "text Grüße 🦴;ping 4;text abc;pong;bytes 5;text after;"
     assert reads(all) == want
     for step in [1u64, 2, 3, 7] {
         let r = SockReader { limit: 1000 }

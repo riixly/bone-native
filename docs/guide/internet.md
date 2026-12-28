@@ -66,6 +66,22 @@ v.on_news { move text => .News(move text) }
 
 A line that broke is not opened again by itself, and the phone ends all lines when the app goes to sleep.
 
+### Bytes, and opening it again
+
+```blood
+cmds.sock_open("chat", "wss://example.com/chat", bone.SockOptions { again: true })
+cmds.sock_send_bytes("chat", [1, 2, 3])
+```
+
+```blood
+v.on_sock_bytes({ move b => .Bytes(b) })
+```
+
+- With `again: true` a line that broke is opened again by itself: after about a second, then after longer and longer pauses up to a minute, each with some chance in it. When the app comes back in front it tries at once.
+- The app hears `.Failed` each time it broke and `.Opened` each time it is there again. **What was sent in between is lost, and what the server said meanwhile too.** After `.Opened`, tell the server who you are and what you have already.
+- It ends with `cmds.sock_close`, when the server ends it in order, and when the address or the certificate is wrong.
+- `read_sock` says nothing about bytes; they come only through `on_sock_bytes`.
+
 ## Files, with progress
 
 `v.fetch` is for texts. A photo or a large download is a transfer. It begins in `on` and goes on whatever the page shows:

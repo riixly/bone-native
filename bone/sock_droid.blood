@@ -6,6 +6,8 @@ namespace bone
 /// Something came, and a wait is over.
 pub const AT_SOCK_NEWS: u32 = 700
 pub const AT_SOCK_LATE: u32 = 701
+/// The wait before a line is opened again is over.
+priv const AT_SOCK_AGAIN: u32 = 702
 /// On threads: reads a line, writes a frame, closes a socket, and gives everything back.
 priv const AT_SOCK_READ: u32 = 790
 priv const AT_SOCK_WRITE: u32 = 791
@@ -170,15 +172,16 @@ priv fn sk(at: u64, i: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_ra
 
 priv fn sk_set(at: u64, i: u64, v: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(at + i * 8).write(v) }
 
-// What the reader tells: the line, what it is, a number, and a held `byte[]` with a text.
+// What the reader tells: the line, what it is, a number, and a held `byte[]` with a text or with bytes.
 priv const TOLD_OPEN: u64 = 1
 priv const TOLD_TEXT: u64 = 2
 priv const TOLD_CLOSED: u64 = 3
 priv const TOLD_FAILED: u64 = 4
+priv const TOLD_BYTES: u64 = 5
 
-priv fn Droid.sock_tell(d: Droid, s: u64, what: u64, code: u32, text: str) needs { Vm, std.Unsafe } {
+priv fn Droid.sock_tell(d: Droid, s: u64, what: u64, code: u32, text: [u8]) needs { Vm, std.Unsafe } {
     d.frame()
-    if what == TOLD_TEXT { d.run(sk(s, SK_GATE), SOCK_GATE_IN, [0]) }
+    if what == TOLD_TEXT || what == TOLD_BYTES { d.run(sk(s, SK_GATE), SOCK_GATE_IN, [0]) }
     let note = Vm.room(4, 8)
     sk_set(note, 0, s)
     sk_set(note, 1, what)
@@ -267,6 +270,7 @@ priv fn Droid.sock_live(d: Droid, s: u64) needs { Vm, std.Unsafe } {
         for p in pieces {
             match p {
                 .Text(t) => d.sock_tell(s, TOLD_TEXT, 0, t)
+                .Bytes(b) => d.sock_tell(s, TOLD_BYTES, 0, b)
                 .Ping(same) => d.sock_write(s, SOCK_PONG, same)
                 .Pong => {}
                 .Close(code, reason) => {
@@ -294,26 +298,20 @@ pub fn DroidHost.sock_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args: 
     if method == "open" {
         // Its reader still says goodbye, and then its memory goes. Nobody hears that.
         if there is .Some(i) { h.sock_leave(i) }
-        let list: Vec<u64> = []
-        for one in t { list.push(d.words(one)) }
-        h.sock.serial += 1
-        let s = Vm.room(9, 8)
-        sk_set(s, SK_SERIAL, h.sock.serial)
-        sk_set(s, SK_STOP, d.net_stopper())
-        sk_set(s, SK_WRITER, d.hold(d.still(SOCK_WRITER, [0])))
-        sk_set(s, SK_GATE, d.hold(d.make(SOCK_NEW_GATE, [ji(SOCK_MANY)])))
-        sk_set(s, SK_WORDS, d.hold(d.list(c"java/lang/String", list)))
-        sk_set(s, SK_COUNT, t.len())
-        h.sock.lines.push(SockLine { name: t[0].clone(), serial: h.sock.serial, at: s })
-        d.net_do(AT_SOCK_READ, s)
-        d.later(AT_SOCK_LATE, h.sock.serial, (SOCK_OPENS * 1000.0).to_i64())
+        h.sock.keeps(t)
+        h.sock_begin(t)
+        return .Yes
+    }
+    if method == "close" && h.sock.forgets(t[0]) && there is .None {
+        say_news(mut h.replies, sock_text(t[0], "closed", "1000", ""))
         return .Yes
     }
     let .Some(i) = there else { return .No }
     if h.sock.lines[i].closing { return .No }
     let s = h.sock.lines[i].at
-    if method == "send" && t.len() == 2 {
-        if h.sock.lines[i].open { d.sock_write(s, SOCK_TEXT, t[1]) } else { h.sock.lines[i].waiting.push(t[1].clone()) }
+    if (method == "send" || method == "bytes") && t.len() == 2 {
+        let kind = if method == "send" { SOCK_TEXT } else { SOCK_BYTES }
+        if h.sock.lines[i].open { d.sock_send(s, kind, t[1]) } else { h.sock.lines[i].waiting.push((kind, t[1].clone())) }
         return .Yes
     }
     if method != "close" { return .No }
@@ -327,6 +325,36 @@ pub fn DroidHost.sock_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args: 
     .Yes
 }
 
+/// A text, or the letters of bytes.
+priv fn Droid.sock_send(d: Droid, s: u64, kind: u8, text: str) needs { Vm, std.Unsafe } { if kind == SOCK_BYTES { d.sock_write(s, kind, off_bytes(text)) } else { d.sock_write(s, kind, text) } }
+
+/// `t` are the words of `sock_open`.
+priv fn DroidHost.sock_begin<S, Msg>(mut h: DroidHost<S, Msg>, t: Vec<str>) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let list: Vec<u64> = []
+    for one in t { list.push(d.words(one)) }
+    h.sock.serial += 1
+    let s = Vm.room(9, 8)
+    sk_set(s, SK_SERIAL, h.sock.serial)
+    sk_set(s, SK_STOP, d.net_stopper())
+    sk_set(s, SK_WRITER, d.hold(d.still(SOCK_WRITER, [0])))
+    sk_set(s, SK_GATE, d.hold(d.make(SOCK_NEW_GATE, [ji(SOCK_MANY)])))
+    sk_set(s, SK_WORDS, d.hold(d.list(c"java/lang/String", list)))
+    sk_set(s, SK_COUNT, t.len())
+    h.sock.lines.push(SockLine { name: t[0].clone(), serial: h.sock.serial, at: s })
+    d.net_do(AT_SOCK_READ, s)
+    d.later(AT_SOCK_LATE, h.sock.serial, (SOCK_OPENS * 1000.0).to_i64())
+}
+
+/// The app is in front again: lines that wait for their next try begin now.
+pub fn DroidHost.sock_wakes<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } { while h.sock.due(0) is .Some(words) { h.sock_begin(words) } }
+
+/// A line has ended, and the app did not want that. Perhaps it is opened again.
+priv fn DroidHost.sock_broke<S, Msg>(mut h: DroidHost<S, Msg>, name: str, what: str, word: str) needs { Vm, std.Unsafe } {
+    let now = h.d.still_long(UPTIME, [0]).to_f64() / 1000.0
+    if h.sock.breaks(name, what, word, now) is .Some(next) { h.d.later(AT_SOCK_AGAIN, next.0, (next.1 * 1000.0).to_i64()) }
+}
+
 /// Takes a line from the list and cuts it.
 priv fn DroidHost.sock_leave<S, Msg>(mut h: DroidHost<S, Msg>, i: u64) needs { Vm, std.Unsafe } {
     h.d.sock_cut(h.sock.lines[i].at, true)
@@ -337,6 +365,10 @@ priv fn DroidHost.sock_leave<S, Msg>(mut h: DroidHost<S, Msg>, i: u64) needs { V
 /// True when the app must hear of it.
 pub fn DroidHost.sock_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, about: u64) -> bool needs { Vm, std.Unsafe } {
     let d = h.d
+    if what == AT_SOCK_AGAIN {
+        if h.sock.due(about) is .Some(words) { h.sock_begin(words) }
+        return false
+    }
     if what == AT_SOCK_LATE {
         let .Some(i) = h.sock.numbered(about) else { return false }
         let closing = h.sock.lines[i].closing
@@ -344,6 +376,7 @@ pub fn DroidHost.sock_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
         let name = h.sock.lines[i].name.clone()
         h.sock_leave(i)
         say_news(mut w, if closing { sock_text(name, "closed", "1000", "") } else { sock_text(name, "failed", "timeout", "") })
+        if !closing { h.sock_broke(name, "failed", "timeout") }
         return true
     }
     if what != AT_SOCK_NEWS { return false }
@@ -351,10 +384,11 @@ pub fn DroidHost.sock_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
     let kind = sk(about, 1)
     let code = sk(about, 2)
     let bytes = sk(about, 3)
-    let text = std.bytes.Bytes.from_vec(d.read_bytes(bytes, d.count_bytes(bytes))).into_str_lossy()
+    let data = d.read_bytes(bytes, d.count_bytes(bytes))
+    let text = if kind == TOLD_BYTES { off_letters(data) } else { std.bytes.Bytes.from_vec(move data).into_str_lossy() }
     d.let_go(bytes)
     Vm.give_back(about)
-    if kind == TOLD_TEXT { d.run(sk(s, SK_GATE), SOCK_GATE_OUT, [0]) }
+    if kind == TOLD_TEXT || kind == TOLD_BYTES { d.run(sk(s, SK_GATE), SOCK_GATE_OUT, [0]) }
     let line = h.sock.numbered(sk(s, SK_SERIAL))
     let ends = kind == TOLD_CLOSED || kind == TOLD_FAILED
     if ends {
@@ -370,16 +404,18 @@ pub fn DroidHost.sock_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
     if ends {
         h.sock.lines.retain { l => l.name != name }
         say_news(mut w, if kind == TOLD_CLOSED { sock_text(name, "closed", "$code", text) } else if closing { sock_text(name, "closed", "1000", "") } else { sock_text(name, "failed", text, "") })
+        if !closing { h.sock_broke(name, if kind == TOLD_CLOSED { "closed" } else { "failed" }, if kind == TOLD_CLOSED { "$code" } else { text }) }
         return true
     }
     // Who has ended a line hears only that end.
     if closing { return false }
     if kind == TOLD_OPEN {
         h.sock.lines[i].open = true
-        for one in std.mem.take(mut h.sock.lines[i].waiting) { d.sock_write(s, SOCK_TEXT, one) }
+        h.sock.opened(name, d.still_long(UPTIME, [0]).to_f64() / 1000.0)
+        for one in std.mem.take(mut h.sock.lines[i].waiting) { d.sock_send(s, one.0, one.1) }
         say_news(mut w, sock_text(name, "opened", "", ""))
     } else {
-        say_news(mut w, sock_text(name, "text", text, ""))
+        say_news(mut w, sock_text(name, if kind == TOLD_BYTES { "bytes" } else { "text" }, text, ""))
     }
     true
 }
