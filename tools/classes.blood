@@ -1795,7 +1795,7 @@ fn kits(text: str) -> Vec<Class> {
     let methods: Vec<Method> = []
     for raw in text.lines() {
         let w: Vec<str> = []
-        for part in raw.trim().split(" ") { if part.len() > 0 { w.push(part.to_owned()) } }
+        for part in raw.trim().split(" ") { if part.len() > 0 { w.push(part.clone()) } }
         if w.len() < 4 { continue }
         if w[0] != name {
             if methods.len() > 0 { list.push(teller(name, above, methods)) }
