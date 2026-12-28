@@ -132,6 +132,31 @@ v.map("town", bone.MapLook { lat: 48.8584, lon: 2.2945, zoom: 14.0 }, bone.Style
 
 `cmds.keep_awake(true)` keeps it on, `cmds.dim(0.1)` makes it dark, and `cmds.dim(-1.0)` gives back what the person had.
 
+## The battery and the phone
+
+```blood
+cmds.device_facts()
+cmds.battery_follow(true)
+cmds.brightness_now()
+```
+
+```blood
+v.on_device({ move d => .Device(move d) })
+```
+
+```blood
+.Device(d) => {
+    match move d {
+        .Facts { facts } => s.said = "${facts.model}, ${facts.system} ${facts.version}"
+        .Power { battery } => s.battery = battery
+        .Brightness { level } => s.said = "$level"
+    }
+}
+```
+
+- `battery.level` goes from 0 to 1 and is below 0 when the phone does not know it. `plugged` and `saving` say whether it hangs on power and whether the person saves power. `cmds.battery_now()` asks once.
+- `facts` also has the app's version, its number and its id. There is nothing in it that tells one person from another.
+
 ## Purchases
 
 ```blood

@@ -1,0 +1,91 @@
+/// The phone itself: its battery, how bright it is, and what it and the app are called. What an app writes, the same for both phones. None of it needs a
+/// permission.
+///
+///     cmds.device_facts()
+///     cmds.battery_follow(true)
+///     v.on_device({ move d => .Device(d) })
+///
+/// There is nothing here that follows a person: no serial number, no name of the phone that its owner gave it, and no number for advertising. Keeping the
+/// screen on and dimming it are `Cmds.keep_awake` and `Cmds.dim`.
+namespace bone
+
+pub struct DeviceFacts {
+    /// "iPhone16,2" or "Pixel 9". Apple gives only this name of the model.
+    pub model: str = ""
+    pub maker: str = ""
+    /// "iOS", "iPadOS" or "Android".
+    pub system: str = ""
+    /// "26.1" or "16".
+    pub version: str = ""
+    /// Of the app: "1.2.0", its number, and "com.example.app".
+    pub app_version: str = ""
+    pub app_build: str = ""
+    pub app_id: str = ""
+}
+
+@derive(Copy, Eq)
+pub struct Battery {
+    /// From 0 to 1. Below 0 when the phone does not know, as in a simulator. The iPhone rounds it.
+    pub level: f64 = -1.0
+    /// It hangs on power, also when it is full.
+    pub plugged: bool = false
+    /// The person has switched on saving power: leave out what is only pretty.
+    pub saving: bool = false
+}
+
+pub enum DeviceNews {
+    Facts { facts: DeviceFacts }
+    Power { battery: Battery }
+    /// How bright the screen is, from 0 to 1. On Android the scale is that of the maker, so it is only roughly what the person sees.
+    Brightness { level: f64 }
+}
+
+/// What the phone, its system and the app are called. `DeviceNews.Facts` follows.
+pub fn Cmds.device_facts<Msg>(mut c: Cmds<Msg>) { c.call("device", "facts", "[]") }
+
+/// `DeviceNews.Power` follows, once.
+pub fn Cmds.battery_now<Msg>(mut c: Cmds<Msg>) { c.call("device", "battery", "[]") }
+
+/// Tells it at once and then whenever something about it changes, until this is called with false.
+pub fn Cmds.battery_follow<Msg>(mut c: Cmds<Msg>, on: bool) { c.call("device", "follow", "[$on]") }
+
+/// `DeviceNews.Brightness` follows, once.
+pub fn Cmds.brightness_now<Msg>(mut c: Cmds<Msg>) { c.call("device", "brightness", "[]") }
+
+/// Hears of all this, from `draw`: `v.on_device({ move d => .Device(d) })`.
+pub fn View.on_device<Msg>(mut v: View<Msg>, send: |move DeviceNews| -> Msg) {
+    if v.probe.kind != P_NEWS || !(v.reply is .None) { return }
+    if read_device(v.probe.text) is .Some(d) { v.reply = .Some(send(move d)) }
+}
+
+/// The same from `View.on_news`: None for all other news.
+pub fn read_device(news: str) -> Option<DeviceNews> {
+    if !news.starts_with("device ") { return .None }
+    let (word, rest) = pick_split(news[7..news.len()])
+    if word == "facts" {
+        let t = list_words(rest)
+        if t.len() != 7 { return .None }
+        return .Some(.Facts { facts: DeviceFacts {
+            model: t[0].clone(), maker: t[1].clone(), system: t[2].clone(), version: t[3].clone(), app_version: t[4].clone(), app_build: t[5].clone(), app_id: t[6].clone()
+        } })
+    }
+    let n = list_numbers(rest)
+    if word == "battery" && n.len() == 3 { return .Some(.Power { battery: Battery { level: n[0], plugged: n[1] == 1.0, saving: n[2] == 1.0 } }) }
+    if word == "brightness" && n.len() == 1 { return .Some(.Brightness { level: n[0] }) }
+    .None
+}
+
+/// In a test: tells the app one of these.
+pub fn Test.device<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, news: DeviceNews) {
+    t.news(match news {
+        .Facts { facts } => device_facts_say(facts)
+        .Power { battery } => device_battery_says(battery)
+        .Brightness { level } => "device brightness [$level]"
+    })
+}
+
+priv fn device_facts_say(f: DeviceFacts) -> str {
+    "device facts ${off_list([f.model.clone(), f.maker.clone(), f.system.clone(), f.version.clone(), f.app_version.clone(), f.app_build.clone(), f.app_id.clone()])}"
+}
+
+priv fn device_battery_says(b: Battery) -> str { "device battery [${b.level},${b.plugged},${b.saving}]" }
