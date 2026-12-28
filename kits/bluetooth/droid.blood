@@ -1,0 +1,449 @@
+/// Bluetooth on Android, in Blood. Android's two callbacks are classes and no interfaces, so addon.json names them (`tellers`). They are called on threads of
+/// Bluetooth's own: a value is read there at once (`droid_any`), and all else happens on the main thread, where the state is.
+///
+/// Android does one thing at a time for each connection and silently drops the others, so each has a line of jobs here.
+namespace bluetooth
+
+/// The numbers of the listeners, and of the question to the person.
+priv const SEEKS: u32 = 1
+priv const LINE: u32 = 2
+priv const SWITCH: u32 = 3
+priv const ASKS: u32 = 4
+
+priv const SCAN: str = "android.permission.BLUETOOTH_SCAN"
+priv const SPEAK: str = "android.permission.BLUETOOTH_CONNECT"
+priv const PLACE: str = "android.permission.ACCESS_FINE_LOCATION"
+priv const ROUGH: str = "android.permission.ACCESS_COARSE_LOCATION"
+
+priv const GATT: std.ffi.CStr = c"android/bluetooth/BluetoothGatt"
+priv const VALUES: std.ffi.CStr = c"android/bluetooth/BluetoothGattCharacteristic"
+priv const ADAPTER: std.ffi.CStr = c"android/bluetooth/BluetoothAdapter"
+
+/// One thing to do: `what` is read, write or listen.
+pub struct Job { what: str, service: str, value: str, bytes: Vec<u8> = [], sure: bool = true, on: bool = true }
+
+/// A connection, or one that is tried.
+pub struct Wire { id: str, gatt: u64, ready: bool = false, wanted: bool = false, busy: bool = false, jobs: Vec<Job> = [] }
+
+pub fn Addon.droid(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    if it.adapter == 0 { it.adapter = d.hold(d.obj(a.service("bluetooth"), bone.java(c"android/bluetooth/BluetoothManager", c"getAdapter", c"()Landroid/bluetooth/BluetoothAdapter;"), [0])) }
+    if it.adapter == 0 || !has_low_energy(a) { return if ask.what == "look" { .Yes(word_text("missing")) } else { .No("This phone has no Bluetooth low energy.") } }
+    it.hear_switch(a)
+    if ask.what == "look" { return .Yes(word_text(it.power(a))) }
+    if ask.what == "stop_search" {
+        it.stop_seeking(a)
+        it.early.retain { x => x.what != "search" }
+        return .Yes("[]")
+    }
+    if ask.what == "search" || ask.what == "connect" {
+        let lack = it.lacks(a)
+        if !lack.is_empty() {
+            if it.asked && !it.asking { return .No("The person does not want this app to use Bluetooth.") }
+            it.early.push(bone.AddonAsk { id: ask.id, addon: ask.addon.clone(), what: ask.what.clone(), args: ask.args.clone() })
+            if !it.asking { a.ask_person(lack, ASKS) }
+            it.asking = true
+            return .Later
+        }
+        if !it.is_on(a) { return .No("Bluetooth is switched off.") }
+    }
+    it.do_it(a, ask)
+}
+
+priv fn has_low_energy(a: bone.AddonDroid) -> bool needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let shop = d.obj(a.whole(), bone.java(c"android/content/Context", c"getPackageManager", c"()Landroid/content/pm/PackageManager;"), [0])
+    d.yes(shop, bone.java(c"android/content/pm/PackageManager", c"hasSystemFeature", c"(Ljava/lang/String;)Z"), [d.words("android.hardware.bluetooth_le")])
+}
+
+/// What the person must still allow. Before Android 12 a search needs the exact place, and connecting nothing at all; to keep it simple both are asked for.
+priv fn Addon.lacks(it: Addon, a: bone.AddonDroid) -> Vec<str> needs { bone.Vm, std.Unsafe } {
+    let out: Vec<str> = []
+    if a.sdk() >= 31 {
+        for p in [SCAN, SPEAK] { if !a.may(p) { out.push(p.clone()) } }
+    } else if !a.may(PLACE) {
+        out.push(PLACE.clone())
+        out.push(ROUGH.clone())
+    }
+    out
+}
+
+priv fn Addon.is_on(it: Addon, a: bone.AddonDroid) -> bool needs { bone.Vm, std.Unsafe } { a.d.yes(it.adapter, bone.java(ADAPTER, c"isEnabled", c"()Z"), [0]) }
+
+priv fn Addon.power(it: Addon, a: bone.AddonDroid) -> str needs { bone.Vm, std.Unsafe } { if !it.lacks(a).is_empty() { if it.asked { "no" } else { "ask" } } else if it.is_on(a) { "on" } else { "off" } }
+
+/// Once, for as long as the app lives: Android tells when Bluetooth is switched.
+priv fn Addon.hear_switch(mut it: Addon, a: bone.AddonDroid) needs { bone.Vm, std.Unsafe } {
+    if it.hears != 0 { return }
+    let d = a.d
+    it.hears = d.hold(a.teller("bluetooth.Switch", SWITCH))
+    if it.hears == 0 { return }
+    let filter = d.make(bone.java(c"android/content/IntentFilter", c"<init>", c"(Ljava/lang/String;)V"), [d.words("android.bluetooth.adapter.action.STATE_CHANGED")])
+    let register = bone.java(c"android/content/Context", c"registerReceiver", c"(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;)Landroid/content/Intent;")
+    let _ = d.obj(a.whole(), register, [it.hears, filter])
+}
+
+priv fn Addon.stop_seeking(mut it: Addon, a: bone.AddonDroid) needs { bone.Vm, std.Unsafe } {
+    if it.searches && it.is_on(a) {
+        let seeker = a.d.obj(it.adapter, bone.java(ADAPTER, c"getBluetoothLeScanner", c"()Landroid/bluetooth/le/BluetoothLeScanner;"), [0])
+        a.d.run(seeker, bone.java(c"android/bluetooth/le/BluetoothLeScanner", c"stopScan", c"(Landroid/bluetooth/le/ScanCallback;)V"), [it.seeks])
+    }
+    it.searches = false
+}
+
+priv fn Addon.seek(mut it: Addon, a: bone.AddonDroid, args: str) -> bone.AddonSaid needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let i = bone.addon_in(args)
+    it.stop_seeking(a)
+    it.name = i.str()
+    it.again = i.yes()
+    it.seen = []
+    if a.sdk() < 31 && !d.yes(a.service("location"), bone.java(c"android/location/LocationManager", c"isLocationEnabled", c"()Z"), [0]) {
+        return .No("Before Android 12 a search finds nothing while the person has switched off the phone's location.")
+    }
+    let add = bone.java(c"java/util/ArrayList", c"add", c"(Ljava/lang/Object;)Z")
+    let filters = d.make(bone.java(c"java/util/ArrayList", c"<init>", c"()V"), [0])
+    for s in i.strs() {
+        let fault: u64 = 0
+        let name = d.still_attempt(bone.java(c"android/os/ParcelUuid", c"fromString", c"(Ljava/lang/String;)Landroid/os/ParcelUuid;"), bone.JAVA_STILL_OBJECT, [d.words(s)], mut fault)
+        if name == 0 { return .No("$s is no name of a service.") }
+        let b = d.make(bone.java(c"android/bluetooth/le/ScanFilter$$Builder", c"<init>", c"()V"), [0])
+        let _ = d.obj(b, bone.java(c"android/bluetooth/le/ScanFilter$$Builder", c"setServiceUuid", c"(Landroid/os/ParcelUuid;)Landroid/bluetooth/le/ScanFilter$$Builder;"), [name])
+        let _ = d.yes(filters, add, [d.obj(b, bone.java(c"android/bluetooth/le/ScanFilter$$Builder", c"build", c"()Landroid/bluetooth/le/ScanFilter;"), [0])])
+    }
+    let b = d.make(bone.java(c"android/bluetooth/le/ScanSettings$$Builder", c"<init>", c"()V"), [0])
+    // 2: quick, because somebody is looking at the screen. The search ends when the app goes out of sight.
+    let _ = d.obj(b, bone.java(c"android/bluetooth/le/ScanSettings$$Builder", c"setScanMode", c"(I)Landroid/bluetooth/le/ScanSettings$$Builder;"), [bone.ji(2)])
+    let how = d.obj(b, bone.java(c"android/bluetooth/le/ScanSettings$$Builder", c"build", c"()Landroid/bluetooth/le/ScanSettings;"), [0])
+    if it.seeks == 0 { it.seeks = d.hold(a.teller("bluetooth.Search", SEEKS)) }
+    let seeker = d.obj(it.adapter, bone.java(ADAPTER, c"getBluetoothLeScanner", c"()Landroid/bluetooth/le/BluetoothLeScanner;"), [0])
+    if seeker == 0 || it.seeks == 0 { return .No("Android cannot search now.") }
+    let fault: u64 = 0
+    let start = bone.java(c"android/bluetooth/le/BluetoothLeScanner", c"startScan", c"(Ljava/util/List;Landroid/bluetooth/le/ScanSettings;Landroid/bluetooth/le/ScanCallback;)V")
+    let _ = d.attempt(seeker, start, bone.JAVA_NOTHING, [filters, how, it.seeks], mut fault)
+    if fault != 0 { return .No("Android does not search: ${d.str(fault)}") }
+    it.searches = true
+    .Yes("[]")
+}
+
+/// With the permission, and while Bluetooth is on.
+priv fn Addon.do_it(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    if ask.what == "search" { return it.seek(a, ask.args) }
+    let i = bone.addon_in(ask.args)
+    let id = i.str()
+    let service = i.str()
+    let value = i.str()
+    if ask.what == "connect" {
+        if it.wire(id) is .Some(_) { return .No("$id|It is connected already, or about to be.") }
+        let fault: u64 = 0
+        let thing = d.attempt(it.adapter, bone.java(ADAPTER, c"getRemoteDevice", c"(Ljava/lang/String;)Landroid/bluetooth/BluetoothDevice;"), bone.JAVA_OBJECT, [d.words(id)], mut fault)
+        if thing == 0 { return .No("$id|This is no name of a thing on Android.") }
+        // 2: low energy. 1: the usual speed. Its news come on the main thread.
+        let open = bone.java(c"android/bluetooth/BluetoothDevice", c"connectGatt", c"(Landroid/content/Context;ZLandroid/bluetooth/BluetoothGattCallback;I)Landroid/bluetooth/BluetoothGatt;")
+        let gatt = d.obj(thing, open, [a.whole(), 0, a.teller("bluetooth.Line", LINE), bone.ji(2)])
+        if gatt == 0 { return .No("$id|Android cannot connect now.") }
+        it.wires.push(Wire { id: id.clone(), gatt: d.hold(gatt) })
+        it.waits.push(Wait { ask: ask.id, what: "connect", id: id.clone() })
+        return .Later
+    }
+    let .Some(n) = it.wire(id) else {
+        return if ask.what == "leave" { .Yes(gone_text(id, "")) } else { .No("$id|$NOT_THERE") }
+    }
+    if ask.what == "leave" {
+        it.wires[n].wanted = true
+        if it.wires[n].ready {
+            // Android tells when it is over.
+            it.waits.push(Wait { ask: ask.id, what: "leave", id: id.clone() })
+            d.run(it.wires[n].gatt, bone.java(GATT, c"disconnect", c"()V"), [0])
+            return .Later
+        }
+        // One that is only tried ends without a word.
+        it.over(a, n, "")
+        return .Yes(gone_text(id, ""))
+    }
+    if ask.what != "read" && ask.what != "write" && ask.what != "listen" { return .Unknown }
+    let there = find_droid(a, it.wires[n].gatt, service, value)
+    if there == 0 { return .No("$id|$NO_VALUE") }
+    let can = d.int(there, bone.java(VALUES, c"getProperties", c"()I"), [0])
+    if can & (if ask.what == "read" { 2 } else if ask.what == "write" { 12 } else { 48 }) == 0 { return .No("$id|$NO_WAY") }
+    let job = Job { what: ask.what.clone(), service: service.clone(), value: value.clone() }
+    if ask.what == "write" {
+        job.bytes = unhex(i.str())
+        job.sure = if can & 12 == 12 { i.yes() } else { can & 8 != 0 }
+    }
+    if ask.what == "listen" { job.on = i.yes() }
+    it.waits.push(Wait { ask: ask.id, what: ask.what.clone(), id: id.clone(), service, value })
+    it.wires[n].jobs.push(move job)
+    it.next(a, n)
+    .Later
+}
+
+priv fn Addon.wire(it: Addon, id: str) -> Option<u64> {
+    for n in 0..it.wires.len() { if it.wires[n].id == id { return .Some(n) } }
+    .None
+}
+
+priv fn droid_uuid(a: bone.AddonDroid, text: str) -> u64 needs { bone.Vm, std.Unsafe } {
+    let fault: u64 = 0
+    a.d.still_attempt(bone.java(c"java/util/UUID", c"fromString", c"(Ljava/lang/String;)Ljava/util/UUID;"), bone.JAVA_STILL_OBJECT, [a.d.words(text)], mut fault)
+}
+
+priv fn find_droid(a: bone.AddonDroid, gatt: u64, service: str, value: str) -> u64 needs { bone.Vm, std.Unsafe } {
+    let (s, v) = (droid_uuid(a, service), droid_uuid(a, value))
+    if s == 0 || v == 0 { return 0 }
+    let there = a.d.obj(gatt, bone.java(GATT, c"getService", c"(Ljava/util/UUID;)Landroid/bluetooth/BluetoothGattService;"), [s])
+    a.d.obj(there, bone.java(c"android/bluetooth/BluetoothGattService", c"getCharacteristic", c"(Ljava/util/UUID;)Landroid/bluetooth/BluetoothGattCharacteristic;"), [v])
+}
+
+/// Begins the next job of a connection, if none runs. One that Android refuses is answered at once, and the one after it begins.
+priv fn Addon.next(mut it: Addon, a: bone.AddonDroid, n: u64) needs { bone.Vm, std.Unsafe } {
+    while !it.wires[n].busy && it.wires[n].jobs.len() > 0 {
+        let w = it.wires[n]
+        let job = w.jobs[0]
+        if begin(a, w.gatt, job) {
+            it.wires[n].busy = true
+        } else {
+            let id = w.id.clone()
+            let (what, service, value) = (job.what.clone(), job.service.clone(), job.value.clone())
+            let _ = it.wires[n].jobs.remove(0) catch { _ => return }
+            if take_wait(mut it.waits, what, id, service, value) is .Some(ask) { a.answer(ask, false, "$id|Android does not take this now.") }
+        }
+    }
+}
+
+/// True when Android will tell of its end.
+priv fn begin(a: bone.AddonDroid, gatt: u64, job: Job) -> bool needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let v = find_droid(a, gatt, job.service, job.value)
+    if v == 0 { return false }
+    if job.what == "read" { return d.yes(gatt, bone.java(GATT, c"readCharacteristic", c"(Landroid/bluetooth/BluetoothGattCharacteristic;)Z"), [v]) }
+    if job.what == "write" {
+        // 2: with an answer, 1: without.
+        let how = bone.ji(if job.sure { 2 } else { 1 })
+        let bytes = d.bytes(job.bytes)
+        if a.sdk() >= 33 { return d.int(gatt, bone.java(GATT, c"writeCharacteristic", c"(Landroid/bluetooth/BluetoothGattCharacteristic;[BI)I"), [v, bytes, how]) == 0 }
+        d.run(v, bone.java(VALUES, c"setWriteType", c"(I)V"), [how])
+        let _ = d.yes(v, bone.java(VALUES, c"setValue", c"([B)Z"), [bytes])
+        return d.yes(gatt, bone.java(GATT, c"writeCharacteristic", c"(Landroid/bluetooth/BluetoothGattCharacteristic;)Z"), [v])
+    }
+    // Android itself must let the changes through, and the thing must be told by its switch 2902.
+    if !d.yes(gatt, bone.java(GATT, c"setCharacteristicNotification", c"(Landroid/bluetooth/BluetoothGattCharacteristic;Z)Z"), [v, bone.jb(job.on)]) { return false }
+    let find = bone.java(VALUES, c"getDescriptor", c"(Ljava/util/UUID;)Landroid/bluetooth/BluetoothGattDescriptor;")
+    let knob = d.obj(v, find, [droid_uuid(a, uuid("2902"))])
+    if knob == 0 { return false }
+    let can = d.int(v, bone.java(VALUES, c"getProperties", c"()I"), [0])
+    let one: u8 = if !job.on { 0 } else if can & 16 != 0 { 1 } else { 2 }
+    let bytes = d.bytes([one, 0u8])
+    if a.sdk() >= 33 { return d.int(gatt, bone.java(GATT, c"writeDescriptor", c"(Landroid/bluetooth/BluetoothGattDescriptor;[B)I"), [knob, bytes]) == 0 }
+    let _ = d.yes(knob, bone.java(c"android/bluetooth/BluetoothGattDescriptor", c"setValue", c"([B)Z"), [bytes])
+    d.yes(gatt, bone.java(GATT, c"writeDescriptor", c"(Landroid/bluetooth/BluetoothGattDescriptor;)Z"), [knob])
+}
+
+/// The connection with this place is over: it is closed, and all who wait for it hear so.
+priv fn Addon.over(mut it: Addon, a: bone.AddonDroid, n: u64, why: str) needs { bone.Vm, std.Unsafe } {
+    let w = it.wires.remove(n) catch { _ => return }
+    a.d.run(w.gatt, bone.java(GATT, c"disconnect", c"()V"), [0])
+    a.d.run(w.gatt, bone.java(GATT, c"close", c"()V"), [0])
+    a.d.let_go(w.gatt)
+    let left = take_wait(mut it.waits, "leave", w.id)
+    let tried = !w.ready
+    for ask in drop_waits(mut it.waits, w.id) { a.answer(ask, false, "${w.id}|${if w.wanted { "You left it." } else if why == "" { "The connection has ended." } else { why }}") }
+    if left is .Some(ask) { a.answer(ask, true, gone_text(w.id, "")) } else if !tried { a.say("bluetooth.gone", gone_text(w.id, if why == "" { "The connection has ended." } else { why })) }
+}
+
+priv fn gatt_id(a: bone.AddonDroid, gatt: u64) -> str needs { bone.Vm, std.Unsafe } {
+    let thing = a.d.obj(gatt, bone.java(GATT, c"getDevice", c"()Landroid/bluetooth/BluetoothDevice;"), [0])
+    a.d.str(a.d.obj(thing, bone.java(c"android/bluetooth/BluetoothDevice", c"getAddress", c"()Ljava/lang/String;"), [0]))
+}
+
+/// The names of a value, as an answer begins.
+priv fn names_of(a: bone.AddonDroid, gatt: u64, v: u64) -> (str, str, str) needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let s = d.obj(v, bone.java(VALUES, c"getService", c"()Landroid/bluetooth/BluetoothGattService;"), [0])
+    let service = d.str(d.obj(s, bone.java(c"android/bluetooth/BluetoothGattService", c"getUuid", c"()Ljava/util/UUID;"), [0]))
+    (gatt_id(a, gatt), service, d.str(d.obj(v, bone.java(VALUES, c"getUuid", c"()Ljava/util/UUID;"), [0])))
+}
+
+/// On a thread of Bluetooth's. The next change would write over this value, so it is read now. What was read for a question waits for its turn.
+pub fn Addon.droid_any(a: bone.AddonDroid, heard: bone.AddonHeard) -> bool needs { bone.Vm, std.Unsafe } {
+    if heard.what != LINE || heard.name != "onCharacteristicChanged" { return false }
+    let (id, service, value) = names_of(a, a.d.item(heard.args, 0), a.d.item(heard.args, 1))
+    let o = value_out(id, service, value)
+    o.str(hex(droid_bytes(a, a.d.item(heard.args, 1))))
+    a.say("bluetooth.changed", o.done())
+    true
+}
+
+priv fn droid_bytes(a: bone.AddonDroid, v: u64) -> Vec<u8> needs { bone.Vm, std.Unsafe } {
+    let bytes = a.d.obj(v, bone.java(VALUES, c"getValue", c"()[B"), [0])
+    a.d.read_bytes(bytes, a.d.count_bytes(bytes))
+}
+
+pub fn Addon.droid_heard(mut it: Addon, a: bone.AddonDroid, heard: bone.AddonHeard) -> u64 needs { bone.Vm, std.Unsafe } {
+    if heard.what == SEEKS { it.found(a, heard) } else if heard.what == LINE { it.line_heard(a, heard) } else if heard.what == SWITCH { it.switched(a) } else if heard.what == ASKS && heard.name == "allowed" {
+        it.asking = false
+        // An empty list: another question was on the screen, and nobody has seen this one.
+        if a.d.count_items(heard.args) > 0 { it.asked = true }
+        let good = it.lacks(a).is_empty()
+        a.say("bluetooth.power", word_text(it.power(a)))
+        for ask in std.mem.take(mut it.early) {
+            if !good || !it.is_on(a) {
+                a.answer(ask.id, false, if good { "Bluetooth is switched off." } else { "The person does not want this app to use Bluetooth." })
+                continue
+            }
+            match it.do_it(a, ask) {
+                .Yes(text) => a.answer(ask.id, true, text)
+                .No(why) => a.answer(ask.id, false, why)
+                _ => {}
+            }
+        }
+    }
+    0
+}
+
+priv fn Addon.found(mut it: Addon, a: bone.AddonDroid, heard: bone.AddonHeard) needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    if !it.searches { return }
+    if heard.name == "onScanFailed" {
+        it.searches = false
+        // 6: more than five searches in half a minute.
+        let code = d.int(d.item(heard.args, 0), bone.NUMBER, [0])
+        a.say("bluetooth.search_ended", word_text(if code == 6 { "too often" } else { "$code" }))
+        return
+    }
+    let one = d.item(heard.args, 1)
+    let result = c"android/bluetooth/le/ScanResult"
+    let thing = d.obj(one, bone.java(result, c"getDevice", c"()Landroid/bluetooth/BluetoothDevice;"), [0])
+    let id = d.str(d.obj(thing, bone.java(c"android/bluetooth/BluetoothDevice", c"getAddress", c"()Ljava/lang/String;"), [0]))
+    if !it.again && it.seen.any({ s => s == id }) { return }
+    let record = d.obj(one, bone.java(result, c"getScanRecord", c"()Landroid/bluetooth/le/ScanRecord;"), [0])
+    let said = c"android/bluetooth/le/ScanRecord"
+    let name = d.str(d.obj(record, bone.java(said, c"getDeviceName", c"()Ljava/lang/String;"), [0]))
+    // The one that the phone remembers from an earlier time.
+    if name == "" { name = d.str(d.obj(thing, bone.java(c"android/bluetooth/BluetoothDevice", c"getName", c"()Ljava/lang/String;"), [0])) }
+    if !name.starts_with(it.name) { return }
+    if !it.again { it.seen.push(id.clone()) }
+    let o = bone.addon_out()
+    o.str(id)
+    o.str(name)
+    o.whole(d.int(one, bone.java(result, c"getRssi", c"()I"), [0]).to_i64())
+    // With the number of the maker first, low byte before high byte, as an iPhone gives it.
+    let maker: Vec<u8> = []
+    let table = d.obj(record, bone.java(said, c"getManufacturerSpecificData", c"()Landroid/util/SparseArray;"), [0])
+    if d.int(table, bone.java(c"android/util/SparseArray", c"size", c"()I"), [0]) > 0 {
+        let number = d.int(table, bone.java(c"android/util/SparseArray", c"keyAt", c"(I)I"), [0]).to_u32()
+        maker.push((number & 255).to_u8())
+        maker.push((number >> 8 & 255).to_u8())
+        let bytes = d.obj(table, bone.java(c"android/util/SparseArray", c"valueAt", c"(I)Ljava/lang/Object;"), [0])
+        for b in d.read_bytes(bytes, d.count_bytes(bytes)) { maker.push(b) }
+    }
+    o.str(hex(maker))
+    let services: Vec<str> = []
+    let list = d.obj(record, bone.java(said, c"getServiceUuids", c"()Ljava/util/List;"), [0])
+    for k in 0..d.int(list, bone.java(c"java/util/List", c"size", c"()I"), [0]) { services.push(d.str(d.obj(list, bone.java(c"java/util/List", c"get", c"(I)Ljava/lang/Object;"), [bone.ji(k)]))) }
+    o.strs(services)
+    a.say("bluetooth.found", o.done())
+}
+
+/// Bluetooth was switched on or off, or is about to be.
+priv fn Addon.switched(mut it: Addon, a: bone.AddonDroid) needs { bone.Vm, std.Unsafe } {
+    let state = a.d.int(it.adapter, bone.java(ADAPTER, c"getState", c"()I"), [0])
+    // 10 is off, 12 is on. Between them it is neither.
+    if state != 10 && state != 12 { return }
+    if state == 10 {
+        it.searches = false
+        while it.wires.len() > 0 { it.over(a, 0, "Bluetooth was switched off.") }
+    }
+    a.say("bluetooth.power", word_text(it.power(a)))
+}
+
+priv fn Addon.line_heard(mut it: Addon, a: bone.AddonDroid, heard: bone.AddonHeard) needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let gatt = d.item(heard.args, 0)
+    // An old connection to the same thing may still have something to say.
+    let .Some(n) = it.wire(gatt_id(a, gatt)) else { return }
+    if !d.same(gatt, it.wires[n].gatt) { return }
+    let id = it.wires[n].id.clone()
+    if heard.name == "onConnectionStateChange" {
+        let status = d.int(d.item(heard.args, 1), bone.NUMBER, [0])
+        // 2: it is connected.
+        if d.int(d.item(heard.args, 2), bone.NUMBER, [0]) != 2 || status != 0 {
+            it.over(a, n, line_why(status))
+            return
+        }
+        // First longer messages, as an iPhone asks for them by itself. Otherwise a change has 20 bytes at most.
+        if !d.yes(gatt, bone.java(GATT, c"requestMtu", c"(I)Z"), [bone.ji(517)]) { look_in(a, gatt) }
+        return
+    }
+    if heard.name == "onMtuChanged" {
+        if !it.wires[n].ready { look_in(a, gatt) }
+        return
+    }
+    if heard.name == "onServicesDiscovered" {
+        if d.int(d.item(heard.args, 1), bone.NUMBER, [0]) != 0 { return it.over(a, n, "It does not say what it offers.") }
+        it.wires[n].ready = true
+        if take_wait(mut it.waits, "connect", id) is .Some(ask) { a.answer(ask, true, droid_offers(a, id, gatt)) }
+        return
+    }
+    // The end of a job.
+    if !it.wires[n].busy || it.wires[n].jobs.is_empty() { return }
+    let job = it.wires[n].jobs.remove(0) catch { _ => return }
+    it.wires[n].busy = false
+    let status = d.int(d.item(heard.args, 2), bone.NUMBER, [0])
+    if take_wait(mut it.waits, job.what, id, job.service, job.value) is .Some(ask) {
+        let o = value_out(id, job.service, job.value)
+        o.str(if job.what == "read" { hex(droid_bytes(a, d.item(heard.args, 1))) } else if job.on { "1" } else { "" })
+        a.answer(ask, status == 0, if status == 0 { o.done() } else { "$id|${value_why(status)}" })
+    }
+    it.next(a, n)
+}
+
+priv fn look_in(a: bone.AddonDroid, gatt: u64) needs { bone.Vm, std.Unsafe } { let _ = a.d.yes(gatt, bone.java(GATT, c"discoverServices", c"()Z"), [0]) }
+
+priv fn droid_offers(a: bone.AddonDroid, id: str, gatt: u64) -> str needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let size = bone.java(c"java/util/List", c"size", c"()I")
+    let get = bone.java(c"java/util/List", c"get", c"(I)Ljava/lang/Object;")
+    let list = d.obj(gatt, bone.java(GATT, c"getServices", c"()Ljava/util/List;"), [0])
+    let all: Vec<(str, str, i32)> = []
+    for k in 0..d.int(list, size, [0]) {
+        d.frame()
+        let s = d.obj(list, get, [bone.ji(k)])
+        let service = d.str(d.obj(s, bone.java(c"android/bluetooth/BluetoothGattService", c"getUuid", c"()Ljava/util/UUID;"), [0]))
+        let values = d.obj(s, bone.java(c"android/bluetooth/BluetoothGattService", c"getCharacteristics", c"()Ljava/util/List;"), [0])
+        for m in 0..d.int(values, size, [0]) {
+            let v = d.obj(values, get, [bone.ji(m)])
+            all.push((service.clone(), d.str(d.obj(v, bone.java(VALUES, c"getUuid", c"()Ljava/util/UUID;"), [0])), d.int(v, bone.java(VALUES, c"getProperties", c"()I"), [0])))
+        }
+        d.end_frame()
+    }
+    let o = bone.addon_out()
+    o.str(id)
+    o.whole(all.len().to_i64())
+    for one in all {
+        o.str(one.0)
+        o.str(one.1)
+        o.whole(one.2.to_i64())
+    }
+    o.done()
+}
+
+priv fn line_why(status: i32) -> str {
+    match status {
+        0 => ""
+        8 => "It went out of reach."
+        19 => "The thing has ended the connection."
+        133 | 147 => "It did not answer. It may be out of reach, or connected with another phone."
+        _ => "Android ended the connection, with its number $status."
+    }
+}
+
+priv fn value_why(status: i32) -> str { if status == 5 || status == 15 || status == 137 { "The thing wants to be paired first." } else { "The thing refused, with the number $status." } }
+
+/// Nobody looks for new things while the app is out of sight. Connections stay as long as Android lets the app live.
+pub fn Addon.droid_sight(mut it: Addon, a: bone.AddonDroid, seen: bool) needs { bone.Vm, std.Unsafe } {
+    if seen || !it.searches { return }
+    it.stop_seeking(a)
+    a.say("bluetooth.search_ended", "[]")
+}
