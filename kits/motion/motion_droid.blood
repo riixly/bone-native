@@ -1,0 +1,260 @@
+/// The sensors of Android: its SensorManager. Everything is on the main thread.
+namespace motion
+
+priv const MANAGER: std.ffi.CStr = c"android/hardware/SensorManager"
+priv const MAY_WALK: str = "android.permission.ACTIVITY_RECOGNITION"
+/// A listener hears with the number of its sensor, from here on.
+priv const HEARS: u32 = 100
+priv const ASKED_PERSON: u32 = 1
+/// Nobody has counted yet.
+priv const TIRED: u32 = 2
+priv const BOOK_NAME: str = "motion_steps"
+
+/// Before Android 10 nobody had to be asked.
+priv fn droid_may(a: bone.AddonDroid, asked: bool) -> bone.AddonMay needs { bone.Vm, std.Unsafe } { if a.sdk() < 29 { .Yes } else { a.allowed(MAY_WALK, asked) } }
+
+/// Android's numbers of the sensors for one of ours: the best first.
+priv fn kinds(what: i64) -> Vec<i32> {
+    if what == 0 { return [10, 1] }
+    if what == 1 { return [4] }
+    if what == 2 { return [9, 1] }
+    if what == 3 { return [11, 20] }
+    if what == 4 { return [19] }
+    if what == 5 { [6] } else { [5] }
+}
+
+/// The sensor and Android's number for it, or 0.
+priv fn sensor(a: bone.AddonDroid, what: i64) -> (u64, i32) needs { bone.Vm, std.Unsafe } {
+    for kind in kinds(what) {
+        let o = a.d.obj(a.service("sensor"), bone.java(MANAGER, c"getDefaultSensor", c"(I)Landroid/hardware/Sensor;"), [bone.ji(kind)])
+        if o != 0 { return (o, kind) }
+    }
+    (0, 0)
+}
+
+/// Android, on the main thread.
+pub fn Addon.droid(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Vm, std.Unsafe } {
+    if ask.what == "stop" {
+        let i = bone.addon_in(ask.args)
+        it.drop(i.whole())
+        it.droid_go(a)
+        return .Yes("")
+    }
+    if ask.what == "watch" {
+        let .Some(what) = it.want(ask.args) else { return .No("motion.watch wants the number of a sensor.") }
+        // The listener is made anew with the new pace.
+        it.droid_quiet(a, what)
+        if what == 4 {
+            let m = droid_may(a, it.asked)
+            if m == .No || m == .Missing { it.droid_cannot(a, 4, refused(m)) }
+            if m == .Ask { it.droid_wait(a, Waits { id: 0, what: "watch", args: "" }) }
+        }
+        it.droid_go(a)
+        return .Yes("")
+    }
+    if ask.what != "may" && ask.what != "ask" && ask.what != "steps" { return .Unknown }
+    let m = droid_may(a, it.asked)
+    if ask.what == "may" || ask.what == "ask" && m != .Ask { return .Yes(may_text(m)) }
+    if m == .No || m == .Missing { return .No(refused(m)) }
+    if m == .Ask { it.droid_wait(a, Waits { id: ask.id, what: ask.what.clone(), args: ask.args.clone() }) } else { it.droid_steps(a, Waits { id: ask.id, what: "steps", args: ask.args.clone() }) }
+    .Later
+}
+
+/// Waits for what the person says.
+priv fn Addon.droid_wait(mut it: Addon, a: bone.AddonDroid, move w: Waits) needs { bone.Vm, std.Unsafe } {
+    let first = !(it.waits.any { x => x.what != "count" })
+    it.waits.push(move w)
+    if first { a.ask_person([MAY_WALK], ASKED_PERSON) }
+}
+
+/// The steps of a day: the counter is asked once, and what is written down about earlier days is already there.
+priv fn Addon.droid_steps(mut it: Addon, a: bone.AddonDroid, w: Waits) needs { bone.Vm, std.Unsafe } {
+    let (there, _) = sensor(a, 4)
+    if there == 0 {
+        a.answer(w.id, false, "This phone counts no steps.")
+        return
+    }
+    it.droid_open(a)
+    it.waits.push(Waits { id: w.id, what: "count", args: w.args.clone() })
+    // The counter speaks at once when somebody begins to listen, but not when somebody does already.
+    it.droid_quiet(a, 4)
+    it.droid_go(a)
+    a.after(TIRED, 1500)
+}
+
+priv fn Addon.droid_open(mut it: Addon, a: bone.AddonDroid) needs { bone.Vm, std.Unsafe } { if !it.book.read { it.book = read_book(a.kept(BOOK_NAME)) } }
+
+priv fn Addon.droid_save(mut it: Addon, a: bone.AddonDroid) needs { bone.Vm, std.Unsafe } {
+    if !it.book.read || it.book.counter < 0.0 { return }
+    it.book.unsaved = 0.0
+    a.keep(BOOK_NAME, it.book.text())
+}
+
+priv fn Addon.droid_cannot(mut it: Addon, a: bone.AddonDroid, what: i64, why: str) needs { bone.Vm, std.Unsafe } {
+    it.drop(what)
+    a.say("motion.moved", cannot(sense_of(what), why))
+}
+
+priv fn Addon.droid_quiet(mut it: Addon, a: bone.AddonDroid, what: i64) needs { bone.Vm, std.Unsafe } {
+    for e in it.ears {
+        if e.0 != what { continue }
+        a.d.run(a.service("sensor"), bone.java(MANAGER, c"unregisterListener", c"(Landroid/hardware/SensorEventListener;)V"), [e.1])
+        a.d.let_go(e.1)
+    }
+    it.ears.retain { e => e.0 != what }
+}
+
+/// Whether a sensor should run now. Somebody who asks for the steps of a day wants the counter too.
+priv fn Addon.droid_runs(it: Addon, a: bone.AddonDroid, what: i64) -> bool needs { bone.Vm, std.Unsafe } {
+    if it.away { return false }
+    if what != 4 { return it.wants(what) }
+    (it.wants(4) || it.waits.any { w => w.what == "count" }) && droid_may(a, it.asked) == .Yes
+}
+
+/// Listens to what is wanted, and to nothing else.
+priv fn Addon.droid_go(mut it: Addon, a: bone.AddonDroid) needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    for what in 0i64..7i64 {
+        let runs = it.droid_runs(a, what)
+        let is = it.ears.any { e => e.0 == what }
+        if is && !runs { it.droid_quiet(a, what) }
+        if is || !runs { continue }
+        let (there, kind) = sensor(a, what)
+        if there == 0 {
+            it.droid_cannot(a, what, "This phone has no sensor for it.")
+            continue
+        }
+        let rate = 1.0
+        for i in 0..it.watches.len() {
+            if it.watches[i].what != what { continue }
+            rate = it.watches[i].rate
+            it.watches[i].kind = kind
+        }
+        let ear = d.hold(a.listener(c"android/hardware/SensorEventListener", HEARS + what.to_u32()))
+        // The time between two in millionths of a second. Android takes it as a wish.
+        let every = (1_000_000.0 / rate).to_i32()
+        let sig = c"(Landroid/hardware/SensorEventListener;Landroid/hardware/Sensor;ILandroid/os/Handler;)Z"
+        if d.yes(a.service("sensor"), bone.java(MANAGER, c"registerListener", sig), [ear, there, bone.ji(every), a.main()]) {
+            it.ears.push((what, ear))
+        } else {
+            d.let_go(ear)
+            it.droid_cannot(a, what, "Android did not start this sensor.")
+        }
+    }
+}
+
+pub fn Addon.droid_sight(mut it: Addon, a: bone.AddonDroid, seen: bool) needs { bone.Vm, std.Unsafe } {
+    if it.away != seen { return }
+    it.away = !seen
+    if !seen { it.droid_save(a) }
+    if !it.watches.is_empty() || !it.ears.is_empty() || !it.waits.is_empty() { it.droid_go(a) }
+}
+
+/// The day on the clock on the wall.
+priv fn today(d: bone.Droid) -> str needs { bone.Vm, std.Unsafe } {
+    let now = d.still_long(bone.java(c"java/lang/System", c"currentTimeMillis", c"()J"), [0])
+    let zone = d.still(bone.java(c"java/util/TimeZone", c"getDefault", c"()Ljava/util/TimeZone;"), [0])
+    let c = bone.Clock.at(now.to_i64(), (d.int(zone, bone.java(c"java/util/TimeZone", c"getOffset", c"(J)I"), [now]) / 60_000).to_i64())
+    date_text(bone.Day { year: c.year, month: c.month, day: c.day })
+}
+
+pub fn Addon.droid_heard(mut it: Addon, a: bone.AddonDroid, heard: bone.AddonHeard) -> u64 needs { bone.Vm, std.Unsafe } {
+    if heard.name == "allowed" && heard.what == ASKED_PERSON {
+        it.asked = true
+        let m = droid_may(a, true)
+        for w in std.mem.take(mut it.waits) {
+            if w.what == "count" { it.waits.push(w.clone()) } else if w.what == "ask" { a.answer(w.id, true, may_text(m)) } else if w.what == "watch" {
+                if m != .Yes && it.wants(4) { it.droid_cannot(a, 4, refused(m)) }
+            } else if m == .Yes { it.droid_steps(a, w) } else { a.answer(w.id, false, refused(m)) }
+        }
+        it.droid_go(a)
+    }
+    if heard.name == "run" && heard.what == TIRED { it.droid_tell_days(a) }
+    if heard.name == "onSensorChanged" && heard.what >= HEARS { it.droid_measured(a, (heard.what - HEARS).to_i64(), a.d.item(heard.args, 0)) }
+    0
+}
+
+/// Answers whoever waits for the steps of a day.
+priv fn Addon.droid_tell_days(mut it: Addon, a: bone.AddonDroid) needs { bone.Vm, std.Unsafe } {
+    let some = false
+    for w in std.mem.take(mut it.waits) {
+        if w.what != "count" {
+            it.waits.push(w.clone())
+            continue
+        }
+        some = true
+        let i = bone.addon_in(w.args)
+        let day = bone.read_day(i.str()) ?? bone.Day {}
+        let known = it.book.steps(date_text(day))
+        if known is .Some(n) {
+            a.answer(w.id, true, steps_text(DaySteps { day, count: n.round().to_i64() }))
+        } else {
+            a.answer(w.id, false, "Android keeps no steps of earlier days, and this app did not count on this one.")
+        }
+    }
+    if some {
+        it.droid_save(a)
+        it.droid_go(a)
+    }
+}
+
+priv fn Addon.droid_measured(mut it: Addon, a: bone.AddonDroid, what: i64, event: u64) needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let class = c"android/hardware/SensorEvent"
+    let n = d.read_floats(d.held(event, class, c"values", c"[F"), 5)
+    if n.is_empty() { return }
+    if what == 4 {
+        it.droid_stepped(a, n[0])
+        return
+    }
+    let now = d.long_field(event, class, c"timestamp").to_f64() / 1.0e9
+    if what < 3 && n.len() < 3 || what == 3 && n.len() < 3 { return }
+    // A phone without a gyroscope has only one sensor for both, and what stays is gravity.
+    let v = n.clone()
+    if (what == 0 || what == 2) && (it.watches.any { w => w.what == what && w.kind == 1 }) { v = it.apart(what, n, now) }
+    if !it.due(what, now) { return }
+    if what == 1 { for i in 0u64..3u64 { v[i] = v[i] * 180.0 / std.f64.PI } }
+    if what == 3 { v = [north(n)] }
+    a.say("motion.moved", news(sense_of(what), if what < 3 { [v[0], v[1], v[2]] } else { [v[0]] }))
+}
+
+/// Takes gravity, which changes slowly, apart from what the person does.
+priv fn Addon.apart(mut it: Addon, what: i64, n: Vec<f64>, now: f64) -> Vec<f64> {
+    for i in 0..it.watches.len() {
+        if it.watches[i].what != what { continue }
+        if it.watches[i].low.len() != 4 { it.watches[i].low = [n[0], n[1], n[2], now] }
+        let low = it.watches[i].low.clone()
+        let step = std.num.clamp(now - low[3], 0.0, 1.0)
+        let share = step / (0.3 + step)
+        let next: Vec<f64> = []
+        for k in 0u64..3u64 { next.push(low[k] + (n[k] - low[k]) * share) }
+        let out: Vec<f64> = if what == 2 { next.clone() } else { [n[0] - next[0], n[1] - next[1], n[2] - next[2]] }
+        next.push(now)
+        it.watches[i].low = move next
+        return out
+    }
+    n.clone()
+}
+
+/// Where the top of the phone points, from the turn that Android gives as the last three or all four parts of a quaternion.
+priv fn north(q: Vec<f64>) -> f64 {
+    let x = q[0]
+    let y = q[1]
+    let z = q[2]
+    let w = if q.len() > 3 { q[3] } else { std.num.max(1.0 - x * x - y * y - z * z, 0.0).sqrt() }
+    let degrees = std.f64.atan2(2.0 * (x * y - z * w), 1.0 - 2.0 * (x * x + z * z)) * 180.0 / std.f64.PI
+    if degrees < 0.0 { degrees + 360.0 } else { degrees }
+}
+
+/// Android's counter runs since the phone was switched on.
+priv fn Addon.droid_stepped(mut it: Addon, a: bone.AddonDroid, counter: f64) needs { bone.Vm, std.Unsafe } {
+    it.droid_open(a)
+    it.book.note(counter, today(a.d))
+    if it.book.unsaved >= 20.0 { it.droid_save(a) }
+    it.droid_tell_days(a)
+    for i in 0..it.watches.len() {
+        if it.watches[i].what != 4 { continue }
+        if it.watches[i].from < 0.0 || counter < it.watches[i].from { it.watches[i].from = counter }
+        a.say("motion.moved", news(.Steps, [counter - it.watches[i].from, 0.0]))
+    }
+}

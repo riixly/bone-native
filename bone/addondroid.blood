@@ -189,6 +189,37 @@ pub fn Droid.addon_passed(d: Droid, box: u64) -> (u32, AddonHeard, u64) needs { 
     ((p.mark >> 32).to_u32(), AddonHeard { what: (p.mark & 0xFFFF_FFFF).to_u32(), name: p.name.clone(), args: p.args }, p.args)
 }
 
+/// `Addon.droid_heard` hears "run" with the number `what` after so many milliseconds. There is no way to take it back, so let the number say which one it was.
+pub fn AddonDroid.after(a: AddonDroid, what: u32, ms: i64) needs { Vm, std.Unsafe } { let _ = a.d.yes(a.d.get(D_HANDLER), POST_LATER, [a.listener(c"java/lang/Runnable", what), ms.to_u64()]) }
+
+/// The `Handler` of the main thread, for calls of Android that ask where a listener should hear.
+pub fn AddonDroid.main(a: AddonDroid) -> u64 needs { std.Unsafe } { a.d.get(D_HANDLER) }
+
+/// A small text that an add-on keeps on this phone. Android never copies it into a backup. `name` begins with that of the add-on. "" when there is none.
+pub fn AddonDroid.kept(a: AddonDroid, name: str) -> str needs { Vm, std.Unsafe } { a.d.later_read(a.kept_at(name)) }
+
+pub fn AddonDroid.keep(a: AddonDroid, name: str, text: str) needs { Vm, std.Unsafe } { let _ = a.d.later_write(a.kept_at(name), text) }
+
+priv fn AddonDroid.kept_at(a: AddonDroid, name: str) -> str needs { Vm, std.Unsafe } { "${a.d.str(a.d.obj(a.d.get(D_ACTIVITY), LATER_HOME, [0]))}/bone_addons/$name" }
+
+/// The numbers of a `float[]`, at most `most`.
+pub fn Droid.read_floats(d: Droid, list: u64, most: u64) -> Vec<f64> needs { Vm, std.Unsafe } {
+    let bits = Vec.filled<i32>(std.num.min(d.count_items(list), most), 0i32)
+    let out: Vec<f64> = []
+    if bits.len() == 0 { return out }
+    // 205 reads floats, and those are 32 bits too.
+    Vm.ints_part(d.f(205), d.env, list, 0, bits.len().to_i32(), mut bits)
+    for b in bits { out.push(std.f32.from_bits(b.to_u32()).to_f64()) }
+    out
+}
+
+/// The long number in a field.
+pub fn Droid.long_field(d: Droid, o: u64, class: std.ffi.CStr, name: std.ffi.CStr) -> i64 needs { Vm, std.Unsafe } {
+    if o == 0 { return 0 }
+    let id = Vm.member(d.f(94), d.env, d.class(class), name, c"J")
+    if !d.calm() || id == 0 { 0 } else { Vm.word2(d.f(101), d.env, o, id).to_i64() }
+}
+
 /// Calls `Addon.droid_work` with this number on another thread, for what takes long. It has no state there; `answer` and `say` work.
 pub fn AddonDroid.thread(a: AddonDroid, what: u64) needs { Vm, std.Unsafe } { a.d.net_do(AT_ADDON_WORK, addon_mark(a.me, (what & 0xFFFF_FFFF).to_u32())) }
 
