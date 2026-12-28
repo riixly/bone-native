@@ -113,7 +113,8 @@ def parts():
             text = file.read_text("utf-8")
             code += text + "\n"
             if file.name == "package.blood":
-                folders += [f for p in re.findall(r'\.Path \{ path: "([^"]+)"', text) if (f := (file.parent / p).resolve()) != root / "bone" and f.is_dir() and f not in folders]
+                # The framework itself is none of them, also when this is a copy of it and the app names the one it was copied from.
+                folders += [f for name, p in re.findall(r'(?:name: "(\w+)", source: )?\.Path \{ path: "([^"]+)"', text) if name != "bone" and (f := (file.parent / p).resolve()) != root / "bone" and f.is_dir() and f not in folders]
     out = ["/// Which of the larger parts this app uses. Written by tools/names.py.", "namespace bone", ""]
     for part, wants in keys.items():
         offers = "\n".join(p.read_text("utf-8") for p in [root / f"bone/{part}.blood"])

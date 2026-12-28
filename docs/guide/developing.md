@@ -23,6 +23,48 @@ This needs a Mac, and `BONE_SIGN` and `BONE_PROFILE` for signing: see `python to
 - Sound that the app calculates stays as it was installed. `b` brings the new one.
 - When your code uses a part of Bone Native for the first time, the app is installed again.
 
+## In the browser, without a phone
+
+```sh
+bone dev --browser
+```
+
+opens the app in a phone frame in the browser of this computer. It needs only Blood and Clang (on a Mac also `brew install llvm lld`), no Xcode and no Android SDK. The app is compiled to WebAssembly together with the framework's own drawing and layout, so rows, sizes, pages, sheets, tabs, long lists and gestures come from the same code as on the phones. The page only measures the letters and shows the boxes.
+
+- Above the phone you choose its size, iPhone or Android, turn it, and choose dark, larger letters and the language of the app.
+- The mouse is a finger: press, hold, drag to scroll, swipe from the left edge to go back, pull down to refresh. Your keyboard types.
+- A save shows the change, and the state stays. A mistake in the code shows over the page.
+- Questions, menus, `cmds.save` and requests to the internet work. Everything else that only a phone can do waits in the list at the right: type what the phone would answer, once or for always. News such as `place denied` can be sent from there too.
+
+What is different from a phone:
+
+- The letters are those of this computer, so a line may break elsewhere. Look at a simulator or a phone before you publish.
+- Two fingers, sound, films, maps, web pages and the camera are not there. Views that come and go do so at once. Dates and money are written in the plain English way.
+- A mistake in a function that nothing calls does not show, as with `bone dev`. `bone test` finds it.
+
+This is a tool for you and no way to publish a web app: only this computer reaches the page, with a key in its address that is new each time, and nothing of it is in your app.
+
+## On your phone, without installing: Bone Player
+
+Bone Player is an app that you build once, from `examples/player`, and install as one of your own. Then it runs any app of the same Bone Native:
+
+```sh
+bone play
+```
+
+shows a code. In the player, scan it with an iPhone, or type it: Android has no reader for codes of its own. The player says which computer it is and what the app asks for that the player does not have, and runs it after a yes. After a save press **Run it again**. Three fingers at once on the screen lead back to the player, and so does closing it. `q` on the computer ends the session, and its code with it.
+
+- Phone and computer must be in the same network, and the computer's firewall must allow it. An iPhone asks once whether the app may use the local network. For a simulator on the same Mac there is `bone play --here`.
+- The code has a secret that is new each time and is never sent. The player takes only what is signed with it, keeps the app in memory alone, and forgets it. The way from the computer to the phone is not encrypted: somebody in the same network could read the module of your app, but not change it.
+- Not there: add-ons, the shop, push, signing in, work in the background, live sound, links that open the app, and the app's own `assets`. `bone play --once` lists what your app lacks, without a phone.
+- The player has one store for everything that it runs: what one app saves, the next one can read. Permissions belong to the player too.
+- The code runs in an interpreter, as on a real iPhone with `bone dev phone`, so judge speed only with a finished app.
+- When you change the framework, build the player again. It says so.
+
+**Bone Player is not for the App Store.** Apple's rule 2.5.2 lets an app load code only to teach programming, and then the person must be able to see and change its source. Rule 4.7 allows small apps inside an app, but only such as HTML5 and JavaScript, and 4.7.2 gives them nothing of the phone without Apple's permission. (Read on 29 December 2026.) Never put `BonePlayer` into the Info.plist of an app for others.
+
+None of the player has run on a phone yet. The way from `bone play` to the first drawing and a tap was tried on a PC.
+
 ## The inspector
 
 `bone dev` shows an address at the start. In a browser on the same computer you see there:

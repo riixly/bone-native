@@ -14,6 +14,8 @@ bone build ios --phone         # on a Mac: for a real iPhone
 
 `bone` is in the folder `bin` of Bone Native. What each phone's tools are, and where they come from, is in the [README](../../README.md#build-it).
 
+At its end `bone build` says how long its large steps took, how large the app is and what its largest files are, so that you see when one of them grows. The numbers of an `.apk` and an `.aab` are those of the packed files, those of an iPhone app as it is installed. `python tools/weight.py show FILE` says the sizes of an app that is there already.
+
 ### Android apps on Windows
 
 `bone build android` works in Windows itself, without WSL. It has been written, but never run to its end: the PC on which we write has no Android SDK. If something stops, please tell us where.

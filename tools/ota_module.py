@@ -74,7 +74,9 @@ def main():
         if not brew:
             sys.exit("Apple's compiler cannot build updates. This one can, and is free: brew install llvm lld")
         env.update(brew)
-    subprocess.run([sys.executable, tree / "tools/names.py", source], check=True, env=env, stdout=subprocess.DEVNULL)
+    if subprocess.run([sys.executable, tree / "tools/names.py", source], env=env, stdout=subprocess.DEVNULL).returncode:
+        # It has said why.
+        sys.exit(1)
     if args.parts:
         # The player and the app speak in words that depend on the parts, so both must have the same ones. Which it wants itself, for tools/play.py.
         file, book = tree / "bone/parts.blood", tree / "bone/wordbook.blood"

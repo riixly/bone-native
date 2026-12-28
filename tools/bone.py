@@ -21,7 +21,7 @@
     bone version                  the version of Bone Native
 
 APP is the folder of an app. Without it, the app you are in."""
-import os, pathlib, subprocess, sys
+import os, pathlib, plistlib, subprocess, sys, tempfile, time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import doctor
@@ -77,6 +77,13 @@ def test(words):
                 or run([*blood, "test", *words]))
 
 
+def built(app, phone, kind, bundle):
+    """Where the scripts put the app."""
+    if phone == "ios":
+        return ROOT / f"build/{kind}/{plistlib.loads((app / 'Info.plist').read_bytes())['CFBundleExecutable']}.app"
+    return ROOT / f"build/android/{app.name[:1].upper()}{app.name[1:]}.{'aab' if bundle else 'apk'}"
+
+
 def build(words):
     phone = words.pop(0) if words else ""
     if phone not in ("ios", "android"):
@@ -99,7 +106,17 @@ def build(words):
         need(doctor.android()[1] + doctor.code()[1], "An Android app")
     if words:
         sys.exit(f"bone build {phone} does not know {' '.join(words)}. See: bone help")
-    return kept(lambda: run([doctor.bash() or "bash", *script], env=env))
+    # The scripts write down when each of their large steps begins.
+    with tempfile.TemporaryDirectory() as folder:
+        steps = pathlib.Path(folder) / "steps.txt"
+        env["BONE_STEPS"] = steps.as_posix()
+        failed = kept(lambda: run([doctor.bash() or "bash", *script], env=env))
+        if not failed:
+            import weight
+            made = built(app, phone, script[1] if phone == "ios" else "", "BONE_BUNDLE" in env)
+            if made.exists():
+                print("\n" + weight.show(made, steps.read_text("utf-8").splitlines() if steps.is_file() else [], time.time()))
+    return failed
 
 
 def dev(words):
