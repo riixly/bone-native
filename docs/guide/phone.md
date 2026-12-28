@@ -89,9 +89,47 @@ cmds.buy("pro")
 <!-- new: after joining -->
 ## Add-ons
 
-What Bone Native does not have can come from an add-on. `bone add` takes a folder or `github:owner/repo@tag`, `bone addons` lists them, `bone remove` takes one out, and `bone new-addon` begins your own.
+What Bone Native does not have can come from an add-on. `bone add ../brightness` or `bone add github:owner/repo@v1.0.0` puts one into the app: it shows what it brings, and asks first. `bone addons` lists them, `bone remove` takes one out, and
+`bone new-addon` begins one of your own.
 
 ```blood
-v.ask_addon("light", "brightness.get", "[]") { move r => .Bright(move r) }
-cmds.ask_addon("brightness.set", "[0.5]")
+cmds.ask_addon("brightness.set", "[0.8]")
 ```
+
+```blood
+v.on_addon("brightness.set") { move r => .Addon(move r) }
+v.ask_addon("light", "brightness.get", "[]") { move r => .Addon(move r) }
+```
+
+`r.ok` says whether it worked, `r.why` why not, and `r.numbers()` or `r.words()` read a list. In your app an add-on can do whatever the app can, so read it before you add it.
+
+<!-- new: after joining -->
+## Signing in
+
+```blood
+cmds.sign_in("google", bone.google("YOUR-IPHONE-ID.apps.googleusercontent.com", "YOUR-ANDROID-ID.apps.googleusercontent.com"))
+```
+
+```blood
+.News(text) => {
+    if bone.read_sign(text) is .Some(news) {
+        match news {
+            .Done(who) => { s.name = who.name.clone() }
+            .Failed { name, why } => cmds.log(why)
+            _ => {}
+        }
+    }
+}
+```
+
+```blood
+v.sign_token("token", "google") { move found => .Token(move found) }
+```
+
+- `bone.SignSetup` describes any other server that speaks OAuth. The page opens in the phone's browser, so the app never sees a password.
+- `v.sign_token` gives `.Ready { text }` with a fresh token for the next request, `.Out` or `.Failed`. Ask for it each time and do not keep it.
+- `cmds.sign_apple("apple")` signs in with Apple. It needs `BoneApple` in `Info.plist` and "Sign in with Apple" at the App ID. On Android Apple has only a web page, which needs a server of yours.
+- On Android the scheme of the way back must be in `CFBundleURLTypes`, and Google wants "Custom URI scheme" switched on for the id.
+- Never put a client secret into an app. Let your server check an ID token before it believes it.
+
+<!-- new: after joining: a section on asking for permissions (J17, `cmds.allow_ask`) belongs here, once it is built. See the board of the part `data`. -->

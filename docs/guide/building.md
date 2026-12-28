@@ -51,5 +51,4 @@ whatever `Info.plist` says.
 
 Apps are built for size. If yours calculates a lot, put `BONE_OPT=3` before the command: it gets faster and larger.
 
-<!-- new: after joining -->
-What a crash on somebody's phone tells you: see the board of the part `data` until this page has it.
+<!-- new: after joining: a section on `v.on_crash` (K10) belongs here, once it is built. See the board of the part `data`. -->

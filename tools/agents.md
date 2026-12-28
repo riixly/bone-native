@@ -122,6 +122,16 @@ pub fn Sound.step(mut s: Sound, knobs: [f32; 64]) -> (f32, f32) { (0.0, 0.0) }
 | sound | `cmds.play()`, `cmds.pause()`, `cmds.knob(0, 0.5)` |
 | notifications | `cmds.notify("id", "title", "text", seconds)`, `cmds.notify_daily("id", "title", "text", hour, minute)`, `cmds.notify_cancel("id")` |
 
+<!-- new: after joining -->
+| Newer parts | |
+|---|---|
+| in `draw` | `v.bar_button(k, .Right, bone.BarButton { icon: PATH, label: ".." }, msg)` inside a `v.screen`, `v.progress(k, bone.Progress { value: 0.4 }, s)`, `v.progress_ring(k, 48.0, bone.Progress {})`, `v.disabled(on)`, `v.hint("..")`, `v.touches(.Through)`, `v.on_leave(msg)`, `v.on_return(msg)` |
+| own files | `cmds.file_write("a/b.txt", text)`, `cmds.file_read(name)`, `cmds.share_file(name, "B.txt")`; answers in `v.on_files { move f => .. }` |
+| a database | `cmds.db_open("notes", steps)`, `cmds.db_run("notes", tag, "insert .. (?)", [.Text(t)])`, `cmds.db_query("notes", tag, "select ..", [])`; answers in `v.on_db { move a => .. }`. Values always stand for a `?` |
+| sending files | `cmds.transfer("photo", bone.Transfer { url: "..", body: .File { name } })`; progress and answer in `v.on_transfer { move t => .. }` |
+| signing in | `cmds.sign_in("google", bone.google("..", ".."))`, `v.sign_token(k, "google") { move t => .. }`, `bone.read_sign(text)` |
+| add-ons | `bone add FOLDER`, `cmds.ask_addon("name.what", "[1]")`, `v.on_addon("name.what") { move r => .. }` |
+
 ## `Info.plist` switches parts on
 
 Without its key a part does not work, and mostly says so in a news text that ends in `missing`: `BoneNotify`, `BoneAlarm`, `BoneCamera`, `BoneLocation`, `BoneFace`, `BoneVideo`, `BoneWeb`, `BoneMaps`, `BoneShop`, `BonePush`. The iPhone also

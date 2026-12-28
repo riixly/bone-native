@@ -32,10 +32,15 @@ v.stack("nav") { mut v =>
 <!-- new: after joining -->
 ## Drawings in the header
 
-`v.bar_button` puts a drawing into the header, and more than one if you like. `label` is what a screen reader says, and `off` switches it off:
+Call `v.bar_button` inside a `v.screen`, once for each button. `label` is what a screen reader says, and `off` switches the button off:
 
 ```blood
-v.bar_button("share", .Right, .Share, icon: SHARE, lines: true, label: "Share", off: s.names.len() == 0)
+v.stack("nav") { mut v =>
+    v.screen("home", bone.Screen { title: "Letters" }) { mut v =>
+        v.bar_button("star", .Right, bone.BarButton { icon: STAR, label: "Star", off: s.names.is_empty() }, .Save)
+        v.bar_button("edit", .Left, bone.BarButton { text: "Edit" }, .Ask)
+    }
+}
 ```
 
-`SHARE` is the path of an SVG drawing on a field of 24 by 24.
+`STAR` is the path of an SVG drawing on a field of 24 by 24, and `lines: true` draws it as lines. Sheets have no header, so they show none of these.

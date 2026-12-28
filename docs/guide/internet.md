@@ -52,4 +52,29 @@ v.on_news { move text => .News(move text) }
 A line that broke is not opened again by itself, and the phone ends all lines when the app goes to sleep.
 
 <!-- new: after joining -->
-Sending files, following a download and more: see the board of the part `data` until this page has them.
+## Files, with progress
+
+`v.fetch` is for texts. A photo or a large download is a transfer. It begins in `on` and goes on whatever the page shows:
+
+```blood
+cmds.transfer("photo", bone.Transfer { url: "https://example.com/photos", body: .Parts { list: [bone.TransferPart { name: "photo", file: s.name.clone() }] } })
+cmds.transfer("map", bone.Transfer { url: "https://example.com/town.zip", into: "maps/town.zip" })
+```
+
+```blood
+v.on_transfer { move news => .Transfer(move news) }
+```
+
+```blood
+.Transfer(news) => match move news {
+    .Moves { name, sent, of, got, whole } => { if of > 0 { s.level = sent.to_f32() / of.to_f32() } }
+    .Done { name, reply } => { s.name = if reply.ok { "Sent" } else { "The server said ${reply.status}" } }
+    .Failed { name, why } => { s.name = "No answer: ${why.word()}" }
+    .NoFile { name, why } => { s.name = "The file is not there" }
+}
+```
+
+- The body is `.Text`, `.Bytes`, `.File` for a whole file, or `.Parts` for a form. A photo that the person chose goes in by its link.
+- With `into` the answer goes into a file, which is there only when all of it came. For names of files see [Saving](saving.md).
+- `cmds.transfer_stop("photo")` stops it.
+- When the person leaves the app for long, the phone may cut it off, and the app hears a failure.

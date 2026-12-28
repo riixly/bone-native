@@ -36,8 +36,18 @@ Some people get dizzy. When `v.env.reduce_motion` is true, leave out what is onl
 <!-- new: after joining -->
 ## How far something is
 
-`v.progress("load", bone.Style {}, value: 0.4, color: RED)` is a bar, and `v.progress_ring("ring", 48.0, value: 0.4)` a ring. Without a value they move, for work whose end nobody knows.
+```blood
+v.progress("load", bone.Progress { value: s.level, color: RED, label: "Loading" }, bone.Style { width: 200.0 })
+v.progress_ring("ring", 48.0, bone.Progress { label: "Loading" })
+```
+
+A value goes from 0 to 1. Without one the bar or the ring moves, for work whose end nobody knows.
 
 ## Out of sight
 
-`v.on_leave(.Left)` is sent when the person leaves the app, and `v.on_return(.Back)` when they come back.
+```blood
+v.on_leave(.Stopped)
+v.on_return(.Load)
+```
+
+The first is sent when the person leaves the app or locks the phone, the second when they come back. Pulling down the notifications does not count. The phone may end an app that is out of sight at any time, so save before.

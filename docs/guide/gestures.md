@@ -48,4 +48,11 @@ Not everybody can drag or pinch. Give a button for the same thing too. Rows that
 <!-- new: after joining -->
 ## Letting fingers through
 
-A picture over a button takes its touches. With `v.touches(.Through)` in the picture's box, it and all that is in it let them through. `v.touches(.Inside)` does so only for the box itself, and what is in it can still be pressed.
+A picture over a button takes its touches. With `v.touches(.Through)` in the picture's box, it and all that is in it let them through. `v.touches(.Inside)` does so only for the box itself, and what is in it can still be pressed:
+
+```blood
+v.col("over", bone.Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, bottom: 0.0, justify: .End }) { mut v =>
+    v.touches(.Inside)
+    v.button("new", "New letter", .Save, bone.Style { padding: 16.0, background: RED, color: bone.WHITE })
+}
+```

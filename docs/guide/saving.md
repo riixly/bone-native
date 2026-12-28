@@ -49,4 +49,55 @@ cmds.pick_file(["txt", "csv"])
 `keep_text` writes into the app's own folder, `export_text` asks the person where to put a file, and `pick_file` lets them choose one. The answers are news, which `bone.read_pick` reads.
 
 <!-- new: after joining -->
-A database for many entries: see the board of the part `data` until this page has it.
+## Files of the app's own
+
+```blood
+cmds.file_write("notes/today.txt", s.name)
+cmds.file_read("notes/today.txt")
+cmds.share_file("notes/today.txt", "Today.txt")
+```
+
+```blood
+v.on_files { move news => .File(move news) }
+```
+
+```blood
+.File(news) => match move news {
+    .Text { name, text } => { s.name = move text }
+    .Failed { did, name, why } => { s.name = "$name could not be used" }
+    _ => {}
+}
+```
+
+There are also `file_add`, `file_list`, `file_look`, `file_delete`, `file_rename` and `file_copy`, and `file_read_bytes` for what is not text. The work does not hold up the screen, and the answers come in the order in which you asked.
+Files stay until the app deletes them. A name from `bone.temp_file("map.png")` is for what the phone may throw away when it needs room.
+
+## A database
+
+For many entries that you search or sort. It is SQLite, which both phones have.
+
+```blood
+cmds.db_open("notes", ["create table note (id integer primary key, text text not null)"])
+cmds.db_run("notes", "add", "insert into note (text) values (?)", [.Text(s.name.clone())])
+cmds.db_query("notes", "all", "select id, text from note order by id limit 200", [])
+```
+
+```blood
+v.on_db { move news => .Db(move news) }
+```
+
+```blood
+.Db(news) => match move news {
+    .Rows { name, tag, rows } => {
+        s.names = []
+        for i in 0..rows.len() { s.names.push(rows.text(i, "text")) }
+    }
+    .Failed { name, tag, why, text } => cmds.log(text)
+    _ => {}
+}
+```
+
+- The list in `db_open` leads from an empty database to the present one. For a new version of the app add a step at the end, and never change one that people have.
+- Values always stand for a `?`. Never write what a person typed into the statement itself.
+- The second word, such as `"all"`, comes back as `tag`, so you know the answer again.
+- `cmds.db_all` does several changes, all of them or none.

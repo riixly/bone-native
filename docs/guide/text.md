@@ -47,6 +47,11 @@ v.text("poem", "The sea is calm tonight.", bone.Style { font: lora, font_size: 2
 
 An own font keeps the weight of its file: for bold letters take the file of the bold font.
 
+<!-- new: after joining -->
+## Text that can be marked
+
+With `selectable: true` in its style the person can mark a text and copy it.
+
 ## Numbers and titles that move
 
 ```blood

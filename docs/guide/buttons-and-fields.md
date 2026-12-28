@@ -21,8 +21,21 @@ v.col("card", bone.Style { padding: 20.0, press_scale: 0.97 }) { mut v =>
 `v.label` is what a screen reader says, and `v.role` what kind of thing it is: `.Button`, `.Link`, `.Header`, `.Image`, `.Switch`, `.Checkbox`. A button with a word needs neither; one with only a picture needs a label.
 
 <!-- new: after joining -->
-A small button is easier to hit with `press_area: 12.0` in its style: so many points around it count too. `v.hint("Opens the letter")` adds a longer word for the screen reader, and `v.disabled(true)` switches a box off for
-fingers and says so to the screen reader.
+A small button is easier to hit with `press_area` in its style: so many points around it count too.
+
+```blood
+v.col("star", bone.Style { width: 24.0, height: 24.0, press_area: 12.0, opacity: if s.loading { 0.4 } else { 1.0 } }) { mut v =>
+    v.disabled(s.loading)
+    v.on_press(.Save)
+    v.role(.Button)
+    v.label("Star")
+    v.hint("Keeps the letter at the top")
+    v.small_icon("icon", STAR, 24.0, RED, false)
+}
+```
+
+`v.disabled(true)` stands before what is inside: nothing in the box answers a press, and a screen reader says so. What it looks like then is yours. `v.hint` is said last. `v.value(.Text("Half full"))` says how something stands, and
+`v.expanded(open)` whether a part that opens is open.
 
 ## Typing
 
@@ -38,7 +51,8 @@ The field shows what is in the state, and every key sends a message with the who
 field, and `cmds.blur()` closes the keyboard.
 
 <!-- new: after joining -->
-`purpose: .NewPassword` tells the phone what the field is for, so that it can offer to fill it in. `clear_button: true` shows a small cross that empties it.
+`purpose` in `bone.Field` tells the phone what the field is for, so that it can offer to fill it in: `.Email`, `.Password`, `.NewPassword`, `.OneTimeCode`, `.Name`, `.Phone`, `.Address`, `.CardNumber` and more. `clear_button: true` shows a small
+cross that empties the field.
 
 ## Switches, sliders, wheels
 
