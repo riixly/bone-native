@@ -4,6 +4,8 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      phones: { description: "Also run the app that checks itself on an emulator and a simulator", type: boolean, default: false }
 permissions:
   contents: read
 concurrency:
@@ -29,18 +31,18 @@ jobs:
           git diff --exit-code
       - name: The framework and every example, without a phone
         run: |
+          # All of them, also after one that fails, so that one run shows every fault.
+          bad=
           for app in examples/*/; do
             echo "::group::$app"
-            python3 tools/names.py "$app"
-            blood pkg lock
-            blood check --all-errors
-            blood test
+            { python3 tools/names.py "$app" && blood pkg lock && blood check --all-errors && blood test; } || bad="$bad $app"
             echo "::endgroup::"
           done
+          [ -z "$bad" ] || { echo "Failed:$bad"; exit 1; }
       - name: The lists of outside names are up to date
         run: |
           python3 tools/names.py
-          git diff --exit-code -- bone/package.blood bone/parts.blood
+          git diff --exit-code -- bone/package.blood bone/parts.blood bone/wordbook.blood
 
   android:
     runs-on: ubuntu-latest
@@ -51,7 +53,7 @@ jobs:
       - run: |
           export ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
           bin/bone build android examples/hello
-          for app in alarm tour parts looks reach talk pictures; do bash tools/android.sh examples/$app; done
+          for app in alarm tour parts looks reach talk pictures words list; do bash tools/android.sh examples/$app; done
 
   iphone:
     runs-on: macos-latest
@@ -65,5 +67,56 @@ jobs:
           for t in pages bone ota; do /usr/bin/python3 tools/${t}_test.py; done
       - run: |
           bin/bone build ios examples/hello
-          for app in alarm tour parts looks reach talk pictures; do bash tools/iphone.sh sim examples/$app; done
+          for app in alarm tour parts looks reach talk pictures words list; do bash tools/iphone.sh sim examples/$app; done
           for app in tour parts; do bash tools/iphone.sh phone examples/$app; done
+
+  # The app that checks itself, with all kits. Built, and with `phones` also run: gh workflow run check.yml -f phones=true
+  check-app:
+    if: github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { phone: android, on: ubuntu-latest }
+          - { phone: ios, on: macos-latest }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 75
+    env:
+      BONE_CHECK_ONLY: ${{ !inputs.phones && 'build' || '' }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash tools/get-blood.sh
+      - name: An emulator
+        if: inputs.phones && matrix.phone == 'android'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          sdk=$ANDROID_HOME; tools=$(ls -d $sdk/cmdline-tools/*/bin | tail -1); image="system-images;android-35;google_apis;x86_64"
+          yes | $tools/sdkmanager --install emulator platform-tools "$image" > /dev/null
+          # The two tools do not agree about where phones are kept.
+          export ANDROID_AVD_HOME=$HOME/avd; mkdir -p "$ANDROID_AVD_HOME"
+          echo no | $tools/avdmanager create avd -n check -k "$image" -d pixel_7
+          echo "$sdk/platform-tools" >> "$GITHUB_PATH"
+          (setsid nohup $sdk/emulator/emulator -avd check -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -memory 4096 > emulator.txt 2>&1 < /dev/null &)
+          timeout 600 $sdk/platform-tools/adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done; getprop ro.build.version.release' || { tail -30 emulator.txt; exit 1; }
+          sleep 20
+      - name: A simulator, and what touches it
+        if: inputs.phones && matrix.phone == 'ios'
+        run: |
+          curl -fsSL -o idb.tar.gz https://github.com/facebook/idb/releases/download/v1.7.8/idb-companion.macos-arm64.tar.gz
+          echo "44369a2df0b62e3a1764de61bd09280999c7e9b27ea8f20bff1ea3a9db0302a2  idb.tar.gz" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/idb"; tar xzf idb.tar.gz -C "$RUNNER_TEMP/idb"; rm idb.tar.gz
+          companion=$(dirname "$(find "$RUNNER_TEMP/idb" -type f -name idb_companion | head -1)"); echo "$companion" >> "$GITHUB_PATH"; export PATH="$companion:$PATH"
+          brew install uv; uv tool install --python 3.12 fb-idb==1.7.7
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          id=$(xcrun simctl create check "iPhone 17"); xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b | tail -2
+          xcrun simctl list devices booted; "$HOME/.local/bin/idb" ui describe-all --udid "$id" | head -c 600
+          sleep 20
+      - run: |
+          export ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
+          set -o pipefail
+          bash tools/check_phone.sh ${{ matrix.phone }} | tee said.txt
+          ! grep -q '^wrong' said.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "check-${{ matrix.phone }}", path: build/check, if-no-files-found: ignore }

@@ -1,0 +1,66 @@
+/// Two pages beside each other on a wide screen, and on top of each other on a narrow one.
+namespace bone
+
+pub struct Split {
+    /// From this width on the pages stand beside each other. A phone on its side is about 850 wide, a small tablet held upright about 750.
+    pub least: f32 = 700.0
+    /// How wide the first one is then.
+    pub first: f32 = 340.0
+    /// What stands in the place of the second as long as there is none.
+    pub empty: str = ""
+    /// Open like a book, a phone that folds has the pages left and right of its fold, whatever `least` and `first` say.
+    pub at_fold: bool = true
+}
+
+/// Whether the two pages stand beside each other now, such as to mark the chosen row in the first.
+pub fn View.is_beside<Msg>(v: View<Msg>, look: Split) -> bool { v.env.width >= look.least || HAS_FOLD && look.at_fold && v.fold_beside() }
+
+/// A list and what was chosen in it. Each of the two draws its own `v.screen`, as in a `v.stack`. `open` tells whether there is a second one. On a narrow screen
+/// it lies above the first and has the way back; beside it there is none. Inside, `v.env.width` is the width of that page.
+///
+///     v.side_by_side("mail", bone.Split { empty: "No letter chosen" }, s.open is .Some(_), { mut v => letters(s, mut v) }, { mut v => letter(s, mut v) })
+pub fn View.side_by_side<Msg>(mut v: View<Msg>, key: str, look: Split, open: bool, first: |mut View<Msg>| -> (), second: |mut View<Msg>| -> ()) {
+    let wide = v.is_beside(look)
+    let overflow: Overflow = .Hidden
+    let _ = v.begin(key, V_VIEW, Style { flex: 1.0, dir: if wide { .Row } else { .Column }, align: .Stretch, overflow })
+    if v.skips() {
+        v.close()
+        return
+    }
+    if !wide {
+        // The same names as beside each other, so that what was typed and scrolled stays when the phone is turned.
+        let _ = v.wrap("~only", V_VIEW, Style { flex: 1.0, overflow })
+        if !v.skips() { first(mut v) }
+        if open && !v.skips() { second(mut v) }
+        v.close()
+        v.close()
+        return
+    }
+    let whole = v.env
+    let c = v.colors()
+    let was = v.beside
+    let from_right = HAS_RTL && v.is_rtl()
+    let fold = HAS_FOLD && look.at_fold && v.fold_beside()
+    let one = if !fold { std.num.min(look.first, whole.width / 2.0) } else if from_right { whole.width - whole.fold.x - whole.fold.width } else { whole.fold.x }
+    v.beside = true
+    let _ = v.wrap("~first", V_VIEW, Style { width: one, overflow })
+    v.env = Env { width: one, left: if from_right { 0.0 } else { whole.left }, right: if from_right { whole.right } else { 0.0 }, fold: Fold {}, ..whole }
+    if !v.skips() { first(mut v) }
+    v.close()
+    let thin = std.num.max(1.0 / std.num.max(whole.scale, 1.0), if fold { whole.fold.width } else { 0.0 })
+    v.space("~line", Style { width: thin, background: c.line })
+    let _ = v.wrap("~second", V_VIEW, Style { flex: 1.0, overflow, background: c.paper })
+    v.env = Env { width: whole.width - one - thin, left: if from_right { whole.left } else { 0.0 }, right: if from_right { 0.0 } else { whole.right }, fold: Fold {}, ..whole }
+    if open {
+        if !v.skips() { second(mut v) }
+    } else if look.empty.len() > 0 {
+        let _ = v.wrap("~empty", V_VIEW, Style { flex: 1.0, align: .Center, justify: .Center, padding: 24.0 })
+        let middle: TextAlign = .Center
+        v.text("~empty-words", look.empty, Style { color: c.soft, text_align: middle, ..v.letters(.Body) })
+        v.close()
+    }
+    v.close()
+    v.env = whole
+    v.beside = was
+    v.close()
+}

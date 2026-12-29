@@ -1,0 +1,141 @@
+/// Recording from the microphone into a file: what an app writes, the same for both phones.
+///
+///     cmds.record_start(bone.Record { into: "notes/one.m4a" })
+///     cmds.record_stop()
+///
+/// `View.on_record` hears how loud it is, ten times a second, and how it ended. The file is there only when the recording was stopped and is whole. It is
+/// AAC in an M4A file, which both phones play (`cmds.play_files`) and most others too.
+///
+/// The app needs `BoneMic` in its Info.plist, and for the iPhone the reason, `NSMicrophoneUsageDescription`. The person is asked when the first recording
+/// begins, or before with `cmds.allow_ask(.Microphone)`. Both phones show a sign while the microphone is open.
+namespace bone
+
+pub struct Record {
+    /// A name as in `files.blood`, such as "notes/one.m4a".
+    pub into: str
+    /// It stops by itself after so many seconds, and the file is there. 0 is without an end.
+    pub most: f64 = 0.0
+    /// Thousands of bits in a second. 64 is good for speech, 128 for music.
+    pub quality: u32 = 64
+    pub stereo: bool = false
+}
+
+@derive(Copy, Eq)
+pub enum RecordWhy {
+    /// The person does not allow it: `cmds.open_settings()` leads there.
+    NotAllowed
+    /// The app may not use this name.
+    Name
+    /// Another recording runs, or something else has the microphone, such as a call.
+    Busy
+    /// Nothing was recorded, the phone is full, or anything else.
+    Broken
+}
+
+pub enum RecordNews {
+    /// The microphone is open, also after a rest.
+    Runs { seconds: f64 }
+    /// `level` goes from 0 to 1: the loudest moment since the last news.
+    Level { seconds: f64, level: f64 }
+    /// The app, a call or the phone has made it rest. `record_go` goes on in the same file.
+    Rests { seconds: f64 }
+    Done { file: str, seconds: f64, bytes: i64 }
+    Failed { why: RecordWhy }
+}
+
+pub fn Cmds.record_start<Msg>(mut c: Cmds<Msg>, r: Record) {
+    let args = off_list([r.into.clone(), "${r.most}", "${std.num.max(std.num.min(r.quality, 320u32), 16u32)}", if r.stereo { "2" } else { "1" }])
+    c.call("record", "start", args)
+}
+
+pub fn Cmds.record_rest<Msg>(mut c: Cmds<Msg>) { c.call("record", "rest", "[]") }
+
+pub fn Cmds.record_go<Msg>(mut c: Cmds<Msg>) { c.call("record", "go", "[]") }
+
+/// Ends it and keeps the file.
+pub fn Cmds.record_stop<Msg>(mut c: Cmds<Msg>) { c.call("record", "stop", "[]") }
+
+/// Ends it and throws it away. Nothing more is heard of it, and a file that had the name before stays.
+pub fn Cmds.record_drop<Msg>(mut c: Cmds<Msg>) { c.call("record", "drop", "[]") }
+
+/// Hears of the recording, from `draw`: `v.on_record({ move n => .Record(n) })`.
+pub fn View.on_record<Msg>(mut v: View<Msg>, send: |move RecordNews| -> Msg) {
+    if v.probe.kind != P_NEWS || !(v.reply is .None) { return }
+    if read_record(v.probe.text) is .Some(n) { v.reply = .Some(send(move n)) }
+}
+
+pub fn RecordWhy.word(w: RecordWhy) -> str {
+    match w {
+        .NotAllowed => "notallowed"
+        .Name => "name"
+        .Busy => "busy"
+        .Broken => "broken"
+    }
+}
+
+priv fn record_failed(why: RecordWhy) -> str { "record failed ${off_list([why.word()])}" }
+
+priv fn record_says(what: str, seconds: f64, more: f64) -> str { "record $what ${off_list(["$seconds", "$more"])}" }
+
+priv fn record_done(file: str, seconds: f64, bytes: u64) -> str { "record done ${off_list([file.clone(), "$seconds", "$bytes"])}" }
+
+/// The same from `View.on_news`: None for all other news.
+pub fn read_record(news: str) -> Option<RecordNews> {
+    if !news.starts_with("record ") { return .None }
+    let (word, rest) = pick_split(news[7..news.len()])
+    let t = list_words(rest)
+    if word == "failed" && t.len() == 1 {
+        for why in [RecordWhy.NotAllowed, RecordWhy.Name, RecordWhy.Busy] { if why.word() == t[0] { return .Some(.Failed { why }) } }
+        return .Some(.Failed { why: .Broken })
+    }
+    if word == "done" && t.len() == 3 { return .Some(.Done { file: t[0].clone(), seconds: play_number(t[1]), bytes: std.num.parse_i64(t[2]) ?? 0 }) }
+    if t.len() != 2 { return .None }
+    let seconds = play_number(t[0])
+    if word == "runs" { return .Some(.Runs { seconds }) }
+    if word == "rests" { return .Some(.Rests { seconds }) }
+    if word == "level" { .Some(.Level { seconds, level: play_number(t[1]) }) } else { .None }
+}
+
+/// What the phone's part remembers.
+pub struct RecordDesk {
+    into: str = ""
+    most: f64 = 0.0
+    quality: u32 = 64
+    sides: u32 = 1
+    /// It waits for the person's answer.
+    asks: bool = false
+    /// The phone's recorder, 0 when there is none, and whether the microphone is open.
+    recorder: u64 = 0
+    runs: bool = false
+    /// What was recorded before the last rest, and since when it runs. Only for Android, whose recorder does not count.
+    before: f64 = 0.0
+    since: u64 = 0
+    clock: u64 = 0
+    /// The question to the person, on the iPhone: for a recording, and for `allow_ask`.
+    block: u64 = 0
+    allow: u64 = 0
+}
+
+/// Takes the app's wish. False when the name is none.
+pub fn RecordDesk.take(mut r: RecordDesk, args: str) -> bool {
+    let t = list_words(args)
+    if t.len() != 4 || files_place(t[0], false) is .None { return false }
+    r.into = t[0].clone()
+    r.most = play_number(t[1])
+    r.quality = std.num.parse_u32(t[2]) ?? 64
+    r.sides = if t[3] == "2" { 2 } else { 1 }
+    r.before = 0.0
+    true
+}
+
+/// In a test: what the phone tells of the recording.
+pub fn Test.record<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, n: RecordNews) {
+    let text = match n {
+        .Runs { seconds } => record_says("runs", seconds, 0.0)
+        .Level { seconds, level } => record_says("level", seconds, level)
+        .Rests { seconds } => record_says("rests", seconds, 0.0)
+        .Done { file, seconds, bytes } => record_done(file, seconds, std.num.max(bytes, 0).to_u64())
+        .Failed { why } => record_failed(why)
+    }
+    t.news(text)
+}

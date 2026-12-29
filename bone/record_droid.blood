@@ -1,0 +1,171 @@
+/// Recording on Android, with a MediaRecorder. News of this part are 3820 to 3829, its Java methods have the places 3700 to 3719, and its question to the person has
+/// the number 3900.
+///
+/// It rests while the app is out of sight: Android gives an app the microphone there only with a service of one more kind.
+namespace bone
+
+priv const AT_RECORD_CLOCK: u32 = 3820
+pub const RECORD_ASKS: u32 = 3900
+priv const MAY_RECORD: str = "android.permission.RECORD_AUDIO"
+
+priv const NEW_MIC: Java = Java { at: 3700, on: c"android/media/MediaRecorder", name: c"<init>", sig: c"()V" }
+priv const MIC_SOURCE: Java = Java { at: 3701, on: c"android/media/MediaRecorder", name: c"setAudioSource", sig: c"(I)V" }
+priv const MIC_FORM: Java = Java { at: 3702, on: c"android/media/MediaRecorder", name: c"setOutputFormat", sig: c"(I)V" }
+priv const MIC_CODE: Java = Java { at: 3703, on: c"android/media/MediaRecorder", name: c"setAudioEncoder", sig: c"(I)V" }
+priv const MIC_RATE: Java = Java { at: 3704, on: c"android/media/MediaRecorder", name: c"setAudioSamplingRate", sig: c"(I)V" }
+priv const MIC_BITS: Java = Java { at: 3705, on: c"android/media/MediaRecorder", name: c"setAudioEncodingBitRate", sig: c"(I)V" }
+priv const MIC_SIDES: Java = Java { at: 3706, on: c"android/media/MediaRecorder", name: c"setAudioChannels", sig: c"(I)V" }
+priv const MIC_FILE: Java = Java { at: 3707, on: c"android/media/MediaRecorder", name: c"setOutputFile", sig: c"(Ljava/lang/String;)V" }
+priv const MIC_READY: Java = Java { at: 3708, on: c"android/media/MediaRecorder", name: c"prepare", sig: c"()V" }
+priv const MIC_START: Java = Java { at: 3709, on: c"android/media/MediaRecorder", name: c"start", sig: c"()V" }
+priv const MIC_REST: Java = Java { at: 3710, on: c"android/media/MediaRecorder", name: c"pause", sig: c"()V" }
+priv const MIC_GO: Java = Java { at: 3711, on: c"android/media/MediaRecorder", name: c"resume", sig: c"()V" }
+priv const MIC_STOP: Java = Java { at: 3712, on: c"android/media/MediaRecorder", name: c"stop", sig: c"()V" }
+priv const MIC_END: Java = Java { at: 3713, on: c"android/media/MediaRecorder", name: c"release", sig: c"()V" }
+priv const MIC_PEAK: Java = Java { at: 3714, on: c"android/media/MediaRecorder", name: c"getMaxAmplitude", sig: c"()I" }
+
+priv fn Droid.record_part(d: Droid) -> str needs { Vm, std.Unsafe } { "${d.files_folder(.Parts)}_record/part.m4a" }
+
+/// Seconds that are in the file.
+priv fn DroidHost.record_long<S, Msg>(h: DroidHost<S, Msg>) -> f64 needs { Vm, std.Unsafe } { h.record.before + (if h.record.runs { (h.d.still_long(UPTIME, [0]) - h.record.since).to_f64() / 1000.0 } else { 0.0 }) }
+
+pub fn DroidHost.record_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
+    let d = h.d
+    if method == "start" {
+        if h.record.recorder != 0 || h.record.asks {
+            say_news(mut h.replies, record_failed(.Busy))
+        } else if !h.record.take(args) {
+            say_news(mut h.replies, record_failed(.Name))
+        } else if !HAS_MIC {
+            say_news(mut h.replies, record_failed(.NotAllowed))
+        } else if d.may(MAY_RECORD) {
+            if h.record_begin() is .Some(why) { say_news(mut h.replies, record_failed(why)) }
+        } else {
+            h.record.asks = true
+            d.run(d.get(D_ACTIVITY), ASK_PERSON, [d.list(c"java/lang/String", [d.words(MAY_RECORD)]), RECORD_ASKS.to_u64()])
+        }
+        return .Yes
+    }
+    if method == "drop" && h.record.asks {
+        h.record.asks = false
+        return .Yes
+    }
+    if h.record.recorder == 0 { return .No }
+    if method == "rest" { h.record_rest() }
+    if method == "go" && !h.record.runs { h.record_go() }
+    if method == "stop" {
+        let text = h.record_end(true)
+        say_news(mut h.replies, text)
+    }
+    if method == "drop" { let _ = h.record_end(false) }
+    .Yes
+}
+
+/// The person has answered.
+pub fn DroidHost.record_result<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs { Vm, std.Unsafe } {
+    if !h.record.asks { return }
+    h.record.asks = false
+    let why: Option<RecordWhy> = if h.d.may(MAY_RECORD) { h.record_begin() } else { .Some(.NotAllowed) }
+    if why is .Some(it) { say_news(mut w, record_failed(it)) }
+}
+
+/// What went wrong, or None.
+priv fn DroidHost.record_begin<S, Msg>(mut h: DroidHost<S, Msg>) -> Option<RecordWhy> needs { Vm, std.Unsafe } {
+    let d = h.d
+    let path = d.record_part()
+    d.files_make_folder(files_above(path))
+    let o = d.hold(d.make(NEW_MIC, [0]))
+    if o == 0 { return .Some(.Broken) }
+    h.record.recorder = o
+    let fault: u64 = 0
+    // 1: the microphone. 2: an MP4 file. 3: AAC. The order is Android's.
+    let _ = d.attempt(o, MIC_SOURCE, JAVA_NOTHING, [ji(1)], mut fault)
+    if fault == 0 {
+        d.run(o, MIC_FORM, [ji(2)])
+        d.run(o, MIC_CODE, [ji(3)])
+        d.run(o, MIC_RATE, [ji(44100)])
+        d.run(o, MIC_BITS, [ji((h.record.quality * 1000).to_i32())])
+        d.run(o, MIC_SIDES, [ji(h.record.sides.to_i32())])
+        d.run(o, MIC_FILE, [d.words(path)])
+        let _ = d.attempt(o, MIC_READY, JAVA_NOTHING, [0], mut fault)
+    }
+    if fault == 0 { let _ = d.attempt(o, MIC_START, JAVA_NOTHING, [0], mut fault) }
+    if fault != 0 {
+        let _ = h.record_end(false)
+        return .Some(.Busy)
+    }
+    h.record.runs = true
+    h.record.since = d.still_long(UPTIME, [0])
+    h.record_soon(1, 0)
+    .None
+}
+
+priv fn DroidHost.record_go<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let fault: u64 = 0
+    let _ = h.d.attempt(h.record.recorder, MIC_GO, JAVA_NOTHING, [0], mut fault)
+    if fault != 0 { return }
+    h.record.runs = true
+    h.record.since = h.d.still_long(UPTIME, [0])
+    h.record_soon(1, 0)
+}
+
+priv fn DroidHost.record_rest<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    if h.record.recorder == 0 || !h.record.runs { return }
+    h.record.before = h.record_long()
+    h.record.runs = false
+    h.d.run(h.record.recorder, MIC_REST, [0])
+    h.record_soon(2, 0)
+}
+
+/// `what`: 0 how loud it is, 1 it runs, 2 it rests. Only the newest clock counts.
+priv fn DroidHost.record_soon<S, Msg>(mut h: DroidHost<S, Msg>, what: u64, ms: i64) needs { Vm, std.Unsafe } {
+    h.record.clock += 1
+    h.d.later(AT_RECORD_CLOCK, h.record.clock << 2 | what, ms)
+}
+
+/// Closes the file, and moves it to its place when it is wanted. Gives the news for the app.
+priv fn DroidHost.record_end<S, Msg>(mut h: DroidHost<S, Msg>, keep: bool) -> str needs { Vm, std.Unsafe } {
+    let d = h.d
+    let seconds = h.record_long()
+    let fault: u64 = 0
+    // Android says no when nothing has come yet, and then the file is none.
+    let _ = d.attempt(h.record.recorder, MIC_STOP, JAVA_NOTHING, [0], mut fault)
+    d.run(h.record.recorder, MIC_END, [0])
+    d.let_go(h.record.recorder)
+    h.record.recorder = 0
+    h.record.runs = false
+    h.record.clock += 1
+    let path = d.record_part()
+    let size = if d.files_look(path) is .Some(it) { it.0 } else { 0 }
+    if !keep || fault != 0 || size == 0 {
+        let _ = d.files_drop(path)
+        return record_failed(.Broken)
+    }
+    let .Some(place) = files_place(h.record.into, false) else { return record_failed(.Name) }
+    let to = "${d.files_folder(place.0)}/${place.1}"
+    d.files_make_folder(files_above(to))
+    if d.files_move(path, to, mut fault) { record_done(h.record.into, seconds, size) } else { record_failed(.Broken) }
+}
+
+/// What `more_event` hears for this part. True when the app must hear of it.
+pub fn DroidHost.record_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, about: u64) -> bool needs { Vm, std.Unsafe } {
+    if what != AT_RECORD_CLOCK || about >> 2 != h.record.clock || h.record.recorder == 0 { return false }
+    let seconds = h.record_long()
+    let kind = about & 3
+    if kind == 0 && h.record.most > 0.0 && seconds >= h.record.most {
+        let text = h.record_end(true)
+        say_news(mut w, text)
+        return true
+    }
+    if kind == 0 {
+        let level = h.d.int(h.record.recorder, MIC_PEAK, [0]).to_f64() / 32767.0
+        say_news(mut w, record_says("level", seconds, play_between(level, 0.0, 1.0)))
+    } else {
+        say_news(mut w, record_says(if kind == 1 { "runs" } else { "rests" }, seconds, 0.0))
+    }
+    if h.record.runs { h.record_soon(0, 100) }
+    true
+}
+
+/// The app goes out of sight.
+pub fn DroidHost.record_sleeps<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } { h.record_rest() }

@@ -1,0 +1,15 @@
+language = العربية
+CFBundleDisplayName = التسوق
+title = التسوق
+hello = مرحبًا {name}!\nماذا تحتاج اليوم؟
+items.zero = لا شيء للشراء
+items.one = شيء واحد للشراء
+items.two = شيئان للشراء
+items.few = {n} أشياء للشراء
+items.many = {n} شيئًا للشراء
+items.other = {n} شيء للشراء
+price = حوالي {sum} في المجموع
+less = أقل
+more = أكثر
+share = مشاركة
+phone = مثل الهاتف

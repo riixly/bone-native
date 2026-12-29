@@ -1,7 +1,11 @@
 namespace bone
 
 /// The app's page, from anywhere, or 0 before there is one.
-pub fn page_now() -> u64 needs { Kit } { Kit.tied(Kit.class(c"BoneApp"), Kit.sel(c"bonePage")) }
+pub fn page_now() -> u64 needs { Kit } {
+    // Another app may ask before our classes are made, and a class that is not there cannot be asked.
+    let home = Kit.class_if(c"BoneApp")
+    if home == 0 { 0 } else { Kit.tied(Obj { raw: home }, Kit.sel(c"bonePage")) }
+}
 
 /// Sends a text to the page from any thread. The app hears it in `View.on_news`; one that begins with "\u{1}" and a part's name goes to
 /// that part's `_news` instead.
@@ -11,11 +15,13 @@ pub fn tell_page(text: str) needs { Kit } {
 }
 
 pub fn more_classes(app: Obj, scene: Obj) needs { Kit, PickKit, FrameKit, PersonKit, ShopKit, LiveKit } {
-    if HAS_PIC { pic_classes() }
+    if HAS_PIC || HAS_GIF { pic_classes() }
     if HAS_PICK { pick_classes(app, scene) }
     if HAS_FRAME { frame_classes(app, scene) }
     if HAS_PERSON { person_classes(app, scene) }
     if HAS_SHOP { shop_classes(app, scene) }
+    if HAS_LATER { later_classes(app) }
+    if HAS_REFRESH { refresh_classes(app) }
     live_classes(app, scene)
 }
 
@@ -25,16 +31,53 @@ pub fn Host.more_call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, meth
     if HAS_FRAME && did == .Unknown { did = h.frame_call(token, module, method, args) }
     if HAS_PERSON && did == .Unknown { did = h.person_call(token, module, method, args) }
     if HAS_SHOP && did == .Unknown { did = h.shop_call(token, module, method, args) }
+    if HAS_PIC && module == "pic" { did = h.pic_call(token, args) }
     if HAS_BLIP && module == "blip" { did = h.blip_call(args) }
     if HAS_OTA && module == "ota" { did = h.ota_ship_call(token, method, args) }
     if HAS_SOCK && module == "sock" { did = h.sock_call(method, args) }
+    if HAS_FILES && module == "files" { did = h.files_call(method, args) }
+    if HAS_DB && module == "db" { did = h.db_call(method, args) }
+    if HAS_NETSEND && module == "transfer" { did = h.transfer_call(method, args) }
+    if HAS_PLAYER && module == "player" { did = h.player_call(method, args) }
+    if HAS_RECORD && module == "record" { did = h.record_call(method, args) }
+    if HAS_REFRESH && module == "refresh" { did = h.refresh_call(method, args) }
+    if HAS_COOKIES && module == "cookies" { did = h.cookies_call(method, args) }
+    if HAS_HASH && module == "hash" { did = h.hash_call(method, args) }
+    if HAS_ONLINE && module == "online" { did = h.net_look() }
+    if HAS_MONEY && module == "money" { did = h.money_call(args) }
+    if HAS_DEVICE_OUT && module == "out" { did = h.out_call(method, args) }
+    if HAS_PHOTO && module == "photo" { did = h.photo_call(method, args) }
+    if HAS_DEVICE && module == "device" { did = h.device_call(method, args) }
+    if HAS_DEVICE_PLACE && module == "address" { did = h.address_call(method, args) }
+    if HAS_DEVICE_SCREEN && module == "screens" { did = h.screens_call(method, args) }
+    if HAS_DEVICE_TRACK && module == "track" { did = h.track_call(method) }
+    if HAS_ALLOW && module == "allow" { did = h.allow_call(method, args) }
+    if HAS_ADDON && module == "addon" { did = h.addon_call(token, method, args) }
+    if HAS_INSIDE && module == "host" { did = h.inside_call(args) }
+    if HAS_ICON && module == "icon" { did = h.icon_call(args) }
+    // Only Android has to be told when something is picked up.
+    if HAS_DROP && module == "drop" { did = .Yes }
+    if HAS_KEYS && module == "keys" { did = h.keys_call(args) }
+    if HAS_GLIDE && module == "glide" { did = h.glide_call(method, args) }
+    if HAS_HOLD && module == "hold" { did = h.hold_call(args) }
+    if HAS_MENU && module == "menu" { did = h.menu_call(token, args) }
+    if HAS_SIGN && module == "sign" { did = h.sign_call(token, method, args) }
+    if HAS_WORK && (module == "work" || module == "work_stop") { did = h.work_call(token, module, method, args) }
     if did == .Unknown { did = h.live_call(token, module, method, args) }
     did
 }
 
 /// True when the news were for one of the parts.
 pub fn Host.more_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) -> bool needs { Kit, PickKit, FrameKit, PersonKit, ShopKit, LiveKit, std.Unsafe } {
+    if HAS_ADDON && text.starts_with("addon ") {
+        addon_tell(mut w, text[6..text.len()])
+        return true
+    }
     if text.len() == 0 || text.byte(0) != 1 { return false }
+    if HAS_INSIDE && text.starts_with(HOST_SAYS) {
+        say_news(mut w, text)
+        return true
+    }
     let rest = text[1..text.len()]
     if HAS_PIC && rest.starts_with("pic ") { h.pic_news(rest[4..rest.len()]) }
     if HAS_PICK && rest.starts_with("pick ") { h.pick_news(mut w, rest[5..rest.len()]) }
@@ -44,20 +87,49 @@ pub fn Host.more_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, text: str) -> bo
     if rest.starts_with("net ") { h.net_news(mut w, rest[4..rest.len()]) }
     if HAS_OTA && rest.starts_with("ota ") { h.ota_ship_news(mut w, rest[4..rest.len()]) }
     if HAS_SOCK && rest.starts_with("sock ") { h.sock_news(mut w, rest[5..rest.len()]) }
+    if (HAS_FILES || HAS_DB || HAS_PHOTO) && rest.starts_with("off ") { h.off_news(mut w, rest[4..rest.len()]) }
+    if REUSE && rest == "pool tight" { h.pool_empty() }
+    if HAS_WORK && rest.starts_with("work ") { h.work_news(mut w, rest[5..rest.len()]) }
+    if HAS_NETSEND && rest.starts_with("transfer ") { h.transfer_news(mut w, rest[9..rest.len()]) }
+    if HAS_LATER && rest.starts_with("later ") { h.later_news(mut w, rest[6..rest.len()]) }
+    if HAS_PLAYER && rest.starts_with("player ") { h.player_news(mut w, rest[7..rest.len()]) }
+    if HAS_RECORD && rest.starts_with("record ") { h.record_news(mut w, rest[7..rest.len()]) }
+    if HAS_REFRESH && rest.starts_with("refresh ") { h.refresh_look(mut w) }
+    if HAS_ONLINE && rest.starts_with("online ") { h.net_changed(mut w, rest[7..rest.len()].clone()) }
+    if HAS_DEVICE && rest == "device power" { h.device_news(mut w) }
+    if HAS_ALLOW && rest.starts_with("allow ") { h.allow_news(rest[6..rest.len()]) }
+    if HAS_ADDON && rest.starts_with("addon ") { h.addon_news(mut w, rest[6..rest.len()]) }
+    if (HAS_ICON || HAS_SHARED || HAS_DROP) && rest.starts_with("came ") { say_came(mut w, rest[5..rest.len()]) }
+    if HAS_DROP && rest.starts_with("drop ") { h.drop_news(mut w, rest[5..rest.len()]) }
+    if HAS_KEYS && rest.starts_with("keys ") { h.keys_news(mut w, rest[5..rest.len()]) }
+    if (HAS_POINTER || HAS_RIGHT) && rest.starts_with("point ") { h.point_news(mut w, rest[6..rest.len()]) }
+    if HAS_ADDON && rest == "speaker back" { h.addon_speaker() }
+    if HAS_SIGN && rest.starts_with("sign ") { h.sign_news(mut w, rest[5..rest.len()]) }
+    if HAS_OWN && rest.starts_with("own ") { h.own_news(mut w, rest[4..rest.len()]) }
+    if rest.starts_with("look ") { h.look_news(mut w, rest[5..rest.len()]) }
     if rest.starts_with("live ") { h.live_news(mut w, rest[5..rest.len()]) }
     true
 }
 
 pub fn Host.more_make<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) -> Obj needs { Kit, FrameKit, PickKit, std.Unsafe } {
+    if view == V_OWN { return if HAS_OWN { h.own_make(slot) } else { Kit.make(Kit.class(c"BoneBox")) } }
     if HAS_PICK && view == V_DATE { h.pick_make(slot, view) } else if HAS_FRAME && view != V_DATE { h.frame_make(slot, view) } else { Kit.make(Kit.class(c"BoneBox")) }
 }
 
 pub fn Host.more_dress<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64, view: u32) needs { Kit, FrameKit, PickKit, std.Unsafe } {
+    if view == V_OWN {
+        if HAS_OWN { h.own_dress(o, i, slot) }
+        return
+    }
     if HAS_PICK && view == V_DATE { h.pick_dress(o, i, slot, view) }
     if HAS_FRAME && view != V_DATE { h.frame_dress(o, i, slot, view) }
 }
 
 pub fn Host.more_drop<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, view: u32) needs { Kit, FrameKit, PickKit, std.Unsafe } {
+    if view == V_OWN {
+        if HAS_OWN { h.own_drop(slot) }
+        return
+    }
     if HAS_PICK && view == V_DATE { h.pick_drop(o, slot, view) }
     if HAS_FRAME && view != V_DATE { h.frame_drop(o, slot, view) }
 }

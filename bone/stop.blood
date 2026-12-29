@@ -1,0 +1,40 @@
+/// The app's own code has stopped, such as at a place behind the end of a list. What was half done cannot go on, so the app ends: the reason goes into the
+/// phone's log, and the phone makes a report of its own. An app that asks with `View.on_crash` also hears of it at its next start, see `crash.blood`.
+///
+/// It is noticed in the front doors. Blood ends a function that C calls with a 0 when it stops in there, so each piece of news goes through one more such
+/// function, `bone_guarded` or `bone_guarded_droid`, whose answer is never 0 when all went well.
+///
+/// Two do not end: a screen inside another app, which is taken away after the other app was told (`HOST_ENDED`), and an app under `bone dev`, which shows the
+/// reason and waits for better code.
+namespace bone
+
+/// A screen inside another app tells that app so when it has stopped, and why.
+pub const HOST_ENDED: str = "bone stopped: "
+
+/// For `bone_guarded` and `bone_guarded_droid`: no news for the app, but its beginning.
+pub const AT_BEGIN: u32 = 4701
+
+/// A text of C, such as the one that says why Blood stopped. That one is gone at the next call, so the front doors copy it at once.
+pub fn stop_text(at: u64) -> str needs { std.Unsafe } {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while at != 0 && i < 2000 {
+        let c = std.ffi.MutPtr.from_raw<u8>(at + i).read()
+        if c == 0 { break }
+        out.push_byte(c)
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+/// What plays the sound and, on Android, the app's memory, in the memory of the sound: whoever ends an app that has stopped cannot ask it any more.
+priv const AT_UNIT: u64 = AT_PHONE
+priv const AT_HOME: u64 = AT_PHONE + 8
+
+pub fn shared_unit(shared: u64) -> u64 needs { std.Unsafe } { if shared == 0 { 0 } else { std.ffi.MutPtr.from_raw<u64>(shared + AT_UNIT).read() } }
+
+pub fn set_shared_unit(shared: u64, unit: u64) needs { std.Unsafe } { if shared != 0 { std.ffi.MutPtr.from_raw<u64>(shared + AT_UNIT).write(unit) } }
+
+pub fn shared_home(shared: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(shared + AT_HOME).read() }
+
+pub fn set_shared_home(shared: u64, at: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(shared + AT_HOME).write(at) }

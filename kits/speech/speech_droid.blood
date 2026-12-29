@@ -1,0 +1,437 @@
+/// Speech on Android: its TextToSpeech reads, and its SpeechRecognizer understands. Both are apps of their own on the phone, mostly Google's. Everything here is on the
+/// main thread; what comes on others is brought there, see `listener_any`.
+namespace speech
+
+priv const HEARD_READY: u32 = 1
+priv const HEARD_LINE: u32 = 2
+priv const HEARD_EAR: u32 = 100
+priv const ASKED_PERSON: u32 = 1
+priv const TTS: std.ffi.CStr = c"android/speech/tts/TextToSpeech"
+priv const VOICE: std.ffi.CStr = c"android/speech/tts/Voice"
+priv const EAR: std.ffi.CStr = c"android/speech/SpeechRecognizer"
+priv const INTENT: std.ffi.CStr = c"android/content/Intent"
+priv const MAY_HEAR: str = "android.permission.RECORD_AUDIO"
+/// Android reads at most 4000 signs at once.
+priv const PIECE: u64 = 3500
+
+priv fn droid_said(a: bone.AddonDroid, s: Said) needs { bone.Vm, std.Unsafe } { a.say("speech.said", said_text(s)) }
+
+priv fn droid_told(a: bone.AddonDroid, h: Heard) needs { bone.Vm, std.Unsafe } { a.say("speech.heard", heard_text(h)) }
+
+/// Android, on the main thread.
+pub fn Addon.droid(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Vm, std.Unsafe } {
+    match ask.what {
+        "say" => {
+            it.last += 1
+            it.droid_say(a, take_line(ask.args, it.last))
+        }
+        "hush" => it.droid_hush(a)
+        "rest" => if !it.lines.is_empty() && !it.resting {
+            // Android knows no rest. It stops, and later reads on from the word it was at.
+            it.resting = true
+            it.turn += 1
+            it.droid_quiet(a)
+        }
+        "go_on" => if it.resting {
+            it.resting = false
+            it.droid_read(a)
+        }
+        "voices" => {
+            it.droid_open(a)
+            if it.ready == 3 { return .No("This phone has no app that reads aloud.") }
+            it.asks_voices.push(Waits { id: ask.id, what: "voices", args: ask.args.clone() })
+            it.droid_voices(a)
+            return .Later
+        }
+        "enough" => if it.hears && !it.ending {
+            it.ending = true
+            a.d.run(it.engine, bone.java(EAR, c"stopListening", c"()V"), [0])
+        }
+        "never_mind" => {
+            it.waits.retain { w => w.what != "listen" }
+            it.droid_close(a)
+        }
+        "may" => return .Yes(may_text(droid_may(a, it.asked)))
+        "ask" => {
+            let m = droid_may(a, it.asked)
+            if m != .Ask { return .Yes(may_text(m)) }
+            it.droid_wait(a, Waits { id: ask.id, what: "ask", args: "" })
+            return .Later
+        }
+        "listen" => {
+            let m = droid_may(a, it.asked)
+            if m == .Ask { it.droid_wait(a, Waits { id: 0, what: "listen", args: ask.args.clone() }) } else if m == .Yes { it.droid_listen(a, ask.args) } else { droid_told(a, .Failed { what: .NotAllowed, why: refused(m) }) }
+        }
+        _ => return .Unknown
+    }
+    .Yes("")
+}
+
+pub fn Addon.droid_heard(mut it: Addon, a: bone.AddonDroid, heard: bone.AddonHeard) -> u64 needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    if heard.name == "allowed" && heard.what == ASKED_PERSON {
+        it.asked = true
+        let m = droid_may(a, true)
+        for w in std.mem.take(mut it.waits) {
+            if w.what == "ask" { a.answer(w.id, true, may_text(m)) } else if m == .Yes { it.droid_listen(a, w.args) } else { droid_told(a, .Failed { what: .NotAllowed, why: refused(m) }) }
+        }
+    } else if heard.name == "onInit" && heard.what == HEARD_READY {
+        it.droid_ready(a, d.int(d.item(heard.args, 0), bone.NUMBER, [0]) == 0)
+    } else if heard.what == HEARD_LINE {
+        it.droid_line(a, heard.name, heard.args)
+    } else if heard.what >= HEARD_EAR {
+        it.droid_ear(a, heard)
+    }
+    0
+}
+
+/// Out of sight nobody should be heard.
+pub fn Addon.droid_sight(mut it: Addon, a: bone.AddonDroid, seen: bool) needs { bone.Vm, std.Unsafe } {
+    if seen || !it.hears { return }
+    let text = it.text.clone()
+    it.droid_close(a)
+    droid_told(a, if text.len() > 0 { .Whole { text } } else { .Failed { what: .Nothing, why: "The app went out of sight." } })
+}
+
+// Reading.
+
+/// The app that reads needs a moment to start. What is to be read waits for it.
+priv fn Addon.droid_open(mut it: Addon, a: bone.AddonDroid) needs { bone.Vm, std.Unsafe } {
+    if it.ready == 1 || it.ready == 2 { return }
+    let d = a.d
+    it.ready = 1
+    let o = d.make(bone.java(TTS, c"<init>", c"(Landroid/content/Context;Landroid/speech/tts/TextToSpeech$$OnInitListener;)V"), [d.whole(), a.listener_any(c"android/speech/tts/TextToSpeech$$OnInitListener", HEARD_READY)])
+    it.reader = d.hold(o)
+    if o == 0 { it.ready = 3 }
+}
+
+priv fn Addon.droid_ready(mut it: Addon, a: bone.AddonDroid, fine: bool) needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    if it.ready != 1 { return }
+    if !fine {
+        d.let_go(it.reader)
+        it.reader = 0
+        // The next text tries again: the person may have put one in.
+        it.ready = 3
+        for l in std.mem.take(mut it.lines) { droid_said(a, .Failed { name: l.how.name.clone(), why: "This phone has no app that reads aloud." }) }
+        for w in std.mem.take(mut it.asks_voices) { a.answer(w.id, false, "This phone has no app that reads aloud.") }
+        return
+    }
+    it.ready = 2
+    let _ = d.int(it.reader, bone.java(TTS, c"setOnUtteranceProgressListener", c"(Landroid/speech/tts/UtteranceProgressListener;)I"), [a.teller("speech.Reader", HEARD_LINE)])
+    let _ = d.int(it.reader, bone.java(TTS, c"setAudioAttributes", c"(Landroid/media/AudioAttributes;)I"), [voice_use(d)])
+    it.droid_voices(a)
+    if !it.resting { it.droid_read(a) }
+}
+
+/// Spoken words, as sound of the kind that the person hears with the buttons for media.
+priv fn voice_use(d: bone.Droid) -> u64 needs { bone.Vm, std.Unsafe } {
+    let b = c"android/media/AudioAttributes$$Builder"
+    let o = d.make(bone.java(b, c"<init>", c"()V"), [0])
+    let _ = d.obj(o, bone.java(b, c"setUsage", c"(I)Landroid/media/AudioAttributes$$Builder;"), [bone.ji(1)])
+    let _ = d.obj(o, bone.java(b, c"setContentType", c"(I)Landroid/media/AudioAttributes$$Builder;"), [bone.ji(1)])
+    d.obj(o, bone.java(b, c"build", c"()Landroid/media/AudioAttributes;"), [0])
+}
+
+priv fn Addon.droid_say(mut it: Addon, a: bone.AddonDroid, move l: Line) needs { bone.Vm, std.Unsafe } {
+    if !l.how.after { it.droid_hush(a) }
+    if l.text.len() == 0 {
+        droid_said(a, .Ended { name: l.how.name.clone() })
+        return
+    }
+    if it.hears {
+        droid_said(a, .Failed { name: l.how.name.clone(), why: "The app is listening." })
+        return
+    }
+    it.droid_open(a)
+    if it.ready == 3 {
+        droid_said(a, .Failed { name: l.how.name.clone(), why: "This phone has no app that reads aloud." })
+        return
+    }
+    it.lines.push(move l)
+    if it.ready == 2 && !it.resting {
+        let n = it.lines.len() - 1
+        let _ = it.droid_speak(a, n)
+    }
+}
+
+priv fn Addon.droid_quiet(mut it: Addon, a: bone.AddonDroid) needs { bone.Vm, std.Unsafe } {
+    if it.ready == 2 { let _ = a.d.int(it.reader, bone.java(TTS, c"stop", c"()I"), [0]) }
+    it.droid_loud(a)
+}
+
+priv fn Addon.droid_hush(mut it: Addon, a: bone.AddonDroid) needs { bone.Vm, std.Unsafe } {
+    it.resting = false
+    if it.lines.is_empty() { return }
+    // Late news of what is stopped here belong to an older turn.
+    it.turn += 1
+    let old = std.mem.take(mut it.lines)
+    it.droid_quiet(a)
+    for l in old { droid_said(a, .Stopped { name: l.how.name.clone() }) }
+}
+
+/// Reads all that is there, each from the word it was at.
+priv fn Addon.droid_read(mut it: Addon, a: bone.AddonDroid) needs { bone.Vm, std.Unsafe } {
+    if it.ready != 2 { return }
+    let n: u64 = 0
+    // One that cannot be read goes away.
+    while n < it.lines.len() { if it.droid_speak(a, n) { n += 1 } }
+}
+
+/// Hands a text to Android, in pieces when it is long. False when it could not, and then it is gone from the list.
+priv fn Addon.droid_speak(mut it: Addon, a: bone.AddonDroid, n: u64) -> bool needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let l = it.lines[n].clone()
+    let why = droid_voice(a, it.reader, l.how)
+    if why.len() == 0 {
+        it.droid_soft(a)
+        let _ = d.int(it.reader, bone.java(TTS, c"setSpeechRate", c"(F)I"), [bone.jf(l.how.speed.to_f32())])
+        let _ = d.int(it.reader, bone.java(TTS, c"setPitch", c"(F)I"), [bone.jf(l.how.pitch.to_f32())])
+        let more = d.make(bone.java(c"android/os/Bundle", c"<init>", c"()V"), [0])
+        d.run(more, bone.java(c"android/os/Bundle", c"putFloat", c"(Ljava/lang/String;F)V"), [d.words("volume"), bone.jf(l.how.loud.to_f32())])
+        let at = l.at
+        while at < l.text.len() {
+            let end = piece_end(l.text, at)
+            let id = "${it.turn} ${l.number} $at $end"
+            let sig = c"(Ljava/lang/CharSequence;ILandroid/os/Bundle;Ljava/lang/String;)I"
+            // 1: after what is there.
+            if d.int(it.reader, bone.java(TTS, c"speak", sig), [d.words(l.text[at..end]), bone.ji(1), more, d.words(id)]) != 0 { why = "Android did not read it." }
+            at = end
+        }
+    }
+    if why.len() == 0 { return true }
+    let number = l.number
+    it.lines.retain { x => x.number != number }
+    droid_said(a, .Failed { name: l.how.name.clone(), why })
+    if it.lines.is_empty() { it.droid_loud(a) }
+    false
+}
+
+/// The end of a piece: after a sentence if there is one in the second half, or else after a word, and never within a sign.
+priv fn piece_end(text: str, from: u64) -> u64 {
+    if text.len() - from <= PIECE { return text.len() }
+    let end = from + PIECE
+    let word: u64 = 0
+    let i = end
+    while i > from + PIECE / 2 {
+        let c = text.byte(i - 1)
+        if c == 10 || c == ' ' {
+            if word == 0 { word = i }
+            let before = text.byte(i - 2)
+            if c == 10 || before == '.' || before == '!' || before == '?' { return i }
+        }
+        i -= 1
+    }
+    if word != 0 { return word }
+    while end > from + 1 && text.byte(end) & 0xC0 == 0x80 { end -= 1 }
+    end
+}
+
+priv fn needs_net(d: bone.Droid, voice: u64) -> bool needs { bone.Vm, std.Unsafe } { d.yes(voice, bone.java(VOICE, c"isNetworkConnectionRequired", c"()Z"), [0]) }
+
+priv fn voice_name(d: bone.Droid, voice: u64) -> str needs { bone.Vm, std.Unsafe } { d.str(d.obj(voice, bone.java(VOICE, c"getName", c"()Ljava/lang/String;"), [0])) }
+
+priv fn voice_language(d: bone.Droid, voice: u64) -> str needs { bone.Vm, std.Unsafe } {
+    d.str(d.obj(d.obj(voice, bone.java(VOICE, c"getLocale", c"()Ljava/util/Locale;"), [0]), bone.java(c"java/util/Locale", c"toLanguageTag", c"()Ljava/lang/String;"), [0]))
+}
+
+/// A Java list of all voices, or 0.
+priv fn droid_all(d: bone.Droid, reader: u64) -> u64 needs { bone.Vm, std.Unsafe } {
+    d.obj(d.obj(reader, bone.java(TTS, c"getVoices", c"()Ljava/util/Set;"), [0]), bone.java(c"java/util/Set", c"toArray", c"()[Ljava/lang/Object;"), [0])
+}
+
+/// Takes the voice for this text, or says why not. One that works on somebody else's computer would send the text there, so it is never taken.
+priv fn droid_voice(a: bone.AddonDroid, reader: u64, how: How) -> str needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let take = bone.java(TTS, c"setVoice", c"(Landroid/speech/tts/Voice;)I")
+    if how.voice.len() == 0 {
+        let class = c"java/util/Locale"
+        let place = if how.language.len() == 0 { d.still(bone.java(class, c"getDefault", c"()Ljava/util/Locale;"), [0]) } else { d.still(bone.java(class, c"forLanguageTag", c"(Ljava/lang/String;)Ljava/util/Locale;"), [d.words(how.language.replace("_", "-"))]) }
+        // -1: its files are missing. -2: it does not know the language.
+        if d.int(reader, bone.java(TTS, c"setLanguage", c"(Ljava/util/Locale;)I"), [place]) < 0 { return "This phone has no voice for the language. The person can load one in the settings, under text-to-speech." }
+        let now = d.obj(reader, bone.java(TTS, c"getVoice", c"()Landroid/speech/tts/Voice;"), [0])
+        if now == 0 || !needs_net(d, now) { return "" }
+    }
+    let want = if how.language.len() > 0 { how.language.clone() } else { d.str(d.obj(d.still(bone.java(c"java/util/Locale", c"getDefault", c"()Ljava/util/Locale;"), [0]), bone.java(c"java/util/Locale", c"getLanguage", c"()Ljava/lang/String;"), [0])) }
+    let all = droid_all(d, reader)
+    for i in 0..d.count_items(all) {
+        d.frame()
+        let v = d.item(all, i)
+        let fits = !needs_net(d, v) && (if how.voice.len() > 0 { voice_name(d, v) == how.voice } else { speaks(voice_language(d, v), want) })
+        let taken = fits && d.int(reader, take, [v]) == 0
+        d.end_frame()
+        if taken { return "" }
+    }
+    "This phone has no such voice that works without the internet."
+}
+
+/// Answers whoever waits for the voices, once the app that has them is there.
+priv fn Addon.droid_voices(mut it: Addon, a: bone.AddonDroid) needs { bone.Vm, std.Unsafe } {
+    if it.ready != 2 || it.asks_voices.is_empty() { return }
+    let d = a.d
+    let list: Vec<Voice> = []
+    let all = droid_all(d, it.reader)
+    for i in 0..d.count_items(all) {
+        d.frame()
+        let v = d.item(all, i)
+        // 400 and more are high.
+        if !needs_net(d, v) { list.push(Voice { id: voice_name(d, v), name: voice_name(d, v), language: voice_language(d, v), fine: d.int(v, bone.java(VOICE, c"getQuality", c"()I"), [0]) >= 400 }) }
+        d.end_frame()
+    }
+    list.sort_by_key { v => "${v.language} ${v.name}" }
+    for w in std.mem.take(mut it.asks_voices) {
+        let i = bone.addon_in(w.args)
+        let want = i.str()
+        let some: Vec<Voice> = []
+        for v in list { if speaks(v.language, want) { some.push(v.clone()) } }
+        a.answer(w.id, true, voices_text(some))
+    }
+}
+
+/// News of a piece. Its name says which turn, which text, and from where to where.
+priv fn Addon.droid_line(mut it: Addon, a: bone.AddonDroid, name: str, args: u64) needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let n: Vec<u64> = []
+    for w in d.str(d.item(args, 0)).split(" ") { n.push(std.num.parse_u64(w) ?? 0) }
+    if n.len() != 4 || n[0] != it.turn.to_u64() { return }
+    let at = it.lines.len()
+    for i in 0..it.lines.len() { if it.lines[i].number.to_u64() == n[1] { at = i } }
+    if at == it.lines.len() || n[3] > it.lines[at].text.len() || n[2] > n[3] { return }
+    let title = it.lines[at].how.name.clone()
+    if name == "onStart" {
+        // Not again for the next piece, nor after a rest.
+        if !it.lines[at].began { droid_said(a, .Began { name: title }) }
+        it.lines[at].began = true
+    } else if name == "onRangeStart" {
+        let piece = it.lines[at].text[n[2]..n[3]].clone()
+        let from = n[2] + byte_at(piece, d.int(d.item(args, 1), bone.NUMBER, [0]).to_i64())
+        let to = n[2] + byte_at(piece, d.int(d.item(args, 2), bone.NUMBER, [0]).to_i64())
+        it.lines[at].at = from
+        droid_said(a, .Word { name: title, from, to })
+    } else if name == "onDone" || name == "onError" {
+        let bad = name == "onError"
+        it.lines[at].at = n[3]
+        if !bad && n[3] < it.lines[at].text.len() { return }
+        let number = it.lines[at].number
+        it.lines.retain { l => l.number != number }
+        if it.lines.is_empty() { it.droid_loud(a) }
+        droid_said(a, if bad { .Failed { name: title, why: "Android stopped reading it." } } else { .Ended { name: title } })
+    }
+}
+
+/// Asks the music of others to be softer for a while (3), not to stop.
+priv fn Addon.droid_soft(mut it: Addon, a: bone.AddonDroid) needs { bone.Vm, std.Unsafe } {
+    if it.focus != 0 { return }
+    let d = a.d
+    let b = c"android/media/AudioFocusRequest$$Builder"
+    let o = d.make(bone.java(b, c"<init>", c"(I)V"), [bone.ji(3)])
+    let _ = d.obj(o, bone.java(b, c"setAudioAttributes", c"(Landroid/media/AudioAttributes;)Landroid/media/AudioFocusRequest$$Builder;"), [voice_use(d)])
+    it.focus = d.hold(d.obj(o, bone.java(b, c"build", c"()Landroid/media/AudioFocusRequest;"), [0]))
+    let _ = d.int(a.service("audio"), bone.java(c"android/media/AudioManager", c"requestAudioFocus", c"(Landroid/media/AudioFocusRequest;)I"), [it.focus])
+}
+
+priv fn Addon.droid_loud(mut it: Addon, a: bone.AddonDroid) needs { bone.Vm, std.Unsafe } {
+    if it.focus == 0 { return }
+    let _ = a.d.int(a.service("audio"), bone.java(c"android/media/AudioManager", c"abandonAudioFocusRequest", c"(Landroid/media/AudioFocusRequest;)I"), [it.focus])
+    a.d.let_go(it.focus)
+    it.focus = 0
+}
+
+// Understanding.
+
+priv fn droid_may(a: bone.AddonDroid, asked: bool) -> bone.AddonMay needs { bone.Vm, std.Unsafe } { a.allowed(MAY_HEAR, asked) }
+
+priv fn Addon.droid_wait(mut it: Addon, a: bone.AddonDroid, move w: Waits) needs { bone.Vm, std.Unsafe } {
+    it.waits.push(move w)
+    if it.waits.len() == 1 { a.ask_person([MAY_HEAR], ASKED_PERSON) }
+}
+
+/// Before Android 12 no app can be sure that what is said stays on the phone.
+priv fn droid_here(a: bone.AddonDroid) -> bool needs { bone.Vm, std.Unsafe } { a.sdk() >= 31 && a.d.still_yes(bone.java(EAR, c"isOnDeviceRecognitionAvailable", c"(Landroid/content/Context;)Z"), [a.d.whole()]) }
+
+priv fn Addon.droid_listen(mut it: Addon, a: bone.AddonDroid, args: str) needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let i = bone.addon_in(args)
+    let language = i.str()
+    let may_send = i.yes()
+    it.droid_hush(a)
+    it.droid_close(a)
+    let here = droid_here(a)
+    if !here && !(may_send && d.still_yes(bone.java(EAR, c"isRecognitionAvailable", c"(Landroid/content/Context;)Z"), [d.whole()])) {
+        droid_told(a, .Failed { what: .Missing, why: if may_send { "This phone has no app that understands speech." } else { "This phone does not understand speech by itself. `may_send` lets it ask others." } })
+        return
+    }
+    let make = bone.java(EAR, if here { c"createOnDeviceSpeechRecognizer" } else { c"createSpeechRecognizer" }, c"(Landroid/content/Context;)Landroid/speech/SpeechRecognizer;")
+    it.engine = d.hold(d.still(make, [d.whole()]))
+    if it.engine == 0 {
+        droid_told(a, .Failed { what: .Broken, why: "Android did not start to listen." })
+        return
+    }
+    it.run += 1
+    it.hears = true
+    it.ending = false
+    it.text = ""
+    // Its number is that of this time, so that late news of an earlier one are known as such.
+    d.run(it.engine, bone.java(EAR, c"setRecognitionListener", c"(Landroid/speech/RecognitionListener;)V"), [a.listener_any(c"android/speech/RecognitionListener", HEARD_EAR + it.run)])
+    let wish = d.make(bone.java(INTENT, c"<init>", c"(Ljava/lang/String;)V"), [d.words("android.speech.action.RECOGNIZE_SPEECH")])
+    let put = bone.java(INTENT, c"putExtra", c"(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;")
+    let put_yes = bone.java(INTENT, c"putExtra", c"(Ljava/lang/String;Z)Landroid/content/Intent;")
+    let _ = d.obj(wish, put, [d.words("android.speech.extra.LANGUAGE_MODEL"), d.words("free_form")])
+    if language.len() > 0 { let _ = d.obj(wish, put, [d.words("android.speech.extra.LANGUAGE"), d.words(language.replace("_", "-"))]) }
+    let _ = d.obj(wish, put_yes, [d.words("android.speech.extra.PARTIAL_RESULTS"), 1])
+    // Even where it may ask others, it does so only when it must.
+    let _ = d.obj(wish, put_yes, [d.words("android.speech.extra.PREFER_OFFLINE"), 1])
+    d.run(it.engine, bone.java(EAR, c"startListening", c"(Landroid/content/Intent;)V"), [wish])
+}
+
+priv fn Addon.droid_close(mut it: Addon, a: bone.AddonDroid) needs { bone.Vm, std.Unsafe } {
+    it.hears = false
+    if it.engine == 0 { return }
+    a.d.run(it.engine, bone.java(EAR, c"destroy", c"()V"), [0])
+    a.d.let_go(it.engine)
+    it.engine = 0
+}
+
+/// The best of what it understood.
+priv fn best(d: bone.Droid, found: u64) -> str needs { bone.Vm, std.Unsafe } {
+    let list = d.obj(found, bone.java(c"android/os/Bundle", c"getStringArrayList", c"(Ljava/lang/String;)Ljava/util/ArrayList;"), [d.words("results_recognition")])
+    if list == 0 || d.int(list, bone.java(c"java/util/ArrayList", c"size", c"()I"), [0]) == 0 { return "" }
+    d.str(d.obj(list, bone.java(c"java/util/ArrayList", c"get", c"(I)Ljava/lang/Object;"), [bone.ji(0)]))
+}
+
+priv fn Addon.droid_ear(mut it: Addon, a: bone.AddonDroid, heard: bone.AddonHeard) needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    if !it.hears || heard.what != HEARD_EAR + it.run { return }
+    if heard.name == "onReadyForSpeech" { droid_told(a, .Begins) }
+    if heard.name == "onPartialResults" {
+        let text = best(d, d.item(heard.args, 0))
+        if text.len() > 0 && text != it.text {
+            it.text = text.clone()
+            droid_told(a, .Part { text })
+        }
+    }
+    if heard.name == "onResults" {
+        let text = best(d, d.item(heard.args, 0))
+        if text.len() == 0 { text = it.text.clone() }
+        it.droid_close(a)
+        droid_told(a, if text.len() > 0 { .Whole { text } } else { .Failed { what: .Nothing, why: "Nobody said anything." } })
+    }
+    if heard.name == "onError" {
+        let code = d.int(d.item(heard.args, 0), bone.NUMBER, [0])
+        let text = it.text.clone()
+        it.droid_close(a)
+        if text.len() > 0 && (code == 6 || code == 7) { droid_told(a, .Whole { text }) } else { droid_told(a, .Failed { what: trouble(code), why: trouble_text(code) }) }
+    }
+}
+
+priv fn trouble(code: i32) -> Trouble { if code == 9 { .NotAllowed } else if code == 12 || code == 13 { .Missing } else if code == 6 || code == 7 { .Nothing } else { .Broken } }
+
+priv fn trouble_text(code: i32) -> str {
+    if code == 9 { return "The person does not let the app listen." }
+    if code == 12 { return "This phone does not understand the language." }
+    if code == 13 { return "The phone has not loaded this language yet. The person can do that in the settings, under speech recognition." }
+    if code == 6 || code == 7 { return "Nobody said anything that it understood." }
+    if code == 1 || code == 2 || code == 4 { return "It needed the internet and did not reach it." }
+    if code == 3 { return "The microphone is not free." }
+    if code == 8 { "Another app is listening." } else { "Android stopped listening, with its number $code." }
+}

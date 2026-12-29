@@ -50,6 +50,10 @@ pub enum Weight { Auto, Light, Regular, Medium, Semibold, Bold, Heavy, Black }
 @derive(Copy, Eq)
 pub enum TextAlign { Auto, Left, Center, Right }
 
+/// How letters are written, whatever the text says. `Words` makes the first letter of each word large.
+@derive(Copy, Eq)
+pub enum Caps { AsIs, Upper, Lower, Words }
+
 @derive(Copy, Eq)
 pub enum Line { None, Under, Through }
 
@@ -139,6 +143,10 @@ pub struct Style {
     pub line: Line = .None
     pub tabular: bool = false
     pub text_align: TextAlign = .Auto
+    /// Large or small letters, whatever the text says.
+    pub caps: Caps = .AsIs
+    /// The person can hold a finger on the text to mark a part of it and copy it. Not for a text inside something that can be pressed: it keeps the finger.
+    pub selectable: bool = false
     pub dir: Dir = .Auto
     pub wrap: bool = false
     pub align: Align = .Auto
@@ -150,4 +158,14 @@ pub struct Style {
     pub press_opacity: f32 = UNSET
     pub press_scale: f32 = UNSET
     pub press_background: Color = Color { argb: 0 }
+    /// So many points around a view that can be pressed belong to it too, on every side. Nothing looks or stands different.
+    pub press_area: f32 = UNSET
+}
+
+/// Left, top, right and bottom, inside the border.
+pub fn Style.insides(s: Style) -> (f32, f32, f32, f32) {
+    let edge = or(s.border_width, 0.0)
+    let x = or(s.padding_x, or(s.padding, 0.0))
+    let y = or(s.padding_y, or(s.padding, 0.0))
+    (or(s.padding_left, x) + edge, or(s.padding_top, y) + edge, or(s.padding_right, x) + edge, or(s.padding_bottom, y) + edge)
 }

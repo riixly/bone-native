@@ -1,0 +1,25 @@
+/// What `bone.Screen` calls when a bone app is one of the screens of an app in Kotlin or Java: see bone/inside_droid.blood and tools/inside.py. Java finds both by
+/// their names, because that class loads this library itself. In an app of its own nothing of this is there.
+namespace droid
+
+/// Says something to the one that is open, on any thread. 0 when none is.
+@export("Java_bone_Screen_say")
+pub fn screen_say(env: u64, class: u64, words: u64) -> u64 {
+    if !bone.HAS_INSIDE { return 0 }
+    provide { std.Unsafe } { provide { bone.Vm } {
+        let d = bone.Droid { env, at: bone.app_of(env) }
+        if d.at == 0 || words == 0 || d.get(bone.D_INSIDE) == 0 { return 0 }
+        d.addon_post(bone.AT_HOST, d.str(words))
+        1
+    } }
+}
+
+/// Ends it, on the main thread.
+@export("Java_bone_Screen_close")
+pub fn screen_close(env: u64, class: u64) {
+    if !bone.HAS_INSIDE { return }
+    provide { std.Unsafe } { provide { bone.Vm } {
+        let d = bone.Droid { env, at: bone.app_of(env) }
+        if d.at != 0 && d.get(bone.D_INSIDE) != 0 { d.inside_finish() }
+    } }
+}

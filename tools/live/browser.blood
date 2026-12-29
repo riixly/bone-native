@@ -1,0 +1,203 @@
+/// Only for `bone dev --browser`, see tools/browser.py: the app in a browser on this computer. It goes into a copy of the framework and never into an app.
+///
+/// In here run the same `Runtime` and the same `Layout` as on the phones. The page in tools/live/browser.js takes the place of the phone: it keeps one
+/// box for each view, says how large a text is, and tells what the person does.
+namespace bone
+
+pub const BROWSER_STEP: u32 = 1
+pub const BROWSER_ENV: u32 = 2
+pub const BROWSER_LAYOUT: u32 = 3
+pub const BROWSER_PACK: u32 = 4
+pub const BROWSER_WEAR: u32 = 5
+pub const BROWSER_FORGET: u32 = 6
+pub const BROWSER_TONGUES: u32 = 7
+pub const BROWSER_SIZES: u32 = 8
+pub const BROWSER_FOLLOWS: u32 = 9
+
+/// How large the page found a text or a control in so much room.
+@derive(Copy)
+priv struct BrowserSize { room: f32, w: f32, h: f32 }
+
+/// The sizes that are known, by slot, and the questions that nobody has answered yet. Layout cannot wait for the page in the middle, so it goes on with a
+/// guess, and is done once more when the page has measured everything that was asked.
+pub struct BrowserBook { known: Vec<Vec<BrowserSize>> = [], asks: Vec<(u32, f32)> = [] }
+
+pub layer BrowserRuler(book: u64): Ruler {
+    fn size(piece: u64, room: f32) -> (f32, f32) {
+        std.hot.with_box_mut<BrowserBook, (f32, f32)>(book) { mut b =>
+            if piece < b.known.len() { for s in b.known[piece] { if s.room == room { return (s.w, s.h) } } }
+            b.asks.push((piece.to_u32(), room))
+            (std.num.min(room, 40.0), 17.0)
+        }
+    }
+}
+
+pub struct Browser<S, Msg> {
+    run: Runtime<S, Msg>
+    layout: Layout = Layout {}
+    nodes: Vec<u32> = []
+    env: Env = Env {}
+    began: bool = false
+    resized: bool = true
+    book: u64
+    pub answer: Vec<u32> = []
+}
+
+pub fn Browser.new<S: std.Storable, Msg: std.Clone + std.Storable>(move state: S) -> Browser<S, Msg> { Browser<S, Msg> { run: Runtime.new<S, Msg>(move state), book: std.hot.box_new<BrowserBook>(BrowserBook {}) } }
+
+/// One wish of the page. The answer is in `answer`.
+pub fn Browser.call<S: std.Storable + LiveWhole, Msg: std.Clone + std.Storable + LiveForm>(
+    mut b: Browser<S, Msg>, what: u32, input: [u8], draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) {
+    b.answer.clear()
+    if what == BROWSER_STEP {
+        b.step(input, draw, on)
+    } else if what == BROWSER_ENV {
+        let r = Reader {}
+        let time: [u32; 3] = [r.word(input), r.word(input), r.word(input)]
+        let w = Wire {}
+        for word in time { w.word(word) }
+        w.word(if b.began { EV_ENV } else { EV_START })
+        b.env = browser_env(mut r, input)
+        b.env.write(mut w)
+        b.began = true
+        b.forget()
+        let bytes = std.bytes.Bytes.with_capacity(w.words.len() * 4)
+        for word in w.words { bytes.push_u32_le(word) }
+        b.step(bytes.view_of(), draw, on)
+    } else if what == BROWSER_LAYOUT {
+        b.lay()
+    } else if what == BROWSER_PACK {
+        let out = std.bytes.Bytes.new()
+        out.push_str("{")
+        b.run.live_put(mut out)
+        out.push_str("}")
+        b.says(out.into_str_lossy())
+    } else if what == BROWSER_WEAR {
+        // Before the first `BROWSER_ENV`. The first word: 1 when the page still has the timers of the code before.
+        let r = Reader {}
+        let same = r.word(input) == 1
+        let text = r.str(input)
+        let lost: Vec<str> = []
+        b.run.live_wear(std.json.Cursor.new(std.bytes.of_str(text)), same, false, mut lost)
+        b.says(std.text.join(lost, ", "))
+    } else if what == BROWSER_FORGET {
+        b.forget()
+    } else if what == BROWSER_SIZES {
+        let r = Reader {}
+        while r.at < input.len {
+            let slot = r.word(input).to_u64()
+            let size = BrowserSize { room: r.num(input), w: r.num(input), h: r.num(input) }
+            std.hot.with_box_mut<BrowserBook, ()>(b.book) { mut book =>
+                while book.known.len() <= slot { book.known.push([]) }
+                book.known[slot].push(size)
+            }
+        }
+    } else if what == BROWSER_FOLLOWS {
+        // Views that follow a page while it scrolls: the slot of each, and that of its page.
+        let w = Wire {}
+        for i in 0..b.run.view.tree.nodes.len() {
+            let (page, _) = b.run.view.tree.follows(i.to_u32())
+            if page == NONE { continue }
+            w.word(b.run.view.tree.nodes[i].slot)
+            w.word(b.run.view.tree.nodes[page.to_u64()].slot)
+        }
+        b.answer = move w.words
+    } else if what == BROWSER_TONGUES {
+        let names: Vec<str> = []
+        for l in languages() { names.push("${l.tag}\t${l.name}") }
+        b.says(std.text.join(names, "\n"))
+    }
+}
+
+priv fn Browser.says<S, Msg>(mut b: Browser<S, Msg>, text: str) {
+    let w = Wire {}
+    w.str(text)
+    b.answer = move w.words
+}
+
+priv fn Browser.forget<S, Msg>(mut b: Browser<S, Msg>) {
+    b.layout.forget_all()
+    std.hot.with_box_mut<BrowserBook, ()>(b.book) { mut book => book.known.clear() }
+    b.resized = true
+}
+
+/// The view in this slot is another one now, or looks different.
+priv fn Browser.renew<S, Msg>(mut b: Browser<S, Msg>, slot: u64) {
+    b.layout.forget(slot)
+    std.hot.with_box_mut<BrowserBook, ()>(b.book) { mut book => if slot < book.known.len() { book.known[slot].clear() } }
+}
+
+/// What the page says about the phone that it shows.
+priv fn browser_env(mut r: Reader, src: [u8]) -> Env {
+    let platform: Platform = if r.word(src) == 1 { .Android } else { .Ios }
+    let (width, height, scale, font_scale) = (r.num(src), r.num(src), r.num(src), r.num(src))
+    let (top, right, bottom, left, keyboard) = (r.num(src), r.num(src), r.num(src), r.num(src), r.num(src))
+    let (os, bits) = (r.word(src), r.word(src))
+    let wanted = r.str(src)
+    let tongue = if HAS_WORDS { words_pick_from(wanted) } else { Tongue {} }
+    Env {
+        platform, width, height, scale, font_scale, top, right, bottom, left, keyboard, os, tongue
+        dark: bits & 1 != 0, reduce_motion: bits & 2 != 0, full_day: bits & 4 != 0, rtl: HAS_RTL && (bits & 8 != 0 || HAS_WORDS && tongue.from_right())
+        bold_text: HAS_READER && bits & 16 != 0, more_contrast: HAS_READER && bits & 32 != 0
+    }
+}
+
+/// The app hears its news, and the changes for the page are the answer. What they do to sizes is noted here as the two hosts do it.
+priv fn Browser.step<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut b: Browser<S, Msg>, input: [u8], draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) {
+    b.run.step(input, draw, on)
+    let c = Cut {}
+    while c.change(b.run.out.words) is .Some(change) {
+        match move change {
+            .Make { slot, .. } => {
+                b.renew(slot)
+                b.resized = true
+            }
+            .Dress { slot, does, .. } => {
+                if does & (CHANGE_REST | CHANGE_INSIDE) != 0 { b.renew(slot) }
+                if does & CHANGE_REST != 0 { b.resized = true }
+            }
+            _ => {}
+        }
+    }
+    b.answer = b.run.out.words.clone()
+}
+
+/// The places of all views, if any of them may have moved. First how many questions the page has to answer, and those: slot and room. Then it sends
+/// `BROWSER_SIZES` and asks again. After a 0: whether the app is to draw once more because a list has learnt how tall its rows are, then slot, left, top,
+/// width and height of each view.
+priv fn Browser.lay<S: std.Storable, Msg: std.Clone + std.Storable>(mut b: Browser<S, Msg>) {
+    if !b.resized { return }
+    std.hot.with_box_mut<BrowserBook, ()>(b.book) { mut book => book.asks.clear() }
+    b.layout.pieces.clear()
+    for i in 0..b.run.view.tree.nodes.len() { b.layout.pieces.push(b.run.view.tree.nodes[i].slot.to_u64()) }
+    provide { BrowserRuler(b.book) } {
+        if HAS_RTL { b.layout.rtl_run(mut b.run.view.tree, b.env.width, b.env.height) } else { b.layout.run(b.run.view.tree, b.env.width, b.env.height) }
+    }
+    let asks = std.hot.with_box_mut<BrowserBook, Vec<(u32, f32)>>(b.book) { mut book => std.mem.take(mut book.asks) }
+    let w = Wire { words: std.mem.take(mut b.answer) }
+    w.word(asks.len().to_u32())
+    if !asks.is_empty() {
+        for (slot, room) in asks {
+            w.word(slot)
+            w.num(room)
+            // The guess must not stay.
+            b.layout.forget(slot.to_u64())
+        }
+        b.answer = move w.words
+        return
+    }
+    b.resized = false
+    w.word(if b.run.view.learn(b.layout) { 1 } else { 0 })
+    for i in 0..b.run.view.tree.nodes.len() {
+        let f = b.layout.frames[i]
+        w.word(b.run.view.tree.nodes[i].slot)
+        w.num(f.x)
+        w.num(f.y)
+        w.num(f.w)
+        w.num(f.h)
+    }
+    b.answer = move w.words
+}

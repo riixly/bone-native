@@ -1,0 +1,77 @@
+/// Boxes that only arrange others get no view of the phone. They keep their node and their place in the layout, and what is in them goes to the next box around
+/// them that has a view, moved by where they stand. The app sees nothing of it.
+///
+/// A box is flat when its node says nothing but sizes, room and order. The style is compared as a whole with one that has only those, so whatever is added to
+/// `Style` later gives a box its view by itself. The same goes for flags and attributes. Boxes outside the line (`position: .Absolute`) keep a view, because they
+/// may lie over something that a finger must not reach through them.
+///
+/// When that changes, a box gets its view, or gives it back, within the same change of the page. It keeps it once it has moved or shone through, because it will
+/// again, and while a finger is down.
+namespace bone
+
+/// What a host keeps for it.
+pub struct FlatDesk {
+    /// By slot: what is in it, or in the flat boxes in it, must be put in its place again.
+    adopts: Vec<bool> = []
+    /// By node: how far the flat boxes around it move it.
+    shift: Vec<(f32, f32)> = []
+    /// The nodes that got a view in this change, or lost it.
+    turned: Vec<u64> = []
+    fingers: u32 = 0
+}
+
+pub fn FlatDesk.adopt(mut f: FlatDesk, slot: u64) {
+    while f.adopts.len() <= slot { f.adopts.push(false) }
+    f.adopts[slot] = true
+}
+
+/// Whether it must be done, and then no more.
+pub fn FlatDesk.takes(mut f: FlatDesk, slot: u64) -> bool {
+    if slot >= f.adopts.len() || !f.adopts[slot] { return false }
+    f.adopts[slot] = false
+    true
+}
+
+/// Whether a box needs no view.
+pub fn Tree.is_flat(t: Tree, i: u64) -> bool {
+    let up = t.nodes[i].parent
+    if t.nodes[i].view != V_VIEW || up == NONE || t.nodes[up.to_u64()].view != V_VIEW { return false }
+    if t.nodes[i].flags & ~(F_KEPT | F_RTL | F_RTL_STILL) != 0 || t.nodes[i].wants != 0 { return false }
+    if t.nodes[i].press != NONE || t.nodes[i].long_press != NONE || t.nodes[i].signal != NONE { return false }
+    let at = t.nodes[i].attrs
+    while at != NONE {
+        if t.attrs[at.to_u64()].key != K_RTL { return false }
+        at = t.attrs[at.to_u64()].next
+    }
+    // A screen reader is told an order by views.
+    if HAS_READER && t.attr(up, K_ORDER) != NONE { return false }
+    if !t.nodes[i].style.only_arranges() { return false }
+    let c = i + 1
+    while c < t.nodes[i].end.to_u64() {
+        // Height is among the views of one box. A finger beside a small button is heard by the box around it. And what goes with a movement does not when the box
+        // around it goes too.
+        if t.nodes[c].style.z != UNSET || t.nodes[c].style.shadow_color.argb != 0 || HAS_AREA && t.press_room(c) > 0.0 { return false }
+        if HAS_ANIMATE && (t.attr(c.to_u32(), K_COMES) != NONE || t.attr(c.to_u32(), K_GOES) != NONE) { return false }
+        c = t.nodes[c].end.to_u64()
+    }
+    true
+}
+
+priv fn Style.only_arranges(s: Style) -> bool {
+    // Most of those that are seen end here.
+    if s.background.argb != 0 || s.opacity != UNSET || s.radius != UNSET { return false }
+    s == Style {
+        flex: s.flex, grow: s.grow, shrink: s.shrink, basis: s.basis, width: s.width, height: s.height, width_pct: s.width_pct, height_pct: s.height_pct
+        min_width: s.min_width, min_height: s.min_height, max_width: s.max_width, max_height: s.max_height, aspect: s.aspect
+        gap: s.gap, row_gap: s.row_gap, column_gap: s.column_gap
+        padding: s.padding, padding_x: s.padding_x, padding_y: s.padding_y, padding_top: s.padding_top, padding_right: s.padding_right
+        padding_bottom: s.padding_bottom, padding_left: s.padding_left, padding_start: s.padding_start, padding_end: s.padding_end
+        margin: s.margin, margin_x: s.margin_x, margin_y: s.margin_y, margin_top: s.margin_top, margin_right: s.margin_right
+        margin_bottom: s.margin_bottom, margin_left: s.margin_left, margin_start: s.margin_start, margin_end: s.margin_end
+        dir: s.dir, wrap: s.wrap, align: s.align, align_self: s.align_self, justify: s.justify
+        ..Style {}
+    }
+}
+
+/// Whether a box is moved, turned or shines through now.
+pub fn Style.is_lively(s: Style) -> bool { s.opacity != UNSET || s.move_x != 0.0 || s.move_y != 0.0 || s.scale != 1.0 || s.rotate != 0.0 }

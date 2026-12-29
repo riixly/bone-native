@@ -1,0 +1,34 @@
+/// The language on Android. From Android 13 on the phone itself remembers what a person chose for an app, and shows it in its settings.
+/// Below that the choice lies beside what `Cmds.save` writes.
+namespace bone
+
+priv const LOCALES: Java = Java { at: 3400, on: c"android/content/res/Configuration", name: c"getLocales", sig: c"()Landroid/os/LocaleList;" }
+priv const LOCALE_TAGS: Java = Java { at: 3401, on: c"android/os/LocaleList", name: c"toLanguageTags", sig: c"()Ljava/lang/String;" }
+priv const LOCALES_OF: Java = Java { at: 3402, on: c"android/os/LocaleList", name: c"forLanguageTags", sig: c"(Ljava/lang/String;)Landroid/os/LocaleList;" }
+priv const LOCALES_SET: Java = Java { at: 3403, on: c"android/app/LocaleManager", name: c"setApplicationLocales", sig: c"(Landroid/os/LocaleList;)V" }
+
+priv const WORDS_KEY: str = "bone.language"
+
+/// The language of the app now. `config` is Android's `Configuration`, in which the choice for this app stands first.
+pub fn Droid.tongue(d: Droid, config: u64) -> Tongue needs { Vm, std.Unsafe } {
+    let all = d.str(d.obj(d.obj(config, LOCALES, [0]), LOCALE_TAGS, [0]))
+    if d.get(D_SDK) >= 33 { return words_pick_from(all) }
+    let chosen = d.str(d.obj(d.obj(d.get(D_ACTIVITY), PREFS, [d.words("bone"), 0]), PREF_GET, [d.words(WORDS_KEY), 0]))
+    words_pick_from(if chosen == "" { all } else { "$chosen,$all" })
+}
+
+/// `Cmds.choose_language`. The page is drawn anew once Android has told the new settings, or in the next turn.
+pub fn Droid.words_call(d: Droid, args: str) -> bool needs { Vm, std.Unsafe } {
+    let .Some(tag) = words_chosen(args) else { return false }
+    let me = d.get(D_ACTIVITY)
+    if d.get(D_SDK) >= 33 {
+        // No languages at all: those of the phone.
+        d.run(d.obj(me, SERVICE, [d.words("locale")]), LOCALES_SET, [d.still(LOCALES_OF, [d.words(tag)])])
+        return true
+    }
+    let edit = d.obj(d.obj(me, PREFS, [d.words("bone"), 0]), PREF_EDIT, [0])
+    let _ = d.obj(edit, PREF_PUT, [d.words(WORDS_KEY), d.words(tag)])
+    d.run(edit, PREF_SAVE, [0])
+    d.later(AT_LAYOUT, 0, 0)
+    true
+}

@@ -1,0 +1,25 @@
+/// The colors that Android makes from the person's wallpaper, from version 12 on: "Material You". See `bars.blood`.
+namespace bone
+
+priv const COLOR_ID: Java = Java { at: 2500, on: c"android/content/res/Resources", name: c"getIdentifier", sig: c"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)I" }
+priv const COLOR_OF: Java = Java { at: 2501, on: c"android/content/Context", name: c"getColor", sig: c"(I)I" }
+
+pub fn Droid.phone_colors(d: Droid, config: u64) -> PhoneColors needs { Vm, std.Unsafe } {
+    if d.get(D_SDK) < 31 { return PhoneColors {} }
+    let dark = d.int_field(config, c"android/content/res/Configuration", c"uiMode") & 48 == 32
+    let res = d.obj(d.get(D_ACTIVITY), CONTEXT_RES, [0])
+    PhoneColors {
+        accent: d.color_named(res, if dark { "system_accent1_200" } else { "system_accent1_600" })
+        plate: d.color_named(res, if dark { "system_accent2_700" } else { "system_accent2_100" })
+        paper: d.color_named(res, if dark { "system_neutral1_900" } else { "system_neutral1_10" })
+        raised: d.color_named(res, if dark { "system_neutral2_800" } else { "system_neutral2_50" })
+        ink: d.color_named(res, if dark { "system_neutral1_100" } else { "system_neutral1_900" })
+        soft: d.color_named(res, if dark { "system_neutral2_200" } else { "system_neutral2_700" })
+    }
+}
+
+/// By name, so that nothing depends on numbers that a version of Android may give out anew.
+pub fn Droid.color_named(d: Droid, res: u64, name: str) -> Color needs { Vm, std.Unsafe } {
+    let id = d.int(res, COLOR_ID, [d.words(name), d.words("color"), d.words("android")])
+    Color { argb: if id == 0 { 0 } else { d.int(d.get(D_ACTIVITY), COLOR_OF, [ji(id)]).to_u32() } }
+}

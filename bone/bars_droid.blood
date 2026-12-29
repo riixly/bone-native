@@ -12,6 +12,13 @@ priv const BARS_CUTOUT: Java = Java { at: 2247, on: c"android/view/WindowInsets$
 priv const BARS_KEYS: Java = Java { at: 2248, on: c"android/view/WindowInsets$$Type", name: c"ime", sig: c"()I" }
 priv const BARS_ROOM: Java = Java { at: 2249, on: c"android/view/WindowInsets", name: c"getInsets", sig: c"(I)Landroid/graphics/Insets;" }
 
+priv const BARS_TOP: Java = Java { at: 2386, on: c"android/view/WindowInsets$$Type", name: c"statusBars", sig: c"()I" }
+
+/// 1 while the page on top wants no bar at the top, see nav_hold.blood.
+priv const D_BARE: u64 = 4070
+/// What the old way adds for that: no bar at the top, until a finger pulls it in.
+priv const BARS_OLD_BARE: i32 = 0x1004
+
 /// Dark icons in the bar at the top and in the one at the bottom.
 priv const BARS_LIGHT: i32 = 24
 /// The old way has one number for everything. In all three the page lies below the bars: with light icons, with dark icons, and with both
@@ -40,7 +47,7 @@ pub fn Droid.bars_look(d: Droid, dark: bool) needs { Vm, std.Unsafe } {
     if d.bars_new() {
         d.run(d.bars_guide(), BARS_LOOK, [ji(if dark { 0 } else { BARS_LIGHT }), ji(BARS_LIGHT)])
     } else {
-        d.run(d.get(D_ROOT), SYSTEM_UI, [ji(if dark { BARS_OLD_DARK } else { BARS_OLD_LIGHT })])
+        d.run(d.get(D_ROOT), SYSTEM_UI, [ji((if dark { BARS_OLD_DARK } else { BARS_OLD_LIGHT }) | (if HAS_HOLD && d.get(D_BARE) != 0 { BARS_OLD_BARE } else { 0 }))])
     }
 }
 
@@ -58,6 +65,28 @@ pub fn Droid.bars_hide(d: Droid) needs { Vm, std.Unsafe } {
 /// Brings them back. The new way still knows how their icons looked.
 pub fn Droid.bars_show(d: Droid, dark: bool) needs { Vm, std.Unsafe } {
     if d.bars_new() { d.run(d.bars_guide(), BARS_SHOW, [ji(d.still_int(BARS_ALL, [0]))]) } else { d.bars_look(dark) }
+    if HAS_HOLD && d.get(D_BARE) != 0 { d.bars_bare(true, dark) }
+}
+
+/// Takes away only the bar at the top, or brings it back.
+pub fn Droid.bars_bare(d: Droid, on: bool, dark: bool) needs { Vm, std.Unsafe } {
+    let was = d.get(D_BARE) != 0
+    d.set(D_BARE, if on { 1 } else { 0 })
+    if !on && !was { return }
+    if on {
+        // Else Android paints a black strip beside the camera when the bar is gone.
+        let window = d.obj(d.get(D_ACTIVITY), WINDOW, [0])
+        let looks = d.obj(window, LOOKS, [0])
+        d.set_int_field(looks, c"android/view/WindowManager$$LayoutParams", c"layoutInDisplayCutoutMode", 1)
+        d.run(window, SET_LOOKS, [looks])
+    }
+    if !d.bars_new() {
+        d.bars_look(dark)
+        return
+    }
+    let guide = d.bars_guide()
+    if on { d.run(guide, BARS_WAY, [ji(2)]) }
+    d.run(guide, if on { BARS_HIDE } else { BARS_SHOW }, [ji(d.still_int(BARS_TOP, [0]))])
 }
 
 /// What the bars, the camera and the keyboard take from each side of the page, in pixels.

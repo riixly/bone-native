@@ -1,0 +1,195 @@
+/// Pictures with looks on Android: see `picture.blood`.
+namespace bone
+
+/// The number of the looks for news from Android: a GIF is ready to move, and the thread that reads it.
+pub const AT_REEL: u32 = 4100
+pub const AT_REEL_READ: u32 = 4190
+
+priv const PICTURE_TINT: Java = Java { at: 2660, on: c"android/widget/ImageView", name: c"setImageTintList", sig: c"(Landroid/content/res/ColorStateList;)V" }
+priv const PICTURE_SEEN: Java = Java { at: 2661, on: c"android/widget/ImageView", name: c"setImageAlpha", sig: c"(I)V" }
+priv const PICTURE_SHOW: Java = Java { at: 2662, on: c"android/widget/ImageView", name: c"setImageDrawable", sig: c"(Landroid/graphics/drawable/Drawable;)V" }
+priv const FADE_OF: Java = Java { at: 2663, on: c"android/animation/ObjectAnimator", name: c"ofInt", sig: c"(Ljava/lang/Object;Ljava/lang/String;[I)Landroid/animation/ObjectAnimator;" }
+priv const FADE_LONG: Java = Java { at: 2664, on: c"android/animation/ValueAnimator", name: c"setDuration", sig: c"(J)Landroid/animation/ValueAnimator;" }
+priv const FADE_GO: Java = Java { at: 2665, on: c"android/animation/ValueAnimator", name: c"start", sig: c"()V" }
+priv const PICTURE_SCALED: Java = Java { at: 2666, on: c"android/graphics/Bitmap", name: c"createScaledBitmap", sig: c"(Landroid/graphics/Bitmap;IIZ)Landroid/graphics/Bitmap;" }
+priv const REEL_FILE: Java = Java { at: 2667, on: c"android/graphics/ImageDecoder", name: c"createSource", sig: c"(Ljava/io/File;)Landroid/graphics/ImageDecoder$$Source;" }
+priv const REEL_ASSET: Java = Java { at: 2668, on: c"android/graphics/ImageDecoder", name: c"createSource", sig: c"(Landroid/content/res/AssetManager;Ljava/lang/String;)Landroid/graphics/ImageDecoder$$Source;" }
+priv const REEL_DECODE: Java = Java { at: 2669, on: c"android/graphics/ImageDecoder", name: c"decodeDrawable", sig: c"(Landroid/graphics/ImageDecoder$$Source;)Landroid/graphics/drawable/Drawable;" }
+priv const REEL_OFTEN: Java = Java { at: 2670, on: c"android/graphics/drawable/AnimatedImageDrawable", name: c"setRepeatCount", sig: c"(I)V" }
+priv const REEL_GO: Java = Java { at: 2671, on: c"android/graphics/drawable/AnimatedImageDrawable", name: c"start", sig: c"()V" }
+priv const REEL_PATH: Java = Java { at: 2672, on: c"java/io/File", name: c"<init>", sig: c"(Ljava/lang/String;)V" }
+/// False when the person switched the phone's animations off.
+pub const MOTION_ON: Java = Java { at: 2673, on: c"android/animation/ValueAnimator", name: c"areAnimatorsEnabled", sig: c"()Z" }
+
+/// The view of this slot has another source.
+pub fn DroidHost.pic_fresh<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, had: bool) needs { Vm, std.Unsafe } {
+    // One that showed something keeps it until it is known whether the next one is there already.
+    if !had { h.pic_stand_in(slot, K_WAITING) }
+}
+
+priv fn Droid.pic_named(d: Droid, name: str) -> u64 needs { Vm, std.Unsafe } {
+    if name.len() == 0 { return 0 }
+    let file = d.obj(d.obj(d.get(D_ACTIVITY), ASSETS, [0]), ASSET, [d.words(name)])
+    if file == 0 { 0 } else { d.still(DECODE, [file]) }
+}
+
+/// Shows the stand-in under the name `key`, or nothing.
+pub fn DroidHost.pic_stand_in<S, Msg>(h: DroidHost<S, Msg>, slot: u64, key: u32) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let (o, node) = (h.parts[slot].obj, h.nodes[slot])
+    if o == 0 || node == NONE { return }
+    d.run(o, PICTURE_TINT, [0])
+    d.run(o, PICTURE_SEEN, [ji(255)])
+    d.run(o, SET_BITMAP, [d.pic_named(h.app.view.tree.attr_str(node, key))])
+}
+
+pub fn DroidHost.pic_shown<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, picture: u64, fresh: bool) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let (o, node) = (h.parts[slot].obj, h.nodes[slot])
+    if o == 0 || node == NONE { return }
+    let t = h.app.view.tree
+    let tint = t.attr_bits(node, K_TINT_COLOR)
+    // Android paints only where the picture is, which is its shape in one color.
+    d.run(o, PICTURE_TINT, [if tint != 0 { d.still(ONE_COLOR, [tint.to_u64()]) } else { 0 }])
+    if HAS_FILTER { d.pic_colors(o, t.filter_of(node)) }
+    d.run(o, PICTURE_SEEN, [ji(255)])
+    d.run(o, SET_BITMAP, [picture])
+    let ms = t.attr_num(node, K_FADE)
+    if fresh && ms > 0.0 {
+        let fade = d.still(FADE_OF, [o, d.words("imageAlpha"), d.ints([0, 255])])
+        let _ = d.obj(fade, FADE_LONG, [ms.to_u64()])
+        d.run(fade, FADE_GO, [0])
+    }
+    let moves = HAS_GIF && t.attr_true(node, K_MOVING) && t.attr_num(node, K_BLUR) == 0.0
+    h.pic_tells(slot, true)
+    if moves && d.still_yes(MOTION_ON, [0]) { h.reel_begin(slot, node) }
+}
+
+pub fn DroidHost.pic_lost<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64) needs { Vm, std.Unsafe } {
+    h.pic_stand_in(slot, K_FAILED)
+    h.pic_tells(slot, false)
+}
+
+priv fn DroidHost.pic_tells<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, ok: bool) {
+    let node = h.nodes[slot]
+    if node == NONE || !h.app.view.tree.attr_true(node, K_TELLS) || !h.pic.tells(slot, h.parts[slot].serial) { return }
+    view_counts(mut h.replies, slot.to_u32(), if ok { 1.0 } else { 0.0 })
+}
+
+/// A picture of the app itself.
+pub fn DroidHost.pic_asset<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, node: u32) needs { Vm, std.Unsafe } {
+    if h.app.view.tree.attr_num(node, K_BLUR) > 0.0 {
+        // How much depends on its size on the screen.
+        h.pic.soft.push(slot)
+        return
+    }
+    let picture = h.d.pic_named(h.app.view.tree.attr_str(node, K_SOURCE))
+    if picture == 0 { h.pic_lost(slot) } else { h.pic_shown(slot, picture, false) }
+}
+
+pub fn DroidHost.pic_soften<S, Msg>(mut h: DroidHost<S, Msg>, node: u32, slot: u64, box: PicBox) needs { Vm, std.Unsafe } {
+    if box.w == 0 || !h.pic.soft.contains(slot) { return }
+    h.pic.soft.retain { s => s != slot }
+    let d = h.d
+    let picture = d.pic_named(h.app.view.tree.attr_str(node, K_SOURCE))
+    if picture == 0 {
+        h.pic_lost(slot)
+        return
+    }
+    let blur = (h.app.view.tree.attr_num(node, K_BLUR) * h.env.scale).to_f64()
+    let soft = d.pic_blurred(picture, pic_softness(d.int(picture, PIC_W, [0]).to_u32(), d.int(picture, PIC_H, [0]).to_u32(), box, blur))
+    h.pic_shown(slot, soft, false)
+}
+
+/// The picture, `by` dots softer, on any thread. Android has a blur for pictures only from version 12 on, and only for what is drawn, so this makes it
+/// small step by step and large again. Each step mixes neighbours, and many small ones look like one large lens.
+pub fn Droid.pic_blurred(d: Droid, picture: u64, by: f64) -> u64 needs { Vm, std.Unsafe } {
+    let (w, h) = (d.int(picture, PIC_W, [0]), d.int(picture, PIC_H, [0]))
+    if by < 0.5 || w < 2 || h < 2 { return picture }
+    let least_w = std.num.max((w.to_f64() / (1.0 + by)).round().to_i32(), 1)
+    let least_h = std.num.max((h.to_f64() / (1.0 + by)).round().to_i32(), 1)
+    let (now, x, y) = (picture, w, h)
+    while x > least_w || y > least_h {
+        x = std.num.max(x / 2, least_w)
+        y = std.num.max(y / 2, least_h)
+        now = d.pic_scaled(now, x, y)
+    }
+    while x < w || y < h {
+        x = std.num.min(x * 2, w)
+        y = std.num.min(y * 2, h)
+        now = d.pic_scaled(now, x, y)
+    }
+    if now == 0 { picture } else { now }
+}
+
+pub fn Droid.pic_scaled(d: Droid, picture: u64, w: i32, h: i32) -> u64 needs { Vm, std.Unsafe } { if picture == 0 { 0 } else { d.still(PICTURE_SCALED, [picture, ji(w), ji(h), 1]) } }
+
+pub fn DroidHost.pic_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, args: str) -> Did needs { Vm, std.Unsafe } {
+    let (address, w, tall) = read_ahead(args)
+    h.pic_ahead(address, w, tall, S_COVER)
+    // Nobody waits for an answer, and one would only draw the page again.
+    if token == 0 { .Yes } else { .Later }
+}
+
+/// Loads a picture that will be shown soon at this size in points. `mode` is `S_COVER` or another of these names.
+pub fn DroidHost.pic_ahead<S, Msg>(mut h: DroidHost<S, Msg>, address: str, w: f32, tall: f32, mode: u32) needs { Vm, std.Unsafe } {
+    if !HAS_PIC || !address.starts_with("http") { return }
+    let what = h.pic.pics.ahead(address, pic_box(w, tall, h.env.scale, 1.0, mode), h.d.pic_now())
+    h.pic_do(what, false)
+}
+
+// Moving GIFs. Android reads and moves them itself, and rests while they are not drawn. Reading happens on a thread of its own, in a `Job`: `words` is a
+// list with the name, `status` is 1 for a picture of the app.
+
+priv fn DroidHost.reel_begin<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, node: u32) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let from = h.app.view.tree.pic_from(node)
+    let own = from.starts_with("asset:")
+    let path = if own { from[6..from.len()].clone() } else if HAS_PICK && from.starts_with("file:") { d.pick_path(from) } else { "${h.pic.home}/${pic_file(from)}" }
+    let at = Vm.room(7, 8)
+    let words = d.hold(d.list(c"java/lang/String", [d.words(path)]))
+    std.ffi.MutPtr.from_raw<Job>(at).write(Job { token: 0, slot, serial: h.parts[slot].serial, words, count: 1, status: if own { 1 } else { 0 }, result: 0 })
+    d.run(d.make(NEW_THREAD, [d.listener(c"java/lang/Runnable", AT_REEL_READ, at)]), THREAD_GO, [0])
+}
+
+/// On a thread of its own.
+pub fn Droid.reel_reads(d: Droid, at: u64) needs { Vm, std.Unsafe } {
+    let j = job_at(at)
+    d.frame()
+    let name = d.item(j.words, 0)
+    let source = if j.status == 1 { d.still(REEL_ASSET, [d.obj(d.get(D_ACTIVITY), ASSETS, [0]), name]) } else { d.still(REEL_FILE, [d.make(REEL_PATH, [name])]) }
+    let reel = if source == 0 { 0 } else { d.still(REEL_DECODE, [source]) }
+    // Anything that does not move is another kind of drawable.
+    if reel != 0 && d.str(reel).contains("AnimatedImageDrawable") {
+        j.result = d.hold(reel)
+        std.ffi.MutPtr.from_raw<Job>(at).write(j)
+    }
+    d.later(AT_REEL, at, 0)
+    d.end_frame()
+}
+
+pub fn DroidHost.reel_ready<S, Msg>(mut h: DroidHost<S, Msg>, at: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let j = job_at(at)
+    if j.result != 0 && j.slot < h.parts.len() && h.parts[j.slot].serial == j.serial && h.parts[j.slot].obj != 0 {
+        d.run(h.parts[j.slot].obj, PICTURE_SHOW, [j.result])
+        d.run(j.result, REEL_OFTEN, [ji(-1)])
+        d.run(j.result, REEL_GO, [0])
+    }
+    d.end_job(at)
+}
+
+/// What Android tells the looks. False when the app need not hear of it.
+pub fn DroidHost.look_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, about: u64, args: u64) -> bool needs { Vm, std.Unsafe } {
+    if HAS_GIF && what == AT_REEL { h.reel_ready(about) }
+    if HAS_TYPING && what == AT_MARKED { h.typing_news(mut w, about) }
+    if HAS_FINDS && what == AT_LINK { view_says(mut w, (about & 0xFFFF_FFFF).to_u32(), "${about >> 32}") }
+    if HAS_ANIMATE && what == AT_GONE { h.d.gone(about) }
+    // The page reads all settings again.
+    if HAS_READER && what == AT_READER { h.d.later(AT_LAYOUT, 0, 0) }
+    if HAS_READER && what == AT_READER_ACT { h.reader_news(mut w, about) }
+    !w.words.is_empty()
+}
+
+/// On a thread of its own.
+pub fn Droid.look_work(d: Droid, kind: u32, about: u64) needs { Vm, std.Unsafe } { if HAS_GIF && kind == AT_REEL_READ { d.reel_reads(about) } }

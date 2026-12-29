@@ -1,0 +1,77 @@
+/// The iPhone's side of a screen inside another app: see `inside.blood`. The page hangs in a controller, which the app around it shows as it likes.
+///
+/// One is open at a time. The class `BoneApp`, which nobody makes an object of here, remembers the page and holds it until it is closed.
+namespace bone
+
+/// Opens one. `words` is a text and `hears` the block that hears the app, or 0. Returns the controller, which the caller owns.
+pub fn inside_open(root: u64, words: u64, hears: u64) -> u64 needs { Kit } {
+    let page = Obj { raw: root }
+    // 1 holds it, 3 makes a copy, which a block needs.
+    Kit.tie(page, Kit.sel(c"boneFirst"), words, 1)
+    Kit.tie(page, Kit.sel(c"boneHears"), hears, 3)
+    Kit.tie(page, Kit.sel(c"boneInside"), 1, 0)
+    Kit.tie(Kit.class(c"BoneApp"), Kit.sel(c"bonePage"), root, 1)
+    let shows = if HAS_HOLD || HAS_STATUS { hold_controller() } else { Kit.make(Kit.class(c"UIViewController")) }
+    Kit.set_view(shows, page)
+    if HAS_FOLD { Kit.fold_ask(page) }
+    // `BoneApp` and the controller hold it now.
+    Kit.release(page)
+    shows.raw
+}
+
+/// The memory of the sound, which stays for the next one that opens. 0 for the first.
+pub fn inside_sound() -> u64 needs { Kit } { Kit.tied(Kit.class(c"BoneApp"), Kit.sel(c"boneSound")) }
+
+pub fn inside_keep_sound(shared: u64) needs { Kit } { Kit.tie(Kit.class(c"BoneApp"), Kit.sel(c"boneSound"), shared, 0) }
+
+/// Whether the classes are there already.
+pub fn inside_begun() -> bool needs { Kit } { Kit.class_if(c"BoneRoot") != 0 }
+
+/// The app is there: the first words.
+pub fn Host.inside_first<S, Msg>(h: Host<S, Msg>, mut w: Wire) needs { Kit } {
+    let words = Kit.tied(Obj { raw: h.root }, Kit.sel(c"boneFirst"))
+    if words != 0 { say_news(mut w, "$HOST_SAYS${Kit.utf8(Obj { raw: words }) ?? ""}") }
+}
+
+/// Words while it is open. False when none is.
+pub fn inside_say(words: u64) -> bool needs { Kit } {
+    if words == 0 || page_now() == 0 { return false }
+    tell_page("$HOST_SAYS${Kit.utf8(Obj { raw: words }) ?? ""}")
+    true
+}
+
+pub fn Host.inside_call<S, Msg>(h: Host<S, Msg>, args: str) -> Did needs { Kit } {
+    let t = list_words(args)
+    if t.len() != 1 { return .No }
+    // In a turn of its own, because the other app may close this one when it hears it.
+    again_later(h.root, c"boneTold:", words(t[0]).raw)
+    .Yes
+}
+
+/// `boneTold:` of the page, on the main thread.
+pub fn inside_told(root: u64, text: u64) needs { Kit, Blocks, std.Unsafe } {
+    // Closed in the meantime, it says nothing more.
+    if page_now() != root { return }
+    let hears = Kit.tied(Obj { raw: root }, Kit.sel(c"boneHears"))
+    if hears != 0 { Blocks.one(std.ffi.MutPtr.from_raw<u64>(hears + 16).read(), hears, text) }
+    // It has stopped, and the other app has not closed it when it heard so.
+    if owner(root) != 0 || page_now() != root || !(Kit.utf8(Obj { raw: text }) ?? "").starts_with(HOST_ENDED) { return }
+    inside_leaves(root)
+    inside_close(root)
+}
+
+/// The last thing for the app of a page: what would go on without it ends.
+pub fn Host.inside_end<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    h.sound_end()
+    if h.link != 0 { Kit.inside_stop_clock(Obj { raw: h.link }) }
+    h.link = 0
+}
+
+/// The page is nobody's any more. The controller may still show it for the moment in which it leaves the screen.
+pub fn inside_close(root: u64) needs { Kit, std.Unsafe } {
+    let page = Obj { raw: root }
+    set_owner(root, 0)
+    Kit.inside_unlisten(Kit.center(Kit.class(c"NSNotificationCenter")), page)
+    Kit.tie(page, Kit.sel(c"boneHears"), 0, 3)
+    Kit.tie(Kit.class(c"BoneApp"), Kit.sel(c"bonePage"), 0, 1)
+}

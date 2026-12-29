@@ -1,0 +1,184 @@
+/// The kits in Blood alone: contacts, calendar, motion, speech, bluetooth, nfc, away, health.
+namespace app
+
+pub enum PlainNews {
+    Found(contacts.Found), Person(contacts.Saved), MayPeople(bone.AddonMay)
+    Week(calendar.Span), Kept(calendar.Saved), Calendars(calendar.Calendars), Reminded(calendar.Reminders), MayDays(calendar.May)
+    Moved(motion.Moved), Steps(motion.DaySteps)
+    Said(speech.Said), Voices(speech.Voices), MaySpeak(bone.AddonMay)
+    Ble(bluetooth.News), Tag(nfc.News), Away(away.News), Health(health.News)
+}
+
+fn plain_steps() -> Vec<Step> {
+    [
+        Step { name: "contacts.look" }, Step { name: "contacts.add" }, Step { name: "contacts.search" }, Step { name: "contacts.change" }
+        Step { name: "calendar.look" }, Step { name: "calendar.list" }, Step { name: "calendar.add" }, Step { name: "calendar.days" }, Step { name: "calendar.change" }, Step { name: "calendar.remove" }
+        Step { name: "calendar.reminder" }
+        Step { name: "motion.watch" }, Step { name: "motion.steps" }
+        Step { name: "speech.look" }, Step { name: "speech.voices", ms: 12000.0 }, Step { name: "speech.say", ms: 20000.0 }
+        Step { name: "bluetooth.look" }, Step { name: "nfc.look" }, Step { name: "health.look" }
+        Step { name: "away.look" }, Step { name: "away.watch", ms: 60000.0 }, Step { name: "away.end" }
+    ]
+}
+
+fn plain_begin(mut s: State, name: str, mut c: bone.Cmds<Msg>) {
+    let people = name.starts_with("contacts.") && name != "contacts.look"
+    let days = name.starts_with("calendar.") && name != "calendar.look"
+    if people && !s.able("contacts") || days && !s.able("calendar") {
+        s.skip("nobody has allowed it")
+        return
+    }
+    if name == "contacts.look" { contacts.look(mut c) }
+    if name == "contacts.add" { contacts.add(mut c, contacts.Person { given: "Ada", family: "Checked", phones: [contacts.Line { text: "+44 20 7946 0000" }], mails: [contacts.Line { label: "work", text: "ada@example.com" }] }) }
+    if name == "contacts.search" || name == "contacts.change" { contacts.search(mut c, "Checked") }
+    if name == "calendar.look" { calendar.look(mut c) }
+    if name == "calendar.list" { calendar.calendars(mut c) }
+    if name == "calendar.add" { calendar.add(mut c, check_event(c)) }
+    if name == "calendar.days" || name == "calendar.change" || name == "calendar.remove" { calendar.days(mut c, check_day(c, 0, 0), check_day(c, 5, 0)) }
+    if name == "calendar.reminder" {
+        if s.ios { calendar.add_reminder(mut c, calendar.Reminder { title: "Checked milk", due: .Some(check_day(c, 1, 540)), timed: true }) } else { s.skip("Android has no reminders") }
+    }
+    if name == "motion.watch" { motion.watch(mut c, .Acceleration, 10.0) }
+    if name == "motion.steps" { motion.steps(mut c, check_day(c, 0, 0)) }
+    if name == "speech.look" { speech.look(mut c) }
+    if name == "speech.voices" { speech.voices(mut c, "en") }
+    if name == "speech.say" { speech.say(mut c, "One two three", speech.How { name: "count", language: "en", speed: 1.5, loud: 0.3 }) }
+    if name == "bluetooth.look" { bluetooth.look(mut c) }
+    if name == "nfc.look" { nfc.look(mut c) }
+    if name == "health.look" { health.look(mut c) }
+    if name == "away.look" { away.look(mut c) }
+    // One kilometre from the area, well before it is watched: from far away a phone looks for its place only now and then.
+    if name == "bluetooth.look" && s.able("place") { s.line("asks: place 37.3450 -122.0090") }
+    if name == "away.watch" {
+        if s.able("place") { away.watch(mut c, [away.Area { id: "park", lat: 37.3349, lon: -122.0090, metres: 400.0 }]) } else { s.skip("nobody can move this phone") }
+    }
+    if name == "away.end" { away.watch(mut c, []) }
+}
+
+fn check_day(c: bone.Cmds<Msg>, days: i64, minute: i64) -> bone.Day {
+    let day = bone.Day.of_clock(c.clock()).add_days(days)
+    day.minute = minute
+    day
+}
+
+fn check_event(c: bone.Cmds<Msg>) -> calendar.Event { calendar.Event { title: "Checked tea", place: "Kitchen", start: check_day(c, 1, 930), end: check_day(c, 1, 990), alerts: [10] } }
+
+fn plain_listen(mut v: bone.View<Msg>) {
+    contacts.on_found(mut v) { move r => .Plain(.Found(move r)) }
+    contacts.on_saved(mut v) { move r => .Plain(.Person(move r)) }
+    contacts.on_may(mut v) { move r => .Plain(.MayPeople(r)) }
+    calendar.on_days(mut v) { move r => .Plain(.Week(move r)) }
+    calendar.on_saved(mut v) { move r => .Plain(.Kept(move r)) }
+    calendar.on_calendars(mut v) { move r => .Plain(.Calendars(move r)) }
+    calendar.on_reminders(mut v) { move r => .Plain(.Reminded(move r)) }
+    calendar.on_may(mut v) { move r => .Plain(.MayDays(move r)) }
+    motion.on_moved(mut v) { move r => .Plain(.Moved(move r)) }
+    motion.on_steps(mut v) { move r => .Plain(.Steps(move r)) }
+    speech.on_said(mut v) { move r => .Plain(.Said(move r)) }
+    speech.on_voices(mut v) { move r => .Plain(.Voices(move r)) }
+    speech.on_may(mut v) { move r => .Plain(.MaySpeak(r)) }
+    bluetooth.on_news(mut v) { move r => .Plain(.Ble(move r)) }
+    nfc.on_news(mut v) { move r => .Plain(.Tag(move r)) }
+    away.on_news(mut v) { move r => .Plain(.Away(move r)) }
+    health.on_news(mut v) { move r => .Plain(.Health(move r)) }
+}
+
+fn plain_heard(mut s: State, move n: PlainNews, mut c: bone.Cmds<Msg>) {
+    let name = s.now()
+    match move n {
+        .MayPeople(m) => if name == "contacts.look" { s.ends(if s.able("contacts") { m == .Yes || m == .Partly } else { m != .Missing }, m.word()) }
+        .Person(r) => if name == "contacts.add" || name == "contacts.change" { s.ends(r.why.len() == 0 && r.id.len() > 0, "id \"${r.id}\", ${r.why}") }
+        .Found(f) => {
+            if name != "contacts.search" && name != "contacts.change" { return }
+            if f.people.is_empty() {
+                s.fail("the person that was added is not found. ${f.why}")
+                return
+            }
+            let who = f.people[0].clone()
+            if name == "contacts.change" {
+                who.company = "Engine Works"
+                contacts.change(mut c, who)
+                return
+            }
+            s.test("contacts.name", who.given == "Ada" && who.family == "Checked", "it is ${who.name}")
+            s.test("contacts.lines", who.phones.len() == 1 && who.mails.len() == 1, "${who.phones.len()} numbers and ${who.mails.len()} addresses")
+            s.finish()
+        }
+        .MayDays(m) => if name == "calendar.look" { s.ends(if s.able("calendar") { m.may == .Yes } else { m.may != .Missing }, m.may.word()) }
+        .Calendars(r) => if name == "calendar.list" {
+            // An emulator without an account has none, and then nothing can be added.
+            if r.list.is_empty() && !s.ios { s.skip("this phone has no calendar: it needs an account. ${r.why}") } else { s.ends(r.why.len() == 0 && r.list.len() > 0, "${r.list.len()} calendars. ${r.why}") }
+        }
+        .Kept(r) => if name == "calendar.add" || name == "calendar.change" || name == "calendar.remove" {
+            if !s.ios && r.why.contains("no calendar") { s.skip("this phone has no calendar: it needs an account") } else { s.ends(r.why.len() == 0, r.why) }
+        } else if name == "calendar.reminder" { if r.why.len() > 0 { s.fail(r.why) } else { calendar.reminders(mut c) } }
+        .Week(w) => {
+            if name != "calendar.days" && name != "calendar.change" && name != "calendar.remove" { return }
+            for e in w.events {
+                if !e.title.starts_with("Checked") { continue }
+                if name == "calendar.days" {
+                    s.test("calendar.time", e.start.minute == 930 && e.end.minute == 990 && !e.all_day, "it is from ${e.start.text()} to ${e.end.text()}")
+                    s.test("calendar.place", e.place == "Kitchen", "it is ${e.place}")
+                    s.finish()
+                } else if name == "calendar.change" {
+                    let moved = e.clone()
+                    moved.title = "Checked tea, later"
+                    moved.start.minute = 1000
+                    moved.end.minute = 1060
+                    calendar.change(mut c, moved, .Only)
+                } else { calendar.remove(mut c, e, .All) }
+                return
+            }
+            if !s.ios && w.events.is_empty() { s.skip("this phone has no calendar: it needs an account") } else { s.fail("the event that was added is not among ${w.events.len()}. ${w.why}") }
+        }
+        .Reminded(r) => if name == "calendar.reminder" {
+            for one in r.list {
+                if one.title != "Checked milk" { continue }
+                calendar.remove_reminder(mut c, one)
+                s.pass()
+                return
+            }
+            s.fail("the reminder that was added is not among ${r.list.len()}. ${r.why}")
+        }
+        .Moved(m) => if name == "motion.watch" {
+            motion.stop_all(mut c)
+            // A simulator has no sensors, and then the kit has to say so.
+            if m is .Cannot { why, .. } { if s.ios { s.skip("as it should be in a simulator: $why") } else { s.fail(why) } } else { s.pass() }
+        }
+        .Steps(d) => if name == "motion.steps" { if d.why.len() > 0 { s.skip(d.why) } else { s.ends(d.count >= 0, "${d.count} steps") } }
+        .MaySpeak(m) => if name == "speech.look" { s.ends(m != .Missing, m.word()) }
+        .Voices(r) => if name == "speech.voices" { s.ends(r.list.len() > 0, "there is no English voice. ${r.why}") }
+        .Said(r) => {
+            if name != "speech.say" { return }
+            match r {
+                .Began { .. } => s.on = true
+                .Word { from, to, .. } => if to > from { s.n += 1 }
+                .Ended { name: which } => {
+                    s.test("speech.words", s.n > 0, "it never told the word it is at")
+                    s.ends(s.on && which == "count", "$which ended and never began")
+                }
+                .Stopped { .. } => s.fail("stopped")
+                .Failed { why, .. } => s.fail(why)
+            }
+        }
+        .Ble(r) => if name == "bluetooth.look" { if r is .Failed { why, .. } { s.fail(why) } else { s.pass() } }
+        .Tag(r) => if name == "nfc.look" { if r is .Failed { why, .. } { s.fail(why) } else { s.pass() } }
+        .Health(r) => if name == "health.look" { if r is .Failed { why, .. } { s.fail(why) } else { s.pass() } }
+        .Away(r) => {
+            if name == "away.look" { if r is .Failed { why, .. } { s.fail(why) } else { s.pass() } }
+            if name == "away.watch" {
+                match r {
+                    // From far away into the area, which only somebody outside can do.
+                    .Watches(n) => if n == 1 { let _ = s.asks("place", "37.3349 -122.0090") }
+                    .Happened(e) => if e.id == "park" && e.what == .Entered {
+                        s.line("asks: place 48.8584 2.2945")
+                        s.pass()
+                    }
+                    .Failed { why, .. } => if s.ios { s.skip("a simulator does not watch areas: $why") } else { s.fail(why) }
+                    _ => {}
+                }
+            }
+            if name == "away.end" { if r is .Watches(n) { s.ends(n == 0, "$n are left") } }
+        }
+    }
+}

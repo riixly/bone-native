@@ -1,0 +1,47 @@
+/// What a field is for, so that the phone, or the person's password manager, can fill it in.
+///
+/// For passwords an iPhone also wants to know that the app belongs to your website: see `BoneDomain`. Android offers to save a new password when the
+/// fields leave the screen.
+namespace bone
+
+@derive(Copy, Eq)
+pub enum Purpose {
+    None
+    Username, Email, Password
+    /// For signing up and for another password: the phone thinks of a strong one.
+    NewPassword
+    /// A code that came as a message.
+    OneTimeCode
+    Name, GivenName, FamilyName, Phone, Birthday, Company
+    /// The whole address in one field, or in several.
+    Address, Street, City, State, PostalCode, Country
+    CardNumber, CardName, CardExpiry, CardCode
+}
+
+/// How it travels to the hosts. 0 is nothing.
+pub fn Purpose.number(p: Purpose) -> u32 {
+    match p {
+        .None => 0
+        .Username => 1
+        .Email => 2
+        .Password => 3
+        .NewPassword => 4
+        .OneTimeCode => 5
+        .Name => 6
+        .GivenName => 7
+        .FamilyName => 8
+        .Phone => 9
+        .Birthday => 10
+        .Company => 11
+        .Address => 12
+        .Street => 13
+        .City => 14
+        .State => 15
+        .PostalCode => 16
+        .Country => 17
+        .CardNumber => 18
+        .CardName => 19
+        .CardExpiry => 20
+        .CardCode => 21
+    }
+}

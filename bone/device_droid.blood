@@ -1,0 +1,90 @@
+/// The phone itself, on Android. See `device.blood`. Its news are 1600, its Java methods have the places 1720 to 1739.
+namespace bone
+
+/// Something about the battery changed.
+priv const AT_DEVICE_POWER: u32 = 1600
+
+/// What hears of the battery, while the app follows it.
+pub struct DeviceDroid { ear: u64 = 0, last: str = "" }
+
+priv const DEVICE_SAVES: Java = Java { at: 1720, on: c"android/os/PowerManager", name: c"isPowerSaveMode", sig: c"()Z" }
+priv const DEVICE_NUMBER: Java = Java { at: 1721, on: c"android/content/Intent", name: c"getIntExtra", sig: c"(Ljava/lang/String;I)I" }
+priv const DEVICE_LAST: Java = Java {
+    at: 1722, on: c"android/content/Context", name: c"registerReceiver"
+    sig: c"(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;)Landroid/content/Intent;"
+}
+priv const DEVICE_DEAF: Java = Java { at: 1723, on: c"android/content/Context", name: c"unregisterReceiver", sig: c"(Landroid/content/BroadcastReceiver;)V" }
+priv const DEVICE_SETTING: Java = Java { at: 1724, on: c"android/provider/Settings$$System", name: c"getInt", sig: c"(Landroid/content/ContentResolver;Ljava/lang/String;I)I" }
+priv const DEVICE_ROOM: Java = Java { at: 1725, on: c"android/content/Context", name: c"getContentResolver", sig: c"()Landroid/content/ContentResolver;" }
+priv const DEVICE_PACKAGES: Java = Java { at: 1726, on: c"android/content/Context", name: c"getPackageManager", sig: c"()Landroid/content/pm/PackageManager;" }
+priv const DEVICE_PACKAGE: Java = Java { at: 1727, on: c"android/content/pm/PackageManager", name: c"getPackageInfo", sig: c"(Ljava/lang/String;I)Landroid/content/pm/PackageInfo;" }
+priv const DEVICE_BUILD: Java = Java { at: 1728, on: c"android/content/pm/PackageInfo", name: c"getLongVersionCode", sig: c"()J" }
+
+priv fn Droid.device_filter(d: Droid, actions: Vec<str>) -> u64 needs { Vm, std.Unsafe } {
+    let filter = d.make(NEW_FILTER, [0])
+    for a in actions { d.run(filter, FILTER_ADD, [d.words(a)]) }
+    filter
+}
+
+priv fn Droid.device_battery(d: Droid) -> str needs { Vm, std.Unsafe } {
+    // Android keeps the last word about the battery, and gives it to whoever asks without a listener.
+    let last = d.obj(d.whole(), DEVICE_LAST, [0, d.device_filter(["android.intent.action.BATTERY_CHANGED"])])
+    let level = if last == 0 { -1 } else { d.int(last, DEVICE_NUMBER, [d.words("level"), ji(-1)]) }
+    let scale = d.int(last, DEVICE_NUMBER, [d.words("scale"), ji(100)])
+    let part = if level < 0 || scale <= 0 { -1.0 } else { level.to_f64() / scale.to_f64() }
+    device_battery_says(Battery { level: part, plugged: d.int(last, DEVICE_NUMBER, [d.words("plugged"), 0]) != 0, saving: d.yes(d.system("power"), DEVICE_SAVES, [0]) })
+}
+
+priv fn Droid.device_facts(d: Droid) -> str needs { Vm, std.Unsafe } {
+    let text = c"Ljava/lang/String;"
+    let id = d.package()
+    let info = d.obj(d.obj(d.whole(), DEVICE_PACKAGES, [0]), DEVICE_PACKAGE, [d.words(id), 0])
+    device_facts_say(DeviceFacts {
+        model: d.str(d.constant(c"android/os/Build", c"MODEL", text)), maker: d.str(d.constant(c"android/os/Build", c"MANUFACTURER", text)), system: "Android"
+        version: d.str(d.constant(c"android/os/Build$$VERSION", c"RELEASE", text)), app_version: d.str(d.held(info, c"android/content/pm/PackageInfo", c"versionName", text))
+        app_build: "${d.long(info, DEVICE_BUILD, [0])}", app_id: id
+    })
+}
+
+pub fn DroidHost.device_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
+    let d = h.d
+    if method == "facts" {
+        h.reply_news(d.device_facts())
+    } else if method == "battery" {
+        h.reply_news(d.device_battery())
+    } else if method == "brightness" {
+        // What `Cmds.dim` has set counts for this window alone.
+        let level = if h.wake.light >= 0.0 { h.wake.light.to_f64() } else {
+            std.num.min(d.still_int(DEVICE_SETTING, [d.obj(d.whole(), DEVICE_ROOM, [0]), d.words("screen_brightness"), 128]).to_f64() / 255.0, 1.0)
+        }
+        h.reply_news("device brightness [$level]")
+    } else if method == "follow" {
+        let on = list_numbers(args) == [1.0]
+        if on && h.device.ear == 0 {
+            h.device.ear = d.hold(d.ear(d.get(D_NEWS), AT_DEVICE_POWER, 0))
+            // Only Android itself can send these.
+            let _ = d.obj(d.whole(), DEVICE_LAST, [h.device.ear, d.device_filter(["android.intent.action.BATTERY_CHANGED", "android.os.action.POWER_SAVE_MODE_CHANGED"])])
+        } else if !on && h.device.ear != 0 {
+            d.run(d.whole(), DEVICE_DEAF, [h.device.ear])
+            d.let_go(h.device.ear)
+            h.device.ear = 0
+        }
+        if on {
+            h.device.last = d.device_battery()
+            h.reply_news(h.device.last)
+        }
+    } else {
+        return .No
+    }
+    .Yes
+}
+
+/// Android also tells of the battery's warmth, so only what is new to the app goes on.
+pub fn DroidHost.device_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) -> bool needs { Vm, std.Unsafe } {
+    if h.device.ear == 0 { return false }
+    let now = h.d.device_battery()
+    if now == h.device.last { return false }
+    h.device.last = now.clone()
+    say_news(mut w, now)
+    true
+}

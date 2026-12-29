@@ -1,0 +1,51 @@
+/// What an app in Swift or Objective-C calls when a bone app is one of its screens: see bone/inside.blood and tools/BoneScreen.h. All on the main thread. In an
+/// app of its own nothing of this is there.
+namespace entry
+
+/// Opens it and gives back its `UIViewController`. One that is still open is closed first.
+@export("BoneScreenOpen")
+pub fn screen_open(words: u64, hears: u64) -> u64 {
+    if !bone.HAS_INSIDE { return 0 }
+    provide { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, Calls, std.Unsafe } {
+        close_page()
+        if !bone.inside_begun() { bone.make_classes(scene_method(), touch_methods(), page_methods(), box_methods()) }
+        provide { bone.MovesKit } { bone.moves_open() }
+        let made = bone.Kit.crash_guarded(0, bone.AT_BEGIN.to_u64(), bone.inside_sound(), 0)
+        if made != 0 { return bone.inside_open(made, words, hears) }
+        // It stopped before there was anything to see. The other app gets an empty page and hears why.
+        let why = bone.Kit.crash_copy(bone.Kit.crash_why())
+        let empty = bone.new_root()
+        let shows = bone.inside_open(empty, words, hears)
+        stopped(empty, why)
+        shows
+    }
+}
+
+/// Says something to the one that is open. 0 when none is.
+@export("BoneScreenSay")
+pub fn screen_say(words: u64) -> u64 {
+    if !bone.HAS_INSIDE { return 0 }
+    provide { bone.Kit } { if bone.inside_say(words) { 1 } else { 0 } }
+}
+
+/// Ends it. Its state is gone, and it tells nothing more.
+@export("BoneScreenClose")
+pub fn screen_close() {
+    if !bone.HAS_INSIDE { return }
+    provide { bone.Kit, std.Unsafe } { close_page() }
+}
+
+fn close_page() needs { bone.Kit, std.Unsafe } {
+    let root = bone.page_now()
+    if root == 0 { return }
+    let box = bone.owner(root)
+    if box != 0 && std.hot.try_box_take<App>(box) is .Some(it) { it.host.inside_end() }
+    bone.inside_close(root)
+}
+
+/// The app told something, in a turn of its own.
+@c_fn("bone_told")
+pub fn hear_told(this: u64, cmd: u64, text: u64) {
+    if !bone.HAS_INSIDE { return }
+    provide { std.Unsafe } { provide { bone.Kit, bone.Blocks } { bone.inside_told(this, text) } }
+}

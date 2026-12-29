@@ -1,0 +1,12 @@
+/// The entries of the app's siri.json. tools/addon_more.py writes a line for each.
+namespace siri
+
+pub struct Entry { id: str, title: str }
+
+pub fn entries() -> Vec<Entry> {
+    let out: Vec<Entry> = []
+    // each of siri.json
+    out.push(Entry { id: "__id__", title: "__title__" })
+    // end of each
+    out
+}

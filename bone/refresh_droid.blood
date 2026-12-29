@@ -1,0 +1,146 @@
+/// The refresh on Android, a job that comes again. `bone.Later` in tools/classes.blood does it, perhaps in a process without a page, with the memory and the folder of
+/// `later_droid.blood`. News of this part are 3720 to 3729 and 3793 to 3795, its Java methods have the places 3720 to 3729.
+namespace bone
+
+priv const AT_REFRESH_LOOK: u32 = 3720
+/// On a thread of the pool, and on the main thread when it is over.
+priv const AT_REFRESH_WORK: u32 = 3793
+priv const AT_REFRESH_OVER: u32 = 3794
+
+/// In the memory of the work: what ends the one that loads now, and that Android wants the job to stop.
+priv const D_REFRESH_STOP: u64 = FOUND + 3992
+priv const D_REFRESH_HALT: u64 = FOUND + 3993
+
+priv const REFRESH_JOB: i32 = 7303
+
+priv const REFRESH_AGAIN: Java = Java { at: 3720, on: c"android/app/job/JobInfo$$Builder", name: c"setPeriodic", sig: c"(J)Landroid/app/job/JobInfo$$Builder;" }
+priv const REFRESH_STAYS: Java = Java { at: 3721, on: c"android/app/job/JobInfo$$Builder", name: c"setPersisted", sig: c"(Z)Landroid/app/job/JobInfo$$Builder;" }
+priv const REFRESH_NOW: Java = Java { at: 3722, on: c"android/app/job/JobScheduler", name: c"getPendingJob", sig: c"(I)Landroid/app/job/JobInfo;" }
+priv const REFRESH_EVERY: Java = Java { at: 3723, on: c"android/app/job/JobInfo", name: c"getIntervalMillis", sig: c"()J" }
+priv const REFRESH_CANCEL: Java = Java { at: 3724, on: c"android/app/job/JobScheduler", name: c"cancel", sig: c"(I)V" }
+
+/// The names in one of the folders, without what is only half written.
+priv fn Droid.refresh_keys(d: Droid, what: str) -> Vec<str> needs { Vm, std.Unsafe } {
+    let out: Vec<str> = []
+    for name in d.files_names(d.later_at(what, "")) { if !name.ends_with(".new") { out.push(name.clone()) } }
+    out
+}
+
+priv fn Droid.refresh_plans(d: Droid) -> Vec<(str, RefreshPlan)> needs { Vm, std.Unsafe } {
+    let out: Vec<(str, RefreshPlan)> = []
+    for key in d.refresh_keys("plan") { if refresh_plan(d.later_read(d.later_at("plan", key))) is .Some(p) { out.push((key.clone(), move p)) } }
+    out
+}
+
+/// Asks Android for the job, unless the same one is planned already: planning it anew would begin the wait anew, and stop one that runs.
+priv fn Droid.refresh_ask(d: Droid) needs { Vm, std.Unsafe } {
+    let plans = d.refresh_plans()
+    let desk = d.system("jobscheduler")
+    if plans.is_empty() {
+        d.run(desk, REFRESH_CANCEL, [ji(REFRESH_JOB)])
+        return
+    }
+    let ms = plans[0].1.ms
+    for p in plans { ms = std.num.min(ms, p.1.ms) }
+    let now = d.obj(desk, REFRESH_NOW, [ji(REFRESH_JOB)])
+    if now != 0 && d.long(now, REFRESH_EVERY, [0]) == ms.to_i64() { return }
+    let b = d.make(LATER_NEW_PLAN, [ji(REFRESH_JOB), d.make(LATER_CLASS, [d.whole(), d.words("bone.Later")])])
+    let _ = d.obj(b, LATER_NET, [ji(1)])
+    let _ = d.obj(b, REFRESH_AGAIN, [ms])
+    // Also after the phone was switched off.
+    let _ = d.obj(b, REFRESH_STAYS, [1])
+    let plan = d.obj(b, LATER_PLANNED, [0])
+    if plan != 0 { let _ = d.int(desk, LATER_PLAN, [plan]) }
+}
+
+/// Android has started the job. `d` has the memory of the work.
+pub fn Droid.refresh_starts(d: Droid, me: u64, job: u64) needs { Vm, std.Unsafe } {
+    let note = Vm.room(2, 8)
+    std.ffi.MutPtr.from_raw<u64>(note).write(d.hold(me))
+    std.ffi.MutPtr.from_raw<u64>(note + 8).write(d.hold(job))
+    d.set(D_REFRESH_HALT, 0)
+    d.net_do(AT_REFRESH_WORK, note)
+}
+
+/// Android wants it to stop.
+pub fn Droid.refresh_stops(d: Droid) needs { Vm, std.Unsafe } {
+    d.set(D_REFRESH_HALT, 1)
+    // The stopper is given back only on this thread, so it is still there.
+    if d.get(D_REFRESH_STOP) != 0 { d.net_stop(d.get(D_REFRESH_STOP)) }
+}
+
+/// What `background_work` hears for this part.
+pub fn Droid.refresh_work(d: Droid, kind: u32, note: u64) needs { Vm, std.Unsafe } {
+    d.frame()
+    if kind == AT_REFRESH_WORK {
+        for p in d.refresh_plans() {
+            if d.get(D_REFRESH_HALT) != 0 { break }
+            d.refresh_one(p.0, p.1)
+        }
+        d.later_main(AT_REFRESH_OVER, note)
+    } else {
+        if HAS_COOKIES { d.cookies_save() }
+        let me = std.ffi.MutPtr.from_raw<u64>(note).read()
+        let job = std.ffi.MutPtr.from_raw<u64>(note + 8).read()
+        // Of a job that was stopped Android wants to hear nothing more.
+        if d.get(D_REFRESH_HALT) == 0 { d.run(me, LATER_DONE, [job, 0]) }
+        d.let_go(me)
+        d.let_go(job)
+        Vm.give_back(note)
+    }
+    d.end_frame()
+}
+
+priv fn Droid.refresh_one(d: Droid, key: str, p: RefreshPlan) needs { Vm, std.Unsafe } {
+    let now = d.still_long(CLOCK, [0])
+    let last = pick_number(d.later_read(d.later_at("last", key)))
+    // Android may come a little early. The clock of the phone may have been wrong.
+    if last != 0 && last <= now && now < last + p.ms - p.ms / 5 { return }
+    d.frame()
+    let ask = TransferAsk { name: p.name.clone(), url: p.url.clone(), into: p.into.clone(), timeout: 60.0 }
+    for h in p.headers { ask.headers.push((h.0.clone(), h.1.clone())) }
+    let half = d.later_at("half", later_key(ask))
+    d.files_make_folder(files_above(half))
+    let stop = d.net_stopper()
+    d.set(D_REFRESH_STOP, stop)
+    // Number 0 tells nobody how far it is.
+    let count = TransferCount { serial: 0, name: p.name.clone() }
+    let text = d.transfer_do(ask, TransferWork { serial: 0, args: "", stop, half }, mut count)
+    d.set(D_REFRESH_STOP, 0)
+    d.later_main(AT_LATER_FREE, stop)
+    if read_transfer(text) is .Some(.Done { reply, .. }) && reply.ok && reply.file.len() > 0 && !(d.files_look(d.later_at("plan", key)) is .None) {
+        let at = d.still_long(CLOCK, [0])
+        let _ = d.later_write(d.later_at("last", key), "$at")
+        let _ = d.later_write(d.later_at("fresh", key), refresh_says(p.name, p.into, at))
+        let app = app_of(d.env)
+        if app != 0 { Droid { env: d.env, at: app }.later(AT_REFRESH_LOOK, 0, 0) }
+        if HAS_AWAY && files_place(p.into, false) is .Some(place) { d.away_droid(p.name, "${d.files_folder(place.0)}/${place.1}") }
+    }
+    d.end_frame()
+}
+
+// ---------------------------------------------------------------- the app's side, on the main thread
+
+pub fn DroidHost.refresh_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
+    let d = h.d
+    let t = list_words(args)
+    if t.is_empty() { return .No }
+    let key = refresh_key(t[0])
+    if method == "every" {
+        if refresh_plan(args) is .None || !d.later_write(d.later_at("plan", key), args) { return .No }
+    } else {
+        for what in ["plan", "last", "fresh"] { let _ = d.files_drop(d.later_at(what, key)) }
+    }
+    d.refresh_ask()
+    .Yes
+}
+
+/// Tells the app what is new, once.
+pub fn DroidHost.refresh_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs { Vm, std.Unsafe } {
+    let d = h.d
+    for key in d.refresh_keys("fresh") {
+        let path = d.later_at("fresh", key)
+        let text = d.later_read(path)
+        if d.files_drop(path) && text.len() > 0 { say_news(mut w, text) }
+    }
+}

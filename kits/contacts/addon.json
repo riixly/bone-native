@@ -1,0 +1,18 @@
+{
+  "name": "contacts",
+  "version": "1.0.0",
+  "about": "Chooses a person from the phone's contacts, and with permission reads, searches, adds and changes them.",
+  "license": "MIT",
+  "iphone": {
+    "min": "17.4",
+    "keys": { "NSContactsUsageDescription": { "why": "Reading, searching, adding and changing contacts. Choosing one goes without it.", "optional": true } },
+    "frameworks": ["Contacts", "ContactsUI"]
+  },
+  "android": {
+    "min": 28,
+    "permissions": {
+      "android.permission.READ_CONTACTS": { "why": "Reading and searching contacts. Choosing one goes without it.", "with": "NSContactsUsageDescription" },
+      "android.permission.WRITE_CONTACTS": { "why": "Adding and changing contacts.", "with": "NSContactsUsageDescription" }
+    }
+  }
+}

@@ -1,0 +1,56 @@
+/// A shopping list in four languages. The words are in the folder `words`, and tools/names.py builds them in.
+namespace app
+
+@derive(Copy)
+pub struct State { count: i64 = 1 }
+
+pub enum Msg {
+    More
+    Less
+    Share
+    Speak { tag: str }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) {
+    match move msg {
+        .More => { s.count += 1 }
+        .Less => { if s.count > 0 { s.count -= 1 } }
+        .Share => {
+            let w = cmds.words()
+            cmds.share(w.count("items", s.count))
+        }
+        .Speak { tag } => cmds.choose_language(tag)
+    }
+}
+
+pub fn draw(s: State, mut v: bone.View<Msg>) {
+    let w = v.words()
+    // Arabic runs from the right.
+    v.rtl(v.env.rtl)
+    let page = bone.Style { flex: 1.0, gap: 16.0, padding: 24.0, padding_top: v.env.top + 32.0, background: v.paper() }
+    let small = bone.Style { font_size: 17.0 }
+    let press = bone.Style { padding: 14.0, radius: 12.0, background: bone.rgb(0x2458D3), color: bone.WHITE }
+    v.col("page", page) { mut v =>
+        v.text("title", w.say("title"), bone.Style { font_size: 34.0, weight: .Bold })
+        v.text("hello", w.say_with("hello", [("name", "Ada")]), small)
+        v.text("items", w.count("items", s.count), small)
+        v.text("price", w.say_with("price", [("sum", w.number(s.count.to_f64() * 1234.5, 2u32))]), small)
+        v.row("buttons", bone.Style { gap: 12.0 }) { mut v =>
+            v.button("less", w.say("less"), .Less, press)
+            v.button("more", w.say("more"), .More, press)
+            v.button("share", w.say("share"), .Share, press)
+        }
+        v.row("languages", bone.Style { gap: 12.0, wrap: true, margin_top: 24.0 }) { mut v =>
+            for l in bone.languages() {
+                let now = l.tag == w.language()
+                v.button(l.tag, l.name, .Speak { tag: l.tag.clone() }, bone.Style { padding: 10.0, color: v.ink(), weight: if now { .Bold } else { .Regular } })
+            }
+            v.button("phone", w.say("phone"), .Speak { tag: "" }, bone.Style { padding: 10.0, color: v.ink() })
+        }
+    }
+}
+
+/// This app is silent.
+pub struct Sound {}
+pub fn Sound.new() -> Sound { Sound {} }
+pub fn Sound.step(mut s: Sound, knobs: [f32; 64]) -> (f32, f32) { (0.0, 0.0) }

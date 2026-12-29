@@ -1,0 +1,272 @@
+/// Rare looks of a box on the iPhone: see `looks_paint.blood`. Two layers in the box hold them: one below its gradient for the shadows around it, and one
+/// above it for the shadows inside and the dashes.
+namespace bone
+
+/// With `dress_all`, when the place of a view is known.
+pub fn Host.paint_fit<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64, f: Frame) needs { Kit } {
+    let node = i.to_u32()
+    let p = h.pieces[slot]
+    if p.view != V_VIEW || !p.stale && f == p.frame { return }
+    let t = h.app.view.tree
+    let has = t.is_painted(node)
+    if !has && !p.painted { return }
+    h.pieces[slot].painted = has
+    for old in [p.under, p.over] { if old != 0 { Kit.leave_layer(Obj { raw: old }) } }
+    h.pieces[slot].under = 0
+    h.pieces[slot].over = 0
+    let layer = Kit.layer(o)
+    let s = t.nodes[i].style
+    let (w, tall) = (f.w.to_f64(), f.h.to_f64())
+    let whole = Four { a: 0.0, b: 0.0, c: w, d: tall }
+    h.paint_gradient(o, node, slot, s, whole)
+    let round = s.one_radius(f.w, f.h).to_f64()
+    let shades = t.shades(node)
+    let (around, inside) = (false, false)
+    for one in shades { if one.inside { inside = true } else { around = true } }
+    let dash = t.attr_num(node, K_DASH)
+    if around {
+        let under = Kit.make(Kit.class(c"CALayer"))
+        Kit.set_frame(under, whole)
+        // Nothing of them in the box itself, which may be see-through. Far enough out for the largest one.
+        let far: f64 = 0.0
+        for one in shades { far = std.num.max(far, (one.x.abs() + one.y.abs() + one.blur * 2.0 + std.num.max(one.spread, 0.0)).to_f64()) }
+        let hole = Kit.make(Kit.class(c"CAShapeLayer"))
+        let cut = Kit.path()
+        Kit.path_box(cut, 0, Four { a: 0.0 - far, b: 0.0 - far, c: w + far * 2.0, d: tall + far * 2.0 })
+        Kit.path_round(cut, 0, whole, round, round)
+        Kit.set_path(hole, cut)
+        Kit.path_end(cut)
+        Kit.set_fill_rule(hole, words("even-odd"))
+        Kit.set_mask(under, hole.raw)
+        Kit.release(hole)
+        let at: u32 = 0
+        // The first one is on top.
+        for k in 0..shades.len() {
+            let one = shades[shades.len() - 1 - k]
+            if one.inside { continue }
+            let more = one.spread.to_f64()
+            let (sw, sh) = (w + more * 2.0, tall + more * 2.0)
+            if sw <= 0.0 || sh <= 0.0 { continue }
+            let shade = Kit.make(Kit.class(c"CALayer"))
+            let edge = Kit.path()
+            let bend = std.num.min(std.num.max(if round > 0.0 { round + more } else { 0.0 }, 0.0), std.num.min(sw, sh) / 2.0)
+            Kit.path_round(edge, 0, Four { a: 0.0 - more, b: 0.0 - more, c: sw, d: sh }, bend, bend)
+            Kit.set_shadow_path(shade, edge)
+            Kit.path_end(edge)
+            shade_on(shade, one)
+            Kit.insert_layer(under, shade, at)
+            Kit.release(shade)
+            at += 1
+        }
+        Kit.insert_layer(layer, under, 0)
+        // The box holds it now.
+        Kit.release(under)
+        h.pieces[slot].under = under.raw
+    }
+    if inside || dash > 0.0 {
+        let over = Kit.make(Kit.class(c"CALayer"))
+        Kit.set_frame(over, whole)
+        Kit.set_radius(over, round)
+        Kit.set_cut(over, true)
+        let at: u32 = 0
+        for k in 0..shades.len() {
+            let one = shades[shades.len() - 1 - k]
+            if !one.inside { continue }
+            // A frame around the box, whose shadow falls into it.
+            let far = (one.x.abs() + one.y.abs() + one.blur * 2.0 + one.spread.abs()).to_f64() + 1.0
+            let more = one.spread.to_f64()
+            let frame = Kit.make(Kit.class(c"CAShapeLayer"))
+            let edge = Kit.path()
+            Kit.path_box(edge, 0, Four { a: 0.0 - far, b: 0.0 - far, c: w + far * 2.0, d: tall + far * 2.0 })
+            let (sw, sh) = (w - more * 2.0, tall - more * 2.0)
+            if sw > 0.0 && sh > 0.0 {
+                let bend = std.num.min(std.num.max(round - more, 0.0), std.num.min(sw, sh) / 2.0)
+                Kit.path_round(edge, 0, Four { a: more, b: more, c: sw, d: sh }, bend, bend)
+            }
+            Kit.set_path(frame, edge)
+            Kit.path_end(edge)
+            Kit.set_fill_rule(frame, words("even-odd"))
+            Kit.set_fill(frame, Kit.core(paint(one.color.fade(1.0))))
+            shade_on(frame, one)
+            Kit.insert_layer(over, frame, at)
+            Kit.release(frame)
+            at += 1
+        }
+        if dash > 0.0 && s.border_width != UNSET && s.border_width > 0.0 {
+            let line = Kit.make(Kit.class(c"CAShapeLayer"))
+            let wide = s.border_width.to_f64()
+            let edge = Kit.path()
+            let bend = std.num.max(round - wide / 2.0, 0.0)
+            if w > wide && tall > wide { Kit.path_round(edge, 0, Four { a: wide / 2.0, b: wide / 2.0, c: w - wide, d: tall - wide }, std.num.min(bend, (w - wide) / 2.0), std.num.min(bend, (tall - wide) / 2.0)) }
+            Kit.set_path(line, edge)
+            Kit.path_end(edge)
+            Kit.set_fill(line, Kit.core(paint(CLEAR)))
+            Kit.set_stroke(line, Kit.core(paint(s.border_color)))
+            Kit.set_line(line, wide)
+            let numbers = Kit.class(c"NSNumber")
+            let steps: [Obj; 2] = if dash == 1.0 { [Kit.real(numbers, wide * 3.0), Kit.real(numbers, wide * 2.0)] } else { [Kit.real(numbers, 0.0), Kit.real(numbers, wide * 2.0)] }
+            if dash == 2.0 { Kit.set_cap(line, words("round")) }
+            Kit.set_dashes(line, Kit.array(Kit.class(c"NSArray"), steps, 2))
+            Kit.insert_layer(over, line, at)
+            Kit.release(line)
+            // The plain border goes.
+            Kit.set_border(layer, 0.0)
+        }
+        Kit.insert_layer(layer, over, (if around { 1u32 } else { 0u32 }) + (if h.pieces[slot].gradient != 0 { 1u32 } else { 0u32 }) + (if h.pieces[slot].glass != 0 { 1u32 } else { 0u32 }))
+        Kit.release(over)
+        h.pieces[slot].over = over.raw
+    }
+    let mask = t.paint_plan(node, K_MASK)
+    if mask.colors.len() > 1 {
+        let g = Kit.make(Kit.class(c"CAGradientLayer"))
+        Kit.set_frame(g, whole)
+        plan_on(g, mask, whole)
+        Kit.set_mask(layer, g.raw)
+        Kit.release(g)
+    } else { Kit.set_mask(layer, 0) }
+    // The names that iOS has for it. It knows no others here.
+    let mix = t.attr_num(node, K_MIX).to_u32()
+    Kit.set_mix(layer, if mix == 0 { 0 } else { words(match mix {
+        1 => "multiplyBlendMode"
+        2 => "screenBlendMode"
+        3 => "overlayBlendMode"
+        4 => "darkenBlendMode"
+        _ => "lightenBlendMode"
+    }).raw })
+}
+
+priv fn shade_on(layer: Obj, s: BoxShadow) needs { Kit } {
+    Kit.set_shadow_color(layer, Kit.core(paint(s.color.fade(1.0))))
+    Kit.set_shadow_alpha(layer, (s.color.argb >> 24).to_f32() / 255.0)
+    Kit.set_shadow_offset(layer, Pair { x: s.x.to_f64(), y: s.y.to_f64() })
+    Kit.set_shadow_blur(layer, s.blur.to_f64() / 2.0)
+}
+
+/// It lives in the layer of the ordinary gradient.
+priv fn Host.paint_gradient<S, Msg>(mut h: Host<S, Msg>, o: Obj, node: u32, slot: u64, s: Style, move whole: Four) needs { Kit } {
+    let plan = h.app.view.tree.paint_plan(node, K_PAINT)
+    if plan.colors.len() < 2 {
+        // An ordinary one may use the layer again.
+        if h.pieces[slot].gradient != 0 {
+            let g = Obj { raw: h.pieces[slot].gradient }
+            Kit.set_kind(g, words("axial"))
+            Kit.set_places(g, 0)
+        }
+        return
+    }
+    if h.pieces[slot].gradient == 0 {
+        let g = Kit.make(Kit.class(c"CAGradientLayer"))
+        Kit.insert_layer(Kit.layer(o), g, 0)
+        // The layer above holds it now.
+        Kit.release(g)
+        h.pieces[slot].gradient = g.raw
+    }
+    let g = Obj { raw: h.pieces[slot].gradient }
+    Kit.set_frame(g, whole)
+    s.round(g)
+    plan_on(g, plan, whole)
+}
+
+priv fn plan_on(g: Obj, p: PaintPlan, move whole: Four) needs { Kit } {
+    let numbers = Kit.class(c"NSNumber")
+    let (colors, places): (Vec<Obj>, Vec<Obj>) = ([], [])
+    for n in 0..p.colors.len() {
+        colors.push(Kit.core(paint(p.colors[n])))
+        places.push(Kit.real(numbers, p.places[n].to_f64()))
+    }
+    Kit.set_colors(g, Kit.array(Kit.class(c"NSArray"), colors, colors.len()))
+    Kit.set_places(g, Kit.array(Kit.class(c"NSArray"), places, places.len()).raw)
+    if p.round {
+        Kit.set_kind(g, words("radial"))
+        let (x, y) = (p.a.to_f64(), p.b.to_f64())
+        Kit.set_from(g, Pair { x, y })
+        // As parts of the width and the height, so that it is a circle.
+        Kit.set_to(g, Pair { x: x + p.far.to_f64() / std.num.max(whole.c, 1.0), y: y + p.far.to_f64() / std.num.max(whole.d, 1.0) })
+    } else {
+        Kit.set_kind(g, words("axial"))
+        let turn = p.a.to_f64() * std.f64.PI / 180.0
+        Kit.set_from(g, Pair { x: 0.5 - turn.sin() / 2.0, y: 0.5 + turn.cos() / 2.0 })
+        Kit.set_to(g, Pair { x: 0.5 + turn.sin() / 2.0, y: 0.5 - turn.cos() / 2.0 })
+    }
+}
+
+/// After `place_moves`, and again when the size changed: the whole way in space takes the place of the flat one.
+pub fn Host.turn_view<S, Msg>(h: Host<S, Msg>, o: Obj, i: u64, f: Frame) needs { Kit } {
+    if h.app.view.tree.turn_of(i.to_u32()) is .Some(t) {
+        let s = h.app.view.tree.nodes[i].style
+        Kit.set_deep(Kit.layer(o), deep_of(t, s, f.w.to_f64(), f.h.to_f64()))
+    }
+}
+
+/// Rows times columns, as Core Animation counts: a point is a row, and what stands first happens first.
+priv fn times(a: [f64; 16], b: [f64; 16]) -> [f64; 16] {
+    let out: [f64; 16] = [0.0; 16]
+    for r in 0u64..4u64 { for c in 0u64..4u64 { for k in 0u64..4u64 { out[r * 4 + c] += a[r * 4 + k] * b[k * 4 + c] } } }
+    out
+}
+
+priv const FLAT: [f64; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+priv fn deep_of(t: Turn, s: Style, w: f64, h: f64) -> Deep {
+    let rad = std.f64.PI / 180.0
+    // From the middle of the view, which is where a layer turns.
+    let (px, py) = ((t.at_x.to_f64() - 0.5) * w, (t.at_y.to_f64() - 0.5) * h)
+    let to_point = FLAT
+    to_point[12] = 0.0 - px
+    to_point[13] = 0.0 - py
+    let size = FLAT
+    size[0] = s.scale.to_f64()
+    size[5] = s.scale.to_f64()
+    let slant = FLAT
+    slant[4] = (t.slant_x.to_f64() * rad).tan()
+    slant[1] = (t.slant_y.to_f64() * rad).tan()
+    let (sx, cx) = ((t.x.to_f64() * rad).sin(), (t.x.to_f64() * rad).cos())
+    let around_x = FLAT
+    around_x[5] = cx
+    around_x[6] = sx
+    around_x[9] = 0.0 - sx
+    around_x[10] = cx
+    let (sy, cy) = ((t.y.to_f64() * rad).sin(), (t.y.to_f64() * rad).cos())
+    let around_y = FLAT
+    around_y[0] = cy
+    around_y[2] = 0.0 - sy
+    around_y[8] = sy
+    around_y[10] = cy
+    let (sz, cz) = ((s.rotate.to_f64() * rad).sin(), (s.rotate.to_f64() * rad).cos())
+    let around_z = FLAT
+    around_z[0] = cz
+    around_z[1] = sz
+    around_z[4] = 0.0 - sz
+    around_z[5] = cz
+    let eye = FLAT
+    eye[11] = -1.0 / t.depth.to_f64()
+    let back = FLAT
+    back[12] = px + s.move_x.to_f64()
+    back[13] = py + s.move_y.to_f64()
+    let m = times(times(times(times(times(times(times(to_point, size), slant), around_x), around_y), around_z), eye), back)
+    Deep {
+        a: m[0], b: m[1], c: m[2], d: m[3], e: m[4], f: m[5], g: m[6], h: m[7]
+        i: m[8], j: m[9], k: m[10], l: m[11], m: m[12], n: m[13], o: m[14], p: m[15]
+    }
+}
+
+/// A picture with other colors. It is small already, so this is quick.
+pub fn pic_filtered(o: Obj, f: Filter) -> Obj needs { Kit } {
+    let core = Kit.pic_core(o)
+    if core == 0 || f.is_plain() { return o }
+    let work = Kit.pic_filter(Kit.class(c"CIFilter"), words("CIColorControls"))
+    if work == 0 { return o }
+    let w = Obj { raw: work }
+    let numbers = Kit.class(c"NSNumber")
+    put_setting(w, "inputImage", Kit.pic_raw(Kit.class(c"CIImage"), core))
+    put_setting(w, "inputSaturation", Kit.real(numbers, f.color.to_f64()))
+    put_setting(w, "inputContrast", Kit.real(numbers, f.contrast.to_f64()))
+    put_setting(w, "inputBrightness", Kit.real(numbers, f.light.to_f64()))
+    let made = Kit.pic_filter_out(w)
+    if made == 0 { return o }
+    let done = Kit.pic_develop(Kit.pic_lab(Kit.class(c"CIContext")), Obj { raw: made }, Kit.pic_extent(Obj { raw: made }))
+    if done == 0 { return o }
+    let out = Kit.pic_of_core(Kit.class(c"UIImage"), done, Kit.scale(o), Kit.pic_way(o))
+    Kit.pic_core_end(done)
+    out
+}

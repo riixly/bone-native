@@ -1,0 +1,242 @@
+/// Tags on the iPhone, through CoreNFC in Blood. iOS shows its own page while it waits, and calls on a thread of its own: everything comes to
+/// `Addon.phone_heard` on the main thread, one step after the other.
+namespace nfc
+
+pub extern service Tags {
+    @objc("readingAvailable") fn can(class: bone.Obj) -> bool;
+    @objc("initWithDelegate:queue:invalidateAfterFirstRead:") fn open(o: bone.Obj, who: bone.Obj, queue: u64, once: bool) -> bone.Obj;
+    @objc("setAlertMessage:") fn hint(o: bone.Obj, text: bone.Obj);
+    @objc("beginSession") fn begin(o: bone.Obj);
+    @objc("invalidateSession") fn close(o: bone.Obj);
+    @objc("invalidateSessionWithErrorMessage:") fn close_with(o: bone.Obj, text: bone.Obj);
+    @objc("connectToTag:completionHandler:") fn connect(o: bone.Obj, tag: bone.Obj, block: u64);
+    @objc("queryNDEFStatusWithCompletionHandler:") fn state(o: bone.Obj, block: u64);
+    @objc("readNDEFWithCompletionHandler:") fn read(o: bone.Obj, block: u64);
+    @objc("writeNDEF:completionHandler:") fn write(o: bone.Obj, message: bone.Obj, block: u64);
+    @objc("ndefMessageWithData:") fn message(class: bone.Obj, data: bone.Obj) -> u64;
+    @objc("records") fn records(o: bone.Obj) -> bone.Obj;
+    @objc("typeNameFormat") fn form(o: bone.Obj) -> u8;
+    @objc("type") fn kind(o: bone.Obj) -> bone.Obj;
+    @objc("identifier") fn id(o: bone.Obj) -> bone.Obj;
+    @objc("payload") fn body(o: bone.Obj) -> bone.Obj;
+    @objc("code") fn code(o: bone.Obj) -> i64;
+    @objc("localizedDescription") fn why(o: bone.Obj) -> u64;
+
+    @c_symbol("nfc_closed") fn on_closed() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("nfc_old") fn on_old() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("nfc_tags") fn on_tags() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("nfc_connected") fn on_connected() -> std.ffi.CFn<fn(u64, u64) -> ()>;
+    @c_symbol("nfc_state") fn on_state() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("nfc_read") fn on_read() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("nfc_wrote") fn on_wrote() -> std.ffi.CFn<fn(u64, u64) -> ()>;
+}
+
+priv const CLOSES: u32 = 1
+priv const TAG: u32 = 2
+priv const CONNECTED: u32 = 3
+priv const STATE: u32 = 4
+priv const HAS_READ: u32 = 5
+priv const HAS_WRITTEN: u32 = 6
+
+pub struct Addon {
+    /// The question that waits, or 0.
+    ask: u32 = 0
+    writes: bool = false
+    /// What is to be written, in hex.
+    text: str = ""
+    session: u64 = 0
+    tag: u64 = 0
+    writable: bool = false
+    room: u64 = 0
+
+    // Android's: whether a tag is being read or written now.
+    busy: bool = false
+}
+
+pub fn Addon.phone(mut it: Addon, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Kit, Tags } {
+    let class = bone.Kit.class_if(c"NFCNDEFReaderSession")
+    let can = class != 0 && bone.addon_key("NFCReaderUsageDescription") && Tags.can(bone.obj(class))
+    if ask.what == "look" { return .Yes(ready_text(if can { "on" } else { "missing" })) }
+    if ask.what == "stop" {
+        it.finish(false, CLOSED, "")
+        return .Yes("[]")
+    }
+    if ask.what != "read" && ask.what != "write" { return .Unknown }
+    if class != 0 && !bone.addon_key("NFCReaderUsageDescription") { return .No("NFCReaderUsageDescription is missing in your Info.plist.") }
+    if !can { return .No("This device cannot read tags.") }
+    if it.ask != 0 { return .No("It waits for a tag already.") }
+    let i = bone.addon_in(ask.args)
+    let hint = i.str()
+    it.text = i.str()
+    it.writes = ask.what == "write"
+    it.ask = ask.id
+    let ear = bone.addon_ear(c"BoneNfc", [c"NFCNDEFReaderSessionDelegate"], [
+        bone.Method { name: c"readerSession:didInvalidateWithError:", call: Tags.on_closed().raw(), types: c"v@:@@" }
+        // iOS wants this one to be there, and does not call it when there is the next one.
+        bone.Method { name: c"readerSession:didDetectNDEFs:", call: Tags.on_old().raw(), types: c"v@:@@" }
+        bone.Method { name: c"readerSession:didDetectTags:", call: Tags.on_tags().raw(), types: c"v@:@@" }
+    ])
+    let s = Tags.open(bone.Kit.alloc(bone.obj(class)), ear, 0, false)
+    it.session = s.address()
+    if hint.len() > 0 { Tags.hint(s, bone.words(hint)) }
+    Tags.begin(s)
+    bone.addon_say("nfc.waits", "[]")
+    .Later
+}
+
+/// Answers, closes the iPhone's page and forgets everything. `bad` is what the page says at its end when it went wrong.
+priv fn Addon.finish(mut it: Addon, ok: bool, text: str, bad: str) needs { bone.Kit, Tags } {
+    if it.ask != 0 { bone.addon_answer(it.ask, ok, text) }
+    it.ask = 0
+    if it.session != 0 {
+        let s = bone.obj(it.session)
+        if bad.len() > 0 { Tags.close_with(s, bone.words(bad)) } else { Tags.close(s) }
+        bone.Kit.release(s)
+    }
+    if it.tag != 0 { bone.Kit.release(bone.obj(it.tag)) }
+    it.session = 0
+    it.tag = 0
+}
+
+/// The text of each step begins with the number of its session, because an old one may still have something to say.
+pub fn Addon.phone_heard(mut it: Addon, heard: bone.AddonPhoneHeard) needs { bone.Kit, Tags, std.Unsafe } {
+    let i = bone.addon_in(heard.text)
+    let session = i.whole()
+    let why = i.str()
+    if it.session == 0 || session != 0 && session != it.session.to_i64() {
+        if heard.object != 0 { bone.Kit.release(bone.obj(heard.object)) }
+        return
+    }
+    if heard.what == CLOSES { return it.finish(false, why, "") }
+    if heard.what == TAG {
+        if it.tag != 0 { return bone.Kit.release(bone.obj(heard.object)) }
+        it.tag = heard.object
+        let block = bone.addon_block(Tags.on_connected().raw(), 0)
+        Tags.connect(bone.obj(it.session), bone.obj(it.tag), block)
+        bone.Kit.drop_block(block)
+        return
+    }
+    if it.tag == 0 { return }
+    if heard.what != STATE && why.len() > 0 { return it.finish(false, why, why) }
+    if heard.what == CONNECTED {
+        let block = bone.addon_block(Tags.on_state().raw(), 0)
+        Tags.state(bone.obj(it.tag), block)
+        bone.Kit.drop_block(block)
+    } else if heard.what == STATE {
+        // 1: not for such notes, 2: reads and writes, 3: only reads.
+        let state = i.whole()
+        it.writable = state == 2
+        it.room = i.count()
+        if state != 2 && state != 3 { return it.finish(false, "This tag has no notes of the common form (NDEF).", "This tag cannot be used.") }
+        if !it.writes {
+            let block = bone.addon_block(Tags.on_read().raw(), 0)
+            Tags.read(bone.obj(it.tag), block)
+            bone.Kit.drop_block(block)
+            return
+        }
+        if state == 3 { return it.finish(false, "This tag can only be read.", "This tag can only be read.") }
+        let bytes = unhex(it.text)
+        if bytes.len() > it.room { return it.finish(false, "It does not fit: ${bytes.len()} bytes, and the tag has ${it.room}.", "This tag is too small.") }
+        let message = Tags.message(bone.Kit.class(c"NFCNDEFMessage"), bone.Kit.ota_data(bone.Kit.class(c"NSData"), bytes, bytes.len()))
+        if message == 0 { return it.finish(false, "iOS does not take these notes.", "") }
+        let block = bone.addon_block(Tags.on_wrote().raw(), 0)
+        Tags.write(bone.obj(it.tag), bone.obj(message), block)
+        bone.Kit.drop_block(block)
+    } else if heard.what == HAS_READ {
+        it.finish(true, read_text(it.writable, it.room, unhex(i.str())), "")
+    } else if heard.what == HAS_WRITTEN { it.finish(true, "[]", "") }
+}
+
+/// The steps with a tag do not say of which session they are: there is one at a time.
+priv fn step(what: u32, session: u64, error: u64) -> bone.AddonOut needs { bone.Kit, Tags } {
+    let o = bone.addon_out()
+    o.whole(session.to_i64())
+    o.str(if error == 0 { "" } else { error_text(error) })
+    o
+}
+
+priv fn error_text(error: u64) -> str needs { bone.Kit, Tags } {
+    let text = bone.addon_text(Tags.why(bone.obj(error)))
+    if text == "" { "iOS does not say why." } else { text }
+}
+
+priv fn tell(what: u32, object: u64, text: str) needs { bone.Kit } { if !bone.addon_tell_phone("nfc", what, object, text) && object != 0 { bone.Kit.release(bone.obj(object)) } }
+
+@c_fn("nfc_closed")
+pub fn hear_closed(this: u64, cmd: u64, session: u64, error: u64) {
+    provide { std.Unsafe } { provide { bone.Kit, Tags } {
+        // 200: the person has closed the page. 201: a minute is over.
+        let code = if error == 0 { 200 } else { Tags.code(bone.obj(error)) }
+        let o = bone.addon_out()
+        o.whole(session.to_i64())
+        o.str(if code == 200 || code == 201 { CLOSED.clone() } else { error_text(error) })
+        tell(CLOSES, 0, o.done())
+    } }
+}
+
+@c_fn("nfc_old")
+pub fn hear_old(this: u64, cmd: u64, session: u64, messages: u64) { }
+
+@c_fn("nfc_tags")
+pub fn hear_tags(this: u64, cmd: u64, session: u64, tags: u64) {
+    provide { std.Unsafe } { provide { bone.Kit, Tags } {
+        if bone.Kit.count(bone.obj(tags)) == 0 { return }
+        let tag = bone.Kit.hold(bone.Kit.item(bone.obj(tags), 0))
+        let o = step(TAG, session, 0)
+        tell(TAG, tag.address(), o.done())
+    } }
+}
+
+@c_fn("nfc_connected")
+pub fn hear_connected(block: u64, error: u64) {
+    provide { std.Unsafe } { provide { bone.Kit, Tags } {
+        let o = step(CONNECTED, 0, error)
+        tell(CONNECTED, 0, o.done())
+    } }
+}
+
+@c_fn("nfc_state")
+pub fn hear_state(block: u64, state: u64, room: u64, error: u64) {
+    provide { std.Unsafe } { provide { bone.Kit, Tags } {
+        let o = step(STATE, 0, error)
+        o.whole((state & 255).to_i64())
+        o.whole((room & 0xFFFF_FFFF).to_i64())
+        tell(STATE, 0, o.done())
+    } }
+}
+
+@c_fn("nfc_read")
+pub fn hear_read(block: u64, message: u64, error: u64) {
+    provide { std.Unsafe } { provide { bone.Kit, Tags } {
+        // 403: the tag is empty.
+        let empty = message == 0 && error != 0 && Tags.code(bone.obj(error)) == 403
+        let o = step(HAS_READ, 0, if empty { 0 } else { error })
+        let out: Vec<u8> = []
+        if message != 0 {
+            let list = Tags.records(bone.obj(message))
+            let n = bone.Kit.count(list)
+            for k in 0..n {
+                let r = bone.Kit.item(list, k)
+                record(mut out, Tags.form(r) & 7, bytes_of(Tags.kind(r)), bytes_of(Tags.id(r)), bytes_of(Tags.body(r)), k == 0, k + 1 == n)
+            }
+        }
+        o.str(hex(out))
+        tell(HAS_READ, 0, o.done())
+    } }
+}
+
+@c_fn("nfc_wrote")
+pub fn hear_wrote(block: u64, error: u64) {
+    provide { std.Unsafe } { provide { bone.Kit, Tags } {
+        let o = step(HAS_WRITTEN, 0, error)
+        tell(HAS_WRITTEN, 0, o.done())
+    } }
+}
+
+priv fn bytes_of(data: bone.Obj) -> Vec<u8> needs { bone.Kit } {
+    if data.address() == 0 { return [] }
+    let n = bone.Kit.pic_long(data)
+    let bytes = Vec.filled<u8>(n, 0u8)
+    if n > 0 { bone.Kit.files_take(data, mut bytes, n) }
+    bytes
+}

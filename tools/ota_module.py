@@ -6,6 +6,9 @@ fingerprint: only an app that was built with the same one can run it (`ota_finge
 The framework is copied to build/ota first, so nothing here changes. Needs Blood with its wasm-ld, on any computer."""
 import argparse, os, pathlib, re, shutil, subprocess, sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import doctor
+
 root = pathlib.Path(__file__).resolve().parent.parent
 MODULE = '''/// The inside of an update, made by tools/ota_module.py. See bone/ota_module.blood.
 namespace ota_module
@@ -47,6 +50,7 @@ def main():
     parser.add_argument("app")
     parser.add_argument("-o", dest="out", required=True)
     parser.add_argument("--any", action="store_true", help="also an app that takes no updates, for tests")
+    parser.add_argument("--parts", help="for Bone Player: a parts.blood whose parts it gets in the place of its own")
     args = parser.parse_args()
     app, out = pathlib.Path(args.app).resolve(), pathlib.Path(args.out).resolve()
     if not (app / "package.blood").is_file():
@@ -66,21 +70,28 @@ def main():
     env = dict(os.environ, BONE_OTA_INSIDE="1", BLOOD_CPU="-mno-simd128")
     if sys.platform == "darwin" and "BLOOD_CC" not in env:
         # Apple's clang cannot make WebAssembly, Homebrew's can.
-        for brew in ("/opt/homebrew/opt", "/usr/local/opt"):
-            clang, linker = pathlib.Path(brew, "llvm/bin/clang"), pathlib.Path(brew, "lld/bin/wasm-ld")
-            if clang.exists() and linker.exists():
-                env.update(BLOOD_CC=str(clang), BLOOD_WASM_LD=str(linker))
-                break
-        else:
+        brew = doctor.mac_wasm()
+        if not brew:
             sys.exit("Apple's compiler cannot build updates. This one can, and is free: brew install llvm lld")
-    subprocess.run([sys.executable, tree / "tools/names.py", source], check=True, env=env, stdout=subprocess.DEVNULL)
+        env.update(brew)
+    if subprocess.run([sys.executable, tree / "tools/names.py", source], env=env, stdout=subprocess.DEVNULL).returncode:
+        # It has said why.
+        sys.exit(1)
+    if args.parts:
+        # The player and the app speak in words that depend on the parts, so both must have the same ones. Which it wants itself, for tools/play.py.
+        file, book = tree / "bone/parts.blood", tree / "bone/wordbook.blood"
+        shutil.copy(file, tree / "own_parts.blood")
+        file.write_bytes(pathlib.Path(args.parts).read_bytes().replace(b"OTA_INSIDE: bool = false", b"OTA_INSIDE: bool = true"))
+        book.write_bytes(book.read_bytes().replace(b"HAS_WORDS: bool = false", b"HAS_WORDS: bool = true"))
     parts = (tree / "bone/parts.blood").read_text("utf-8")
     mark = re.search(r'OTA_MARK: str = "([^"]*)"', parts)[1]
     if not mark and not args.any:
         sys.exit("This app takes no updates: it has no `v.updates`. See docs.")
     space = (tree / "workspace.blood").read_text("utf-8")
     place = re.search(r'"([^"]+)"\] \}', space)[1]
-    (tree / "workspace.blood").write_bytes(f'Workspace {{ members: ["bone", "{place}", "ota_module"] }}\n'.encode())
+    # The add-ons too, because the app calls their functions. What they do on the phone stays in the compiled app.
+    kits = "".join(f'"{name}", ' for name in re.findall(r'"(build/addons/[^"]+)"', space))
+    (tree / "workspace.blood").write_bytes(f'Workspace {{ members: ["bone", {kits}"{place}", "ota_module"] }}\n'.encode())
     (tree / "ota_module/ota_module.blood").write_bytes(MODULE.encode())
     (tree / "ota_module/package.blood").write_bytes(('Package {\n    name: "ota_module"\n    version: "0.1.0"\n    deps: [\n'
         '        Dep { name: "bone", source: .Path { path: "../bone" }, allow_ffi: true }\n'

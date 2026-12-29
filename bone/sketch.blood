@@ -1,0 +1,523 @@
+/// A free canvas: lines, shapes, letters and pictures wherever the app wants them, drawn by the phone itself. See `sketch_phone.blood` and
+/// `sketch_droid.blood`.
+///
+///     v.sketch("chart", "Sales rose from 12 to 40", bone.Style { height: 160.0 }) { mut c =>
+///         c.fill(bone.trace(s.area), .Down(BLUE, bone.CLEAR))
+///         c.line(0.0, c.height, c.width, c.height, GREY, 1.0)
+///         c.text(c.width / 2.0, 20.0, "Sales", bone.Style { font_size: 13.0, text_align: .Center })
+///     }
+///
+/// It is drawn again only when something in it or its size changed. (`v.canvas` is another thing: a view that a game draws into.)
+namespace bone
+
+/// What a shape is filled with.
+pub enum SketchFill {
+    Plain(Color)
+    /// From the upper edge of the shape to its lower one, and from its left edge to its right one.
+    Down(Color, Color)
+    Across(Color, Color)
+    /// From one point of the canvas to another, with as many colors as you like at places from 0 to 1.
+    Line { x1: f32, y1: f32, x2: f32, y2: f32, colors: Vec<(Color, f32)> }
+    /// From a middle outwards.
+    Round { x: f32, y: f32, far: f32, colors: Vec<(Color, f32)> }
+}
+
+/// How a line is drawn.
+@derive(Copy)
+pub struct SketchLine {
+    pub width: f32 = 1.0
+    pub cap: LineCap = .Round
+    pub join: LineJoin = .Round
+    /// Dashes so long, with gaps so long between them. 0 is a whole line.
+    pub dash: f32 = 0.0
+    pub gap: f32 = 0.0
+}
+
+/// Where a part of the drawing goes: first it is made larger, then turned around its own corner, then moved.
+@derive(Copy)
+pub struct SketchMove {
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    /// In degrees, to the right.
+    pub turn: f32 = 0.0
+    pub scale: f32 = 1.0
+    /// Of all of it together: what lies behind something else in this part stays behind it.
+    pub opacity: f32 = 1.0
+}
+
+/// The canvas while the app draws on it. All numbers are points, from its upper left corner.
+pub struct Sketch {
+    pub width: f32 = 0.0
+    pub height: f32 = 0.0
+    out: std.bytes.Bytes
+}
+
+/// How large the phone made a canvas.
+@derive(Copy)
+pub struct SketchSize { id: Id, w: f32, h: f32, turn: u32 }
+
+/// The phone has laid out a canvas: its slot, its width and its height.
+pub const EV_SIZE: u32 = 51
+
+/// A canvas. `label` is what a screen reader says about it, because it cannot see a drawing: say what it shows, not that it is one. For a drawing that
+/// means nothing give "", and a screen reader passes over it.
+///
+/// Its size comes from the style, or from the page around it. `c.width` and `c.height` tell it.
+pub fn View.sketch<Msg>(mut v: View<Msg>, key: str, label: str, s: Style, body: |mut Sketch| -> ()) {
+    let i = v.sketch_begin(key, label, s)
+    if v.probe.kind == P_NONE {
+        let c = v.sketch_open(i, s)
+        // Nobody knows the size yet. The phone says it at once, and the page is drawn again before anybody sees it.
+        if c.width > 0.0 && c.height > 0.0 { body(mut c) }
+        v.sketch_shut(i, move c)
+    }
+    v.close()
+}
+
+/// The same, with gestures: `more` runs in the box of the canvas, for `v.on_pen` or `v.on_press`.
+pub fn View.sketch_with<Msg>(mut v: View<Msg>, key: str, label: str, s: Style, body: |mut Sketch| -> (), more: |mut View<Msg>| -> ()) {
+    let i = v.sketch_begin(key, label, s)
+    if v.probe.kind == P_NONE {
+        let c = v.sketch_open(i, s)
+        if c.width > 0.0 && c.height > 0.0 { body(mut c) }
+        v.sketch_shut(i, move c)
+    }
+    if !v.skips() { more(mut v) }
+    v.close()
+}
+
+priv fn View.sketch_begin<Msg>(mut v: View<Msg>, key: str, label: str, s: Style) -> u32 {
+    let i = v.begin(key, V_VIEW, s)
+    if label.len() > 0 {
+        v.role(.Image)
+        v.label(label)
+    }
+    i
+}
+
+priv fn View.sketch_open<Msg>(mut v: View<Msg>, i: u32, s: Style) -> Sketch {
+    let id = v.tree.nodes[i.to_u64()].id
+    let c = Sketch { out: std.bytes.Bytes.new() }
+    if s.width != UNSET && s.width != AUTO { c.width = s.width }
+    if s.height != UNSET && s.height != AUTO { c.height = s.height }
+    for n in 0..v.sketched.len() {
+        if v.sketched[n].id != id { continue }
+        c.width = v.sketched[n].w
+        c.height = v.sketched[n].h
+        v.sketched[n].turn = v.turn
+    }
+    sketch_num(mut c.out, c.width)
+    sketch_num(mut c.out, c.height)
+    c
+}
+
+priv fn View.sketch_shut<Msg>(mut v: View<Msg>, i: u32, move c: Sketch) {
+    let text = c.out.into_str_lossy()
+    v.set_str(i, K_SKETCH, text)
+}
+
+/// The phone told how large a canvas is. True when it has to be drawn for that.
+pub fn View.sketch_sized<Msg>(mut v: View<Msg>, slot: u32, w: f32, h: f32) -> bool {
+    let at = v.tree.find_slot(slot)
+    if at == NONE { return false }
+    let id = v.tree.nodes[at.to_u64()].id
+    let turn = v.turn
+    v.sketched.retain { s => s.id != id && s.turn == turn }
+    v.sketched.push(SketchSize { id, w, h, turn })
+    // A part of `keep_drawn` around it would show the old size.
+    v.keeps.parts.clear()
+    true
+}
+
+/// After the layout: each canvas that was drawn for another size than it got. It is drawn anew for the right one, once.
+pub fn Tree.sketch_sizes(t: Tree, l: Layout, mut w: Wire) {
+    for i in 0..t.nodes.len() {
+        let node = i.to_u32()
+        if t.attr(node, K_SKETCH) == NONE || i >= l.frames.len() { continue }
+        let text = t.attr_str(node, K_SKETCH)
+        let r = SketchReader {}
+        let (had_w, had_h) = (r.num(text), r.num(text))
+        let f = l.frames[i]
+        if f.w <= 0.0 || f.h <= 0.0 || (f.w - had_w).abs() < 0.01 && (f.h - had_h).abs() < 0.01 { continue }
+        w.word(EV_SIZE)
+        w.word(t.nodes[i].slot)
+        w.num(f.w)
+        w.num(f.h)
+    }
+}
+
+// ---------------------------------------------------------------- what an app draws
+
+/// A straight line.
+pub fn Sketch.line(mut c: Sketch, x1: f32, y1: f32, x2: f32, y2: f32, color: Color, width: f32) {
+    let t = Trace {}
+    t.move_to(x1.to_f64(), y1.to_f64())
+    t.line_to(x2.to_f64(), y2.to_f64())
+    c.stroke(t, color, SketchLine { width })
+}
+
+/// The line along a shape.
+pub fn Sketch.stroke(mut c: Sketch, path: Trace, color: Color, how: SketchLine) {
+    if path.steps.is_empty() || how.width <= 0.0 { return }
+    c.out.push_byte(SK_STROKE)
+    sketch_path(mut c.out, path)
+    sketch_word(mut c.out, color.argb)
+    for n in [how.width, how.dash, how.gap] { sketch_num(mut c.out, n) }
+    c.out.push_byte(match how.cap {
+        .Round => 1u8
+        .Square => 2u8
+        _ => 0u8
+    })
+    c.out.push_byte(match how.join {
+        .Round => 1u8
+        .Bevel => 2u8
+        _ => 0u8
+    })
+}
+
+/// The inside of a shape. A shape that crosses itself is filled everywhere; `fill_holes` leaves out what is inside twice, such as the hole of a ring.
+pub fn Sketch.fill(mut c: Sketch, path: Trace, move with: SketchFill) { c.sketch_fill(path, false, move with) }
+
+pub fn Sketch.fill_holes(mut c: Sketch, path: Trace, move with: SketchFill) { c.sketch_fill(path, true, move with) }
+
+/// A filled circle around a point. `c.stroke(bone.round_path(x, y, r), ..)` draws only its line.
+pub fn Sketch.circle(mut c: Sketch, x: f32, y: f32, radius: f32, move with: SketchFill) { c.sketch_fill(round_path(x.to_f64(), y.to_f64(), radius.to_f64()), false, move with) }
+
+/// A filled box with round corners, or sharp ones for 0.
+pub fn Sketch.box(mut c: Sketch, x: f32, y: f32, width: f32, height: f32, radius: f32, move with: SketchFill) {
+    c.sketch_fill(box_path(x.to_f64(), y.to_f64(), width.to_f64(), height.to_f64(), radius.to_f64(), radius.to_f64()), false, move with)
+}
+
+/// One line of letters that stand on `y`. `x` is where they begin, end, or have their middle, as `text_align` says. Of the style count `color`, `font_size`,
+/// `weight`, `font`, `italic`, `tabular` and `letter_spacing`. They do not grow with the person's own size of letters: for that take `size * v.env.font_scale`.
+pub fn Sketch.text(mut c: Sketch, x: f32, y: f32, text: str, s: Style) {
+    if text.len() == 0 { return }
+    c.out.push_byte(SK_TEXT)
+    sketch_words(mut c.out, text)
+    sketch_num(mut c.out, x)
+    sketch_num(mut c.out, y)
+    sketch_num(mut c.out, if s.font_size == UNSET { 14.0 } else { s.font_size })
+    sketch_num(mut c.out, if s.letter_spacing == UNSET { 0.0 } else { s.letter_spacing })
+    sketch_word(mut c.out, if s.color.argb == 0 { BLACK.argb } else { s.color.argb })
+    sketch_word(mut c.out, ota_font_word(s.font))
+    c.out.push_byte(match s.weight {
+        .Auto => 0u8
+        .Light => 1u8
+        .Regular => 2u8
+        .Medium => 3u8
+        .Semibold => 4u8
+        .Bold => 5u8
+        .Heavy => 6u8
+        .Black => 7u8
+    })
+    c.out.push_byte(match s.text_align {
+        .Center => 1u8
+        .Right => 2u8
+        _ => 0u8
+    })
+    c.out.push_byte((if s.italic { 1u8 } else { 0u8 }) + (if s.tabular { 2u8 } else { 0u8 }))
+}
+
+/// A picture of the app's assets, `"asset:star.png"`, stretched into this box.
+pub fn Sketch.image(mut c: Sketch, name: str, x: f32, y: f32, width: f32, height: f32) {
+    c.out.push_byte(SK_IMAGE)
+    if name.starts_with("asset:") { sketch_words(mut c.out, name[6..name.len()]) } else { sketch_words(mut c.out, name) }
+    for n in [x, y, width, height] { sketch_num(mut c.out, n) }
+}
+
+/// What is drawn inside shows only within the shape.
+pub fn Sketch.clip(mut c: Sketch, path: Trace, body: |mut Sketch| -> ()) {
+    c.out.push_byte(SK_CLIP)
+    sketch_path(mut c.out, path)
+    body(mut c)
+    c.out.push_byte(SK_POP)
+}
+
+/// What is drawn inside is moved, turned, larger or see-through, all of it together.
+pub fn Sketch.moved(mut c: Sketch, to: SketchMove, body: |mut Sketch| -> ()) {
+    c.out.push_byte(SK_PUSH)
+    for n in [to.x, to.y, to.turn, to.scale, to.opacity] { sketch_num(mut c.out, n) }
+    body(mut c)
+    c.out.push_byte(SK_POP)
+}
+
+/// Straight lines from point to point.
+pub fn trace(points: Vec<(f32, f32)>) -> Trace {
+    let t = Trace {}
+    for i in 0..points.len() { if i == 0 { t.move_to(points[i].0.to_f64(), points[i].1.to_f64()) } else { t.line_to(points[i].0.to_f64(), points[i].1.to_f64()) } }
+    // A single point is a dot, once its line has round ends.
+    if points.len() == 1 { t.line_to(points[0].0.to_f64(), points[0].1.to_f64()) }
+    t
+}
+
+priv fn sketch_spot(points: Vec<(f32, f32)>, i: u64) -> (f64, f64) { (points[i].0.to_f64(), points[i].1.to_f64()) }
+
+/// A soft line through all points, for handwriting and for charts.
+pub fn soft_trace(points: Vec<(f32, f32)>) -> Trace {
+    if points.len() < 3 { return trace(points) }
+    let t = Trace {}
+    let n = points.len()
+    t.move_to(points[0].0.to_f64(), points[0].1.to_f64())
+    for i in 0..n - 1 {
+        let a = sketch_spot(points, if i == 0 { 0 } else { i - 1 })
+        let b = sketch_spot(points, i)
+        let c = sketch_spot(points, i + 1)
+        let d = sketch_spot(points, if i + 2 < n { i + 2 } else { n - 1 })
+        t.curve_to(b.0 + (c.0 - a.0) / 6.0, b.1 + (c.1 - a.1) / 6.0, c.0 - (d.0 - b.0) / 6.0, c.1 - (d.1 - b.1) / 6.0, c.0, c.1)
+    }
+    t
+}
+
+// ---------------------------------------------------------------- how it travels
+
+// It is a text like every other attribute, so it stays plain ASCII but for the app's own words: a number is five signs of seven bits.
+priv const SK_FILL: u8 = 1
+priv const SK_HOLES: u8 = 2
+priv const SK_STROKE: u8 = 3
+priv const SK_TEXT: u8 = 4
+priv const SK_IMAGE: u8 = 5
+priv const SK_CLIP: u8 = 6
+priv const SK_PUSH: u8 = 7
+priv const SK_POP: u8 = 8
+
+pub fn sketch_word(mut out: std.bytes.Bytes, v: u32) {
+    let left = v
+    for _ in 0..5 {
+        out.push_byte((left & 127).to_u8())
+        left >>= 7
+    }
+}
+
+pub fn sketch_num(mut out: std.bytes.Bytes, v: f32) { sketch_word(mut out, v.to_bits()) }
+
+pub fn sketch_words(mut out: std.bytes.Bytes, s: str) {
+    sketch_word(mut out, s.len().to_u32())
+    out.push_str(s)
+}
+
+priv fn sketch_path(mut out: std.bytes.Bytes, t: Trace) {
+    sketch_word(mut out, t.steps.len().to_u32())
+    for s in t.steps {
+        out.push_byte(match s {
+            .Move => 0u8
+            .Line => 1u8
+            .Curve => 2u8
+            .Close => 3u8
+        })
+    }
+    sketch_word(mut out, t.at.len().to_u32())
+    for n in t.at { sketch_num(mut out, n.to_f32()) }
+}
+
+priv fn Sketch.sketch_fill(mut c: Sketch, path: Trace, holes: bool, move with: SketchFill) {
+    if path.steps.is_empty() { return }
+    c.out.push_byte(if holes { SK_HOLES } else { SK_FILL })
+    sketch_path(mut c.out, path)
+    match move with {
+        .Plain(color) => {
+            c.out.push_byte(0)
+            sketch_word(mut c.out, color.argb)
+        }
+        .Down(a, b) => {
+            let (left, top, _, bottom) = path.reach()
+            c.sketch_flow(1, [left, top, left, bottom], [(a, 0.0), (b, 1.0)])
+        }
+        .Across(a, b) => {
+            let (left, top, right, _) = path.reach()
+            c.sketch_flow(1, [left, top, right, top], [(a, 0.0), (b, 1.0)])
+        }
+        .Line { x1, y1, x2, y2, colors } => c.sketch_flow(1, [x1, y1, x2, y2], colors)
+        .Round { x, y, far, colors } => c.sketch_flow(2, [x, y, far, 0.0], colors)
+    }
+}
+
+priv fn Sketch.sketch_flow(mut c: Sketch, kind: u8, at: [f32; 4], colors: Vec<(Color, f32)>) {
+    c.out.push_byte(kind)
+    for n in at { sketch_num(mut c.out, n) }
+    sketch_word(mut c.out, colors.len().to_u32())
+    for one in colors {
+        sketch_word(mut c.out, one.0.argb)
+        sketch_num(mut c.out, one.1)
+    }
+}
+
+/// The box around a shape: left, top, right, bottom. The handles of its curves count too.
+pub fn Trace.reach(t: Trace) -> (f32, f32, f32, f32) {
+    if t.at.len() < 2 { return (0.0, 0.0, 0.0, 0.0) }
+    let (left, top, right, bottom) = (t.at[0], t.at[1], t.at[0], t.at[1])
+    for i in 0..t.at.len() / 2 {
+        left = std.num.min(left, t.at[i * 2])
+        right = std.num.max(right, t.at[i * 2])
+        top = std.num.min(top, t.at[i * 2 + 1])
+        bottom = std.num.max(bottom, t.at[i * 2 + 1])
+    }
+    (left.to_f32(), top.to_f32(), right.to_f32(), bottom.to_f32())
+}
+
+/// Reads it again. Behind the end, and after anything that does not fit, everything is 0.
+pub struct SketchReader { at: u64 = 0 }
+
+pub fn SketchReader.sign(mut r: SketchReader, s: str) -> u8 {
+    if r.at >= s.len() { return 0 }
+    r.at += 1
+    s.byte(r.at - 1)
+}
+
+pub fn SketchReader.word(mut r: SketchReader, s: str) -> u32 {
+    let v: u32 = 0
+    for i: u32 in 0..5 { v |= (r.sign(s) & 127).to_u32() << i * 7 }
+    v
+}
+
+pub fn SketchReader.num(mut r: SketchReader, s: str) -> f32 {
+    let bits = r.word(s)
+    // An update may be wrong, and a phone can do nothing with an endless number.
+    if bits & 0x7F80_0000 == 0x7F80_0000 { 0.0 } else { std.f32.from_bits(bits) }
+}
+
+pub fn SketchReader.words(mut r: SketchReader, s: str) -> str {
+    let n = r.word(s).to_u64()
+    if n > s.len() || r.at + n > s.len() {
+        r.at = s.len()
+        return ""
+    }
+    let out = std.bytes.Bytes.new()
+    for i in r.at..r.at + n { out.push_byte(s.byte(i)) }
+    r.at += n
+    out.into_str_lossy()
+}
+
+priv fn SketchReader.path(mut r: SketchReader, s: str) -> Trace {
+    let t = Trace {}
+    let n = r.word(s).to_u64()
+    if n > s.len() { return t }
+    let needs: u64 = 0
+    for _ in 0..n {
+        let step: Step = match r.sign(s) {
+            0 => .Move
+            1 => .Line
+            2 => .Curve
+            _ => .Close
+        }
+        needs += match step {
+            .Curve => 6
+            .Close => 0
+            _ => 2
+        }
+        t.steps.push(step)
+    }
+    let count = r.word(s).to_u64()
+    if count != needs || count > s.len() || !t.steps.is_empty() && t.steps[0] != .Move { return Trace {} }
+    for _ in 0..count { t.at.push(r.num(s).to_f64()) }
+    t
+}
+
+/// The colors of a filling: `kind` 0 is one color, 1 straight from (`a`, `b`) to (`c`, `d`), 2 round (`a`, `b`) as far as `c`.
+pub struct SketchPaint { kind: u8 = 0, a: f32 = 0.0, b: f32 = 0.0, c: f32 = 0.0, d: f32 = 0.0, colors: Vec<Color> = [], places: Vec<f32> = [] }
+
+/// One thing to draw.
+pub enum SketchDo {
+    Fill { path: Trace, holes: bool, with: SketchPaint }
+    Stroke { path: Trace, color: Color, line: SketchLine }
+    Text { text: str, x: f32, y: f32, align: u8, style: Style }
+    Image { name: str, x: f32, y: f32, w: f32, h: f32 }
+    Clip { path: Trace }
+    Push { to: SketchMove }
+    Pop
+}
+
+/// The next one, or none at the end. The two numbers of the size must have been read before.
+pub fn SketchReader.next(mut r: SketchReader, s: str) -> Option<SketchDo> {
+    if r.at >= s.len() { return .None }
+    let op = r.sign(s)
+    if op == SK_FILL || op == SK_HOLES {
+        let path = r.path(s)
+        let with = SketchPaint { kind: r.sign(s) }
+        if with.kind == 0 {
+            with.colors.push(Color { argb: r.word(s) })
+        } else {
+            with.a = r.num(s)
+            with.b = r.num(s)
+            with.c = r.num(s)
+            with.d = r.num(s)
+            let n = r.word(s).to_u64()
+            if n > s.len() { return .None }
+            for _ in 0..n {
+                with.colors.push(Color { argb: r.word(s) })
+                with.places.push(std.num.clamp(r.num(s), 0.0, 1.0))
+            }
+            // The phones want at least two.
+            if with.colors.len() < 2 {
+                with.kind = 0
+                if with.colors.is_empty() { with.colors.push(CLEAR) }
+            }
+        }
+        return .Some(.Fill { path, holes: op == SK_HOLES, with })
+    }
+    if op == SK_STROKE {
+        let path = r.path(s)
+        let color = Color { argb: r.word(s) }
+        let line = SketchLine { width: r.num(s) }
+        line.dash = r.num(s)
+        line.gap = r.num(s)
+        line.cap = match r.sign(s) {
+            1 => .Round
+            2 => .Square
+            _ => .Butt
+        }
+        line.join = match r.sign(s) {
+            1 => .Round
+            2 => .Bevel
+            _ => .Miter
+        }
+        return .Some(.Stroke { path, color, line })
+    }
+    if op == SK_TEXT {
+        let text = r.words(s)
+        let x = r.num(s)
+        let y = r.num(s)
+        let style = Style { font_size: std.num.max(r.num(s), 1.0) }
+        style.letter_spacing = r.num(s)
+        style.color = Color { argb: r.word(s) }
+        style.font = match r.word(s) {
+            0 => .System
+            1 => .Mono
+            2 => .Serif
+            3 => .Rounded
+            4 => .Condensed
+            n => .Named(n - 5)
+        }
+        style.weight = match r.sign(s) {
+            1 => .Light
+            2 => .Regular
+            3 => .Medium
+            4 => .Semibold
+            5 => .Bold
+            6 => .Heavy
+            7 => .Black
+            _ => .Auto
+        }
+        let align = r.sign(s)
+        let more = r.sign(s)
+        style.italic = more & 1 != 0
+        style.tabular = more & 2 != 0
+        return .Some(.Text { text, x, y, align, style })
+    }
+    if op == SK_IMAGE {
+        let name = r.words(s)
+        let x = r.num(s)
+        let y = r.num(s)
+        let w = r.num(s)
+        return .Some(.Image { name, x, y, w, h: r.num(s) })
+    }
+    if op == SK_CLIP { return .Some(.Clip { path: r.path(s) }) }
+    if op == SK_PUSH {
+        let to = SketchMove { x: r.num(s) }
+        to.y = r.num(s)
+        to.turn = r.num(s)
+        to.scale = r.num(s)
+        to.opacity = std.num.clamp(r.num(s), 0.0, 1.0)
+        return .Some(.Push { to })
+    }
+    if op == SK_POP { .Some(.Pop) } else { .None }
+}

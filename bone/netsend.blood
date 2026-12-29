@@ -1,0 +1,323 @@
+/// Sending and loading files and bytes, with progress: what an app writes, the same for both phones. For small texts there is `View.fetch`.
+///
+///     cmds.transfer("photo", bone.Transfer { url: "https://example.com/photos", body: .Parts { list: [bone.TransferPart { name: "photo", file: picked.link }] } })
+///     cmds.transfer("map", bone.Transfer { url: "https://example.com/map.zip", into: "maps/town.zip" })
+///
+/// It begins once, when the message is handled, and goes on until it is done, whatever the page draws. `View.on_transfer` hears how far it is, at most ten
+/// times a second, and then once how it ended. A file is read and written in small pieces, so its size does not matter to the phone's memory. Names of
+/// files are those of `files.blood`. Addresses without https and wrong certificates are refused, as in `View.fetch`.
+///
+/// It runs only while the app does: when the person leaves for long, the phone may cut it off, and the app hears a failure. With `background: true` it goes
+/// on without the app, see `later.blood`.
+namespace bone
+
+/// One field of a form: either a `value`, or a `file` with the name that the server sees.
+pub struct TransferPart {
+    pub name: str
+    pub value: str = ""
+    pub file: str = ""
+    /// The name for the server, such as "photo.jpg". Without it the last part of `file`.
+    pub called: str = ""
+    /// The type of the file, such as "image/jpeg". Without it that of its ending.
+    pub kind: str = ""
+}
+
+/// What is sent along.
+pub enum TransferBody {
+    Nothing
+    Text { text: str }
+    Bytes { bytes: Vec<u8> }
+    /// A whole file, as it is.
+    File { name: str }
+    /// A form with several fields, "multipart/form-data".
+    Parts { list: Vec<TransferPart> }
+}
+
+pub struct Transfer {
+    pub url: str
+    /// Without it GET, or POST when something is sent along.
+    pub method: str = ""
+    pub headers: Vec<(str, str)> = []
+    pub body: TransferBody = .Nothing
+    /// The file that the answer goes into. It is there only when all of it came and the server said yes (200 to 299).
+    pub into: str = ""
+    /// The most bytes that may come. 0 is as usual: 32 MB, and no limit with `into`.
+    pub most: u64 = 0
+    /// So many seconds it may take as a whole. 0 is as usual: as long as something moves.
+    pub timeout: f32 = 0.0
+    /// It goes on when the person moves to another app, and when the phone ends this one. The app needs `BoneBackground` in its Info.plist.
+    pub background: bool = false
+    /// With `background`: it waits for Wi-Fi and never uses mobile data.
+    pub wifi_only: bool = false
+    /// With `background`: what Android's notification says. Without it the name of the app. The iPhone shows none.
+    pub title: str = ""
+}
+
+/// How the server answered, also when it said no.
+pub struct TransferReply {
+    pub status: u32 = 0
+    /// Whether it said yes: 200 to 299.
+    pub ok: bool = false
+    /// The names are in small letters.
+    pub headers: Vec<(str, str)> = []
+    /// What came, unless it is in the file.
+    pub bytes: Vec<u8> = []
+    /// The file it is in, or "".
+    pub file: str = ""
+}
+
+/// What came as a text.
+pub fn TransferReply.text(r: TransferReply) -> str { std.bytes.Bytes.from_vec(r.bytes.clone()).into_str_lossy() }
+
+/// One line of the head, or "". `name` in small letters.
+pub fn TransferReply.header(r: TransferReply, name: str) -> str {
+    for h in r.headers { if h.0 == name { return h.1.clone() } }
+    ""
+}
+
+pub enum TransferNews {
+    /// So many bytes went out and came in. `of` and `whole` say how many it will be, 0 when nobody knows.
+    Moves { name: str, sent: i64, of: i64, got: i64, whole: i64 }
+    Done { name: str, reply: TransferReply }
+    /// There is no answer.
+    Failed { name: str, why: NetWhy }
+    /// A file that should be sent is not there, or the one for the answer cannot be written.
+    NoFile { name: str, why: FileWhy }
+}
+
+/// Hears of transfers, from `draw`: `v.on_transfer({ move t => .Moved(t) })`.
+pub fn View.on_transfer<Msg>(mut v: View<Msg>, send: |move TransferNews| -> Msg) {
+    if v.probe.kind != P_NEWS || !(v.reply is .None) { return }
+    if read_transfer(v.probe.text) is .Some(t) { v.reply = .Some(send(move t)) }
+}
+
+/// Begins one. `name` is any word by which the app knows it again; one with this name that still runs is stopped.
+pub fn Cmds.transfer<Msg>(mut c: Cmds<Msg>, name: str, t: Transfer) {
+    let words = transfer_words(name, t)
+    let args = if t.background { later_words(t, words) } else { words }
+    c.call("transfer", if t.background { "later" } else { "begin" }, args)
+}
+
+/// Stops it, also one in the background. Nothing more is heard of it, and no half of a file stays.
+pub fn Cmds.transfer_stop<Msg>(mut c: Cmds<Msg>, name: str) {
+    let args = off_list([name.clone()])
+    c.call("transfer", "stop", args)
+}
+
+// ---------------------------------------------------------------- the words that travel
+
+priv fn transfer_words(name: str, t: Transfer) -> str {
+    let w: Vec<str> = [name.clone(), t.url.clone(), t.method.clone(), t.into.clone(), "${t.most}", "${t.timeout}", "${t.headers.len()}"]
+    for h in t.headers {
+        w.push(h.0.clone())
+        w.push(h.1.clone())
+    }
+    match t.body {
+        .Nothing => {}
+        .Text { text } => {
+            w.push("t")
+            w.push(text.clone())
+        }
+        .Bytes { bytes } => {
+            w.push("b")
+            w.push(off_letters(bytes))
+        }
+        .File { name } => {
+            w.push("f")
+            w.push(name.clone())
+        }
+        .Parts { list } => {
+            w.push("p")
+            for p in list { for s in [p.name.clone(), p.value.clone(), p.file.clone(), p.called.clone(), p.kind.clone()] { w.push(s.clone()) } }
+        }
+    }
+    off_list(w)
+}
+
+/// Bytes, or the name of a file.
+priv struct TransferPiece { bytes: Vec<u8> = [], file: str = "" }
+
+/// A transfer as the phones take it: what is sent is a row of pieces, one after the other.
+priv struct TransferAsk {
+    name: str = ""
+    url: str = ""
+    method: str = "GET"
+    into: str = ""
+    most: u64 = 0
+    timeout: f64 = 0.0
+    headers: Vec<(str, str)> = []
+    has_body: bool = false
+    pieces: Vec<TransferPiece> = []
+}
+
+/// The most that comes without a file for it.
+priv const TRANSFER_MOST: u64 = 33_554_432
+
+/// `mark` parts the fields of a form and must stand nowhere in them, so it has to be a new one each time.
+priv fn transfer_ask(args: str, mark: str) -> TransferAsk {
+    let t = list_words(args)
+    let a = TransferAsk {}
+    if t.len() < 7 { return a }
+    a.name = t[0].clone()
+    a.url = t[1].clone()
+    a.into = t[3].clone()
+    a.most = std.num.parse_u64(t[4]) ?? 0
+    if a.most == 0 && a.into.len() == 0 { a.most = TRANSFER_MOST }
+    let time = list_numbers(t[5])
+    if time.len() == 1 { a.timeout = time[0] }
+    let i: u64 = 7
+    let kind = ""
+    for _ in 0..std.num.min(std.num.parse_u64(t[6]) ?? 0, t.len()) {
+        if i + 1 >= t.len() { break }
+        if net_same(t[i], "content-type") { kind = t[i + 1].clone() } else { a.headers.push((t[i].clone(), t[i + 1].clone())) }
+        i += 2
+    }
+    if i < t.len() {
+        a.has_body = true
+        let what = t[i].clone()
+        i += 1
+        if what == "p" {
+            kind = "multipart/form-data; boundary=$mark"
+            while i + 4 < t.len() {
+                let head = "--$mark\r\nContent-Disposition: form-data; name=\"${transfer_plain(t[i])}\""
+                if t[i + 2].len() > 0 {
+                    let called = if t[i + 3].len() > 0 { t[i + 3].clone() } else { transfer_last(t[i + 2]) }
+                    head.push("; filename=\"${transfer_plain(called)}\"\r\nContent-Type: ${transfer_plain(if t[i + 4].len() > 0 { t[i + 4].clone() } else { transfer_kind(called) })}")
+                }
+                head.push("\r\n\r\n")
+                if t[i + 2].len() == 0 { head.push(t[i + 1]) }
+                a.pieces.push(TransferPiece { bytes: files_given("t", head) })
+                if t[i + 2].len() > 0 { a.pieces.push(TransferPiece { file: t[i + 2].clone() }) }
+                a.pieces.push(TransferPiece { bytes: files_given("t", "\r\n") })
+                i += 5
+            }
+            a.pieces.push(TransferPiece { bytes: files_given("t", "--$mark--\r\n") })
+        } else if i < t.len() {
+            if what == "f" { a.pieces.push(TransferPiece { file: t[i].clone() }) } else { a.pieces.push(TransferPiece { bytes: files_given(what, t[i]) }) }
+            if kind.len() == 0 { kind = if what == "f" { transfer_kind(t[i]) } else if what == "t" { "text/plain; charset=utf-8" } else { "application/octet-stream" } }
+        }
+    }
+    if kind.len() > 0 { a.headers.push(("Content-Type", kind)) }
+    a.method = if t[2].len() > 0 { t[2].clone() } else if a.has_body { "POST" } else { "GET" }
+    a
+}
+
+priv fn net_same(a: str, small: str) -> bool { a.len() == small.len() && net_begins(a, small) }
+
+/// Inside of quotes in the head of a field: as browsers write it, so that no name can end the line or the quotes.
+priv fn transfer_plain(s: str) -> str { s.replace("\r", "%0D").replace("\n", "%0A").replace("\"", "%22") }
+
+/// The last part of a name.
+priv fn transfer_last(name: str) -> str {
+    let i = name.len()
+    while i > 0 && name.byte(i - 1) != '/' && name.byte(i - 1) != ':' { i -= 1 }
+    name[i..name.len()].clone()
+}
+
+/// The type of a file by its ending. A server that wants to know it better is told in `TransferPart.kind`.
+priv fn transfer_kind(name: str) -> str {
+    match pick_ending(name) {
+        "jpg" => "image/jpeg"
+        "jpeg" => "image/jpeg"
+        "png" => "image/png"
+        "gif" => "image/gif"
+        "heic" => "image/heic"
+        "webp" => "image/webp"
+        "mp4" => "video/mp4"
+        "mov" => "video/quicktime"
+        "mp3" => "audio/mpeg"
+        "m4a" => "audio/mp4"
+        "pdf" => "application/pdf"
+        "json" => "application/json"
+        "zip" => "application/zip"
+        "txt" => "text/plain"
+        "csv" => "text/csv"
+        "html" => "text/html"
+        _ => "application/octet-stream"
+    }
+}
+
+priv fn transfer_done(name: str, r: TransferReply) -> str {
+    let w: Vec<str> = [name.clone(), "${r.status}", r.file.clone(), off_letters(r.bytes)]
+    for h in r.headers {
+        w.push(h.0.clone())
+        w.push(h.1.clone())
+    }
+    "transfer done ${off_list(w)}"
+}
+
+priv fn transfer_moves(name: str, sent: i64, of: i64, got: i64, whole: i64) -> str { "transfer moves ${off_list([name.clone(), "$sent", "$of", "$got", "$whole"])}" }
+
+priv fn transfer_failed(name: str, why: str) -> str { "transfer failed ${off_list([name.clone(), why.clone()])}" }
+
+priv fn transfer_no_file(name: str, why: FileWhy) -> str { "transfer nofile ${off_list([name.clone(), why.word()])}" }
+
+/// The same from `View.on_news`: None for all other news.
+pub fn read_transfer(news: str) -> Option<TransferNews> {
+    if !news.starts_with("transfer ") { return .None }
+    let (word, rest) = pick_split(news[9..news.len()])
+    let t = list_words(rest)
+    if t.len() < 2 { return .None }
+    let name = t[0].clone()
+    if word == "failed" { return .Some(.Failed { name, why: net_why(t[1]) }) }
+    if word == "nofile" { return .Some(.NoFile { name, why: file_why(t[1]) }) }
+    if word == "moves" && t.len() == 5 {
+        let n: Vec<i64> = []
+        for i in 1..5 { n.push(std.num.parse_i64(t[i]) ?? 0) }
+        return .Some(.Moves { name, sent: n[0], of: n[1], got: n[2], whole: n[3] })
+    }
+    if word != "done" || t.len() < 4 { return .None }
+    let status = std.num.parse_u32(t[1]) ?? 0
+    let r = TransferReply { status, ok: transfer_yes(status), file: t[2].clone(), bytes: off_bytes(t[3]) }
+    let i: u64 = 4
+    while i + 1 < t.len() {
+        r.headers.push((t[i].clone(), t[i + 1].clone()))
+        i += 2
+    }
+    .Some(.Done { name, reply: r })
+}
+
+priv fn transfer_yes(status: u32) -> bool { status >= 200 && status < 300 }
+
+/// A line of a head for the app.
+priv fn transfer_small(name: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..name.len() { out.push_byte(net_small(name.byte(i))) }
+    out.into_str_lossy()
+}
+
+/// News on their way to the main thread: which transfer they are about.
+priv struct TransferSaid { serial: u64, text: str, is_end: bool }
+
+// ---------------------------------------------------------------- in a test
+
+/// Whether this transfer was begun, and what for: its words, as the phone gets them.
+priv fn Test.transfer_wants<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, name: str, take: bool) {
+    let at = t.screen.calls.len()
+    for i in 0..t.screen.calls.len() {
+        if t.screen.calls[i].module != "transfer" { continue }
+        let words = if t.screen.calls[i].method == "later" { later_ask(t.screen.calls[i].args).inner } else { t.screen.calls[i].args.clone() }
+        // A stop ends what was begun before it.
+        if list_words(words)[0] == name { at = if t.screen.calls[i].method == "stop" { t.screen.calls.len() } else { i } }
+    }
+    assert at < t.screen.calls.len()
+    if take { let _ = t.screen.calls.remove(at) catch { _ => Call { token: 0, module: "", method: "", args: "" } } }
+}
+
+/// The transfer with this name has come so far.
+pub fn Test.transfer_moves<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, name: str, sent: i64, of: i64, got: i64, whole: i64) {
+    t.transfer_wants(name, false)
+    t.news(transfer_moves(name, sent, of, got, whole))
+}
+
+/// The server has answered it.
+pub fn Test.transfer_ends<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, name: str, move reply: TransferReply) {
+    t.transfer_wants(name, true)
+    t.news(transfer_done(name, reply))
+}
+
+/// There is no answer.
+pub fn Test.transfer_fails<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, name: str, why: NetWhy) {
+    t.transfer_wants(name, true)
+    t.news(transfer_failed(name, why.word()))
+}

@@ -27,6 +27,8 @@ pub struct Press {
     inside: bool = false
     fired: bool = false
     known: bool = false
+    /// How far around the view the finger may be.
+    slop: f32 = SLOP
     show: u32 = 0
     long: u32 = 0
     left: f32 = 0.0
@@ -46,37 +48,56 @@ pub struct Input {
     id: Id
     count: u32 = 0
     text: str = ""
+    /// The person was in it and has left it.
+    left: bool = false
 }
 
 pub struct Runtime<S, Msg> {
     pub state: S
     view: View<Msg>
     spare: View<Msg>
+    /// The shortcuts that the phone knows of.
+    keys_told: str = ""
     slots: Slots = Slots {}
     scratch: Scratch = Scratch {}
     pub out: Wire = Wire {}
     env: Env = Env {}
     press: Press = Press {}
+    first: FirstTap = FirstTap {}
     grip: Grip = Grip {}
     release: u32 = 0
     timers: Vec<Timer<Msg>> = []
+    flights: FlyState = FlyState {}
     asks: Vec<Ask<Msg>> = []
     pending: Vec<Cmd<Msg>> = []
     flips: Vec<(u32, bool)> = []
+    /// How many fingers are on the screen, as far as the app hears of them.
+    fingers: u32 = 0
     pulls: Vec<u32> = []
+    tap: ZoomTap = ZoomTap {}
     heights: Vec<BarHeight> = []
     left: Id = Id {}
+    /// The field that `Cmds.focus` asked for, until the phone says who has the keyboard now.
+    aims: Id = Id {}
     settle: u32 = 0
     now: i64 = 0
     offset: i64 = 0
     named: u64 = 0
+    /// The number of the menu that was opened last.
+    menu: u32 = 0
     bar: Option<StatusBar> = .None
+    hold: PageHold = PageHold {}
+    hold_told: bool = true
     back: bool = false
     token: u32 = 0
     listening: u32 = 0
     dirty: bool = false
     framing: bool = false
     started: bool = false
+    /// Which parts a development build has already missed, see left_out.blood.
+    missed: Vec<str> = []
+    /// For the inspector and the recorder of `bone dev`, otherwise empty.
+    look: LookIn<Msg> = LookIn<Msg> {}
 }
 
 pub struct Native {
@@ -112,6 +133,17 @@ pub fn Runtime.step<S: std.Storable, Msg: std.Clone + std.Storable>(
     draw: fn(S, mut View<Msg>) -> (),
     on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
 ) {
+    if !r.hear(input, draw, on) { return }
+    if r.draw_anew(draw) { r.compare() }
+}
+
+/// The first part of a step: the app hears its news. True when the page is to be drawn, with `draw_anew` and then `compare`.
+pub fn Runtime.hear<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut r: Runtime<S, Msg>,
+    input: [u8],
+    draw: fn(S, mut View<Msg>) -> (),
+    on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) -> bool {
     r.out.words.clear()
     let src = Reader {}
     let low = src.word(input)
@@ -119,14 +151,18 @@ pub fn Runtime.step<S: std.Storable, Msg: std.Clone + std.Storable>(
     let shift = src.word(input).to_i64()
     r.now = high.to_i64() << 32 | low.to_i64()
     r.offset = if shift > 0x7FFF_FFFF { shift - 0x1_0000_0000 } else { shift }
+    r.look_news(input)
     while src.at + 4 <= input.len {
         let kind = src.word(input)
         if kind == EV_START {
             r.env = Env.read(mut src, input)
             r.start()
         } else if kind == EV_ENV {
+            let fold = r.env.fold
             r.env = Env.read(mut src, input)
+            if HAS_FOLD && fold != r.env.fold { r.ask_view(Probe { kind: P_NEWS, text: r.env.fold.says() }, draw, on) }
             r.bar = .None
+            r.hold_told = false
             r.dirty = true
         } else if kind == EV_NATIVE {
             let e = read_native(mut src, input)
@@ -146,6 +182,7 @@ pub fn Runtime.step<S: std.Storable, Msg: std.Clone + std.Storable>(
             let y = src.num(input)
             let w = src.num(input)
             let h = src.num(input)
+            if HAS_FLY && r.fly_rect(slot, x, y, w, h) { continue }
             r.grip_rect(slot, x, y, w, h)
             // Several views may be measured for one touch.
             let at = r.view.tree.find_slot(slot)
@@ -164,25 +201,60 @@ pub fn Runtime.step<S: std.Storable, Msg: std.Clone + std.Storable>(
             r.answer(token, ok, status, body, draw, on)
         } else if kind == EV_REDRAW {
             r.dirty = true
+        } else if HAS_FLY && kind == EV_PULL {
+            r.fly_pull(src.num(input))
         } else if kind == EV_BACK {
+            if HAS_FLY { r.fly_pull(-1.0) }
             r.go_back(on)
         } else if kind == EV_SOUND {
             let at = if src.word(input) != 0 { r.view.sound_on } else { r.view.sound_off }
             if at != NONE { r.dispatch(r.view.msgs[at.to_u64()].clone(), on) }
+        } else if kind == EV_SIGHT {
+            let at = if src.word(input) != 0 { r.view.sight_off } else { r.view.sight_on }
+            if at != NONE { r.dispatch(r.view.msgs[at.to_u64()].clone(), on) }
         } else if kind == EV_NEWS {
             let text = src.str(input)
-            r.ask_view(Probe { kind: P_NEWS, text: move text }, draw, on)
+            if (HAS_ICON || HAS_SHARED || HAS_DROP) && text.starts_with(CAME_MARK) {
+                let rest = text[1..text.len()].clone()
+                r.ask_view(Probe { kind: P_CAME, text: move rest }, draw, on)
+            } else {
+                r.ask_view(Probe { kind: P_NEWS, text: move text }, draw, on)
+            }
+        } else if HAS_ADDON && kind == EV_ADDON {
+            let flag = src.word(input) != 0
+            let text = src.str(input)
+            r.ask_view(Probe { kind: P_ADDON, flag, text: move text }, draw, on)
         } else if HAS_KEEP && kind == EV_KEPT {
             let text = src.str(input)
             r.ask_view(Probe { kind: P_KEPT, text: move text }, draw, on)
+        } else if HAS_MONEY && kind == EV_SAID {
+            let text = src.str(input)
+            r.said_heard(text)
+        } else if HAS_KEYS && kind == EV_KEY {
+            let keys = src.str(input)
+            r.key_pressed(keys, on)
+        } else if HAS_POINTER && kind == EV_POINT {
+            let what = src.word(input)
+            let slot = src.word(input)
+            let tool = src.word(input)
+            let numbers: Vec<f32> = []
+            for _ in 0..src.word(input) { numbers.push(src.num(input)) }
+            r.pointed(what, slot, tool, numbers, draw, on)
+        } else if HAS_SKETCH && kind == EV_SIZE {
+            let slot = src.word(input)
+            let w = src.num(input)
+            if r.view.sketch_sized(slot, w, src.num(input)) { r.dirty = true }
         } else if OTA_INSIDE && kind == EV_LEARN {
             r.ota_learnt(mut src, input)
         } else {
+            // Nobody knows how long it is, so what follows cannot be read either.
+            if DEV { unknown_news(kind) }
             break
         }
     }
     r.grip_settle(draw, on)
-    if r.dirty && r.started { r.render(draw) }
+    if HAS_HEARS && !r.view.hears.is_empty() { r.list_tells(draw, on) }
+    r.dirty && r.started
 }
 
 priv fn Runtime.start<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
@@ -232,8 +304,11 @@ pub fn Runtime.dispatch<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: R
     let turns: u32 = 0
     while !queue.is_empty() && turns < 1000 {
         turns += 1
-        let cmds = Cmds<Msg> { now: r.now, offset: r.offset }
-        for m in move queue { on(mut r.state, move m, mut cmds) }
+        let cmds = Cmds<Msg> { now: r.now, offset: r.offset, tongue: r.env.tongue, marks: r.env.marks }
+        for m in move queue {
+            r.look_msg(m)
+            on(mut r.state, move m, mut cmds)
+        }
         queue = []
         for c in move cmds.list {
             match move c {
@@ -258,7 +333,7 @@ pub fn Runtime.set_timer<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: 
     r.token
 }
 
-priv fn Runtime.clear_timer<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, token: u32) {
+pub fn Runtime.clear_timer<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, token: u32) {
     if token == 0 { return }
     r.out.word(OP_CLEAR_TIMER)
     r.out.word(token)
@@ -274,6 +349,10 @@ priv fn Runtime.timer<S: std.Storable, Msg: std.Clone + std.Storable>(
     if token == r.press.show {
         r.press.show = 0
         r.hold(r.press.id)
+        return
+    }
+    if HAS_TWICE && token != 0 && token == r.first.wait {
+        r.single(on)
         return
     }
     if token == r.release {
@@ -293,17 +372,10 @@ priv fn Runtime.timer<S: std.Storable, Msg: std.Clone + std.Storable>(
         let at = r.view.tree.find(r.press.id)
         if at == NONE { return }
         let m = r.view.tree.nodes[at.to_u64()].long_press
-        if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
+        if HAS_DROP && m == DRAG_OPEN { r.drag_open(at) } else if HAS_MENU && m == MENU_OPEN { r.menu_open(at, true) } else if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
         return
     }
-    for i in 0..r.view.scrolls.len() {
-        if r.view.scrolls[i].rest == token {
-            r.view.scrolls[i].rest = 0
-            r.view.scrolls[i].calm = true
-            r.dirty = true
-            return
-        }
-    }
+    if r.list_timer(token) || HAS_HEARS && r.list_quiet(token) { return }
     for i in 0..r.timers.len() {
         if r.timers[i].token == token {
             let msg = r.timers[i].msg.clone()
@@ -339,12 +411,17 @@ priv fn Runtime.native<S: std.Storable, Msg: std.Clone + std.Storable>(
     draw: fn(S, mut View<Msg>) -> (),
     on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
 ) {
+    if TOUCH_FIRST && (e.name == E_TOUCH_START || e.name == E_TOUCH_MOVE || e.name == E_TOUCH_END || e.name == E_TOUCH_CANCEL) {
+        r.fingers = if e.n[0] == UNSET || e.n[0] < 0.0 { 0 } else { e.n[0].to_u32() }
+    }
     if e.name == E_TOUCH_START {
+        if HAS_ZOOM { r.zoom_tap(e, true) }
         if r.grip_start(e, draw, on) { r.touch_start(e) }
     } else if e.name == E_TOUCH_MOVE {
         r.grip_move(e, draw, on)
         r.touch_move(e)
     } else if e.name == E_TOUCH_END {
+        if HAS_ZOOM { r.zoom_tap(e, false) }
         r.grip_end(e, draw, on)
         r.touch_end(e, on)
     } else if e.name == E_TOUCH_CANCEL || e.name == E_SCROLL_BEGIN_DRAG {
@@ -356,13 +433,17 @@ priv fn Runtime.native<S: std.Storable, Msg: std.Clone + std.Storable>(
     } else if e.name == E_CHANGE {
         r.changed(e, draw, on)
     } else if e.name == E_FOCUS || e.name == E_BLUR {
+        let (slot, got) = (e.slot, e.name == E_FOCUS)
         r.focused(e)
+        if HAS_TYPING { r.keys_news(slot, got, draw, on) }
+    } else if HAS_TYPING && e.name == E_MARKED {
+        r.marked(e.slot, e.n[0], e.n[1], draw, on)
     } else if e.name == E_INSETS_CHANGE {
         r.insets(e)
     } else if e.name == E_HEADER_HEIGHT_CHANGE {
         r.bar_height(e)
     } else if e.name == E_ACCESSIBILITY_ACTION {
-        r.held(e, draw, on)
+        if HAS_READER && e.text.len() > 0 { r.acted(e.slot, e.text, draw, on) } else { r.held(e, draw, on) }
     } else if e.name == E_REFRESH {
         r.pulls.push(e.slot)
         r.signal(e, on)
@@ -372,7 +453,11 @@ priv fn Runtime.native<S: std.Storable, Msg: std.Clone + std.Storable>(
 }
 
 priv fn Runtime.touch_start<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, e: Native) {
-    if r.press.live { return }
+    if r.press.live {
+        if e.n[1] != r.press.finger && r.view.tree.find(r.press.id) != NONE { return }
+        // A finger cannot come down twice: its view left under it, and the phone did not tell that the finger did too.
+        r.touch_cancel()
+    }
     let at = r.view.tree.find_slot(e.slot)
     while at != NONE && r.view.tree.nodes[at.to_u64()].flags & F_PRESS == 0 { at = r.view.tree.nodes[at.to_u64()].parent }
     if at == NONE { return }
@@ -384,7 +469,7 @@ priv fn Runtime.touch_start<S: std.Storable, Msg: std.Clone + std.Storable>(mut 
         up = r.view.tree.nodes[up.to_u64()].parent
     }
     let id = r.view.tree.nodes[i].id
-    r.press = Press { id, finger: e.n[1], live: true, inside: true }
+    r.press = Press { id, finger: e.n[1], live: true, inside: true, slop: SLOP + r.view.tree.press_room(i) }
     r.out.word(OP_MEASURE)
     r.out.word(r.view.tree.nodes[i].slot)
     if r.view.tree.nodes[i].long_press != NONE && r.view.tree.nodes[i].flags & F_SPOKEN == 0 { r.press.long = r.set_timer(LONG_PRESS) }
@@ -395,7 +480,8 @@ priv fn Runtime.touch_move<S: std.Storable, Msg: std.Clone + std.Storable>(mut r
     if !r.press.live || !r.press.known || e.n[1] != r.press.finger { return }
     let x = e.n[2]
     let y = e.n[3]
-    let p = r.press.left - SLOP <= x && x <= r.press.right + SLOP && r.press.top - SLOP <= y && y <= r.press.bottom + SLOP
+    let slop = r.press.slop
+    let p = r.press.left - slop <= x && x <= r.press.right + slop && r.press.top - slop <= y && y <= r.press.bottom + slop
     if p == r.press.inside { return }
     r.press.inside = p
     if !p { r.clear_timer(r.press.long) }
@@ -427,8 +513,12 @@ priv fn Runtime.touch_end<S: std.Storable, Msg: std.Clone + std.Storable>(mut r:
     let nothing = Id {}
     if r.view.tree.nodes[at.to_u64()].flags & F_TAB != 0 && r.view.focus != nothing { r.pending.push(.Blur) }
     if r.view.tree.nodes[at.to_u64()].flags & F_TAB_ON != 0 { r.tab_again(at, on) }
-    let m = r.view.tree.nodes[at.to_u64()].press
-    if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
+    if HAS_TWICE && r.tapped(id, on) { return }
+    // The answer to the tap before may have changed the page.
+    let now = if HAS_TWICE { r.view.tree.find(id) } else { at }
+    if now == NONE { return }
+    let m = r.view.tree.nodes[now.to_u64()].press
+    if HAS_MENU && m == MENU_OPEN { r.menu_open(now, false) } else if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
 }
 
 /// A long press without a finger, from a screen reader.
@@ -440,7 +530,7 @@ priv fn Runtime.held<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runt
         r.spoken_does(at, m, draw, on)
         return
     }
-    if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
+    if HAS_DROP && m == DRAG_OPEN { r.drag_open(at) } else if HAS_MENU && m == MENU_OPEN { r.menu_open(at, true) } else if m != NONE { r.dispatch(r.view.msgs[m.to_u64()].clone(), on) }
 }
 
 priv fn Runtime.end_press<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
@@ -461,21 +551,16 @@ priv fn Runtime.scrolled<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: 
     let id = r.view.tree.nodes[at.to_u64()].id
     for i in 0..r.view.scrolls.len() {
         if r.view.scrolls[i].id == id {
-            r.view.scrolls[i].x = e.n[0]
-            r.view.scrolls[i].y = e.n[1]
             if e.n[3] > 0.0 {
-                r.view.scrolls[i].width = e.n[2]
+                if r.view.scrolls[i].learn_width(e.n[2]) { r.dirty = true }
                 r.view.scrolls[i].height = e.n[3]
             }
             if e.n[4] != UNSET { r.view.scrolls[i].long = e.n[4] }
+            if e.n[5] != UNSET { r.view.scrolls[i].broad = e.n[5] }
             let over = e.n[1] < 0.0
             if r.view.scrolls[i].page && over != r.view.scrolls[i].over { r.dirty = true }
             r.view.scrolls[i].over = over
-            if r.view.scrolls[i].stale() { r.dirty = true }
-            if r.view.scrolls[i].slip != 0.0 {
-                r.clear_timer(r.view.scrolls[i].rest)
-                r.view.scrolls[i].rest = r.set_timer(REST)
-            }
+            r.list_moved(i, e.n[0], e.n[1])
             return
         }
     }
@@ -562,8 +647,12 @@ priv fn Runtime.aim<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runti
             if page < r.view.scrolls.len() && r.landing(id, y) < 0.0 { r.view.scrolls[page].over = true }
         }
         if r.pending[i] is .ToRow { id, row } {
-            for at in 0..r.view.scrolls.len() { if r.view.scrolls[at].id == id && r.view.scrolls[at].feed { r.view.scrolls[at].aim = row } }
+            r.list_aims(id, row, false)
         }
+        if r.pending[i] is .GlideRow { id, row } {
+            r.list_aims(id, row, true)
+        }
+        if HAS_ZOOM && r.pending[i] is .Zoom { id, scale } { r.zoom_goes(id, scale) }
     }
 }
 
@@ -572,10 +661,12 @@ priv fn Runtime.focused<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: R
     if at == NONE { return }
     let id = r.view.tree.nodes[at.to_u64()].id
     if e.name == E_FOCUS {
+        r.aims = Id {}
         r.view.focus = id
         r.dirty = true
     } else if r.view.focus == id {
         r.view.focus = Id {}
+        for i in 0..r.view.inputs.len() { if r.view.inputs[i].id == id { r.view.inputs[i].left = true } }
         r.dirty = true
         if r.env.platform is .Ios {
             r.left = id
@@ -676,7 +767,7 @@ priv fn Runtime.sync_inputs<S: std.Storable, Msg: std.Clone + std.Storable>(mut 
             let q = quoted(want)
             r.command(id, C_SET_TEXT_AND_SELECTION, "[$count,$q,-1,-1]")
         }
-        kept.push(Input { id, count, text: move want })
+        kept.push(Input { id, count, text: move want, left: r.view.inputs[at].left })
     }
     r.view.inputs = move kept
 }
@@ -765,14 +856,23 @@ pub fn Runtime.ask_view<S: std.Storable, Msg: std.Clone + std.Storable>(
     r.spare.finish()
     let reply = std.mem.replace(mut r.spare.reply, .None)
     r.spare.probe = Probe {}
+    r.take_back()
+    if move reply is .Some(msg) { r.dispatch(move msg, on) }
+}
+
+/// What `lend` gave, back from a drawing that is not shown.
+pub fn Runtime.take_back<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
     r.view.scrolls = std.mem.take(mut r.spare.scrolls)
     r.view.springs = std.mem.take(mut r.spare.springs)
     r.view.asides = std.mem.take(mut r.spare.asides)
     r.view.sorts = std.mem.take(mut r.spare.sorts)
+    r.view.sheets = std.mem.take(mut r.spare.sheets)
     r.view.tabbed = std.mem.take(mut r.spare.tabbed)
+    r.view.zooms = std.mem.take(mut r.spare.zooms)
     r.view.inputs = std.mem.take(mut r.spare.inputs)
     r.view.fonts = std.mem.take(mut r.spare.fonts)
-    if move reply is .Some(msg) { r.dispatch(move msg, on) }
+    if HAS_MONEY { r.view.said = std.mem.take(mut r.spare.said) }
+    if HAS_SKETCH { r.view.sketched = std.mem.take(mut r.spare.sketched) }
 }
 
 priv fn Runtime.lend<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
@@ -780,14 +880,23 @@ priv fn Runtime.lend<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runt
     r.spare.springs = std.mem.take(mut r.view.springs)
     r.spare.asides = std.mem.take(mut r.view.asides)
     r.spare.sorts = std.mem.take(mut r.view.sorts)
+    r.spare.sheets = std.mem.take(mut r.view.sheets)
     r.spare.tabbed = std.mem.take(mut r.view.tabbed)
+    r.spare.zooms = std.mem.take(mut r.view.zooms)
     r.spare.inputs = std.mem.take(mut r.view.inputs)
     r.spare.fonts = std.mem.take(mut r.view.fonts)
+    if HAS_SKETCH { r.spare.sketched = std.mem.take(mut r.view.sketched) }
+    if HAS_MONEY {
+        r.spare.said = std.mem.take(mut r.view.said)
+        r.spare.said.fit(r.env)
+    }
     r.spare.now = r.now
     r.spare.offset = r.offset
     r.spare.pressed = r.view.pressed
     r.spare.focus = r.view.focus
     r.spare.turn = r.view.turn
+    r.spare.eager = r.view.eager
+    if HAS_FLY { r.spare.pulled = FlyPull { id: r.view.pulled.id, by: r.view.pulled.by } }
     r.spare.needs = 0
 }
 
@@ -822,35 +931,54 @@ priv fn Runtime.answer<S: std.Storable, Msg: std.Clone + std.Storable>(
     }
 }
 
-priv fn Runtime.render<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, draw: fn(S, mut View<Msg>) -> ()) {
+pub fn Runtime.draw_anew<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, draw: fn(S, mut View<Msg>) -> ()) -> bool {
     r.dirty = false
     if !r.pending.is_empty() { r.aim() }
     r.lend()
+    if KEEPS { r.kept_lend() }
     r.spare.start(r.env)
     draw(r.state, mut r.spare)
     r.spare.finish()
+    if KEEPS { r.kept_back() }
+    // Dates and money that the phone has not written yet: it is asked first, and the page is drawn again.
+    !(HAS_MONEY && r.said_first())
+}
+
+/// The last part: what is new against the page before goes to the phone.
+pub fn Runtime.compare<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
     if HAS_RTL { r.spare.rtl_settle() }
     r.spare.scale_letters()
     r.spare.rest_tabs()
+    if HAS_FLY { r.fly_settle() }
     r.listen_new(r.spare.needs)
     r.name_fonts()
     r.before_commit()
     // In an update the app itself compares, see ota_wire.blood.
     if OTA_INSIDE {
+        // The app outside need not know which views were taken over.
+        if KEEPS { for i in 0..r.spare.tree.nodes.len() { r.spare.tree.nodes[i].flags &= ~F_KEPT } }
         r.ota_match()
     } else {
         let _ = reconcile(r.view.tree, mut r.spare.tree, mut r.slots, mut r.scratch, mut r.out, r.env.platform)
     }
+    if HAS_DEVICE_SCREEN { r.hide_now() }
     r.sync_tasks()
     std.mem.swap(mut r.view, mut r.spare)
+    // A field that is gone has the keyboard no more, and nobody says so.
+    let nothing = Id {}
+    if r.view.focus != nothing && r.view.tree.find(r.view.focus) == NONE { r.view.focus = Id {} }
     r.view.drop_springs()
     r.view.drop_scrolls()
     r.view.drop_rows()
+    if HAS_MONEY { r.view.said.tidy(r.view.turn) }
+    if HAS_ZOOM { r.view.drop_zooms() }
     if r.listening & N_FIELD != 0 { r.sync_inputs() }
     if !r.flips.is_empty() { r.sync_switches() }
     if !r.pulls.is_empty() { r.sync_pulls() }
     r.after_commit()
     r.sync_bar()
+    if HAS_HOLD { r.sync_hold() }
+    if HAS_KEYS { r.sync_keys() }
     let back = r.view.back_msg() != NONE
     if back != r.back {
         r.back = back
@@ -861,6 +989,8 @@ priv fn Runtime.render<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Ru
         r.framing = true
         r.out.word(OP_FRAME)
     }
+    if HAS_FLY { r.fly_asks() }
+    if DEVELOPS { r.look_left_out() }
 }
 
 priv fn Runtime.sync_tasks<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
@@ -897,10 +1027,19 @@ priv fn Runtime.begin_task<S: std.Storable, Msg: std.Clone + std.Storable>(mut r
     r.out.str(r.spare.tasks[i].module)
     r.out.str(r.spare.tasks[i].method)
     r.out.str(r.spare.tasks[i].args)
+    if DEVELOPS { r.call_left_out(r.spare.tasks[i].module.clone()) }
 }
 
 priv fn Runtime.before_commit<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
     if r.env.reduce_motion { return }
+    if HAS_ANIMATE {
+        let ms = r.view.tree.comers(r.spare.tree)
+        if ms > 0.0 {
+            r.out.word(OP_ANIMATE)
+            r.out.num(ms)
+            r.out.word(0)
+        }
+    }
     for i in 0..r.pending.len() {
         if r.pending[i] is .Animate { ms, bouncy } {
             r.out.word(OP_ANIMATE)
@@ -916,8 +1055,17 @@ priv fn Runtime.after_commit<S: std.Storable, Msg: std.Clone + std.Storable>(mut
     let list = std.mem.take(mut r.pending)
     for c in move list {
         match move c {
-            .Focus { id } => r.command(id, C_FOCUS, "[]")
-            .Blur => r.command(r.view.focus, C_BLUR, "[]")
+            .Focus { id } => {
+                r.command(id, C_FOCUS, "[]")
+                r.aims = id
+            }
+            .Mark { id, from, to } => r.mark(id, from, to)
+            .Blur => {
+                // The phone may not have said yet that the field of a `Cmds.focus` just before this has the keyboard.
+                if r.aims != r.view.focus { r.command(r.aims, C_BLUR, "[]") }
+                r.aims = Id {}
+                r.command(r.view.focus, C_BLUR, "[]")
+            }
             .ScrollTo { id, x, y, animated } => {
                 let to = r.landing(id, y)
                 r.command(id, C_SCROLL_TO, "[$x,$to,$animated]")
@@ -928,17 +1076,13 @@ priv fn Runtime.after_commit<S: std.Storable, Msg: std.Clone + std.Storable>(mut
                 r.out.str(module)
                 r.out.str(method)
                 r.out.str(args)
+                if DEVELOPS { r.call_left_out(module) }
             }
-            .Ask { title, message, choices } => r.begin_ask(title, message, move choices)
+            .Ask { title, message, choices, sheet } => r.begin_ask(title, message, move choices, sheet)
             _ => ()
         }
     }
-    for i in 0..r.view.scrolls.len() {
-        if !r.view.scrolls[i].push { continue }
-        r.view.scrolls[i].push = false
-        let y = r.view.scrolls[i].y
-        r.command(r.view.scrolls[i].id, C_SCROLL_TO, "[0,$y,false]")
-    }
+    r.list_goes()
 }
 
 pub fn Runtime.command<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, id: Id, name: u32, args: str) {
@@ -950,7 +1094,7 @@ pub fn Runtime.command<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Ru
     r.out.str(args)
 }
 
-priv fn Runtime.begin_ask<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, title: str, message: str, move choices: Vec<Choice<Msg>>) {
+priv fn Runtime.begin_ask<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, title: str, message: str, move choices: Vec<Choice<Msg>>, sheet: bool) {
     r.token += 1
     let out = std.bytes.Bytes.new()
     out.push_str("[")
@@ -971,6 +1115,6 @@ priv fn Runtime.begin_ask<S: std.Storable, Msg: std.Clone + std.Storable>(mut r:
     r.out.word(OP_CALL)
     r.out.word(r.token)
     r.out.str("alert")
-    r.out.str("ask")
+    r.out.str(if sheet { "sheet" } else { "ask" })
     r.out.str(out.into_str_lossy())
 }

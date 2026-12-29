@@ -1,0 +1,81 @@
+/// The calls that an app can ask a phone for, `cmds.call(module, method, args)` and all that is built on it. Both phones know each of these. A call that a phone does
+/// not know does nothing there, and a released app says no word about it. So an app's tests stop at one, and a development build writes it into the phone's log.
+namespace bone
+
+/// A module and its methods, in each line. `*` for those that only the framework itself calls or that have names of the app's own.
+priv const CALLS: str = """
+haptics play
+sound play pause knob end info card beside player
+screen awake dim
+alarm set off
+notify set off plan plans channel badge
+reader say
+words choose
+storage get set
+linking openURL
+share text
+clipboard copy
+console log
+statusbar *
+http *
+alert *
+moves *
+grip *
+hold *
+keys *
+glide *
+menu *
+money *
+drop *
+pic *
+blip play
+pick *
+video *
+map *
+web *
+place *
+unlock *
+secret *
+shop *
+push *
+sign *
+ota *
+sock *
+files *
+db *
+transfer *
+player *
+record *
+refresh *
+cookies *
+hash *
+online *
+out *
+photo *
+device *
+address *
+screens *
+track *
+allow *
+addon *
+host *
+icon *
+work *
+work_stop *
+"""
+
+/// Why no phone does this call, or "". An app with parts of its own in Swift or Java may call those by any name.
+pub fn call_unknown(module: str, method: str) -> str {
+    for line in CALLS.split("\n") {
+        let parts = line.split(" ")
+        if parts[0] != module || module.len() == 0 { continue }
+        for i in 1..parts.len() { if parts[i] == "*" || parts[i] == method { return "" } }
+        return "The call $module.$method: phones know $module, but not $method. There is: ${line[module.len() + 1..line.len()]}"
+    }
+    if OWN_CALLS { "" } else { "The call $module.$method: no phone knows $module. Is it written as in the guide?" }
+}
+
+/// For the log of a development build. `known`: the phone has such calls, but said no to this one.
+pub fn call_note(module: str, method: str, known: bool) -> str {
+    if known { "The call $module.$method was not done. Its method or its arguments may be wrong, or this phone cannot do it now." } else { "The call $module.$method did nothing: this phone does not know it." }
+}

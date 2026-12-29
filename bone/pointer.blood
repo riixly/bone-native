@@ -1,0 +1,161 @@
+/// The pencil, the mouse and the trackpad: `View.on_pen`, `View.on_hover`, `View.on_wheel`. A right click opens the menu of `hold_menu` by itself.
+/// See `pointer_phone.blood` and `pointer_droid.blood`.
+namespace bone
+
+/// What touches the screen.
+@derive(Copy, Eq)
+pub enum PenKind { Finger, Pencil, Eraser, Mouse }
+
+/// One place on the way, in points from the upper left corner of the view.
+@derive(Copy)
+pub struct PenPoint {
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    /// From 0 to 1. A finger says about the same all the time, or nothing: then it is 0.5.
+    pub pressure: f32 = 0.5
+    /// How far the pencil leans, in degrees: 0 when it stands upright, 90 when it lies flat. And where it leans to, clockwise from the right.
+    pub tilt: f32 = 0.0
+    pub angle: f32 = 0.0
+}
+
+/// One moment of drawing. The phone may tell several points at once: draw through all of them.
+pub struct Pen {
+    pub stage: Stage = .Begin
+    pub kind: PenKind = .Finger
+    pub points: Vec<PenPoint> = []
+}
+
+@derive(Copy, Eq)
+pub struct PenOptions {
+    /// Only the pencil draws. Fingers do what they do elsewhere, such as scrolling the page.
+    pub pencil_only: bool = false
+}
+
+/// A mouse, a trackpad or a pencil that is above the view without touching it. `on` is false when it has left.
+@derive(Copy)
+pub struct Hover {
+    pub on: bool = false
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+}
+
+/// How far the wheel of a mouse or two fingers on a trackpad went, in points: to the right and down.
+@derive(Copy)
+pub struct Wheel {
+    pub dx: f32 = 0.0
+    pub dy: f32 = 0.0
+}
+
+/// Everything that a finger or a pencil does on the view that is open, from the first touch on and without waiting for a direction. The page around it does not
+/// scroll meanwhile. Meant for drawing: for moving things take `on_drag`. A second finger is passed over.
+pub fn View.on_pen<Msg>(mut v: View<Msg>, o: PenOptions, send: |Pen| -> Msg) {
+    let node = v.parent()
+    v.want(node, if o.pencil_only { M_PENCIL } else { M_PEN })
+    if v.probing(v.parent_id(), P_PEN) { v.reply = .Some(send(v.probe.pen)) }
+}
+
+pub fn View.on_hover<Msg>(mut v: View<Msg>, send: |Hover| -> Msg) {
+    v.point_at(POINT_HOVER)
+    if v.probing(v.parent_id(), P_HOVER) { v.reply = .Some(send(Hover { on: v.probe.flag, x: v.probe.x, y: v.probe.y })) }
+}
+
+/// Lists scroll with the wheel by themselves. This is for a view of your own, such as a canvas that grows.
+pub fn View.on_wheel<Msg>(mut v: View<Msg>, send: |Wheel| -> Msg) {
+    v.point_at(POINT_WHEEL)
+    if v.probing(v.parent_id(), P_WHEEL) { v.reply = .Some(send(Wheel { dx: v.probe.x, dy: v.probe.y })) }
+}
+
+/// The view takes every finger, or only the pencil.
+pub const M_PEN: u32 = 1 << 17
+pub const M_PENCIL: u32 = 1 << 18
+pub const P_PEN: u32 = 18
+pub const P_HOVER: u32 = 19
+pub const P_WHEEL: u32 = 20
+pub const POINT_HOVER: u32 = 1
+pub const POINT_WHEEL: u32 = 2
+
+/// News of a pointer: what, the slot, what kind it is, and numbers.
+pub const EV_POINT: u32 = 53
+/// 0 to 3 are the stages of a pen.
+pub const POINT_IN: u32 = 4
+pub const POINT_OUT: u32 = 5
+pub const POINT_ROLL: u32 = 6
+
+priv fn View.point_at<Msg>(mut v: View<Msg>, what: u32) {
+    let node = v.parent()
+    let now = v.tree.attr_num(node, K_POINTER)
+    let had = if v.tree.attr(node, K_POINTER) == NONE { 0 } else { now.to_u32() }
+    let at = v.tree.attr(node, K_POINTER)
+    if at == NONE { v.set_num(node, K_POINTER, what.to_f32()) } else { v.tree.attrs[at.to_u64()].bits = (had | what).to_f32().to_bits() }
+}
+
+pub fn say_point(mut w: Wire, what: u32, slot: u32, kind: u32, numbers: Vec<f32>) {
+    w.word(EV_POINT)
+    w.word(what)
+    w.word(slot)
+    w.word(kind)
+    w.word(numbers.len().to_u32())
+    for n in numbers { w.num(n) }
+}
+
+/// The view that draws with this finger or pencil: the node itself, or one around it.
+pub fn Tree.pen_view(t: Tree, node: u32, pencil: bool) -> u32 {
+    let at = node
+    while at != NONE {
+        if t.nodes[at.to_u64()].wants & (if pencil { M_PEN | M_PENCIL } else { M_PEN }) != 0 { return at }
+        at = t.nodes[at.to_u64()].parent
+    }
+    NONE
+}
+
+/// The nearest view that has a long press, for a right click.
+pub fn Tree.right_view(t: Tree, node: u32) -> u32 {
+    let at = node
+    while at != NONE {
+        if t.nodes[at.to_u64()].long_press != NONE { return t.nodes[at.to_u64()].slot }
+        at = t.nodes[at.to_u64()].parent
+    }
+    NONE
+}
+
+pub fn Runtime.pointed<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut r: Runtime<S, Msg>, what: u32, slot: u32, kind: u32, n: Vec<f32>, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) {
+    let at = r.view.tree.find_slot(slot)
+    if at == NONE { return }
+    let id = r.view.tree.nodes[at.to_u64()].id
+    let trail = r.trail(at)
+    if what > 3 {
+        if n.len() < 2 { return }
+        r.ask_view(Probe { id, kind: if what == POINT_ROLL { P_WHEEL } else { P_HOVER }, trail: move trail, flag: what == POINT_IN, x: n[0], y: n[1] }, draw, on)
+        return
+    }
+    let pen = Pen {
+        stage: match what {
+            0 => .Begin
+            1 => .Move
+            2 => .End
+            _ => .Cancel
+        }
+        kind: match kind {
+            1 => .Pencil
+            2 => .Eraser
+            3 => .Mouse
+            _ => .Finger
+        }
+    }
+    for i in 0..n.len() / 5 { pen.points.push(PenPoint { x: n[i * 5], y: n[i * 5 + 1], pressure: n[i * 5 + 2], tilt: n[i * 5 + 3], angle: n[i * 5 + 4] }) }
+    if what != 1 {
+        // The pages around it hold still as long as the pen is down, as for a drag.
+        r.out.word(OP_CALL)
+        r.out.word(0)
+        r.out.str("moves")
+        r.out.str("grip")
+        r.out.str("[$slot,${if what == 0 { TELL_OURS } else { TELL_FREE }}]")
+    }
+    r.ask_view(Probe { id, kind: P_PEN, trail: move trail, pen: move pen }, draw, on)
+}
+
+/// Which pen is down, for the hosts, and the right button that is held.
+@derive(Copy)
+pub struct PenHand { slot: u32 = NONE, finger: u64 = 0, right: bool = false, clicks: bool = false }

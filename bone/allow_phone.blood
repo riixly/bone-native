@@ -1,0 +1,143 @@
+/// What is allowed on the iPhone. See `allow.blood`. A framework that the app does not use is not linked, so its classes are looked for by name.
+namespace bone
+
+pub extern service AllowKit {
+    @objc("authorizationStatusForMediaType:") fn camera(class: Obj, media: Obj) -> i64;
+    @objc("requestAccessForMediaType:completionHandler:") fn ask_camera(class: Obj, media: Obj, block: u64);
+    @objc("authorizationStatus") fn place(o: Obj) -> i32;
+    @objc("requestWhenInUseAuthorization") fn ask_place(o: Obj);
+    @objc("accuracyAuthorization") fn rough(o: Obj) -> i64;
+    @objc("getNotificationSettingsWithCompletionHandler:") fn notes(o: Obj, block: u64);
+    @objc("authorizationStatus") fn notes_state(o: Obj) -> i64;
+}
+
+/// Our own asker for places, and whether the app waits for its answer. The blocks live as long as the app.
+pub struct AllowPhone { near: u64 = 0, asks_place: bool = false, camera: u64 = 0, asked: u64 = 0, notes: u64 = 0 }
+
+/// The answers come on any thread. Only `allow_look` is told what is so now.
+@c_fn("bone_allow_camera")
+pub fn allow_camera(block: u64, yes: u64) { provide { std.Unsafe } { provide { Kit } { tell_page("\u{1}allow camera") } } }
+
+/// iOS also says this once when the asker is made.
+@c_fn("bone_allow_place")
+pub fn allow_place(this: u64, cmd: u64, manager: u64) { provide { std.Unsafe } { provide { Kit } { tell_page("\u{1}allow location") } } }
+
+@c_fn("bone_allow_asked")
+pub fn allow_asked(block: u64, yes: u64, error: u64) { provide { std.Unsafe } { provide { Kit } { tell_page("\u{1}allow notifications") } } }
+
+@c_fn("bone_allow_notes")
+pub fn allow_notes(block: u64, settings: u64) {
+    provide { std.Unsafe } { provide { Kit, AllowKit } {
+        let state = if settings == 0 { 1 } else { AllowKit.notes_state(Obj { raw: settings }) }
+        tell_page(allow_says(.Notifications, if state == 0 { .Ask } else if state == 1 { .No } else if state == 3 { .Partly } else { .Yes }))
+    } }
+}
+
+/// Whether the app's Info.plist has this.
+priv fn allow_key(name: str) -> bool needs { Kit } { Kit.about_app(Kit.bundle(Kit.class(c"NSBundle")), words(name)) != 0 }
+
+/// One root for all: the calls of this part come here from `Host.allow_call`. `ask` is 1 when the person may be asked, `store` where the asker and the
+/// blocks are. Gives the place of the answer in `MayI`, from 1 on, or 0 when it comes later.
+@c_fn("bone_allow_look")
+pub fn allow_look(what: u64, ask: u64, near: u64, block: u64) -> u64 {
+    provide { std.Unsafe } { provide { Kit, AllowKit } {
+        if what == 0 {
+            let class = Kit.class_if(c"AVCaptureDevice")
+            if class == 0 || !allow_key("BoneCamera") || !allow_key("NSCameraUsageDescription") { return ALLOW_MISSING }
+            let state = AllowKit.camera(Obj { raw: class }, words("vide"))
+            if state == 0 && ask != 0 {
+                AllowKit.ask_camera(Obj { raw: class }, words("vide"), block)
+                return 0
+            }
+            return if state == 0 { ALLOW_ASK } else if state == 3 { ALLOW_YES } else { ALLOW_NO }
+        }
+        if what == 1 {
+            let state = AllowKit.place(Obj { raw: near })
+            if state == 0 && ask != 0 {
+                AllowKit.ask_place(Obj { raw: near })
+                return 0
+            }
+            if state == 0 { return ALLOW_ASK }
+            if state < 3 { return ALLOW_NO }
+            return if AllowKit.rough(Obj { raw: near }) == 1 { ALLOW_PARTLY } else { ALLOW_YES }
+        }
+        if ask != 0 { Kit.ask_notes(center(), NOTES_WANTS, block) } else { AllowKit.notes(center(), block) }
+        0
+    } }
+}
+
+priv const ALLOW_YES: u64 = 1
+priv const ALLOW_PARTLY: u64 = 2
+priv const ALLOW_ASK: u64 = 3
+priv const ALLOW_NO: u64 = 4
+priv const ALLOW_MISSING: u64 = 5
+
+pub fn Host.allow_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> Did needs { Kit, std.Unsafe } {
+    if method == "settings" {
+        let url = Kit.url(Kit.class(c"NSURL"), words("app-settings:"))
+        if url == 0 { return .No }
+        Kit.open_url(Kit.phone(Kit.class(c"UIApplication")), Obj { raw: url }, Kit.nothing(Kit.class(c"NSDictionary")), 0)
+        return .Yes
+    }
+    let t = list_words(args)
+    if t.len() != 1 { return .No }
+    let .Some(what) = allow_of(t[0]) else { return .No }
+    h.allow_go(what, method == "ask")
+    .Yes
+}
+
+/// The answer goes to the page as news, now or later.
+priv fn Host.allow_go<S, Msg>(mut h: Host<S, Msg>, what: Allow, ask: bool) needs { Kit, std.Unsafe } {
+    if what == .Microphone {
+        // Without the key the call is not in the app at all: Apple asks everybody who has it for a reason.
+        if HAS_MIC { h.record_allow(ask) } else { tell_page(allow_says(what, .Missing)) }
+        return
+    }
+    let block: u64 = 0
+    let n: u64 = 0
+    if what == .Camera {
+        if h.may.camera == 0 { h.may.camera = plain_block(h.root, Kit.allow_on_camera().raw()) }
+        block = h.may.camera
+    } else if what == .Location {
+        n = 1
+        if Kit.class_if(c"CLLocationManager") == 0 || !allow_key("BoneLocation") || !allow_key("NSLocationWhenInUseUsageDescription") {
+            tell_page(allow_says(what, .Missing))
+            return
+        }
+        if h.may.near == 0 {
+            let c = Kit.new_class(Kit.class(c"NSObject"), c"BoneAllow", 0)
+            let _ = Kit.add_method(c, Kit.sel(c"locationManagerDidChangeAuthorization:"), Kit.allow_on_place().raw(), c"v@:@")
+            adopt(c, c"CLLocationManagerDelegate")
+            Kit.end_class(c)
+            // Both stay as long as the app: iOS does not hold the one that it tells.
+            let near = Kit.make(Kit.class(c"CLLocationManager"))
+            Kit.set_delegate(near, Kit.make(c))
+            h.may.near = near.raw
+        }
+        if ask { h.may.asks_place = true }
+    } else {
+        n = 2
+        if Kit.class_if(c"UNUserNotificationCenter") == 0 || !allow_key("BoneNotify") && !allow_key("BonePush") {
+            tell_page(allow_says(what, .Missing))
+            return
+        }
+        if h.may.asked == 0 { h.may.asked = plain_block(h.root, Kit.allow_on_asked().raw()) }
+        if h.may.notes == 0 { h.may.notes = plain_block(h.root, Kit.allow_on_notes().raw()) }
+        block = if ask { h.may.asked } else { h.may.notes }
+    }
+    let said = Kit.allow_look(n, if ask { 1 } else { 0 }, h.may.near, block)
+    if said == 0 { return }
+    if n == 1 { h.may.asks_place = false }
+    tell_page(allow_says(what, if said == ALLOW_YES { .Yes } else if said == ALLOW_PARTLY { .Partly } else if said == ALLOW_ASK { .Ask } else if said == ALLOW_MISSING { .Missing } else { .No }))
+}
+
+/// What `more_news` hears for this part: the person has answered this question.
+pub fn Host.allow_news<S, Msg>(mut h: Host<S, Msg>, text: str) needs { Kit, std.Unsafe } {
+    let .Some(what) = allow_of(text) else { return }
+    if what == .Location {
+        // Also said when nobody asked, and while the question is still there.
+        if !h.may.asks_place || Kit.allow_look(1, 0, h.may.near, 0) == ALLOW_ASK { return }
+        h.may.asks_place = false
+    }
+    h.allow_go(what, false)
+}

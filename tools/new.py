@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Makes an app of your own and shows it: python tools/new.py ../my-app
 
-It copies examples/hello, gives it your name, and starts tools/live.py: from then on every save shows on the phone at once.
+It copies examples/hello, gives it your name and an AGENTS.md for coding agents, and starts tools/live.py: from then on every save shows on the phone at once.
 
     --name "My App"      the name below the icon. Without it, the name of the folder
     --id com.me.myapp    the id in the stores. It cannot change after the first release
@@ -40,13 +40,16 @@ def main():
     for name in ("app.blood", "app_tests.blood", "package.blood", "Info.plist"):
         shutil.copyfile(ROOT / "examples/hello" / name, app / name)
     package = app / "package.blood"
-    package.write_text(package.read_text("utf-8").replace("../../bone", bone), "utf-8", newline="\n")
+    package.write_bytes(package.read_bytes().replace(b"../../bone", bone.encode("utf-8")))
     info = plistlib.loads((app / "Info.plist").read_bytes())
     info["CFBundleName"] = said.name or " ".join(w[0].upper() + w[1:] for w in words)
     info["CFBundleExecutable"] = "".join(w[0].upper() + w[1:] for w in words)
     info["CFBundleIdentifier"] = id_
     (app / "Info.plist").write_bytes(plistlib.dumps(info, sort_keys=False))
-    print(f"{info['CFBundleName']} is in {app}. Your code is app.blood.")
+    # What a coding agent has to know, with the way to Bone Native from this app.
+    guide = (ROOT / "tools/agents.md").read_text("utf-8").replace("{bone}", pathlib.PurePath(os.path.relpath(ROOT, app)).as_posix()).replace("{name}", info["CFBundleName"])
+    (app / "AGENTS.md").write_bytes(guide.encode("utf-8"))
+    print(f"{info['CFBundleName']} is in {app}. Your code is app.blood, and AGENTS.md tells a coding agent how to work on it.")
 
     lacks = doctor.missing()
     if not shutil.which(os.environ.get("BLOOD", "blood").split()[0]):

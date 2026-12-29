@@ -10,6 +10,8 @@ pub const DOOR_WHY: u64 = 4
 pub const DOOR_WORK: u64 = 5
 /// About how many instructions the last step took, for tests.
 pub const DOOR_USED: u64 = 6
+/// Opens a module from its bytes instead of a file.
+pub const DOOR_BYTES: u64 = 7
 
 pub extern service OtaEngine { fn door(what: u64, box: u64, @ptr input: [u8], n: u64) -> u64 = "bone_ota_door"; }
 

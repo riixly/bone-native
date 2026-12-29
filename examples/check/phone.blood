@@ -1,0 +1,263 @@
+/// What the phone does for an app: permissions, the place, sound, recording, photos, notifications, what it says about itself.
+namespace app
+
+fn phone_steps() -> Vec<Step> {
+    [
+        Step { name: "allow.camera" }, Step { name: "allow.location" }, Step { name: "allow.notifications" }, Step { name: "allow.microphone" }
+        Step { name: "place.now", ms: 25000.0 }, Step { name: "place.address", ms: 15000.0 }, Step { name: "unlock.kind" }
+        Step { name: "device.facts" }, Step { name: "device.battery" }, Step { name: "device.brightness" }, Step { name: "device.track" }
+        Step { name: "sound.own", ms: 8000.0 }, Step { name: "sound.file", ms: 12000.0 }, Step { name: "sound.controls", ms: 12000.0 }, Step { name: "sound.no_file" }
+        Step { name: "sound.record", ms: 12000.0 }, Step { name: "sound.recorded", ms: 12000.0 }
+        Step { name: "photo.edit", ms: 10000.0 }, Step { name: "photo.none" }, Step { name: "photo.save", ms: 10000.0 }, Step { name: "photo.list", ms: 10000.0 }, Step { name: "photo.get", ms: 10000.0 }
+        Step { name: "notice.plan" }, Step { name: "notice.cancel" }, Step { name: "notice.now" }
+        // Nobody answers these. What they can show is that the app goes on, so each has only a moment.
+        Step { name: "calls.haptic", ms: 500.0 }, Step { name: "calls.blip", ms: 700.0 }, Step { name: "calls.short_sound", ms: 900.0 }, Step { name: "calls.awake", ms: 400.0 }
+        Step { name: "calls.dim", ms: 500.0 }, Step { name: "calls.announce", ms: 400.0 }, Step { name: "calls.copy", ms: 400.0 }, Step { name: "calls.sound_card", ms: 400.0 }
+        Step { name: "calls.icon_menu", ms: 400.0 }, Step { name: "calls.notice_badge", ms: 400.0 }, Step { name: "calls.channel", ms: 400.0 }, Step { name: "calls.log", ms: 400.0 }
+        Step { name: "calls.watch_screen", ms: 400.0 }, Step { name: "calls.battery_follow", ms: 400.0 }
+        Step { name: "person.unlock" }, Step { name: "person.shop" }, Step { name: "person.push" }, Step { name: "person.sign_in" }, Step { name: "person.updates" }, Step { name: "person.hide_page" }
+        Step { name: "person.key_pins" }, Step { name: "person.alarm" }
+    ]
+}
+
+fn phone_begin(mut s: State, name: str, mut c: bone.Cmds<Msg>) {
+    if name == "allow.camera" { c.allow_look(.Camera) }
+    if name == "allow.location" { c.allow_look(.Location) }
+    if name == "allow.notifications" || name.starts_with("notice.") { c.allow_look(.Notifications) }
+    if name == "allow.microphone" || name == "sound.record" { c.allow_look(.Microphone) }
+    if name == "place.now" {
+        if s.able("place") { c.where_now() } else { s.skip("nobody has said where this phone is, or allowed the app to know") }
+    }
+    if name == "place.address" { c.address_at("tower", 48.8584, 2.2945) }
+    if name == "unlock.kind" { c.unlock_kind() }
+    if name == "device.facts" { c.device_facts() }
+    if name == "device.battery" { c.battery_now() }
+    if name == "device.brightness" { c.brightness_now() }
+    if name == "device.track" { c.track_look() }
+    if name == "sound.own" {
+        c.play()
+        c.after(1500.0, .Heard("enough"))
+    }
+    if name == "sound.file" || name == "sound.controls" { c.play_files(bone.PlayList { tracks: [bone.Track { link: "asset:tone.wav", title: "A tone", artist: "Check" }], again: if name == "sound.controls" { .All } else { .No }, loud: 0.3 }) }
+    if name == "sound.no_file" { c.play_files(bone.PlayList { tracks: [bone.Track { link: "nobody.mp3" }] }) }
+    if name == "sound.recorded" { c.play_files(bone.PlayList { tracks: [bone.Track { link: "sound/one.m4a" }], loud: 0.3 }) }
+    if name == "photo.edit" {
+        // The app's own picture has to be a file first, so it goes over the server and back.
+        if s.can.is_empty() { s.skip("the local server did not answer") } else { c.transfer("photo", bone.Transfer { url: "$SERVER/file/photo.png", into: "photo/in.png" }) }
+        c.after(1500.0, .Turn(true))
+    }
+    if name == "photo.none" { c.photo_edit(bone.PhotoEdit { file: "photo/nobody.png" }) }
+    if name == "photo.save" {
+        if s.able("photos") { c.save_photo("photo/out.png") } else { s.skip("nobody has allowed it, and the question would cover all pages after it") }
+    }
+    if name == "photo.list" || name == "photo.get" {
+        if s.able("photos") {
+            c.photo_list(0, 5)
+        } else { s.skip("nobody has allowed it, and the question would cover all pages after it") }
+    }
+    if name == "calls.haptic" { for kind in [bone.Haptic.Light, bone.Haptic.Heavy, bone.Haptic.Success, bone.Haptic.Error, bone.Haptic.Select] { c.haptic(kind) } }
+    if name == "calls.blip" { for kind in [bone.Blip.Tap, bone.Blip.Pop, bone.Blip.Success, bone.Blip.Error, bone.Blip.Whoosh] { c.blip(kind) } }
+    if name == "calls.short_sound" { c.play_short("asset:tone.wav", 0.2, 1.5) }
+    if name == "calls.awake" { c.keep_awake(true) }
+    if name == "calls.dim" {
+        c.dim(0.4)
+        c.after(300.0, .Turn(true))
+    }
+    if name == "calls.announce" { c.announce("The app checks itself") }
+    if name == "calls.copy" { c.copy_text("copied by the check") }
+    if name == "calls.sound_card" {
+        c.sound_info("A title", "A line")
+        c.sound_card(["asset:photo.png"], 60.0, 30.0)
+        c.sound_beside(true)
+        c.sound_beside(false)
+        c.sound_player(false)
+    }
+    if name == "calls.icon_menu" { c.icon_menu([bone.IconEntry { id: "last", title: "Last note", detail: "number 1", symbol: "clock" }]) }
+    if name == "calls.notice_badge" { c.notice_badge(0) }
+    if name == "calls.channel" { c.notice_channel(bone.Channel { id: "check", name: "Check", about: "Only for the check", loud: .Low }) }
+    if name == "calls.log" { c.log("words with \u{fc} and 100% %s %d") }
+    if name == "calls.watch_screen" { c.watch_screenshots(true) }
+    if name == "calls.battery_follow" { c.battery_follow(true) }
+    if name == "person.unlock" { s.skip("needs a face, a finger or a PIN") }
+    if name == "person.shop" { s.skip("needs an account at the stores") }
+    if name == "person.push" { s.skip("needs an account and a server") }
+    if name == "person.sign_in" { s.skip("needs an account") }
+    if name == "person.updates" { s.skip("tools/film-update.sh tries updates without a store") }
+    if name == "person.hide_page" { s.skip("Android would leave this film black from here on") }
+    if name == "person.key_pins" { s.skip("needs a server with https and a key of its own") }
+    if name == "person.alarm" { s.skip("examples/alarm has it, with classes of its own") }
+}
+
+fn phone_may(mut s: State, a: bone.Allowed, mut c: bone.Cmds<Msg>) {
+    let name = s.now()
+    let yes = a.may == .Yes || a.may == .Partly
+    if name == "allow.camera" && a.what == .Camera { s.ends(a.may != .Missing, a.may.word()) }
+    if name == "allow.location" && a.what == .Location { s.ends(yes || a.may != .Missing && !s.able("place"), a.may.word()) }
+    if name == "allow.notifications" && a.what == .Notifications { s.ends(a.may != .Missing, a.may.word()) }
+    if name == "allow.microphone" && a.what == .Microphone { s.ends(a.may != .Missing, a.may.word()) }
+    if name == "sound.record" && a.what == .Microphone {
+        if yes { c.record_start(bone.Record { into: "sound/one.m4a", most: 2.0 }) } else { s.skip("the person was not asked for the microphone") }
+    }
+    if name.starts_with("notice.") && a.what == .Notifications {
+        if !yes {
+            s.skip("the person was not asked for notifications: last.notices asks at the very end")
+        } else if name == "notice.plan" {
+            c.notice(bone.Notice { id: "later", title: "Later", text: "In an hour", seconds: 3600.0, channel: "check", badge: 1, buttons: [bone.NoticeButton { id: "done", title: "Done", quiet: true }, bone.NoticeButton { id: "note", title: "Write", answer: true, hint: "How?" }] })
+            c.notice(bone.Notice { id: "days", title: "Mondays", days: [.Monday, .Thursday], hour: 18, minute: 30 })
+            c.notify("plain", "Plain", "In two hours", 7200.0)
+            c.after(900.0, .Turn(true))
+        } else if name == "notice.cancel" {
+            c.notify_cancel("later")
+            c.notify_cancel("days")
+            c.notify_cancel("plain")
+            c.after(900.0, .Turn(true))
+        } else {
+            c.notice(bone.Notice { id: "now", title: "From the check", text: "This one comes at once, with a picture", picture: "photo/out.png" })
+            c.after(1500.0, .Turn(true))
+        }
+    }
+}
+
+fn phone_notice(mut s: State, move n: bone.NoticeNews, mut c: bone.Cmds<Msg>) {
+    let name = s.now()
+    if !name.starts_with("notice.") { return }
+    match move n {
+        .Planned { list } => {
+            let all = ""
+            for one in list { all.push("${one.id} ") }
+            if name == "notice.plan" {
+                s.test("notice.list", list.len() >= 3 && all.contains("later") && all.contains("days") && all.contains("plain"), "planned are \"$all\"")
+                s.test("notice.first", list.len() > 0 && list[0].at > c.time() || list.len() == 0, "the first one lies in the past")
+                s.finish()
+            }
+            if name == "notice.cancel" { s.ends(!all.contains("later") && !all.contains("days") && !all.contains("plain"), "still planned are \"$all\"") }
+        }
+        .Denied => s.fail("denied")
+        .Missing => s.fail("the key BoneNotify is not seen")
+        _ => {}
+    }
+}
+
+fn phone_news(mut s: State, text: str, mut c: bone.Cmds<Msg>) {
+    let name = s.now()
+    if name == "place.now" {
+        if bone.read_place(text) is .Some(p) { s.ends(bone.metres_between(p.latitude, p.longitude, 48.8584, 2.2945) < 5000.0, "it says ${p.latitude}, ${p.longitude}") }
+        if bone.read_place_trouble(text) is .Some(_) { s.fail(text) }
+    }
+    if name == "unlock.kind" && bone.read_unlock_kind(text) is .Some(_) { s.pass() }
+    if bone.read_pick(text) is .Some(p) { phone_pick(mut s, name, p, text, mut c) }
+    if bone.read_link(text) is .Some(l) { if name == "touch.link_in" { s.ends(l.path == "list/week" && l.question("from") is .Some(x) && x == "check", "it is ${l.url}") } }
+}
+
+fn phone_pick(mut s: State, name: str, p: bone.Pick, text: str, mut c: bone.Cmds<Msg>) {
+    match p {
+        .Kept { file } => if name == "files.pick_text" { c.read_text(file.link) }
+        .Text { text: got, .. } => if name == "files.pick_text" { s.ends(got == "kept words", "it reads \"$got\"") }
+        .Missing { what } => if name == "page camera" { s.sign = "skipped this phone has no $what" }
+        .Denied => if name == "page camera" { s.sign = "skipped nobody has allowed the camera" }
+        .Failed { what } => if name == "page camera" { s.sign = "failed $text" } else if name == "files.pick_text" { s.fail(text) }
+        _ => {}
+    }
+}
+
+fn phone_player(mut s: State, p: bone.PlayerNews, mut c: bone.Cmds<Msg>) {
+    let name = s.now()
+    match p {
+        .Playing { long, .. } => {
+            if name == "sound.controls" {
+                if s.n == 0 { c.player_do(.Pause) } else { s.on = true }
+            }
+            if name == "sound.file" || name == "sound.recorded" { s.on = true }
+            if name == "sound.no_file" { s.fail("it plays a file that is not there") }
+            if long > 0.0 { s.word = "$long seconds" }
+        }
+        .Paused { .. } => {
+            if name == "sound.controls" && s.n == 0 {
+                s.n = 1
+                c.player_do(.Speed { times: 1.5 })
+                c.player_do(.Go)
+            }
+        }
+        .Moves { seconds, .. } => {
+            if name == "sound.controls" && s.on {
+                c.player_do(.End)
+                s.pass()
+            }
+            if seconds > 0.0 { s.m += 1 }
+        }
+        .Ended => if name == "sound.file" || name == "sound.recorded" { s.ends(s.on, "it ended and never said that it plays") }
+        .Failed { why, .. } => if name == "sound.no_file" { s.ends(why == .NoFile, why.word()) } else if name.starts_with("sound.") { s.fail(why.word()) }
+    }
+}
+
+fn phone_record(mut s: State, move r: bone.RecordNews, mut c: bone.Cmds<Msg>) {
+    if s.now() != "sound.record" { return }
+    match move r {
+        .Level { .. } => s.n += 1
+        .Done { file, seconds, bytes } => {
+            s.test("sound.level", s.n > 3, "it told the level ${s.n} times in two seconds")
+            s.ends(bytes > 500 && seconds > 1.0, "$file has $bytes bytes and $seconds seconds")
+        }
+        .Failed { why } => s.fail("${why.word()}. This computer may have no microphone")
+        _ => {}
+    }
+}
+
+fn phone_photo(mut s: State, move p: bone.PhotoNews, mut c: bone.Cmds<Msg>) {
+    let name = s.now()
+    match move p {
+        .Edited { to, wide, high, .. } => {
+            // The right half of 240 by 120, turned once.
+            if name == "photo.edit" && to == "photo/out.png" { s.ends(wide == 120 && high == 120, "it is $wide by $high dots and not 120 by 120") }
+            if name == "photo.none" { s.fail("it made $to out of nothing") }
+        }
+        .Saved { .. } => if name == "photo.save" { s.pass() }
+        .List { photos, .. } => {
+            if name == "photo.list" { s.ends(photos.len() > 0 && photos[0].wide > 0, "${photos.len()} photos, though one was just saved") }
+            if name == "photo.get" { if photos.len() > 0 { c.photo_get(photos[0].id, 100) } else { s.fail("there is no photo to get") } }
+        }
+        .Got { file, .. } => if name == "photo.get" { s.ends(file.len() > 0, "it has no name") }
+        .Denied => if name.starts_with("photo.") { s.fail("denied") }
+        .Missing => if name.starts_with("photo.") { s.fail("a key of Info.plist is not seen") }
+        .Failed { file } => if name == "photo.none" { s.pass() } else if name.starts_with("photo.") { s.fail("failed with $file") }
+    }
+}
+
+fn phone_device(mut s: State, move d: bone.DeviceNews) {
+    let name = s.now()
+    match move d {
+        .Facts { facts } => if name == "device.facts" {
+            s.test("device.model", facts.model.len() > 0, "it is empty")
+            s.test("device.system", facts.system.len() > 0 && facts.version.len() > 0, "it is \"${facts.system} ${facts.version}\"")
+            s.same("device.app", facts.app_id, "app.tuandev.bonecheck")
+            s.same("device.app_version", facts.app_version, "0.1")
+            s.finish()
+        }
+        .Power { battery } => if name == "device.battery" { s.ends(battery.level <= 1.0, "it is ${battery.level}") }
+        .Brightness { level } => if name == "device.brightness" { s.ends(level >= 0.0 && level <= 1.0, "it is $level") }
+    }
+}
+
+fn phone_address(mut s: State, move a: bone.AddressNews, mut c: bone.Cmds<Msg>) {
+    if s.now() != "place.address" { return }
+    match move a {
+        .Found { list, .. } => s.ends(list.len() > 0 && list[0].city.len() > 0, "${list.len()} addresses, and none has a city")
+        .Failed { .. } => {
+            // Somebody else's server answers this one, so it is asked three times. The report says how often it did not.
+            s.n += 1
+            s.line("asked for an address ${s.n} times, and the phone said that it failed")
+            if s.n < 3 { c.address_at("tower", 48.8584, 2.2945) } else { s.fail("no answer, three times. It needs the internet") }
+        }
+        .Missing { .. } => if s.ios { s.fail("the key BoneAddress is not seen") } else { s.skip("this Android has no such service") }
+    }
+}
+
+fn phone_track(mut s: State, t: bone.MayTrack) { if s.now() == "device.track" { s.ends(if s.ios { t != .Missing && t != .Unknown } else { t == .Unknown }, t.word()) } }
+
+/// A moment later in a step.
+fn phone_go(mut s: State, name: str, mut c: bone.Cmds<Msg>) {
+    if name == "photo.edit" { c.photo_edit(bone.PhotoEdit { file: "photo/in.png", to: "photo/out.png", cut: bone.PhotoCut { x: 0.5, width: 0.5 }, turn: 90, form: .Png }) }
+    if name == "notice.plan" || name == "notice.cancel" { c.notice_plans() }
+    if name == "notice.now" { s.pass() }
+    if name == "calls.dim" { c.dim(-1.0) }
+}

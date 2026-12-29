@@ -1,0 +1,15 @@
+{
+  "name": "receive",
+  "version": "1.0.0",
+  "about": "A share extension for the iPhone: texts, links, pictures and files that other apps share reach v.on_shared, as they do on Android.",
+  "license": "MIT",
+  "iphone": {
+    "min": "17.4",
+    "keys": {
+      "BoneReceive": "What the app takes from other apps: a list with some of text, link, image and file. The core reads the same key for Android.",
+      "ReceiveWords": { "why": "Your own words for the sheet, a dictionary. Without it they are English.", "optional": true }
+    },
+    "frameworks": ["CoreFoundation"],
+    "rights": { "com.apple.security.application-groups": ["group.$(id)"] }
+  }
+}

@@ -1,0 +1,102 @@
+/// From a link to the page it means, with the pages below it: a small table of the app says which link belongs to which page.
+namespace bone
+
+/// One line of the table.
+pub struct Route {
+    /// The app's own name for the page, such as "song".
+    pub page: str
+    /// The path of its links: "songs/:id/edit". ":id" stands for any one step, and "#id" only for a whole number. "" is the link without a path.
+    pub path: str
+    /// The page that lies below it, by its name, or "" for none. It gets the same values.
+    pub under: str = ""
+}
+
+/// A page that a link opens, and what the link says about it.
+pub struct PageAt { pub page: str, pub values: Vec<(str, str)> }
+
+/// The longest value that is taken from a link, in bytes.
+priv const LINK_MOST: u64 = 1000
+
+/// The pages that the link in these news opens, the lowest first and the wanted one last. `.None` when the news are no link. An empty list is a link that
+/// nobody knows: show the first page then. The first line of the table that fits counts.
+///
+///     let routes: Vec<bone.Route> = [bone.Route { page: "songs", path: "songs" }, bone.Route { page: "song", path: "songs/#id", under: "songs" }]
+///
+///     if bone.link_pages(news, routes) is .Some(pages) { .. }
+///
+/// Anybody can write a link, so treat its values like something that was typed: look whether there is such a song, and do nothing at once that cannot be taken
+/// back.
+pub fn link_pages(news: str, routes: Vec<Route>) -> Option<Vec<PageAt>> {
+    // Broken news of a link are still news of a link.
+    if !news.starts_with("link ") { return .None }
+    let none: Vec<PageAt> = []
+    let .Some(link) = read_link(news) else { return .Some(move none) }
+    for route in routes {
+        if route.fits(link) is .Some(values) { return .Some(pages_below(routes, route.page, values)) }
+    }
+    .Some(move none)
+}
+
+priv fn Route.fits(r: Route, link: Link) -> Option<Vec<(str, str)>> {
+    let want: Vec<str> = []
+    for part in std.text.split(r.path, "/") { if part.len() > 0 { want.push(part.clone()) } }
+    if want.len() != link.steps.len() { return .None }
+    let values: Vec<(str, str)> = []
+    for i in 0..want.len() {
+        let first = want[i].byte(0)
+        let step = link.steps[i].clone()
+        if first != ':' && first != '#' {
+            if want[i] != step { return .None }
+            continue
+        }
+        if !link_value(step) || first == '#' && link_number(step) is .None { return .None }
+        values.push((want[i][1..want[i].len()].clone(), move step))
+    }
+    // What stands after the "?" comes behind, so that it can not take the place of a step.
+    for q in link.questions { if link_value(q.1) { values.push((q.0.clone(), q.1.clone())) } }
+    .Some(move values)
+}
+
+/// Without signs that no page wants to show, and not endlessly long.
+priv fn link_value(s: str) -> bool {
+    if s.len() == 0 || s.len() > LINK_MOST { return false }
+    for i in 0..s.len() { if s.byte(i) < 32 || s.byte(i) == 127 { return false } }
+    true
+}
+
+priv fn link_number(s: str) -> Option<u64> {
+    if s.len() == 0 || s.len() > 18 { return .None }
+    let n: u64 = 0
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c < '0' || c > '9' { return .None }
+        n = n * 10 + (c - '0').to_u64()
+    }
+    .Some(n)
+}
+
+priv fn pages_below(routes: Vec<Route>, page: str, values: Vec<(str, str)>) -> Vec<PageAt> {
+    let names: Vec<str> = [page.clone()]
+    // A table whose pages lie below each other in a circle ends here too.
+    while names.len() <= routes.len() {
+        let below = ""
+        for r in routes { if r.page == names[names.len() - 1] && below.len() == 0 { below = r.under.clone() } }
+        if below.len() == 0 { break }
+        let seen = false
+        for n in names { if n == below { seen = true } }
+        if seen { break }
+        names.push(move below)
+    }
+    let out: Vec<PageAt> = []
+    for i in 0..names.len() { out.push(PageAt { page: names[names.len() - 1 - i].clone(), values: values.clone() }) }
+    out
+}
+
+/// A value of the link by its name, or "".
+pub fn PageAt.text(p: PageAt, name: str) -> str {
+    for v in p.values { if v.0 == name { return v.1.clone() } }
+    ""
+}
+
+/// The same as a whole number, when it is one.
+pub fn PageAt.number(p: PageAt, name: str) -> Option<u64> { link_number(p.text(name)) }

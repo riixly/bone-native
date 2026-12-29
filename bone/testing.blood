@@ -30,24 +30,13 @@ pub struct Mirror {
     ops: u32 = 0
     measures: Vec<u32> = []
     back: bool = false
+    /// Fields that the app gave the keyboard or took it from, as in `Cmds.focus`, until the test's phone has answered.
+    keys: Vec<(u32, bool)> = []
+    /// Why no phone does something that the app asked for.
+    strange: str = ""
 }
 
-priv struct Ops { at: u64 = 0 }
-
-priv fn Ops.next(mut o: Ops, w: Vec<u32>) -> u32 {
-    o.at += 1
-    w[o.at - 1]
-}
-
-priv fn Ops.str(mut o: Ops, w: Vec<u32>) -> str {
-    let len = o.next(w).to_u64()
-    let out = std.bytes.Bytes.new()
-    for i in 0..len { out.push_byte(((w[o.at + i / 4] >> ((i % 4) * 8).to_u32()) & 255).to_u8()) }
-    o.at += (len + 3) / 4
-    out.into_str_lossy()
-}
-
-priv fn Mirror.value(m: Mirror, mut o: Ops, w: Vec<u32>, kind: u32) -> str {
+priv fn Mirror.value(m: Mirror, mut o: Cut, w: Vec<u32>, kind: u32) -> str {
     if kind == T_NUM { return "${std.f32.from_bits(o.next(w)) + 0.0}" }
     if kind == T_PCT { return "${std.f32.from_bits(o.next(w))}%" }
     if kind == T_TRUE { return "true" }
@@ -58,7 +47,9 @@ priv fn Mirror.value(m: Mirror, mut o: Ops, w: Vec<u32>, kind: u32) -> str {
     if kind == T_COLOR || kind == T_COLORS || kind == T_BRUSH { return "#${o.next(w)}" }
     if kind == T_BRUSH_NONE { return "none" }
     if kind == T_BRUSH_CURRENT { return "currentColor" }
-    let count = if kind == T_TRANSFORM { 4 } else if kind == T_NAME_LIST { o.next(w) } else { 3 }
+    let long = value_words(kind, w[o.at])
+    if long == NONE { unknown_value(kind) }
+    let count = if kind == T_NAME_LIST { o.next(w) } else { long }
     let out = ""
     for _ in 0..count {
         let bits = o.next(w)
@@ -70,19 +61,22 @@ priv fn Mirror.value(m: Mirror, mut o: Ops, w: Vec<u32>, kind: u32) -> str {
 
 priv fn drop_prop(mut props: Vec<(str, str)>, key: str) { props.retain { p => p.0 != key } }
 
-priv fn Mirror.set(mut m: Mirror, mut o: Ops, w: Vec<u32>, shot: u64) {
+priv fn Mirror.set(mut m: Mirror, mut o: Cut, w: Vec<u32>, shot: u64) {
     let count = o.next(w)
     for _ in 0..count {
         let head = o.next(w)
         let key = m.names[(head & 0xFFFF).to_u64()].clone()
         let kind = head >> 16
+        let end = o.at + value_words(kind, if o.at < w.len() { w[o.at] } else { 0 }).to_u64()
         let value = if kind == T_NULL { "" } else { m.value(mut o, w, kind) }
+        // What was read is as long as the phones take it to be.
+        assert o.at == end
         drop_prop(mut m.shots[shot].props, key)
         if kind != T_NULL { m.shots[shot].props.push((move key, move value)) }
     }
 }
 
-priv fn Mirror.adopt(mut m: Mirror, mut o: Ops, w: Vec<u32>, shot: u64) {
+priv fn Mirror.adopt(mut m: Mirror, mut o: Cut, w: Vec<u32>, shot: u64) {
     m.shots[shot].kids.clear()
     let count = o.next(w)
     for _ in 0..count { m.shots[shot].kids.push(m.table[o.next(w).to_u64()]) }
@@ -99,7 +93,7 @@ priv fn Mirror.again(mut m: Mirror, slot: u32) -> u64 { m.table[slot.to_u64()] }
 pub fn Mirror.run(mut m: Mirror, w: Vec<u32>) {
     // Only tests read names. The phone knows the numbers, so an app does not carry the list.
     if m.names.is_empty() { for part in NAMES.split("\n") { m.names.push(part.clone()) } }
-    let o = Ops {}
+    let o = Cut {}
     while o.at < w.len() {
         let op = o.next(w) & 255
         m.ops += 1
@@ -115,6 +109,8 @@ pub fn Mirror.run(mut m: Mirror, w: Vec<u32>) {
             m.set(mut o, w, shot)
             m.adopt(mut o, w, shot)
             m.point(slot, shot)
+            let auto = m.names[K_AUTO_FOCUS.to_u64()].clone()
+            if m.shots[shot].props.any({ p => p.0 == auto && p.1 == "true" }) { m.keys.push((slot, true)) }
         } else if op == OP_PROPS {
             let shot = m.again(o.next(w))
             m.set(mut o, w, shot)
@@ -135,8 +131,10 @@ pub fn Mirror.run(mut m: Mirror, w: Vec<u32>) {
             let _ = o.str(w)
         } else if op == OP_COMMAND {
             let slot = o.next(w)
-            let name = m.names[o.next(w).to_u64()].clone()
+            let command = o.next(w)
+            let name = m.names[command.to_u64()].clone()
             let args = o.str(w)
+            if command == C_FOCUS || command == C_BLUR { m.keys.push((slot, command == C_FOCUS)) }
             m.commands.push("$slot $name $args")
         } else if op == OP_TIMER {
             let token = o.next(w)
@@ -154,6 +152,7 @@ pub fn Mirror.run(mut m: Mirror, w: Vec<u32>) {
             let module = o.str(w)
             let method = o.str(w)
             let args = o.str(w)
+            if m.strange.len() == 0 { m.strange = call_unknown(module, method) }
             m.calls.push(Call { token, module, method, args })
         } else if op == OP_CANCEL {
             let token = o.next(w)
@@ -163,6 +162,7 @@ pub fn Mirror.run(mut m: Mirror, w: Vec<u32>) {
         } else if op == OP_BACK {
             m.back = o.next(w) != 0
         } else {
+            unknown_order(op)
             break
         }
     }
@@ -175,7 +175,14 @@ pub struct Test<S, Msg> {
     screen: Mirror
     typed: u32 = 0
     fingers: Vec<u32> = []
+    /// The field that has the keyboard, and whether the phone is about to tell who has it.
+    writes: Id = Id {}
+    telling: bool = false
     pub now: i64 = 1_767_258_000_000
+    /// Minutes east of UTC, see `Test.time_zone`.
+    offset: i64 = 0
+    /// The app's function for heavy work, see heavy.blood.
+    work: Option<fn(Work) -> str> = .None
 }
 
 pub fn Test.open<S: std.Storable, Msg: std.Clone + std.Storable>(
@@ -191,6 +198,7 @@ pub fn Test.open_in<S: std.Storable, Msg: std.Clone + std.Storable>(
     on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
 ) -> Test<S, Msg> {
     let t = Test<S, Msg> { app: Runtime.new<S, Msg>(move state), draw, on, screen: Mirror {} }
+    t.app.view.eager = true
     let w = Wire {}
     w.word(EV_START)
     env.write(mut w)
@@ -215,16 +223,58 @@ pub fn Env.write(e: Env, mut w: Wire) {
     w.word(if e.full_day { 1 } else { 0 })
     w.word(if e.rtl { 1 } else { 0 })
     if HAS_OTA { w.word(e.update) }
+    if HAS_WORDS {
+        w.word(e.tongue.a)
+        w.word(e.tongue.b)
+    }
+    if HAS_MONEY { for x in [e.marks.point, e.marks.group, e.marks.stamp] { w.word(x) } }
+    if HAS_READER { w.word(sense_word(e)) }
+    if HAS_BARS {
+        w.word(if e.glass { 1 } else { 0 })
+        e.yours.write(mut w)
+    }
+    if HAS_FOLD { e.fold.write(mut w) }
 }
 
 pub fn Test.feed<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, input: Wire) {
     t.step(input)
+    t.work_now()
+    // Something that the app asked for with `cmds.call` or `v.call` does nothing on a phone.
+    let strange = t.screen.strange.clone()
+    if strange.len() > 0 { let _ = dbg(strange.clone()) }
+    assert strange == ""
     let same = t.same_key()
     if same.len() > 0 { let _ = dbg(same.clone()) }
     assert same == ""
     let old = t.out_of_date()
     if old.len() > 0 { let _ = dbg(old.clone()) }
     assert old == ""
+    // A part of the page shows something old: all that it shows must be in the value of its `keep_drawn`.
+    let forgotten = t.forgotten()
+    assert !forgotten
+    t.keyboard_goes()
+}
+
+/// `Cmds.focus`, `Cmds.blur` and `autofocus` move the keyboard, and then the app hears of it, as on a phone.
+priv fn Test.keyboard_goes<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>) {
+    if t.telling { return }
+    t.telling = true
+    let turns: u32 = 0
+    while !t.screen.keys.is_empty() && turns < 32 {
+        turns += 1
+        for (slot, on) in std.mem.take(mut t.screen.keys) {
+            let at = t.app.view.tree.find_slot(slot)
+            if at == NONE { continue }
+            let id = t.app.view.tree.nodes[at.to_u64()].id
+            if on == (t.writes == id) { continue }
+            let old = t.app.view.tree.find(t.writes)
+            t.writes = if on { id } else { Id {} }
+            if old != NONE { t.signal(t.app.view.tree.nodes[old.to_u64()].slot, E_BLUR) }
+            if on && t.app.view.tree.find_slot(slot) != NONE { t.signal(slot, E_FOCUS) }
+        }
+    }
+    t.screen.keys.clear()
+    t.telling = false
 }
 
 /// Uses the app like somebody who presses whatever is there: `steps` presses, and now and then a wait, the other theme or a phone held
@@ -306,7 +356,7 @@ priv fn Shot.prop(s: Shot, name: str) -> str {
 
 pub fn Test.step<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, input: Wire) {
     let bytes: Vec<u8> = []
-    let header: Vec<u32> = [(t.now & 0xFFFF_FFFF).to_u32(), (t.now >> 32).to_u32(), 0]
+    let header: Vec<u32> = [(t.now & 0xFFFF_FFFF).to_u32(), (t.now >> 32).to_u32(), (t.offset & 0xFFFF_FFFF).to_u32()]
     for word in header { push_word(mut bytes, word) }
     for word in input.words { push_word(mut bytes, word) }
     t.app.step(bytes.view_of(), t.draw, t.on)
@@ -358,7 +408,9 @@ priv fn Test.touch<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S
 }
 
 priv fn Test.slot<S: std.Storable, Msg: std.Clone + std.Storable>(t: Test<S, Msg>, path: str) -> u32 {
-    let at = t.app.view.tree.find(Id.of(path))
+    // "#add button" is the view with this name for tests, wherever it is. See `View.test_name`.
+    // "id:123" is how a recording calls one that its names do not lead to.
+    let at = if path.starts_with("id:") { t.app.view.tree.find(Id { bits: std.num.parse_u64(path[3..path.len()]) ?? 0 }) } else if path.starts_with("#") { t.app.view.tree.find_named(path[1..path.len()]) } else { t.app.view.tree.find(Id.of(path)) }
     if at == NONE { NONE } else { t.app.view.tree.nodes[at.to_u64()].slot }
 }
 
@@ -428,9 +480,17 @@ priv fn Test.signal<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<
 
 pub fn Test.submit<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str) { t.event(path, E_SUBMIT_EDITING) }
 
-pub fn Test.focus<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str) { t.event(path, E_FOCUS) }
+pub fn Test.focus<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str) {
+    let at = t.app.view.tree.find_slot(t.slot(path))
+    if at != NONE { t.writes = t.app.view.tree.nodes[at.to_u64()].id }
+    t.event(path, E_FOCUS)
+}
 
-pub fn Test.blur<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str) { t.event(path, E_BLUR) }
+pub fn Test.blur<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str) {
+    let at = t.app.view.tree.find_slot(t.slot(path))
+    if at != NONE && t.writes == t.app.view.tree.nodes[at.to_u64()].id { t.writes = Id {} }
+    t.event(path, E_BLUR)
+}
 
 pub fn Test.swipe_back<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str) { t.event(path, E_DISMISSED) }
 
@@ -623,3 +683,25 @@ pub fn Test.sketch<S: std.Storable, Msg: std.Clone + std.Storable>(t: Test<S, Ms
     t.screen.sketch(t.screen.root, mut out)
     out
 }
+
+/// In a test, the view with this path tells the app something.
+pub fn Test.own_says<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str, text: str) {
+    let slot = t.slot(path)
+    assert slot != NONE
+    let w = Wire {}
+    view_says(mut w, slot, "s$text")
+    t.feed(w)
+}
+
+/// In a test, the phone is folded, or lies flat again: `t.fold(bone.Fold { there: true, half: true, y: 420.0, width: 393.0 })`.
+pub fn Test.fold<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, f: Fold) {
+    let env = t.app.env
+    env.fold = f
+    let w = Wire {}
+    w.word(EV_ENV)
+    env.write(mut w)
+    t.feed(w)
+}
+
+/// In a test, the app around this one says something. What this one tells it, `t.called("host", "tell")` gives.
+pub fn Test.host<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, text: str) { t.news("$HOST_SAYS$text") }

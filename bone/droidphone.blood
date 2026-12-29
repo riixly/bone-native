@@ -172,8 +172,32 @@ pub fn DroidHost.voice<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u
     let own = view != V_VIEW && view != V_TEXT && view != V_IMAGE
     let role = if own { 0 } else { t.attr_bits(node, K_ACCESSIBILITY_ROLE) }
     let stops = press || !own && view != V_TEXT && (role != 0 || t.attr_true(node, K_ACCESSIBLE)) && !t.holds_touch(i)
-    if name.len() > 0 { d.run(o, SET_LABEL, [d.words(name)]) } else if stops { d.run(o, SET_LABEL, [d.words(t.words_in(i))]) }
-    if own { return }
+    let said = t.said(node, true)
+    let place = d.get(D_SDK) >= 30
+    if name.len() > 0 || stops {
+        // Android reads its own hints only in fields, so ours goes behind the name.
+        let all = if name.len() > 0 { name.clone() } else { t.words_in(i) }
+        let help = t.attr_str(node, K_ACCESSIBILITY_HINT)
+        if !place && said.len() > 0 { all.push(", $said") }
+        if help.len() > 0 { all.push(", $help") }
+        let tongue = if HAS_READER { t.language_of(i) } else { "" }
+        d.run(o, SET_LABEL, [if tongue.len() > 0 { d.in_tongue(all, tongue) } else { d.words(all) }])
+    }
+    if place && (said.len() > 0 || h.parts[slot].said) {
+        h.parts[slot].said = said.len() > 0
+        d.run(o, SET_STATE, [if said.len() > 0 { d.words(said) } else { 0 }])
+    }
+    let named: u32 = if HAS_TEST_NAME { d.name_view(o, t.attr_str(node, K_TEST_ID)) } else { 0 }
+    if own {
+        // A screen reader cannot reach the cross inside a field, so it offers the same as an action.
+        if HAS_CLEAR && HAS_READER && h.reader_clears(o, node, slot, named) { return }
+        // Its own class goes on describing it. The helper only adds the name.
+        if HAS_TEST_NAME && h.parts[slot].role != named {
+            h.parts[slot].role = named
+            d.run(o, SET_DELEGATE, [d.role_helper(named)])
+        }
+        return
+    }
     d.run(o, SET_STOP, [jb(stops)])
     if t.attr(node, K_SELECTED) != NONE { d.run(o, SET_SELECTED, [jb(t.attr_true(node, K_SELECTED))]) }
     let hold = t.nodes[i].long_press != NONE
@@ -187,15 +211,30 @@ pub fn DroidHost.voice<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u
         d.run(o, SET_NOTE, [if label.len() > 0 { d.words(label) } else { 0 }])
     }
     let state: u32 = if t.attr(node, K_CHECKED) == NONE { 0 } else if t.attr_true(node, K_CHECKED) { 2 } else { 1 }
-    let kind = role | state << 16 | (if label.len() > 0 { 1u32 << 20 } else { 0u32 })
+    let kind = role | state << 16 | (if t.attr_true(node, K_DISABLED) { ROLE_OFF } else { 0u32 }) | (if label.len() > 0 { ROLE_HOLDS } else { 0u32 })
+        | (if role == S_CHECKBOX && t.attr(node, K_SELECTED) != NONE { ROLE_ROUND } else { 0u32 }) | named
+    if HAS_READER && h.reader_dress(o, i, slot, kind) {
+        if kind != h.parts[slot].role { d.run(o, SET_HEADING, [jb(role == S_HEADER)]) }
+        h.parts[slot].role = kind
+        return
+    }
     let was = h.parts[slot].role
     if kind == was { return }
     h.parts[slot].role = kind
     d.run(o, SET_HEADING, [jb(role == S_HEADER)])
     d.run(o, SET_DELEGATE, [d.role_helper(kind)])
     // It was off and is on now: a screen reader looks again.
-    if state != 0 && was >> 16 & 15 != 0 { d.run(o, TELL_READER, [ji(2048)]) }
+    if state != 0 && was >> 16 & 3 != 0 { d.run(o, TELL_READER, [ji(2048)]) }
 }
+
+
+/// What a view tells a screen reader is one number. Its low 16 bits are the role, a word of names.blood. The next two say whether it is on: 0 for no switch, 1 for
+/// off, 2 for on. Then single bits: it cannot be pressed now, its long press has a name, it is a round choice, it can be made larger and smaller. `ROLE_NAMED` in
+/// test_name_droid.blood is one more.
+pub const ROLE_OFF: u32 = 1 << 19
+pub const ROLE_HOLDS: u32 = 1 << 20
+pub const ROLE_ROUND: u32 = 1 << 21
+pub const ROLE_SLIDES: u32 = 1 << 22
 
 priv fn role_place(role: u32) -> u64 {
     match role {
@@ -204,17 +243,21 @@ priv fn role_place(role: u32) -> u64 {
         S_IMAGE => 2
         S_SWITCH => 3
         S_CHECKBOX => 4
+        S_PROGRESS => 6
         _ => 5
     }
 }
 
-/// The object that tells a screen reader what a view is. There is one for each role, and for each of on and off. `kind` is the role,
-/// then whether it is on, then whether its long press has a name.
+/// The object that tells a screen reader what a view is. There is one for each role, for each of on and off, and all once more for what
+/// can not be pressed now. `kind` is the role, then whether it is on, whether it can not be pressed, and whether its long press has a name.
 priv fn Droid.role_helper(d: Droid, kind: u32) -> u64 needs { Vm, std.Unsafe } {
-    let place = role_place(kind & 0xFFFF) * 3 + (kind >> 16 & 15).to_u64()
-    if place == 15 && kind >> 20 == 0 || d.get(D_ROLE_CLASS) == 0 { return 0 }
-    if d.get(D_ROLES + place) == 0 { d.set(D_ROLES + place, d.hold(d.ear(d.get(D_ROLE_CLASS), 0, (kind & 0xF_FFFF).to_u64()))) }
-    d.get(D_ROLES + place)
+    let place = role_place(kind & 0xFFFF) * 3 + (kind >> 16 & 3).to_u64()
+    if place == 15 && kind < ROLE_OFF || d.get(D_ROLE_CLASS) == 0 { return 0 }
+    let off = kind & ROLE_OFF != 0
+    // One of several is called otherwise than a checkbox, so it has helpers of its own.
+    let at = if kind & ROLE_ROUND != 0 { D_ROLES_ROUND + (kind >> 16 & 3).to_u64() + (if off { 3 } else { 0 }) } else { place + (if off { D_ROLES_OFF } else { D_ROLES }) }
+    if d.get(at) == 0 { d.set(at, d.hold(d.ear(d.get(D_ROLE_CLASS), 0, (kind & (0xF_FFFF | ROLE_ROUND)).to_u64()))) }
+    d.get(at)
 }
 
 /// Android asks what a view is. It must not touch the app, and need not.
@@ -223,12 +266,15 @@ pub fn describe(env: u64, this: u64, view: u64, info: u64) needs { Vm, std.Unsaf
     let d = Droid { env, at: e.at }
     d.run_above(this, DESCRIBE, [view, info])
     let role = e.what.to_u32() & 0xFFFF
-    let state = e.what.to_u32() >> 16
+    let state = e.what.to_u32() >> 16 & 3
+    if e.what.to_u32() & ROLE_OFF != 0 { d.run(info, INFO_ENABLED, [0]) }
     let class = match role_place(role) {
         0 => "android.widget.Button"
         2 => "android.widget.ImageView"
         3 => "android.widget.Switch"
-        4 => "android.widget.CheckBox"
+        // One of several is a round choice.
+        4 => if e.what.to_u32() & ROLE_ROUND != 0 { "android.widget.RadioButton" } else { "android.widget.CheckBox" }
+        6 => "android.widget.ProgressBar"
         _ => ""
     }
     if class.len() > 0 { d.run(info, INFO_CLASS, [d.words(class)]) }
@@ -236,6 +282,7 @@ pub fn describe(env: u64, this: u64, view: u64, info: u64) needs { Vm, std.Unsaf
         d.run(info, INFO_CAN_CHECK, [1])
         d.run(info, INFO_CHECKED, [jb(state == 2)])
     }
+    if HAS_TEST_NAME { d.tell_name(view, info) }
     // The name of the long press.
     let note = d.obj(view, GET_NOTE, [0])
     if note != 0 { d.run(info, INFO_ACT, [d.make(NEW_ACT, [ji(32), note])]) }
@@ -246,9 +293,10 @@ pub fn describe(env: u64, this: u64, view: u64, info: u64) needs { Vm, std.Unsaf
 /// A screen reader hears only the page on top.
 pub fn DroidHost.speak_top<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
     let (top, count) = h.app.view.tree.top_page()
-    if count == 0 { return }
+    // Pages beside each other are none of them on top, but one may have gone from above them.
+    if count == 0 && !HAS_SPLIT { return }
     for i in 0..h.app.view.tree.nodes.len() {
         if h.app.view.tree.nodes[i].flags & F_SCREEN == 0 { continue }
-        h.d.run(h.parts[h.app.view.tree.nodes[i].slot.to_u64()].obj, SET_HEARD, [ji(if i.to_u32() == top { 0 } else { 4 })])
+        h.d.run(h.parts[h.app.view.tree.nodes[i].slot.to_u64()].obj, SET_HEARD, [ji(if h.app.view.tree.is_read(i, top) { 0 } else { 4 })])
     }
 }

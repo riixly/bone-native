@@ -1,0 +1,47 @@
+/// The menu on the app's icon, which a long press on it opens.
+///
+/// Entries that are always the same stand in Info.plist and are there before the app was ever opened:
+///
+///     <key>BoneIconMenu</key><array><dict><key>id</key><string>new</string><key>title</key><string>New note</string></dict></array>
+///
+/// `cmds.icon_menu` sets those that change, below them. Both phones show about four.
+namespace bone
+
+pub struct IconEntry {
+    /// What the app hears.
+    pub id: str
+    pub title: str
+    /// A second line. Android shows it where there is room, in the place of the title.
+    pub detail: str = ""
+    /// The iPhone's name of a symbol, such as "square.and.pencil".
+    pub symbol: str = ""
+    /// Android: a picture of the app's assets, "asset:new.png".
+    pub picture: str = ""
+}
+
+pub fn Cmds.icon_menu<Msg>(mut c: Cmds<Msg>, entries: Vec<IconEntry>) {
+    let out = std.bytes.Bytes.new()
+    out.push_str("[")
+    for i in 0..entries.len() {
+        if i > 0 { out.push_str(",") }
+        quote(mut out, entries[i].id)
+        out.push_str(",")
+        quote(mut out, entries[i].title)
+        out.push_str(",")
+        quote(mut out, entries[i].detail)
+        out.push_str(",")
+        quote(mut out, entries[i].symbol)
+        out.push_str(",")
+        quote(mut out, entries[i].picture)
+    }
+    out.push_str("]")
+    c.call("icon", "menu", out.into_str_lossy())
+}
+
+/// The person chose an entry, fixed or not: its `id`. It also comes when that started the app.
+pub fn View.on_icon_menu<Msg>(mut v: View<Msg>, send: |str| -> Msg) {
+    if v.probe.kind == P_CAME && v.reply is .None && v.probe.text.starts_with("icon ") {
+        let id = v.probe.text[5..v.probe.text.len()].clone()
+        v.reply = .Some(send(id))
+    }
+}

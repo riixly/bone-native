@@ -1,0 +1,201 @@
+/// Mail, messages, paper and the store on Android. See `device_out.blood`. Its news are 1800 to 1899, its Java methods have the places 1640 to 1679.
+///
+/// Text and pictures are printed by a web view that is never shown, which is how Android itself makes pages of them. A PDF goes to the printer as it is,
+/// through the class `bone.Paper` of tools/classes.blood.
+namespace bone
+
+pub struct OutDroid {
+    /// The hidden web view, which must live until the printer has its pages, and what it prints.
+    web: u64 = 0
+    title: str = ""
+    turn: u64 = 0
+    /// The PDF that `bone.Paper` hands over.
+    paper: str = ""
+}
+
+/// Whether the web view is ready.
+priv const AT_OUT_READY: u32 = 1800
+/// What the printer asks `bone.Paper`.
+priv const AT_OUT_PAPER: u32 = 1801
+
+priv const OUT_WEB: Java = Java { at: 1640, on: c"android/webkit/WebView", name: c"<init>", sig: c"(Landroid/content/Context;)V" }
+priv const OUT_WEB_SETTINGS: Java = Java { at: 1641, on: c"android/webkit/WebView", name: c"getSettings", sig: c"()Landroid/webkit/WebSettings;" }
+priv const OUT_WEB_FILES: Java = Java { at: 1642, on: c"android/webkit/WebSettings", name: c"setAllowFileAccess", sig: c"(Z)V" }
+priv const OUT_WEB_SHOW: Java = Java {
+    at: 1643, on: c"android/webkit/WebView", name: c"loadDataWithBaseURL"
+    sig: c"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V"
+}
+priv const OUT_WEB_DONE: Java = Java { at: 1644, on: c"android/webkit/WebView", name: c"getProgress", sig: c"()I" }
+priv const OUT_WEB_PAPER: Java = Java { at: 1645, on: c"android/webkit/WebView", name: c"createPrintDocumentAdapter", sig: c"(Ljava/lang/String;)Landroid/print/PrintDocumentAdapter;" }
+priv const OUT_WEB_END: Java = Java { at: 1646, on: c"android/webkit/WebView", name: c"destroy", sig: c"()V" }
+priv const OUT_PRINT: Java = Java {
+    at: 1647, on: c"android/print/PrintManager", name: c"print"
+    sig: c"(Ljava/lang/String;Landroid/print/PrintDocumentAdapter;Landroid/print/PrintAttributes;)Landroid/print/PrintJob;"
+}
+priv const OUT_INFO: Java = Java { at: 1648, on: c"android/print/PrintDocumentInfo$$Builder", name: c"<init>", sig: c"(Ljava/lang/String;)V" }
+priv const OUT_INFO_KIND: Java = Java { at: 1649, on: c"android/print/PrintDocumentInfo$$Builder", name: c"setContentType", sig: c"(I)Landroid/print/PrintDocumentInfo$$Builder;" }
+priv const OUT_INFO_BUILD: Java = Java { at: 1650, on: c"android/print/PrintDocumentInfo$$Builder", name: c"build", sig: c"()Landroid/print/PrintDocumentInfo;" }
+priv const OUT_LAID: Java = Java { at: 1651, on: c"android/print/PrintDocumentAdapter$$LayoutResultCallback", name: c"onLayoutFinished", sig: c"(Landroid/print/PrintDocumentInfo;Z)V" }
+priv const OUT_WROTE: Java = Java { at: 1652, on: c"android/print/PrintDocumentAdapter$$WriteResultCallback", name: c"onWriteFinished", sig: c"([Landroid/print/PageRange;)V" }
+priv const OUT_NOT_WROTE: Java = Java { at: 1653, on: c"android/print/PrintDocumentAdapter$$WriteResultCallback", name: c"onWriteFailed", sig: c"(Ljava/lang/CharSequence;)V" }
+priv const OUT_PIPE: Java = Java { at: 1654, on: c"android/os/ParcelFileDescriptor", name: c"getFileDescriptor", sig: c"()Ljava/io/FileDescriptor;" }
+priv const OUT_STREAM: Java = Java { at: 1655, on: c"java/io/FileOutputStream", name: c"<init>", sig: c"(Ljava/io/FileDescriptor;)V" }
+priv const OUT_COPY: Java = Java { at: 1656, on: c"java/nio/file/Files", name: c"copy", sig: c"(Ljava/nio/file/Path;Ljava/io/OutputStream;)J" }
+
+/// Opens a page of another app. False when nobody can.
+priv fn Droid.out_go(d: Droid, go: u64) -> bool needs { Vm, std.Unsafe } {
+    let fault: u64 = 0
+    let _ = d.attempt(d.get(D_ACTIVITY), GO, JAVA_NOTHING, [go], mut fault)
+    fault == 0 && go != 0
+}
+
+priv fn Droid.out_open(d: Droid, action: str, link: str) -> u64 needs { Vm, std.Unsafe } {
+    let go = d.make(NEW_INTENT, [d.words(action)])
+    let _ = d.obj(go, INTENT_DATA, [d.still(URI, [d.words(link)])])
+    go
+}
+
+priv fn Droid.out_extra(d: Droid, go: u64, name: str, text: str) needs { Vm, std.Unsafe } {
+    if text.len() > 0 { let _ = d.obj(go, INTENT_EXTRA, [d.words(name), d.words(text)]) }
+}
+
+/// The app's page in the store of Google, or on the web when the phone has another store.
+priv fn Droid.out_store(d: Droid) -> bool needs { Vm, std.Unsafe } {
+    let view = "android.intent.action.VIEW"
+    d.out_go(d.out_open(view, "market://details?id=${d.package()}")) || d.out_go(d.out_open(view, "https://play.google.com/store/apps/details?id=${d.package()}"))
+}
+
+/// The person's text can not become part of the page's own signs.
+priv fn out_page_text(text: str) -> str { text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;") }
+
+priv fn DroidHost.out_print<S, Msg>(mut h: DroidHost<S, Msg>, method: str, t: Vec<str>) -> OutHow needs { Vm, std.Unsafe } {
+    let d = h.d
+    let path = ""
+    if method != "print_text" {
+        let .Some(place) = files_place(t[1], false) else { return .Failed }
+        path = "${d.files_folder(place.0)}/${place.1}"
+        let .Some(it) = d.files_look(path) else { return .Failed }
+        if it.1 { return .Failed }
+    }
+    if method == "print_pdf" {
+        let paper = d.teller("bone.Paper", AT_OUT_PAPER, 0)
+        if paper == 0 { return .Missing }
+        h.out.paper = path
+        h.out.title = t[0].clone()
+        return h.out_send(paper)
+    }
+    h.out_web_end()
+    let web = d.make(OUT_WEB, [d.get(D_ACTIVITY)])
+    // The phone has no web view, or it is just being renewed.
+    if web == 0 { return .Missing }
+    h.out.web = d.hold(web)
+    h.out.title = t[0].clone()
+    h.out.turn += 1
+    let inside = if method == "print_text" {
+        "<div style='white-space:pre-wrap;overflow-wrap:break-word;font:11pt sans-serif'>${out_page_text(t[1])}</div>"
+    } else {
+        // Only this hidden page may read the app's files, and it holds nothing but this picture.
+        d.run(d.obj(web, OUT_WEB_SETTINGS, [0]), OUT_WEB_FILES, [1])
+        "<img style='display:block;margin:auto;max-width:100%;max-height:100vh' src='file://${out_file_link(path)}'>"
+    }
+    d.run(web, OUT_WEB_SHOW, [d.words("file:///"), d.words("<!doctype html><meta charset='utf-8'><body style='margin:0'>$inside"), d.words("text/html"), d.words("utf-8"), 0])
+    d.later(AT_OUT_READY, h.out.turn << 16, 100)
+    .Opened
+}
+
+/// A path as it stands in an address: its lines stay.
+priv fn out_file_link(path: str) -> str { out_plain(path).replace("%2F", "/") }
+
+/// Gives the pages to the printer's page. It wants the activity, and not the app.
+priv fn DroidHost.out_send<S, Msg>(mut h: DroidHost<S, Msg>, paper: u64) -> OutHow needs { Vm, std.Unsafe } {
+    let d = h.d
+    let printer = d.obj(d.get(D_ACTIVITY), SERVICE, [d.words("print")])
+    if printer == 0 { return .Missing }
+    let title = if h.out.title.len() > 0 { h.out.title.clone() } else { "1" }
+    if paper == 0 || d.obj(printer, OUT_PRINT, [d.words(title), paper, 0]) == 0 { .Failed } else { .Opened }
+}
+
+priv fn DroidHost.out_web_end<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    if h.out.web == 0 { return }
+    h.d.run(h.out.web, OUT_WEB_END, [0])
+    h.d.let_go(h.out.web)
+    h.out.web = 0
+}
+
+pub fn DroidHost.out_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
+    let d = h.d
+    let t = list_words(args)
+    if method == "store" { return if d.out_store() { .Yes } else { .No } }
+    if method == "review" {
+        let ok = d.out_store()
+        h.reply_news(out_says(.Review, if ok { .Opened } else { .Missing }))
+        return if ok { .Yes } else { .No }
+    }
+    if method == "mail" && t.len() == 4 {
+        let go = d.out_open("android.intent.action.SENDTO", out_mail_link(t))
+        // Some mail apps read the address, others only these.
+        d.out_extra(go, "android.intent.extra.SUBJECT", t[2])
+        d.out_extra(go, "android.intent.extra.TEXT", t[3])
+        let ok = d.out_go(go)
+        h.reply_news(out_says(.Mail, if ok { .Opened } else { .Missing }))
+        return if ok { .Yes } else { .No }
+    }
+    if method == "sms" && t.len() > 0 {
+        let to = ""
+        for i in 1..t.len() { to.push("${if i > 1 { ";" } else { "" }}${out_plain(t[i])}") }
+        let go = d.out_open("android.intent.action.SENDTO", "smsto:$to")
+        d.out_extra(go, "sms_body", t[0])
+        let ok = d.out_go(go)
+        h.reply_news(out_says(.Sms, if ok { .Opened } else { .Missing }))
+        return if ok { .Yes } else { .No }
+    }
+    if method.starts_with("print_") && t.len() == 2 {
+        let how = h.out_print(method, t)
+        // The web view tells later whether the page opened.
+        if how != .Opened || method == "print_pdf" { h.reply_news(out_says(.Print, how)) }
+        return if how == .Opened { .Yes } else { .No }
+    }
+    .No
+}
+
+pub fn DroidHost.out_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, about: u64, args: u64) -> bool needs { Vm, std.Unsafe } {
+    let d = h.d
+    if what == AT_OUT_READY {
+        let tries = about & 0xFFFF
+        // Another print took its place.
+        if about >> 16 != h.out.turn || h.out.web == 0 { return false }
+        if d.int(h.out.web, OUT_WEB_DONE, [0]) < 100 {
+            if tries < 100 {
+                d.later(AT_OUT_READY, about + 1, 100)
+                return false
+            }
+            h.out_web_end()
+            say_news(mut w, out_says(.Print, .Failed))
+            return true
+        }
+        let title = if h.out.title.len() > 0 { h.out.title.clone() } else { "1" }
+        say_news(mut w, out_says(.Print, h.out_send(d.obj(h.out.web, OUT_WEB_PAPER, [d.words(title)]))))
+        return true
+    }
+    if what != AT_OUT_PAPER { return false }
+    let name = d.str(d.item(args, 0))
+    if name == "onLayout" {
+        let info = d.make(OUT_INFO, [d.words(if h.out.title.len() > 0 { h.out.title.clone() } else { "1" })])
+        // 0 is a document.
+        let _ = d.obj(info, OUT_INFO_KIND, [0])
+        d.run(d.item(args, 4), OUT_LAID, [d.obj(info, OUT_INFO_BUILD, [0]), 1])
+    } else if name == "onWrite" {
+        let hears = d.item(args, 4)
+        let to = d.make(OUT_STREAM, [d.obj(d.item(args, 2), OUT_PIPE, [0])])
+        let fault: u64 = 0
+        // Its descriptor belongs to Android, which also closes it.
+        if to != 0 { let _ = d.still_attempt(OUT_COPY, JAVA_STILL_LONG, [d.files_path(h.out.paper), to], mut fault) }
+        if to == 0 || fault != 0 {
+            d.run(hears, OUT_NOT_WROTE, [0])
+        } else {
+            let all = d.constant(c"android/print/PageRange", c"ALL_PAGES", c"Landroid/print/PageRange;")
+            d.run(hears, OUT_WROTE, [d.list(c"android/print/PageRange", [all])])
+        }
+    }
+    false
+}

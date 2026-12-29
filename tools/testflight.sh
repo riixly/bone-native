@@ -9,6 +9,8 @@ cd "$(dirname "$0")/.."
 name=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
 id=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
 bash tools/iphone.sh phone "$app"
+# Apple refuses an app that does not say why it asks for some things.
+python3 tools/privacy.py sure "$app" "build/phone/$name.app"
 pack=build/store/$name.xcarchive; rm -rf build/store; mkdir -p "$pack/Products/Applications"
 cp -R "build/phone/$name.app" "$pack/Products/Applications/"
 inside="$pack/Products/Applications/$name.app"
@@ -38,6 +40,7 @@ for part in "$inside" "$inside"/PlugIns/*.appex; do
 done
 # Messages from a server and links of a web site need a right in the signature. The App ID at Apple must have it too.
 python3 tools/features.py rights "$app/Info.plist" production > build/store/rights.plist
+python3 tools/addon_more.py sign "$inside"   # kits2: the extensions of the add-ons, before the app around them
 if [ -s build/store/rights.plist ]; then codesign -s - -f --entitlements build/store/rights.plist "$inside"; fi
 cat > "$pack/Info.plist" <<E
 <?xml version="1.0" encoding="UTF-8"?>

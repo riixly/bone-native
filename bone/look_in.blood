@@ -1,0 +1,31 @@
+/// Where the inspector and the recorder of `bone dev` look in. In an app for others all of this is empty and costs nothing. Only a development build
+/// has another file in the place of this one, tools/live/look_in.blood, as with entry/door.blood.
+namespace bone
+
+/// Whether this is a development build, which says more about mistakes. In an app for others all that hangs on it is left out.
+pub const DEV: bool = false
+
+pub struct LookKeys {}
+
+pub struct LookIn<Msg> {}
+
+/// The view that was put into the tree last has this name.
+pub fn Tree.look_key(mut t: Tree, key: str) { }
+
+/// The view that was put into the tree last is view `i` of the drawing before.
+pub fn Tree.look_again(mut t: Tree, old: Tree, i: u64) { }
+
+/// The app hears of its news in a moment.
+pub fn Runtime.look_news<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, input: [u8]) { }
+
+/// The app hears a message.
+pub fn Runtime.look_msg<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, msg: Msg) { }
+
+/// `Runtime.step`, of which a development build takes the time.
+pub fn Host.look_step<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut h: Host<S, Msg>, input: [u8], draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) needs { Kit, std.Unsafe } { h.app.step(input, draw, on) }
+
+pub fn DroidHost.look_step<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut h: DroidHost<S, Msg>, input: [u8], draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) needs { Vm, std.Unsafe } { h.app.step(input, draw, on) }

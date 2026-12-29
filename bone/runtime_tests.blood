@@ -231,10 +231,12 @@ test "both phones read every change to the end of the list" {
     w.str("storage")
     w.str("get")
     w.str("[]")
-    // The first is nothing for a phone to do.
     w.word(OP_ANIMATE)
-    w.word(280)
+    w.num(280.0)
     w.word(0)
+    // Nothing for a phone to do.
+    w.word(OP_CLEAR_TIMER)
+    w.word(7)
     w.word(OP_CANCEL)
     w.word(9)
     w.word(OP_TIMER)
@@ -261,12 +263,13 @@ test "both phones read every change to the end of the list" {
             .Measure { slot } => seen.push("measure $slot")
             .Drop { slot } => seen.push("drop $slot")
             .Cancel { token } => seen.push("cancel $token")
+            .Animate { ms, bouncy } => seen.push("slide ${ms.to_i64()} $bouncy")
             .Pass => seen.push("pass")
             _ => assert false
         }
     }
     assert seen == [
         "make 3 true 4 5", "dress 3 ${CHANGE_PAINT | CHANGE_INSIDE} same", "dress 3 $CHANGE_REST 5 4", "call 9 storage get []"
-        "pass", "cancel 9", "timer 7 250", "back true", "measure 4", "drop 5"
+        "slide 280 false", "pass", "cancel 9", "timer 7 250", "back true", "measure 4", "drop 5"
     ]
 }

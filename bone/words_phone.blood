@@ -1,0 +1,21 @@
+/// The language on the iPhone. iOS keeps the one that a person chose for an app under this name in the app's settings, also when it was chosen in
+/// the Settings app. So there is one choice and not two.
+namespace bone
+
+priv const WORDS_LIST: str = "AppleLanguages"
+
+pub fn tongue_now() -> Tongue needs { Kit } {
+    let list = Kit.at_key(Kit.defaults(Kit.class(c"NSUserDefaults")), words(WORDS_LIST))
+    let wanted: Vec<str> = []
+    if list != 0 { for i in 0..Kit.count(Obj { raw: list }) { wanted.push(Kit.utf8(Kit.item(Obj { raw: list }, i)) ?? "") } }
+    words_pick(wanted.view_of())
+}
+
+/// `Cmds.choose_language`. The page is laid out again right after, and then finds the new language.
+pub fn words_call(root: u64, args: str) -> bool needs { Kit } {
+    let .Some(tag) = words_chosen(args) else { return false }
+    let store = Kit.defaults(Kit.class(c"NSUserDefaults"))
+    if tag == "" { Kit.forget(store, words(WORDS_LIST)) } else { Kit.save(store, Kit.array(Kit.class(c"NSArray"), [words(tag)], 1), words(WORDS_LIST)) }
+    Kit.lay_again(Obj { raw: root })
+    true
+}

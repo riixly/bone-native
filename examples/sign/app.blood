@@ -1,0 +1,67 @@
+/// Signing in with Google, with a server of your own, and with Apple. All ids and addresses here are placeholders: nothing works before you put yours in.
+/// Never put a client secret into an app: anybody can read it there.
+namespace app
+
+pub struct State { line: str = "Nobody is signed in", asks: bool = false }
+
+pub enum Msg {
+    Google
+    Mine
+    Apple
+    Leave
+    Ask
+    News(str)
+    Token(bone.SignToken)
+}
+
+fn mine() -> bone.SignSetup {
+    bone.SignSetup {
+        client: "YOUR-CLIENT-ID", authorize: "https://login.example.com/authorize", token: "https://login.example.com/token"
+        redirect: "com.example.yourapp:/signed", scopes: "openid offline_access"
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) {
+    match move msg {
+        .Google => cmds.sign_in("google", bone.google("your-iphone-id.apps.googleusercontent.com", "your-android-id.apps.googleusercontent.com"))
+        .Mine => cmds.sign_in("mine", mine())
+        .Apple => cmds.sign_apple("apple", bone.AppleWeb { service: "com.example.yourapp.service", server: "https://login.example.com/apple", back: "com.example.yourapp:/apple" })
+        .Leave => cmds.sign_out("google")
+        .Ask => s.asks = true
+        .News(news) => if bone.read_sign(news) is .Some(n) { match move n {
+            // Send `id_token` and `nonce` to your server, which checks them and says who it is.
+            .Done(who) => s.line = "Signed in with ${who.name}"
+            .Cancelled { name } => s.line = "Not signed in with $name"
+            .Failed { name, why } => s.line = "$name: $why"
+            .Out { name } => s.line = "Signed out of $name"
+        } }
+        .Token(t) => {
+            s.asks = false
+            s.line = match t {
+                .Ready { text } => "There is a token of ${text.len()} signs"
+                .Out => "Nobody is signed in"
+                .Failed { why } => why.clone()
+            }
+        }
+    }
+}
+
+pub fn draw(s: State, mut v: bone.View<Msg>) {
+    v.on_news { move news => .News(news) }
+    if s.asks { v.sign_token("token", "google") { move t => .Token(t) } }
+    let ink = if v.env.dark { bone.WHITE } else { bone.BLACK }
+    let button = bone.Style { padding: 16.0, radius: 14.0, background: bone.rgb(0xDC1F3A), color: bone.WHITE }
+    v.col("page", bone.Style { flex: 1.0, gap: 16.0, padding: 32.0, justify: .Center, background: if v.env.dark { bone.BLACK } else { bone.WHITE } }) { mut v =>
+        v.text("line", s.line, bone.Style { font_size: 20.0, color: ink })
+        v.button("google", "Sign in with Google", .Google, button)
+        v.button("mine", "Sign in with my server", .Mine, button)
+        v.button("apple", "Sign in with Apple", .Apple, button)
+        v.button("ask", "Ask for a token", .Ask, button)
+        v.button("leave", "Sign out of Google", .Leave, button)
+    }
+}
+
+/// This app is silent.
+pub struct Sound {}
+pub fn Sound.new() -> Sound { Sound {} }
+pub fn Sound.step(mut s: Sound, knobs: [f32; 64]) -> (f32, f32) { (0.0, 0.0) }

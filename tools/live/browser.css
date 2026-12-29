@@ -1,0 +1,67 @@
+/* The page of `bone dev --browser`, see tools/browser.py. */
+:root { color-scheme: light dark; --line: #8884; --soft: #8882; --mark: #2f7de1 }
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; height: 100vh; display: grid; grid-template: auto 1fr / 1fr minmax(280px, 340px); font: 13px/1.45 system-ui, sans-serif }
+header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line) }
+header label { display: flex; gap: 5px; align-items: center }
+button, select, input, textarea { font: inherit }
+main { overflow: auto; padding: 20px; display: grid; justify-items: center; align-content: start; background: var(--soft) }
+aside { overflow: auto; padding: 4px 12px 20px; border-left: 1px solid var(--line) }
+h2 { font-size: 12px; margin: 16px 0 4px }
+.none, .note { opacity: .7; margin: 4px 0 }
+.note { margin-top: 20px }
+#news { display: flex; gap: 6px } #news input { flex: 1; min-width: 0 }
+#calls { margin: 0; padding: 0; list-style: none; font: 12px/1.45 ui-monospace, Consolas, monospace }
+#calls li, #kept div { padding: 2px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+.wait { border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin: 6px 0; display: grid; gap: 6px }
+.wait code { overflow-wrap: anywhere } .wait textarea { width: 100%; min-height: 44px; resize: vertical }
+.wait div { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center } .wait input[type=number] { width: 70px }
+#wrong { max-width: 720px; white-space: pre-wrap; background: #7a1420; color: #fff; padding: 12px; border-radius: 6px; margin: 0; position: sticky; bottom: 0; z-index: 3 }
+
+#case { flex: none; margin-bottom: 16px }
+#screen { position: relative; overflow: hidden; transform-origin: 0 0; background: #fff; color: #000; color-scheme: light; border-radius: 44px; box-shadow: 0 0 0 10px #111, 0 0 0 11px #555; user-select: none; touch-action: none; isolation: isolate }
+#screen.dark { background: #000; color: #fff; color-scheme: dark }
+#screen.square { border-radius: 6px }
+#root { position: absolute; inset: 0; font-family: -apple-system, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif }
+#screen.android #root { font-family: Roboto, "Segoe UI", system-ui, sans-serif }
+#bar { position: absolute; inset: 0 0 auto; display: flex; justify-content: space-between; align-items: center; padding: 0 28px; font: 600 15px/1 system-ui, sans-serif; pointer-events: none; z-index: 2 }
+#signs::before { content: ""; display: block; width: 22px; height: 10px; border: 1.5px solid; border-radius: 3px; background: linear-gradient(90deg, currentColor 75%, transparent 0) content-box; padding: 1px }
+#home { position: absolute; bottom: 8px; left: 50%; width: 134px; height: 5px; margin-left: -67px; border-radius: 3px; background: currentColor; pointer-events: none; z-index: 2 }
+#board { position: absolute; inset: auto 0 0; z-index: 3; background: #d2d5db; color: #333; display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center; font-size: 13px }
+#screen.dark #board { background: #2b2b2d; color: #ddd }
+#over { position: absolute; inset: 0; z-index: 4; pointer-events: none }
+
+/* One box for each view. The numbers come from the framework's own layout. */
+.v { position: absolute; isolation: isolate; pointer-events: auto; margin: 0; min-width: 0; min-height: 0 }
+.through { pointer-events: none }
+.dead, .dead * { pointer-events: none !important }
+.only > * { pointer-events: none !important }
+.slop::before { content: ""; position: absolute; inset: var(--slop); z-index: -1 }
+.text { white-space: pre-wrap; overflow-wrap: break-word; unicode-bidi: plaintext; line-height: 1.2 }
+.text.few { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden }
+.marks { user-select: text }
+.scroll { overflow: auto; scrollbar-width: none; overscroll-behavior: contain }
+.across { overflow: auto hidden } .down { overflow: hidden auto }
+input.field, textarea.field { border: 0; background: none; color: inherit; outline: none; resize: none; appearance: none; line-height: 1.2; user-select: text }
+.field::placeholder { color: var(--hint); opacity: 1 }
+.switch { border: 0; border-radius: 99px; background: #78788052; cursor: pointer; padding: 0 }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; height: calc(100% - 4px); aspect-ratio: 1; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px #0005; transition: left .2s }
+.switch[aria-checked=true] { background: var(--on, #34c759) }
+.switch[aria-checked=true]::after { left: auto; right: 2px }
+.switch:disabled { opacity: .4 }
+.slider { accent-color: var(--on, #007aff) }
+.spinner, .pull.busy::after { border-radius: 50%; border: 2.5px solid; border-right-color: transparent !important; animation: spin 1s linear infinite }
+.pull { pointer-events: none } .pull:not(.around):not(.busy) { visibility: hidden }
+.pull.around { pointer-events: auto }
+.pull.busy::after { content: ""; position: absolute; top: 14px; left: calc(50% - 11px); width: 22px; height: 22px; z-index: 2; color: var(--on, #888); pointer-events: none }
+@keyframes spin { to { transform: rotate(1turn) } }
+.stand { display: grid; place-items: center; text-align: center; padding: 8px; background: repeating-linear-gradient(45deg, #8883 0 8px, #8881 8px 16px); font-size: 12px }
+
+/* What the phone itself shows above the app. */
+.veil { position: absolute; inset: 0; background: #0006; display: grid; place-items: center; pointer-events: auto; border-radius: inherit }
+.veil.low { align-items: end } .ask { width: 270px; max-width: 90%; max-height: 90%; overflow: auto; border-radius: 14px; background: #f5f5f7; color: #000; text-align: center; padding: 16px 0 0 }
+.veil.low .ask { width: calc(100% - 16px); margin-bottom: 24px }
+.dark .ask { background: #2c2c2e; color: #fff }
+.ask b, .ask p { display: block; margin: 0 16px 6px } .ask button { display: block; width: 100%; min-height: 44px; border: 0; border-top: 1px solid var(--line); background: none; color: #0a7aff; font-size: 16px; cursor: pointer }
+.ask button.danger { color: #e5342b } .ask button.cancel { font-weight: 600 } .ask button:disabled { opacity: .4 }

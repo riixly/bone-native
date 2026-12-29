@@ -1,0 +1,78 @@
+/// Simple tables.
+namespace bone
+
+pub struct TableColumn {
+    pub title: str
+    /// Its part of the width, beside the parts of the others.
+    pub part: f32 = 1.0
+    /// For numbers: they stand at the end, with digits of one width.
+    pub number: bool = false
+}
+
+@derive(Copy)
+pub struct TableLook {
+    /// On a screen that is narrower than this the table can be moved sideways. 0 always fits it in.
+    pub least: f32 = 0.0
+    /// Every second row has a pale ground.
+    pub stripes: bool = false
+}
+
+/// A table with a head. A row may have fewer cells than there are columns. Long words go on in the next line. All rows exist at once, so for more than some hundred
+/// use a `v.list`.
+///
+///     v.table("prices", [bone.TableColumn { title: "Tea", part: 2.0 }, bone.TableColumn { title: "Price", number: true }], rows, bone.TableLook {}, bone.Style {})
+pub fn View.table<Msg>(mut v: View<Msg>, key: str, columns: Vec<TableColumn>, rows: Vec<Vec<str>>, look: TableLook, s: Style) {
+    let room = v.env.width - v.env.left - v.env.right
+    let wide = look.least > 0.0 && look.least > room
+    if wide {
+        let _ = v.open_scroll(key, Style { grow: 0.0, ..s }, ScrollOptions { bounce: false }, true)
+        let _ = v.open_content(s, true)
+        let _ = v.begin("~table", V_VIEW, Style { width: look.least })
+    } else {
+        let _ = v.begin(key, V_VIEW, s)
+    }
+    if !v.skips() { v.table_rows(columns, rows, look) }
+    v.close()
+    if wide {
+        v.close()
+        v.close()
+    }
+}
+
+priv fn View.table_rows<Msg>(mut v: View<Msg>, columns: Vec<TableColumn>, rows: Vec<Vec<str>>, look: TableLook) {
+    let c = v.colors()
+    let _ = v.begin("~head", V_VIEW, table_line())
+    let all = ""
+    for one in columns {
+        if all.len() > 0 { all.push(", ") }
+        all.push(one.title)
+    }
+    v.role(.Header)
+    v.label(all)
+    for n in 0..columns.len() { v.table_cell(n, columns[n], columns[n].title, Style { color: c.soft, ..v.letters(.Label) }) }
+    v.close()
+    v.divider("~line", 0.0)
+    for r in 0..rows.len() {
+        let line = table_line()
+        if look.stripes && r % 2 == 1 { line.background = c.card }
+        let _ = v.begin("~row$r", V_VIEW, line)
+        // A screen reader says a row in one go, each value with its column.
+        let said = ""
+        for n in 0..std.num.min(columns.len(), rows[r].len()) {
+            if rows[r][n].len() == 0 { continue }
+            if said.len() > 0 { said.push(", ") }
+            said.push("${columns[n].title}: ${rows[r][n]}")
+        }
+        v.label(said)
+        for n in 0..columns.len() { v.table_cell(n, columns[n], if n < rows[r].len() { rows[r][n].clone() } else { "" }, v.letters(.Body)) }
+        v.close()
+        if !look.stripes && r + 1 < rows.len() { v.divider("~line$r", 0.0) }
+    }
+}
+
+priv fn table_line() -> Style { Style { dir: .Row, align: .Center, gap: 12.0, min_height: TOUCH, padding_y: 8.0, padding_x: 8.0 } }
+
+priv fn View.table_cell<Msg>(mut v: View<Msg>, n: u64, column: TableColumn, text: str, s: Style) {
+    let end: TextAlign = if HAS_RTL && v.is_rtl() { .Left } else { .Right }
+    v.text("~cell$n", text, Style { flex: std.num.max(column.part, 0.1), tabular: column.number, text_align: if column.number { end } else { .Auto }, ..s })
+}

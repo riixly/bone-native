@@ -3,6 +3,10 @@ namespace bone
 
 /// Before the first drawing: takes the update that is ready, if there is one. One that cannot even be opened is given up.
 pub fn Host.ota_run_pick<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    if HAS_PLAY {
+        h.play_pick()
+        return
+    }
     for _ in 0..OTA_TRIES {
         let .Some(pick) = ota_active() else { return }
         if h.ota_run_open(pick.path, pick.number) { return }
@@ -10,7 +14,7 @@ pub fn Host.ota_run_pick<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: 
     }
 }
 
-priv fn Host.ota_run_open<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: Host<S, Msg>, path: str, number: u32) -> bool needs { Kit, std.Unsafe } {
+pub fn Host.ota_run_open<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: Host<S, Msg>, path: str, number: u32) -> bool needs { Kit, std.Unsafe } {
     let name = ota_run_path(path)
     let box = Kit.ota_door(DOOR_OPEN, 0, name.view_of(), name.len())
     if box == 0 { return false }
@@ -23,14 +27,28 @@ priv fn Host.ota_run_wish<S, Msg>(h: Host<S, Msg>, what: u32, input: [u8]) -> Ve
     ota_answer(Kit.ota_door(DOOR_ASK, h.far.box, wish.view_of(), wish.len()))
 }
 
-priv fn Host.ota_run_close<S, Msg>(mut h: Host<S, Msg>) needs { Kit } {
+pub fn Host.ota_run_close<S, Msg>(mut h: Host<S, Msg>) needs { Kit } {
     let box = h.far.gone()
     if box != 0 { let _ = Kit.ota_door(DOOR_CLOSE, box, [], 0) }
 }
 
 priv fn Host.ota_run_failed<S, Msg>(mut h: Host<S, Msg>, number: u32) needs { Kit, std.Unsafe } {
     h.ota_run_close()
-    ota_failed(number)
+    if HAS_PLAY { h.ota.play.why = "stopped" } else { ota_failed(number) }
+}
+
+/// Bone Player: the app that waits begins, or the player itself.
+priv fn Host.play_pick<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
+    let bytes = h.ota.play.begins(mut h.far)
+    if bytes.is_empty() { return }
+    let box = Kit.ota_door(DOOR_BYTES, 0, bytes.view_of(), bytes.len())
+    if box != 0 {
+        let hello = h.app.ota_hello(mut h.far, box, 0)
+        if ota_greets(ota_answer(Kit.ota_door(DOOR_ASK, box, hello.view_of(), hello.len()))) { return }
+        h.ota_run_close()
+    }
+    h.ota.play.why = "start"
+    let _ = h.ota.play.begins(mut h.far)
 }
 
 /// The app hears its news, whoever it is, in the place of `Runtime.step`.
@@ -38,10 +56,11 @@ pub fn Host.ota_run_step<S: std.Storable, Msg: std.Clone + std.Storable>(
     mut h: Host<S, Msg>, w: Wire, now: i64, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
 ) needs { Kit, std.Unsafe } {
     let input = w.stamped(now, zone_word())
+    if HAS_PLAY && h.far.box != 0 && !h.far.again && play_leaves(w) { h.ota_restart() }
     if !h.far.renew {
         h.far.note_first(w)
         if h.far.box == 0 {
-            h.app.step(input.view_of(), draw, on)
+            h.look_step(input.view_of(), draw, on)
             return
         }
         if h.ota_run_ask(input.view_of()) { return }
@@ -65,7 +84,7 @@ pub fn Host.ota_run_step<S: std.Storable, Msg: std.Clone + std.Storable>(
 }
 
 /// One step of the update. False when it was given up.
-priv fn Host.ota_run_ask<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: Host<S, Msg>, input: [u8]) -> bool needs { Kit, std.Unsafe } {
+pub fn Host.ota_run_ask<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: Host<S, Msg>, input: [u8]) -> bool needs { Kit, std.Unsafe } {
     let answer = h.ota_run_wish(OTA_STEP, input)
     if !h.app.ota_take(mut h.far, answer, .Ios) {
         h.ota_run_failed(h.far.number)
@@ -104,7 +123,7 @@ pub fn Host.ota_run_timer<S: std.Storable, Msg: std.Clone + std.Storable>(
 pub fn Host.ota_run_lived<S, Msg>(mut h: Host<S, Msg>) needs { Kit, std.Unsafe } {
     if h.far.box == 0 || !h.far.drawn || h.far.well { return }
     h.far.well = true
-    ota_started_well(h.far.number)
+    if !HAS_PLAY { ota_started_well(h.far.number) }
 }
 
 /// The text for `View.keep_state`, from whoever runs.

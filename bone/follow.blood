@@ -1,0 +1,206 @@
+/// Views that follow a page while it scrolls: headings that stay at the top, and headers that shrink or fade.
+///
+/// The phone moves them by itself in the same moment as the page. The app is not asked and nothing is drawn anew, so they never lag behind.
+namespace bone
+
+/// What of a view changes with the page.
+@derive(Copy, Eq)
+pub enum ScrollPart { Opacity, MoveX, MoveY, Scale, Rotate }
+
+/// While the page goes from `from` to `to` points, the part goes from `start` to `end`. Before and after it stays at these.
+@derive(Copy)
+pub struct ScrollMove {
+    pub part: ScrollPart = .Opacity
+    pub from: f32 = 0.0
+    pub to: f32 = 100.0
+    pub start: f32 = 1.0
+    pub end: f32 = 0.0
+}
+
+/// The view that is open follows the page at the path `list`, which may stand anywhere on the screen:
+///
+///     v.with_scroll("page/list", [bone.ScrollMove { part: .Opacity, from: 0.0, to: 80.0, start: 1.0, end: 0.0 }])
+///
+/// It takes the place of the same part in the style. A strip counts sideways.
+pub fn View.with_scroll<Msg>(mut v: View<Msg>, list: str, moves: Vec<ScrollMove>) {
+    let node = v.parent()
+    v.follow(node, Id.of(list), moves)
+}
+
+/// A header above a list, `tall` points high, that shrinks to `small` while the page scrolls. It lies over the page, so give the list as much
+/// `padding_top` as the header is tall, and draw the header after it, in the same box. What is in it may follow the page too.
+pub fn View.shrink_header<Msg>(mut v: View<Msg>, key: str, list: str, tall: f32, small: f32, s: Style, body: |mut View<Msg>| -> ()) {
+    let by = std.num.max(tall - small, 0.0)
+    let i = v.begin(key, V_VIEW, Style { position: .Absolute, top: 0.0, left: 0.0, right: 0.0, height: tall, ..s })
+    v.follow(i, Id.of(list), [ScrollMove { part: .MoveY, from: 0.0, to: by, start: 0.0, end: 0.0 - by }])
+    if !v.skips() { body(mut v) }
+    v.close()
+}
+
+/// Rows with a heading above each section. The heading of the section that is read stays at the top until the next one pushes it away.
+///
+///     v.sections("people", s.counts(), 56.0, 32.0, bone.Style { flex: 1.0 }, { mut v, part => ... }, { mut v, part, i => ... })
+///
+/// `counts` has the number of rows of each section, `guess` is about how tall a row is, as in `View.feed`, and `head` how tall each heading is. A heading
+/// needs a background. For `cmds.scroll_to_row` the headings count as rows. In a test a row is `people/1-7`, and a heading `people/head1`.
+pub fn View.sections<Msg>(
+    mut v: View<Msg>, key: str, counts: Vec<u64>, guess: f32, head: f32, s: Style, title: |mut View<Msg>, u64| -> (), body: |mut View<Msg>, u64, u64| -> (),
+) {
+    v.section_rows(key, counts, guess, s, Feeding { head }, { part, i => "$part-$i" }, title, body)
+}
+
+/// The same with a key for each row, as in `View.list_by`. No two rows of the whole list may have the same.
+pub fn View.sections_by<Msg, K: RowId>(
+    mut v: View<Msg>, key: str, counts: Vec<u64>, guess: f32, head: f32, s: Style, id: |u64, u64| -> K, title: |mut View<Msg>, u64| -> (), body: |mut View<Msg>, u64, u64| -> (),
+) {
+    let marks: Vec<u64> = []
+    if v.probe.kind == P_NONE {
+        for part in 0..counts.len() {
+            marks.push(std.hash.fnv1a("~head$part"))
+            for i in 0..counts[part] { marks.push(id(part, i).row_mark()) }
+        }
+    }
+    v.section_rows(key, counts, guess, s, Feeding { keyed: true, marks: move marks, head }, { part, i => id(part, i).row_name() }, title, body)
+}
+
+/// The section of a row, when headings count too.
+priv fn section_of(heads: Vec<u64>, n: u64) -> u64 {
+    let low: u64 = 0
+    let high = heads.len()
+    while high - low > 1 {
+        let mid = (low + high) / 2
+        if heads[mid] <= n { low = mid } else { high = mid }
+    }
+    low
+}
+
+priv fn View.section_rows<Msg>(
+    mut v: View<Msg>, key: str, counts: Vec<u64>, guess: f32, s: Style, move how: Feeding, name: |u64, u64| -> str, title: |mut View<Msg>, u64| -> (), body: |mut View<Msg>, u64, u64| -> (),
+) {
+    let id = v.id(key)
+    let heads: Vec<u64> = []
+    let count: u64 = 0
+    for n in counts {
+        heads.push(count)
+        count += n + 1
+    }
+    let (head, keyed) = (how.head, how.keyed)
+    let (left, _, right, _) = v.rtl_here(s).paddings()
+    how.heads = heads.clone()
+    // Behind the phone's own header they stay below that.
+    let cover = if HAS_BARS { v.bar_room() } else { 0.0 }
+    let at = v.feed_open(key, count, guess, s, move how)
+    let seen: Vec<u64> = []
+    for n in v.scrolls[at].first..std.num.min(v.scrolls[at].last, count) {
+        let part = section_of(heads, n)
+        if heads[part] == n {
+            // Only its room. The heading itself lies above all rows.
+            v.feed_cell(at, n, "~head$part")
+            v.space("~room", Style { height: head })
+        } else {
+            let i = n - heads[part] - 1
+            let called = if keyed { v.row_key(name(part, i), n, mut seen) } else { name(part, i) }
+            v.feed_cell(at, n, called)
+            if !v.skips() { body(mut v, part, i) }
+        }
+        v.close()
+    }
+    let from = v.scrolls[at].row_top(v.scrolls[at].first)
+    let till = v.scrolls[at].row_top(v.scrolls[at].last)
+    let y = v.scrolls[at].row_top(0)
+    for part in 0..heads.len() {
+        let top = y
+        for n in heads[part]..heads[part] + counts[part] + 1 { y += v.scrolls[at].tall(n) }
+        if y <= from { continue }
+        if top >= till { break }
+        let i = v.begin("head$part", V_VIEW, Style { position: .Absolute, left, right, top, height: head })
+        let far = std.num.max(y - top - head, 0.0)
+        v.follow(i, id, [ScrollMove { part: .MoveY, from: top - cover, to: top - cover + far, start: 0.0, end: far }])
+        if !v.skips() { title(mut v, part) }
+        v.close()
+    }
+    v.feed_shut()
+}
+
+pub fn ScrollPart.number(p: ScrollPart) -> u32 {
+    match p {
+        .Opacity => 0
+        .MoveX => 1
+        .MoveY => 2
+        .Scale => 3
+        .Rotate => 4
+    }
+}
+
+/// It travels to the phones as numbers in the attribute `K_CONTENT_OFFSET`: the id of the page in two halves, then five for each move, all as bits.
+pub fn View.follow<Msg>(mut v: View<Msg>, node: u32, page: Id, moves: Vec<ScrollMove>) {
+    let text = "[${page.bits >> 32},${page.bits & 0xFFFF_FFFF}"
+    for m in moves {
+        text.push(",${m.part.number()},${m.from.to_bits()},${m.to.to_bits()},${m.start.to_bits()},${m.end.to_bits()}")
+    }
+    text.push("]")
+    v.set_str(node, K_CONTENT_OFFSET, text)
+}
+
+/// The page that a view follows, and its numbers.
+pub fn Tree.follows(t: Tree, node: u32) -> (u32, Vec<f64>) {
+    if t.attr(node, K_CONTENT_OFFSET) == NONE { return (NONE, []) }
+    let n = list_numbers(t.attr_str(node, K_CONTENT_OFFSET))
+    if n.len() < 7 { return (NONE, []) }
+    (t.find(Id { bits: n[0].to_u64() << 32 | n[1].to_u64() }), move n)
+}
+
+/// How the view looks when the page is at `at`.
+pub fn Style.followed(s: Style, n: Vec<f64>, at: f32) -> Style {
+    let out = s
+    let i: u64 = 2
+    while i + 5 <= n.len() {
+        let from = std.f32.from_bits(n[i + 1].to_u32())
+        let to = std.f32.from_bits(n[i + 2].to_u32())
+        let start = std.f32.from_bits(n[i + 3].to_u32())
+        let end = std.f32.from_bits(n[i + 4].to_u32())
+        let part = if to > from { std.num.clamp((at - from) / (to - from), 0.0, 1.0) } else if at < from { 0.0 } else { 1.0 }
+        let x = start + (end - start) * part
+        match n[i].to_u32() {
+            0 => { out.opacity = x }
+            1 => { out.move_x = x }
+            2 => { out.move_y = x }
+            3 => { out.scale = x }
+            _ => { out.rotate = x }
+        }
+        i += 5
+    }
+    out
+}
+
+/// On the iPhone. `only` is the slot of the page that moved, or `NONE` for all.
+pub fn Host.follow_pages<S, Msg>(h: Host<S, Msg>, only: u32) needs { Kit } {
+    let t = h.app.view.tree
+    for i in 0..t.nodes.len() {
+        let (page, n) = t.follows(i.to_u32())
+        if page == NONE { continue }
+        let slot = t.nodes[page.to_u64()].slot
+        let o = h.pieces[t.nodes[i].slot.to_u64()].obj
+        let around = h.pieces[slot.to_u64()].obj
+        if only != NONE && slot != only || o == 0 || around == 0 || h.pieces[slot.to_u64()].view != V_SCROLL { continue }
+        let p = Kit.offset(Obj { raw: around })
+        place_moves(Obj { raw: o }, t.nodes[i].style.followed(n, (if t.attr_true(page, K_HORIZONTAL) { p.x } else { p.y }).to_f32()))
+    }
+}
+
+/// The same on Android.
+pub fn DroidHost.follow_pages<S, Msg>(h: DroidHost<S, Msg>, only: u32) needs { Vm, std.Unsafe } {
+    let t = h.app.view.tree
+    let k = h.env.scale
+    for i in 0..t.nodes.len() {
+        let (page, n) = t.follows(i.to_u32())
+        if page == NONE { continue }
+        let slot = t.nodes[page.to_u64()].slot
+        let o = h.parts[t.nodes[i].slot.to_u64()].obj
+        let around = h.parts[slot.to_u64()].obj
+        let view = h.parts[slot.to_u64()].view
+        if only != NONE && slot != only || o == 0 || around == 0 || view != V_SCROLL && view != V_HSCROLL_ANDROID { continue }
+        let at = h.d.int(around, if view == V_SCROLL { SCROLL_Y } else { SCROLL_X }, [0])
+        h.d.place_moves(o, t.nodes[i].style.followed(n, at.to_f32() / k), k)
+    }
+}

@@ -1,0 +1,87 @@
+/// A proof for your server that it speaks with your real app on a real phone, and not with a changed copy or a script. Apple or Google sign it.
+///
+/// The app only carries the proof. **Only your server can check it:** whatever an app checks about itself, a changed app leaves out. README.md says how.
+///
+///     genuine.prove(mut cmds, challenge)                       // in `on`, with what your server has just sent
+///     genuine.on_news(mut v) { move n => .Genuine(n) }         // in `draw`
+namespace genuine
+
+/// What your server gets, and by which rules it is to be checked.
+@derive(Copy, Eq)
+pub enum Kind {
+    /// The first of an iPhone: Apple signs the public half of a new key ("attestation"). When your server has found it good, call `accepted`.
+    AppleKey
+    /// Each later one: signed with that key ("assertion").
+    AppleAgain
+    /// A token of Google's Play Integrity, which Google opens for your server.
+    Google
+}
+
+pub enum News {
+    /// Send all of it to your server. `key` is the name of the iPhone's key, "" on Android. `proof` is base64 on the iPhone, and on Android the token as it is.
+    Proof { kind: Kind, key: str, proof: str }
+    /// None could be made. `again`: it may go later, for example because there is no network. An old phone, a simulator or a phone without Google's shop has none
+    /// at all, so your server decides what such a person may still do.
+    Failed { why: str, again: bool }
+}
+
+/// Makes a proof. `challenge` comes from your server, new and by chance each time, 16 letters or more, and good for one use: so nobody can send an old proof again.
+/// What is signed is its SHA-256. `project` is the number of your project at Google Cloud, which Android needs when the app is not from Google Play.
+pub fn prove<Msg>(mut c: bone.Cmds<Msg>, challenge: str, project: i64 = 0) {
+    let o = bone.addon_out()
+    o.str(challenge)
+    o.str("$project")
+    c.ask_addon("genuine.prove", o.done())
+}
+
+/// Your server has found the iPhone's key good and keeps its public half. From now on proofs are `AppleAgain`, which cost Apple's server nothing.
+pub fn accepted<Msg>(mut c: bone.Cmds<Msg>, key: str) {
+    let o = bone.addon_out()
+    o.str(key)
+    c.ask_addon("genuine.accepted", o.done())
+}
+
+/// Your server does not know the key, or no more. The next proof brings a new one.
+pub fn forget<Msg>(mut c: bone.Cmds<Msg>) { c.ask_addon("genuine.forget") }
+
+/// Hears both, in `draw`.
+pub fn on_news<Msg>(mut v: bone.View<Msg>, send: |move News| -> Msg) { v.on_addon("genuine.prove") { move r => send(if r.ok { read_proof(r.text) } else { failed(r.why) }) } }
+
+priv fn read_proof(text: str) -> News {
+    let i = bone.addon_in(text)
+    let kind = i.str()
+    let key = i.str()
+    .Proof { kind: if kind == "key" { .AppleKey } else if kind == "again" { .AppleAgain } else { .Google }, key, proof: i.str() }
+}
+
+/// "key", "again" or "google", for what you send to your server.
+pub fn word_of(kind: Kind) -> str {
+    match kind {
+        .AppleKey => "key"
+        .AppleAgain => "again"
+        .Google => "google"
+    }
+}
+
+/// The answer to `prove`, for both phones and for tests.
+pub fn proof_text(kind: Kind, key: str, proof: str) -> str {
+    let o = bone.addon_out()
+    o.str(word_of(kind))
+    o.str(key)
+    o.str(proof)
+    o.done()
+}
+
+/// Before a reason that may be gone later.
+pub const AGAIN: str = "again|"
+
+priv fn failed(why: str) -> News { if why.starts_with(AGAIN) { .Failed { why: why[AGAIN.len()..why.len()].clone(), again: true } } else { .Failed { why: why.clone(), again: false } } }
+
+/// What is signed.
+pub fn sum_of(challenge: str) -> Vec<u8> {
+    let bytes: Vec<u8> = []
+    for n in 0..challenge.len() { bytes.push(challenge.byte(n)) }
+    bone.sha256(bytes)
+}
+
+pub const SHORT: str = "The challenge is too short: 16 letters or more, by chance, from your server."

@@ -12,15 +12,34 @@ pub struct Screen {
     pub left: str = ""
     pub presentation: Presentation = .Push
     pub half: bool = false
+    /// Only for a sheet. The heights at which it can stand, as parts of the screen: `[0.4, 0.9]`. The person drags it from one to the other, or down to
+    /// close it. `stop` is the one it begins at, counted from 0; when your state names another one, it goes there.
+    pub stops: Vec<f32> = []
+    pub stop: u64 = 0
+    /// Only for a sheet: as high as what is in it, and no higher than the screen allows. It keeps clear of the keyboard by itself.
+    pub fit: bool = false
+    /// The small line at the top of a sheet.
+    pub grabber: bool = true
+    /// Only for a sheet: nothing gets dark, and the page behind it can still be used and scrolled, as with a map.
+    pub open_behind: bool = false
     pub tint: Color = Color { argb: 0 }
     pub bar: Color = Color { argb: 0 }
     pub title_color: Color = Color { argb: 0 }
     pub background: Color = Color { argb: 0 }
+    /// The phone's own header, see bars.blood. A list that is the first thing in the page goes on behind it. For a sheet it is a sheet of glass. On Android
+    /// the header stays bone's and has the colors of the phone.
+    pub system: bool = false
 }
 
 pub struct Parts {
     right: u32 = NONE
     left: u32 = NONE
+    buttons: Vec<BarPart> = []
+    search: Option<SearchPart> = .None
+    /// Behind the phone's own header: the page, how much of it lies there, and how much a list in it has left free.
+    cover: u32 = NONE
+    high: f32 = 0.0
+    given: f32 = 0.0
 }
 
 /// A sheet is at most this wide. On a wider screen, such as an iPad's, it stands in the middle. A phone on its side is wide but low:
@@ -41,46 +60,65 @@ pub fn View.screen<Msg>(mut v: View<Msg>, key: str, s: Screen, body: |mut View<M
     let android = v.env.platform is .Android
     let sheet = s.presentation is .Sheet
     let beside = if sheet && v.env.height > PHONE_LOW && v.env.width > SHEET_MOST { (v.env.width - SHEET_MOST) / 2.0 } else { 0.0 }
-    let fill = if s.background.argb != 0 { s.background } else if sheet && v.env.dark { rgb(0x1C1C1E) } else { v.paper() }
+    let fill = if s.background.argb != 0 { s.background } else if sheet { v.colors().raised } else { v.paper() }
     let id = v.id(key)
     // The first page is there from the beginning. The others arrive: from the side, or from below.
     let first = v.parent().to_u64() + 1 == v.tree.nodes.len()
     let away = if first { 0.0 } else { v.arrive(id) }
     let side = s.presentation is .Push
     let i = v.begin(key, V_VIEW, Style {
-        background: if sheet { BLACK.fade(0.4 * (1.0 - away)) } else { fill }
-        move_x: if side { away * v.env.width } else { 0.0 }
+        background: if sheet && s.open_behind { CLEAR } else if sheet { BLACK.fade(0.4 * (1.0 - away)) } else { fill }
+        // In a page from the right they come from the left.
+        move_x: if side { away * (if HAS_RTL && v.is_rtl() { 0.0 - v.env.width } else { v.env.width }) } else { 0.0 }
         move_y: if side || sheet { 0.0 } else { away * v.env.height }, ..FILL
     })
     v.tree.nodes[i.to_u64()].flags |= F_SCREEN
-    let bar = if s.header && !sheet { v.env.top + (if android { 56.0 } else { 44.0 }) + (if s.large_title { 52.0 } else { 0.0 }) } else { 0.0 }
+    if sheet && s.open_behind { v.touches(.Inside) }
+    if DEVELOPS && s.system { v.lacks |= LEFT_BARS }
+    let own = HAS_BARS && s.system && !android
+    let bar = if s.header && !sheet { v.env.top + (if android { 56.0 } else if own { v.own_row() } else { 44.0 }) + (if s.large_title { 52.0 } else { 0.0 }) } else { 0.0 }
+    let page = NONE
     if sheet {
-        let high = v.env.height * (if s.half { 0.5 } else { 0.93 })
-        // The dark part around the sheet closes it.
-        v.space("~shade", Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, height: if beside > 0.0 { v.env.height } else { v.env.height - high } })
-        let _ = v.wrap("~page", V_VIEW, Style {
-            position: .Absolute, left: beside, right: beside, bottom: 0.0, height: high, background: fill, radius: 28.0, overflow: .Hidden
-            move_y: away * high, padding_top: 24.0
-        })
+        v.sheet_begin(id, s, away, beside, if own { CLEAR } else { fill })
+        if own { v.glass(GlassLook { tint: s.background }) }
     } else {
-        let _ = v.wrap("~page", V_VIEW, Style { position: .Absolute, left: 0.0, right: 0.0, top: bar, bottom: 0.0 })
+        page = v.wrap("~page", V_VIEW, Style { position: .Absolute, left: 0.0, right: 0.0, top: bar, bottom: 0.0 })
     }
     let outer = std.mem.replace(mut v.parts, Parts {})
+    if own && page != NONE && s.header {
+        v.parts.cover = page
+        v.parts.high = bar
+    }
     let outer_bar = v.bar
+    let outer_hold = v.hold
     // What is in a narrow sheet sees the width it has.
     let whole = v.env
     if beside > 0.0 { v.env = Env { width: SHEET_MOST, left: 0.0, right: 0.0, ..whole } }
-    if !v.skips() { body(mut v) }
+    if sheet && s.fit { v.env = Env { bottom: 0.0, keyboard: 0.0, ..v.env } }
+    if !v.skips() || HAS_SEARCH && v.asks_header(id) { body(mut v) }
     v.env = whole
     let parts = std.mem.replace(mut v.parts, move outer)
+    if HAS_SEARCH && parts.search is .Some(_) && page != NONE && s.header {
+        bar += SEARCH_HIGH
+        v.tree.nodes[page.to_u64()].style.top = bar
+    }
+    let behind: Option<Id> = if parts.cover != NONE { v.own_page(page, parts.given, bar) } else { .None }
+    // A sheet that asks nothing of the screen leaves it to the page behind.
+    if !sheet || v.hold != outer_hold { v.top_hold = .Some(v.hold) }
+    v.hold = outer_hold
     let icons = v.bar
     v.bar = outer_bar
     v.top_bar = .Some(icons)
-    if sheet {
+    if sheet && s.grabber {
         let gray = if v.env.dark { WHITE.fade(0.35) } else { BLACK.fade(0.25) }
         v.space("~grabber", Style { position: .Absolute, top: 10.0, left: v.env.width / 2.0 - beside - 16.0, width: 32.0, height: 4.0, radius: 2.0, background: gray })
     }
     v.close()
+    if HAS_SPLIT && v.beside && !sheet {
+        v.tree.nodes[i.to_u64()].flags |= F_BESIDE
+        // Nothing lies below it to go back to.
+        if first { v.tree.nodes[i.to_u64()].signal = NONE }
+    }
     let back = v.tree.nodes[i.to_u64()].signal
     if sheet {
         let shade = v.tree.find(id.child("~shade"))
@@ -88,6 +126,8 @@ pub fn View.screen<Msg>(mut v: View<Msg>, key: str, s: Screen, body: |mut View<M
             v.tree.nodes[shade.to_u64()].press = back
             v.tree.nodes[shade.to_u64()].flags |= F_PRESS
         }
+    } else if own && s.header {
+        v.own_header(s, parts, fill, bar, if first { NONE } else { back }, behind)
     } else if s.header {
         v.header(s, parts, if s.bar.argb != 0 { s.bar } else { fill }, bar, if first { NONE } else { back }, android)
     }
@@ -96,6 +136,7 @@ pub fn View.screen<Msg>(mut v: View<Msg>, key: str, s: Screen, body: |mut View<M
 
 /// 1 when a page is new, then down to 0.
 priv fn View.arrive<Msg>(mut v: View<Msg>, id: Id) -> f32 {
+    if HAS_FLY && v.pulled.id == id { return v.pulled.by }
     let spring = id.child("~arrive")
     let known = false
     for s in v.springs { if s.id == spring { known = true } }
@@ -107,30 +148,38 @@ priv fn View.arrive<Msg>(mut v: View<Msg>, id: Id) -> f32 {
 priv fn View.header<Msg>(mut v: View<Msg>, s: Screen, parts: Parts, bar: Color, high: f32, back: u32, android: bool) {
     let row = if android { 56.0 } else { 44.0 }
     let turned = HAS_RTL && v.is_rtl()
-    let ink = if s.title_color.argb != 0 { s.title_color } else { v.ink() }
-    let tint = if s.tint.argb != 0 { s.tint } else if android { v.ink() } else { rgb(0x007AFF) }
+    let mine = if HAS_BARS && s.system { v.env.yours } else { PhoneColors {} }
+    let bar = if mine.there() && s.bar.argb == 0 && !v.suited { mine.paper } else { bar }
+    let ink = if s.title_color.argb != 0 { s.title_color } else if mine.there() { mine.ink } else { v.ink() }
+    let tint = if s.tint.argb != 0 { s.tint } else if mine.there() { mine.accent } else if v.accent_is_own() { v.accent() } else if android { v.ink() } else { rgb(0x007AFF) }
     let _ = v.wrap("~header", V_VIEW, Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, height: high, padding_top: v.env.top, background: bar })
     let _ = v.wrap("~bar", V_VIEW, Style { height: row, dir: .Row, align: .Center, padding_left: 8.0 + v.env.left, padding_right: 8.0 + v.env.right })
     // An iPhone has the title in the middle, between two sides of one width. Android has it at the left.
-    let _ = v.wrap("~left", V_VIEW, if android { Style { dir: .Row, align: .Center } } else { Style { dir: .Row, align: .Center, flex: 1.0 } })
+    let words = s.left.len() > 0 || s.right.len() > 0 || back != NONE && s.back.len() > 0
+    let _ = v.wrap("~left", V_VIEW, bar_style(parts.buttons, .Left, android, words))
     if s.left.len() > 0 {
         v.part("left", s.left, parts.left, tint, false)
     } else if back != NONE {
         v.part("back", if turned { rtl_back(android, s.back) } else if android { "\u{2190}" } else if s.back.len() > 0 { "\u{2039} ${s.back}" } else { "\u{2039}" }, back, tint, true)
     }
+    v.bar_buttons(parts.buttons, .Left, tint)
     v.close()
     if !s.large_title {
         let place: TextAlign = if android && turned { .Right } else if android { .Left } else { .Center }
         v.lines("~title", s.title, 1, Style {
             font_size: if android { 20.0 } else { 17.0 }, weight: .Semibold, color: ink, text_align: place
             flex: if android { 1.0 } else { UNSET }, padding_x: UNSET, margin_x: 8.0
+            // Many buttons make it shorter, with dots at its end.
+            shrink: if parts.buttons.is_empty() { UNSET } else { 1.0 }
         })
     }
-    let _ = v.wrap("~right", V_VIEW, if android { Style { dir: .Row, align: .Center } } else { Style { dir: .Row, align: .Center, justify: .End, flex: 1.0 } })
+    let _ = v.wrap("~right", V_VIEW, bar_style(parts.buttons, .Right, android, words))
+    v.bar_buttons(parts.buttons, .Right, tint)
     if s.right.len() > 0 { v.part("right", s.right, parts.right, tint, false) }
     v.close()
     v.close()
     if s.large_title { v.lines("~title", s.title, 1, Style { font_size: 34.0, weight: .Bold, color: ink, margin_x: 20.0 }) }
+    if HAS_SEARCH && parts.search is .Some(p) { v.search_row(p) }
     v.close()
 }
 

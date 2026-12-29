@@ -1,0 +1,29 @@
+{
+  "name": "speech",
+  "version": "1.0.0",
+  "about": "Reads texts aloud and tells the word it is at, and understands what the person says, on the phone itself.",
+  "license": "MIT",
+  "iphone": {
+    "min": "17.4",
+    "keys": {
+      "NSSpeechRecognitionUsageDescription": { "why": "Understanding speech. Reading aloud goes without it.", "optional": true },
+      "NSMicrophoneUsageDescription": { "why": "Hearing what it is to understand. Reading aloud goes without it.", "optional": true }
+    },
+    "frameworks": ["AVFAudio", "Speech"]
+  },
+  "android": {
+    "min": 28,
+    "permissions": { "android.permission.RECORD_AUDIO": { "why": "Hearing what it is to understand. Reading aloud goes without it.", "with": "NSSpeechRecognitionUsageDescription" } },
+    "tellers": {
+      "Reader": {
+        "above": "android/speech/tts/UtteranceProgressListener",
+        "methods": {
+          "onStart": "(Ljava/lang/String;)V",
+          "onDone": "(Ljava/lang/String;)V",
+          "onError": "(Ljava/lang/String;)V",
+          "onRangeStart": "(Ljava/lang/String;III)V"
+        }
+      }
+    }
+  }
+}

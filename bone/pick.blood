@@ -336,11 +336,8 @@ priv fn pick_split(text: str) -> (str, str) {
 
 /// A whole number at the beginning of a text. An address of the phone does not fit into the numbers of `list_numbers`.
 priv fn pick_number(text: str) -> u64 {
-    let n: u64 = 0
+    // All of a u64: the handles of `std.hot` may have 20 digits.
     let i: u64 = 0
-    while i < text.len() && i < 19 && text.byte(i) >= '0' && text.byte(i) <= '9' {
-        n = n * 10 + (text.byte(i) - '0').to_u64()
-        i += 1
-    }
-    n
+    while i < text.len() && text.byte(i) >= '0' && text.byte(i) <= '9' { i += 1 }
+    std.num.parse_u64(text[0..i]) ?? 0
 }

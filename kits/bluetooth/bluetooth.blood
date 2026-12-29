@@ -1,0 +1,275 @@
+/// Bluetooth low energy, for things such as a heart rate strap, a lamp or a sensor. README.md shows a whole app.
+///
+/// A thing offers services, and in each of them values. Both have a name of hex digits: a short one that all makers share, such as "180d" and "2a37" for the
+/// heart rate, or a long one of the maker's own. Here they are always written long and small (`uuid`); you may give either.
+///
+///     bluetooth.search(mut cmds, bluetooth.Filter { services: ["180d"] })                    // in `on`
+///     bluetooth.on_news(mut v) { move n => .Ble(n) }                                          // in `draw`
+namespace bluetooth
+
+/// Whether it can be used.
+@derive(Copy, Eq)
+pub enum Power {
+    On
+    /// The person has switched it off.
+    Off
+    /// The person was not asked yet. `search` and `connect` ask.
+    Ask
+    /// The person does not want it. Only the phone's settings change that.
+    No
+    /// This phone has none, or the app lacks the reason in its Info.plist. So it is in the simulator.
+    Missing
+}
+
+pub struct Filter {
+    /// Only things that say they offer one of these. Without any the phone finds everything, and needs more power.
+    services: Vec<str> = []
+    /// Only things whose name begins so.
+    name: str = ""
+    /// Hear of a thing each time that it calls, and not once: for how strong its signal is. Needs more power.
+    again: bool = false
+}
+
+pub struct Thing {
+    /// The phone's own name for it, to connect with. An iPhone has another one for the same thing than the next iPhone.
+    id: str
+    name: str = ""
+    /// How strong its signal is, in dBm: -40 is very near, -90 is far.
+    strength: i32 = 0
+    services: Vec<str> = []
+    /// What its maker adds, often a number of the maker first.
+    maker: Vec<u8> = []
+}
+
+/// A value that a thing offers.
+pub struct Value {
+    service: str
+    value: str
+    reads: bool = false
+    writes: bool = false
+    /// It can tell when it changes, see `listen`.
+    tells: bool = false
+}
+
+pub enum News {
+    Power(Power)
+    Found(Thing)
+    /// The search is over: you ended it, or the app went out of sight.
+    SearchEnded
+    /// It is connected, and this is what it offers.
+    Connected { id: str, values: Vec<Value> }
+    /// It is no longer connected. `why` is "" when you wanted that.
+    Gone { id: str, why: str }
+    /// What was read, or what changed.
+    Value { id: str, service: str, value: str, bytes: Vec<u8> }
+    Wrote { id: str, service: str, value: str }
+    Listens { id: str, service: str, value: str, on: bool }
+    /// `what` did not go: "search", "connect", "read", "write", "listen". `why` is for you.
+    Failed { what: str, id: str, why: str }
+}
+
+/// Asks how things stand, without asking the person. `News.Power` tells, and again whenever it changes.
+pub fn look<Msg>(mut c: bone.Cmds<Msg>) { c.ask_addon("bluetooth.look") }
+
+/// Searches until `stop_search`, `connect` does not end it. Asks the person if need be. The app must be in front.
+pub fn search<Msg>(mut c: bone.Cmds<Msg>, filter: Filter) {
+    let o = bone.addon_out()
+    o.str(filter.name)
+    o.yes(filter.again)
+    let list: Vec<str> = []
+    for s in filter.services { list.push(uuid(s)) }
+    o.strs(list)
+    c.ask_addon("bluetooth.search", o.done())
+}
+
+pub fn stop_search<Msg>(mut c: bone.Cmds<Msg>) { c.ask_addon("bluetooth.stop_search") }
+
+/// An iPhone tries for as long as you let it, also when the thing comes back later; Android gives up after some 30 seconds. `leave` ends the trying.
+pub fn connect<Msg>(mut c: bone.Cmds<Msg>, id: str) { ask(mut c, "bluetooth.connect", id, "", "") }
+
+/// Ends the connection. Do it as soon as you are done: many things speak with one phone only.
+pub fn leave<Msg>(mut c: bone.Cmds<Msg>, id: str) { ask(mut c, "bluetooth.leave", id, "", "") }
+
+pub fn read<Msg>(mut c: bone.Cmds<Msg>, id: str, service: str, value: str) { ask(mut c, "bluetooth.read", id, service, value) }
+
+/// Whether the value tells of each change from now on. `News.Value` brings them.
+pub fn listen<Msg>(mut c: bone.Cmds<Msg>, id: str, service: str, value: str, on: bool = true) {
+    let o = question(id, service, value)
+    o.yes(on)
+    c.ask_addon("bluetooth.listen", o.done())
+}
+
+/// `sure`: the thing says that it has got it. Without that it is quicker and may be lost; some values take only one of the two, and then that one is used.
+pub fn write<Msg>(mut c: bone.Cmds<Msg>, id: str, service: str, value: str, bytes: Vec<u8>, sure: bool = true) {
+    let o = question(id, service, value)
+    o.str(hex(bytes))
+    o.yes(sure)
+    c.ask_addon("bluetooth.write", o.done())
+}
+
+priv fn question(id: str, service: str, value: str) -> bone.AddonOut {
+    let o = bone.addon_out()
+    o.str(id)
+    o.str(uuid(service))
+    o.str(uuid(value))
+    o
+}
+
+priv fn ask<Msg>(mut c: bone.Cmds<Msg>, name: str, id: str, service: str, value: str) {
+    let o = question(id, service, value)
+    c.ask_addon(name, o.done())
+}
+
+/// Hears all of it, in `draw`.
+pub fn on_news<Msg>(mut v: bone.View<Msg>, send: |move News| -> Msg) {
+    v.on_addon("bluetooth.look") { move r => send(power_news(r)) }
+    v.on_addon("bluetooth.power") { move r => send(power_news(r)) }
+    v.on_addon("bluetooth.search") { move r => send(if r.ok { .Power(.On) } else { failed("search", r) }) }
+    v.on_addon("bluetooth.stop_search") { move _ => send(.SearchEnded) }
+    v.on_addon("bluetooth.search_ended") { move _ => send(.SearchEnded) }
+    v.on_addon("bluetooth.found") { move r => send(.Found(read_thing(r.text))) }
+    v.on_addon("bluetooth.connect") { move r => send(if r.ok { read_values(r.text) } else { failed("connect", r) }) }
+    v.on_addon("bluetooth.leave") { move r => send(gone(r)) }
+    v.on_addon("bluetooth.gone") { move r => send(gone(r)) }
+    v.on_addon("bluetooth.read") { move r => send(if r.ok { read_value(r.text) } else { failed("read", r) }) }
+    v.on_addon("bluetooth.changed") { move r => send(read_value(r.text)) }
+    v.on_addon("bluetooth.write") { move r => send(if r.ok { wrote(r.text) } else { failed("write", r) }) }
+    v.on_addon("bluetooth.listen") { move r => send(if r.ok { listens(r.text) } else { failed("listen", r) }) }
+}
+
+priv fn power_news(r: bone.AddonReply) -> News {
+    let i = bone.addon_in(r.text)
+    .Power(power_of(i.str()))
+}
+
+priv fn power_of(word: str) -> Power { if word == "on" { .On } else if word == "off" { .Off } else if word == "ask" { .Ask } else if word == "no" { .No } else { .Missing } }
+
+/// What went wrong begins with the thing's name and a bar: "ID|why".
+priv fn failed(what: str, r: bone.AddonReply) -> News {
+    let at: u64 = 0
+    while at < r.why.len() && r.why.byte(at) != '|' { at += 1 }
+    if at == r.why.len() { return .Failed { what: what.clone(), id: "", why: r.why.clone() } }
+    .Failed { what: what.clone(), id: r.why[0..at].clone(), why: r.why[at + 1..r.why.len()].clone() }
+}
+
+priv fn gone(r: bone.AddonReply) -> News {
+    let i = bone.addon_in(r.text)
+    let id = i.str()
+    .Gone { id, why: i.str() }
+}
+
+priv fn read_thing(text: str) -> Thing {
+    let i = bone.addon_in(text)
+    let id = i.str()
+    let name = i.str()
+    let strength = i.whole().to_i32()
+    let maker = unhex(i.str())
+    Thing { id, name, strength, maker, services: i.strs() }
+}
+
+priv fn read_values(text: str) -> News {
+    let i = bone.addon_in(text)
+    let id = i.str()
+    let values: Vec<Value> = []
+    for _ in 0..i.count() {
+        let service = i.str()
+        let value = i.str()
+        // Both phones count alike: 2 reads, 4 and 8 write, 16 and 32 tell.
+        let can = i.whole()
+        values.push(Value { service, value, reads: can & 2 != 0, writes: can & 12 != 0, tells: can & 48 != 0 })
+    }
+    .Connected { id, values }
+}
+
+priv fn read_value(text: str) -> News {
+    let i = bone.addon_in(text)
+    let id = i.str()
+    let service = i.str()
+    let value = i.str()
+    .Value { id, service, value, bytes: unhex(i.str()) }
+}
+
+priv fn wrote(text: str) -> News {
+    let i = bone.addon_in(text)
+    let id = i.str()
+    let service = i.str()
+    .Wrote { id, service, value: i.str() }
+}
+
+priv fn listens(text: str) -> News {
+    let i = bone.addon_in(text)
+    let id = i.str()
+    let service = i.str()
+    let value = i.str()
+    .Listens { id, service, value, on: i.str() == "1" }
+}
+
+/// The long form in small letters: "180D" is "0000180d-0000-1000-8000-00805f9b34fb".
+pub fn uuid(s: str) -> str {
+    let letters = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        letters.push_byte(if c >= 'A' && c <= 'Z' { c + 32 } else { c })
+    }
+    let small = letters.into_str_lossy()
+    if small.len() == 4 { "0000$small-0000-1000-8000-00805f9b34fb" } else if small.len() == 8 { "$small-0000-1000-8000-00805f9b34fb" } else { small }
+}
+
+pub fn hex(bytes: Vec<u8>) -> str {
+    let out = std.bytes.Bytes.with_capacity(bytes.len() * 2)
+    for b in bytes { for d in [b >> 4, b & 15] { out.push_byte(if d < 10 { d + 48 } else { d + 87 }) } }
+    out.into_str_lossy()
+}
+
+pub fn unhex(s: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..s.len() / 2 { out.push(digit(s.byte(i * 2)) << 4 | digit(s.byte(i * 2 + 1))) }
+    out
+}
+
+priv fn digit(c: u8) -> u8 { if c >= 48 && c <= 57 { c - 48 } else if c >= 97 && c <= 102 { c - 87 } else { 0 } }
+
+// ---------------------------------------------------------------- what both phones remember
+
+/// A question that is answered when the thing has answered: `what` as in the question, `id` which thing, and which value.
+pub struct Wait { ask: u32, what: str, id: str, service: str = "", value: str = "" }
+
+/// Takes out the oldest that fits.
+pub fn take_wait(mut waits: Vec<Wait>, what: str, id: str, service: str = "", value: str = "") -> Option<u32> {
+    for i in 0..waits.len() {
+        let w = waits[i]
+        if w.what != what || w.id != id || w.service != service || w.value != value { continue }
+        let ask = w.ask
+        let _ = waits.remove(i) catch { _ => return .None }
+        return .Some(ask)
+    }
+    .None
+}
+
+/// All that still wait for this thing, because it is gone.
+pub fn drop_waits(mut waits: Vec<Wait>, id: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for w in waits { if w.id == id { out.push(w.ask) } }
+    waits.retain { w => w.id != id }
+    out
+}
+
+/// The names of a value as the start of an answer. More may follow before `done`.
+pub fn value_out(id: str, service: str, value: str) -> bone.AddonOut { question(id, service, value) }
+
+pub fn gone_text(id: str, why: str) -> str {
+    let o = bone.addon_out()
+    o.str(id)
+    o.str(why)
+    o.done()
+}
+
+pub fn word_text(word: str) -> str {
+    let o = bone.addon_out()
+    o.str(word)
+    o.done()
+}
+
+pub const NOT_THERE: str = "It is not connected."
+pub const NO_VALUE: str = "The thing has no such value."
+pub const NO_WAY: str = "The value does not take this."

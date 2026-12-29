@@ -1,0 +1,270 @@
+/// The iPhone's own bars: a `UINavigationBar` in each page that asked for one, and a `UITabBar`. See `bars.blood`.
+///
+/// Each stands in a box that the page laid out. Its buttons carry the number of an unseen view of ours, so a tap on one is a press on that view, as a
+/// screen reader makes one: `boneBar:` in entry/entry.blood.
+namespace bone
+
+priv struct BarOne { slot: u64, obj: u64, tabs: bool, sum: u64 = 0, page: u64 = 0 }
+
+pub struct BarsPhone { list: Vec<BarOne> = [] }
+
+priv const SEP: u8 = 31
+/// The color of a badge that the app left open, for which iOS has its own red.
+priv const USUAL_SPOT: u32 = 0xFFE5_3935
+
+priv fn color_of(word: str) -> Color { Color { argb: (std.num.parse_i64(word) ?? 0).to_u32() } }
+
+/// With `dress`: makes the bar of a box that wants one.
+pub fn Host.bar_dress<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64) needs { Kit } {
+    if h.app.view.tree.attr(i.to_u32(), K_BARS) == NONE { return }
+    for b in h.bars.list { if b.slot == slot { return } }
+    let tabs = h.app.view.tree.attr_str(i.to_u32(), K_BARS).starts_with("tabs")
+    let bar = Kit.make(Kit.class(if tabs { c"UITabBar" } else { c"UINavigationBar" }))
+    Kit.set_frame(bar, Kit.bounds(o))
+    // As wide and high as its box, whatever becomes of that.
+    Kit.set_grows(bar, 18)
+    if tabs { Kit.set_delegate(bar, Obj { raw: h.root }) }
+    Kit.add(o, bar)
+    // The box holds it now.
+    Kit.release(bar)
+    h.bars.list.push(BarOne { slot, obj: bar.raw, tabs })
+}
+
+/// With `drop`. The bar goes with its box.
+pub fn Host.bar_drop<S, Msg>(mut h: Host<S, Msg>, slot: u64) { h.bars.list.retain { b => b.slot != slot } }
+
+/// After each drawing: gives a bar new buttons when something about them changed, and puts the mark on the tab that the app has chosen.
+pub fn Host.bars_settle<S, Msg>(mut h: Host<S, Msg>) needs { Kit } {
+    for at in 0..h.bars.list.len() {
+        let slot = h.bars.list[at].slot
+        let node = if slot < h.nodes.len() { h.nodes[slot] } else { NONE }
+        if node == NONE { continue }
+        let t = h.app.view.tree
+        let about = t.attr_str(node, K_BARS)
+        // The unseen buttons stand beside it, in the same box.
+        let around = t.nodes[node.to_u64()].parent
+        let slots: Vec<u32> = []
+        let texts: Vec<str> = []
+        let all = about.clone()
+        for k in around.to_u64()..t.nodes[around.to_u64()].end.to_u64() {
+            if t.attr(k.to_u32(), K_BAR_ITEM) == NONE { continue }
+            let text = t.attr_str(k.to_u32(), K_BAR_ITEM)
+            slots.push(t.nodes[k].slot)
+            all.push("\u{1e}${t.nodes[k].slot} $text")
+            texts.push(text)
+        }
+        let turned = HAS_RTL && t.nodes[node.to_u64()].flags & F_RTL != 0
+        let sum = std.hash.fnv1a(all) ^ (if turned { 1 } else { 0 }) ^ (if h.env.dark { 2 } else { 0 })
+        let bar = Obj { raw: h.bars.list[at].obj }
+        let new = sum != h.bars.list[at].sum
+        h.bars.list[at].sum = sum
+        if h.bars.list[at].tabs {
+            if new { h.tabs_fill(bar, frame_parts(about, SEP), slots, texts) }
+            choose_tab(bar, texts)
+        } else {
+            let n = frame_parts(about, SEP)
+            if new { h.nav_fill(bar, n, slots, texts) }
+            h.bar_page(at, around, n)
+        }
+        if new { Kit.bars_way(bar, if turned { 4 } else { 0 }) }
+    }
+}
+
+/// The list that goes on behind a header: its wheel for a pull begins below that, and iOS 26 lets what comes near the buttons fade.
+priv fn Host.bar_page<S, Msg>(mut h: Host<S, Msg>, at: u64, header: u32, n: Vec<str>) needs { Kit } {
+    let t = h.app.view.tree
+    let id = Id { bits: (std.num.parse_i64(frame_part(n, 3)) ?? 0).to_u64() << 32 | (std.num.parse_i64(frame_part(n, 4)) ?? 0).to_u64() }
+    let list = if id.bits == 0 { NONE } else { t.find(id) }
+    let page = if list == NONE { 0 } else { h.pieces[t.nodes[list.to_u64()].slot.to_u64()].obj }
+    if list != NONE && list.to_u64() + 1 < t.nodes.len() && t.nodes[list.to_u64() + 1].view == V_REFRESH {
+        let wheel = h.pieces[t.nodes[list.to_u64() + 1].slot.to_u64()].obj
+        let high = (std.num.parse_i64(frame_part(n, 5)) ?? 0).to_f64()
+        if wheel != 0 {
+            let r = Kit.bounds(Obj { raw: wheel })
+            if r.b != 0.0 - high { Kit.set_bounds(Obj { raw: wheel }, Four { a: r.a, b: 0.0 - high, c: r.c, d: r.d }) }
+        }
+    }
+    if page == h.bars.list[at].page { return }
+    h.bars.list[at].page = page
+    let kind = Kit.class_if(c"UIScrollEdgeElementContainerInteraction")
+    let head = h.pieces[t.nodes[header.to_u64()].slot.to_u64()].obj
+    if kind == 0 || page == 0 || head == 0 { return }
+    let edge = Kit.make(Obj { raw: kind })
+    Kit.bars_edge_of(edge, Obj { raw: page })
+    Kit.bars_edge(edge, 1)
+    Kit.bars_hang(Obj { raw: head }, edge)
+    Kit.release(edge)
+}
+
+priv fn Host.nav_fill<S, Msg>(h: Host<S, Msg>, bar: Obj, n: Vec<str>, slots: Vec<u32>, texts: Vec<str>) needs { Kit } {
+    // The blur behind it is a view of ours, because it also lies behind the large title and the search field.
+    let look = Kit.make(Kit.class(c"UINavigationBarAppearance"))
+    Kit.bars_clear(look)
+    Kit.bars_letters(look, Kit.pair(Kit.class(c"NSDictionary"), paint(color_of(frame_part(n, 2))), words("NSColor")))
+    Kit.bars_look(bar, look)
+    Kit.bars_look_edge(bar, look)
+    Kit.bars_look_low(bar, look)
+    Kit.release(look)
+    let page = Kit.bars_page(Kit.alloc(Kit.class(c"UINavigationItem")), words(frame_part(n, 1)))
+    let left: Vec<Obj> = []
+    let right: Vec<Obj> = []
+    for i in 0..texts.len() {
+        let b = frame_parts(texts[i], SEP)
+        let item = h.bar_item(b, slots[i])
+        if frame_part(b, 0) == "R" { right.push(item) } else { left.push(item) }
+    }
+    // The first of these stands at the edge.
+    let turned: Vec<Obj> = []
+    for i in 0..right.len() { turned.push(right[right.len() - 1 - i]) }
+    Kit.bars_left(page, Kit.array(Kit.class(c"NSArray"), left, left.len()))
+    Kit.bars_right(page, Kit.array(Kit.class(c"NSArray"), turned, turned.len()))
+    for o in left { Kit.release(o) }
+    for o in right { Kit.release(o) }
+    Kit.bars_set(bar, Kit.array(Kit.class(c"NSArray"), [page], 1), false)
+    Kit.release(page)
+}
+
+/// One button of the header, which the caller gives back.
+priv fn Host.bar_item<S, Msg>(h: Host<S, Msg>, b: Vec<str>, slot: u32) -> Obj needs { Kit } {
+    let root = Obj { raw: h.root }
+    let does = Kit.sel(c"boneBar:")
+    let text = frame_part(b, 1)
+    let image = bar_image(frame_part(b, 2), frame_part(b, 3), 24.0, frame_part(b, 4) == "1", h.env.scale)
+    let kind = Kit.alloc(Kit.class(c"UIBarButtonItem"))
+    let tint = color_of(frame_part(b, 7))
+    let off = frame_part(b, 6) == "1"
+    let tag = slot.to_i64() + 1
+    let item = if image != 0 && text.len() > 0 {
+        // Beside each other they need a button of their own.
+        let button = Kit.bars_button(Kit.class(c"UIButton"), 1)
+        Kit.bars_button_word(button, words(" $text"), 0)
+        Kit.bars_button_image(button, Obj { raw: image }, 0)
+        Kit.on(button, root, does, 64)
+        Kit.set_tag(button, tag)
+        Kit.set_enabled(button, !off)
+        if tint.argb != 0 { Kit.set_tint(button, paint(tint)) }
+        Kit.set_label(button, words(frame_part(b, 5)))
+        Kit.bars_fit(button)
+        Kit.bars_view(kind, button)
+    } else if image != 0 { Kit.bars_drawn(kind, Obj { raw: image }, 0, root, does) } else { Kit.bars_word(kind, words(text), 0, root, does) }
+    Kit.set_tag(item, tag)
+    Kit.set_enabled(item, !off)
+    if tint.argb != 0 { Kit.set_tint(item, paint(tint)) }
+    if frame_part(b, 5).len() > 0 { Kit.set_label(item, words(frame_part(b, 5))) }
+    item
+}
+
+priv fn Host.tabs_fill<S, Msg>(h: Host<S, Msg>, bar: Obj, n: Vec<str>, slots: Vec<u32>, texts: Vec<str>) needs { Kit } {
+    let (tint, plain, back, spot) = (color_of(frame_part(n, 1)), color_of(frame_part(n, 2)), color_of(frame_part(n, 3)), color_of(frame_part(n, 4)))
+    if tint.argb != 0 { Kit.set_tint(bar, paint(tint)) }
+    if plain.argb != 0 { Kit.bars_plain(bar, paint(plain)) }
+    if back.argb != 0 || !h.env.glass {
+        // Alone, without a controller of iOS around it, the bar would be clear.
+        let look = Kit.make(Kit.class(c"UITabBarAppearance"))
+        Kit.bars_usual(look)
+        if back.argb != 0 { Kit.set_back(look, paint(back)) }
+        Kit.bars_look(bar, look)
+        Kit.bars_look_edge(bar, look)
+        Kit.release(look)
+    }
+    let list: Vec<Obj> = []
+    for i in 0..texts.len() {
+        let b = frame_parts(texts[i], SEP)
+        let lines = frame_part(b, 4) == "1"
+        let other = if frame_part(b, 3).len() > 0 { frame_part(b, 3) } else { frame_part(b, 2) }
+        let (one, chosen) = if frame_part(b, 5).len() > 0 {
+            let first = bar_photo(frame_part(b, 5), h.env.scale)
+            (first, if frame_part(b, 6).len() > 0 { bar_photo(frame_part(b, 6), h.env.scale) } else { first })
+        } else { (bar_image(frame_part(b, 1), frame_part(b, 2), 26.0, lines, h.env.scale), bar_image(frame_part(b, 1), other, 26.0, lines, h.env.scale)) }
+        let label = frame_part(b, 0)
+        let item = Kit.bars_tab(Kit.alloc(Kit.class(c"UITabBarItem")), words(if frame_part(n, 5) == "1" { label } else { "" }), one, chosen)
+        Kit.set_tag(item, slots[i].to_i64() + 1)
+        Kit.set_label(item, words(label))
+        let badge = frame_part(b, 7)
+        // An empty text is a spot without letters.
+        if badge.len() > 0 { Kit.bars_badge(item, words(badge.trim()).raw) }
+        if badge.len() > 0 && spot.argb != USUAL_SPOT { Kit.bars_badge_color(item, paint(spot)) }
+        list.push(item)
+    }
+    Kit.bars_set(bar, Kit.array(Kit.class(c"NSArray"), list, list.len()), false)
+    for o in list { Kit.release(o) }
+}
+
+/// iOS moves the mark by itself with a tap. When the app stays on its tab, it goes back.
+priv fn choose_tab(bar: Obj, texts: Vec<str>) needs { Kit } {
+    let items = Kit.bars_items(bar)
+    if items == 0 { return }
+    for i in 0..texts.len() {
+        if frame_part(frame_parts(texts[i], SEP), 8) != "1" || i >= Kit.count(Obj { raw: items }) { continue }
+        let one = Kit.item(Obj { raw: items }, i)
+        if Kit.bars_chosen(bar) != one.raw { Kit.bars_choose(bar, one) }
+    }
+}
+
+/// One of Apple's symbols, or a drawing of the app, as a picture that iOS colors itself. 0 for neither.
+priv fn bar_image(symbol: str, icon: str, size: f32, lines: bool, scale: f32) -> u64 needs { Kit } {
+    if symbol.len() > 0 {
+        let own = Kit.bars_symbol(Kit.class(c"UIImage"), words(symbol))
+        if own != 0 { return own }
+    }
+    if icon.len() == 0 { return 0 }
+    let path = read_path(icon)
+    if path.steps.is_empty() { return 0 }
+    let k = (size / 24.0).to_f64()
+    path.fit(k, k, 0.0, 0.0)
+    Kit.begin_picture(Pair { x: size.to_f64(), y: size.to_f64() }, false, scale.to_f64())
+    let canvas = Kit.canvas()
+    if canvas != 0 {
+        let p = ink_path(InkShape { path: move path })
+        Kit.menu_add_path(canvas, p)
+        Kit.path_end(p)
+        if lines {
+            Kit.menu_stroke_color(canvas, Kit.core(paint(BLACK)))
+            Kit.menu_stroke_width(canvas, 2.0 * k)
+            Kit.menu_stroke_cap(canvas, 1)
+            Kit.menu_stroke_join(canvas, 1)
+            Kit.menu_stroke(canvas)
+        } else {
+            Kit.bars_fill_color(canvas, Kit.core(paint(BLACK)))
+            Kit.bars_fill(canvas)
+        }
+    }
+    let made = Kit.picture()
+    Kit.end_picture()
+    if made == 0 { 0 } else { Kit.menu_template(Obj { raw: made }, 2).raw }
+}
+
+/// A picture of the app in the size of a tab, with its own colors. One from the internet has no place here.
+priv fn bar_photo(name: str, scale: f32) -> u64 needs { Kit } {
+    if !name.starts_with("asset:") { return 0 }
+    let whole = Kit.image_named(Kit.class(c"UIImage"), words(name[6..name.len()]))
+    if whole == 0 { return 0 }
+    let size = Kit.image_size(Obj { raw: whole })
+    let most = std.num.max(size.x, size.y)
+    if most <= 0.0 { return 0 }
+    let (w, h) = (26.0 * size.x / most, 26.0 * size.y / most)
+    Kit.begin_picture(Pair { x: 26.0, y: 26.0 }, false, scale.to_f64())
+    Kit.draw_image(Obj { raw: whole }, Four { a: (26.0 - w) / 2.0, b: (26.0 - h) / 2.0, c: w, d: h })
+    let made = Kit.picture()
+    Kit.end_picture()
+    if made == 0 { 0 } else { Kit.menu_template(Obj { raw: made }, 1).raw }
+}
+
+/// With `dress_glass`: the kinds that `bars.blood` has. Returns whether the box keeps its own corners, because glass draws its edge outside of them.
+pub fn glass_dress(g: Obj, how: f32, tint: Color, s: Style) -> bool needs { Kit } {
+    let kind = if how == GLASS_BAR { 0 } else { Kit.class_if(c"UIGlassEffect") }
+    if kind == 0 {
+        Kit.set_effect(g, Kit.blur_of(Kit.class(c"UIBlurEffect"), if how == GLASS_BAR { 10 } else if how == GLASS_CLEAR { 6 } else { 8 }))
+        return false
+    }
+    let effect = Kit.blur_of(Obj { raw: kind }, if how == GLASS_CLEAR { 1 } else { 0 })
+    if tint.argb != 0 { Kit.set_tint(effect, paint(tint)) }
+    Kit.set_effect(g, effect)
+    let corners = Kit.class_if(c"UICornerConfiguration")
+    let corner = Kit.class_if(c"UICornerRadius")
+    if corners != 0 && corner != 0 && Kit.knows_how(g, Kit.sel(c"setCornerConfiguration:")) {
+        let most = std.num.max(s.radius, 0.0)
+        Kit.glass_round(g, Kit.glass_corners(Obj { raw: corners }, Kit.glass_corner(Obj { raw: corner }, (if s.radius == UNSET { 0.0 } else { most }).to_f64())))
+    }
+    true
+}

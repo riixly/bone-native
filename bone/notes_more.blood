@@ -1,0 +1,201 @@
+/// Notifications with more to them than `Cmds.notify` has: on chosen days of the week, with a picture, with buttons, with an answer that is typed in the
+/// notification itself, and a list of those that are planned. What an app writes, the same for both phones. They need `BoneNotify` in the Info.plist.
+///
+///     cmds.notice(bone.Notice {
+///         id: "water", title: "The plants", text: "They are thirsty.", days: [.Monday, .Thursday], hour: 18
+///         buttons: [bone.NoticeButton { id: "done", title: "Done", quiet: true }, bone.NoticeButton { id: "note", title: "Write", answer: true }]
+///     })
+///     v.on_notice({ move n => .Notice(n) })
+namespace bone
+
+pub struct Notice {
+    /// Its name. One with the same name takes the place of the old, and `Cmds.notify_cancel` takes it back.
+    pub id: str
+    pub title: str = ""
+    pub text: str = ""
+    /// It comes once, after so many seconds. 0 is at once. Only when `hour` is not given.
+    pub seconds: f64 = 0.0
+    /// From 0 to 23: it comes at this time again and again, on `days` or on all of them.
+    pub hour: i64 = -1
+    pub minute: i64 = 0
+    pub days: Vec<Weekday> = []
+    /// A file of the app's own, or one that the person picked: "file:picked/17-0.jpg".
+    pub picture: str = ""
+    /// Android shows at most three, the iPhone four.
+    pub buttons: Vec<NoticeButton> = []
+    /// Which of the app's channels it belongs to on Android, see `Cmds.notice_channel`. The iPhone puts those of one channel together.
+    pub channel: str = ""
+    /// The number on the app's icon once it has come. Below 0 leaves it alone. Many Android phones show only a dot.
+    pub badge: i64 = -1
+}
+
+pub struct NoticeButton {
+    pub id: str
+    pub title: str = ""
+    /// The app stays closed. It hears of it when it is opened the next time, or at once when it is open.
+    pub quiet: bool = false
+    /// The person types an answer. The app stays closed, as with `quiet`.
+    pub answer: bool = false
+    /// What stands in the empty field for the answer.
+    pub hint: str = ""
+    /// Red on the iPhone.
+    pub danger: bool = false
+}
+
+@derive(Copy, Eq)
+pub enum Loud {
+    /// With a sound, and above whatever is open.
+    High
+    /// With a sound.
+    Normal
+    /// Without a sound.
+    Low
+    /// Only in the list, at the bottom.
+    Least
+}
+
+/// One kind of the app's notifications. Android shows them in its settings, where the person can switch off each by itself.
+pub struct Channel {
+    pub id: str
+    /// What the person reads in the settings.
+    pub name: str = ""
+    pub about: str = ""
+    pub loud: Loud = .High
+}
+
+/// One that is still to come. `at` is when it comes next, in milliseconds since 1970.
+pub struct NoticePlan { pub id: str, pub title: str = "", pub text: str = "", pub at: i64 = 0 }
+
+pub enum NoticeNews {
+    /// It was tapped. Also from `Cmds.notify`.
+    Opened { id: str }
+    /// One of its buttons.
+    Pressed { id: str, button: str }
+    /// What was typed.
+    Answered { id: str, button: str, text: str }
+    /// From `Cmds.notice_plans`, the next one first.
+    Planned { list: Vec<NoticePlan> }
+    /// The person does not want any.
+    Denied
+    /// The app's Info.plist lacks `BoneNotify`.
+    Missing
+}
+
+/// Plans a notification. The first one asks the person for permission.
+pub fn Cmds.notice<Msg>(mut c: Cmds<Msg>, n: Notice) {
+    let minute = if n.hour >= 0 { std.num.min(n.hour, 23) * 60 + std.num.min(std.num.max(n.minute, 0), 59) } else { -1 }
+    let days = ""
+    for d in n.days { days.push("${notice_day(d)}") }
+    let args: Vec<str> = [n.id.clone(), n.title.clone(), n.text.clone(), "${std.num.max(n.seconds, 0.0)}", "$minute", days, n.channel.clone(), n.picture.clone(), "${n.badge}"]
+    for b in n.buttons {
+        args.push(b.id.clone())
+        args.push(b.title.clone())
+        args.push("${if b.quiet || b.answer { "q" } else { "o" }}${if b.answer { "a" } else { "" }}${if b.danger { "d" } else { "" }}")
+        args.push(b.hint.clone())
+    }
+    let list = off_list(args)
+    c.call("notify", "plan", list)
+}
+
+/// Makes a channel, or gives it another name. How loud it is belongs to the person from then on, and only a new channel can be louder. Call it when the app
+/// starts; it asks nobody. The iPhone has no channels.
+pub fn Cmds.notice_channel<Msg>(mut c: Cmds<Msg>, one: Channel) {
+    let args = off_list([one.id.clone(), if one.name.len() > 0 { one.name.clone() } else { one.id.clone() }, one.about.clone(), "${one.loud.level()}"])
+    c.call("notify", "channel", args)
+}
+
+/// Asks for all that are still to come. `NoticeNews.Planned` follows.
+pub fn Cmds.notice_plans<Msg>(mut c: Cmds<Msg>) { c.call("notify", "plans", "[]") }
+
+/// The number on the app's icon, 0 for none. Only the iPhone has it, and only when notifications are allowed. Android counts the notifications that are
+/// there, and has nothing else to set. Apps with `BonePush` have the same in `Cmds.badge`.
+pub fn Cmds.notice_badge<Msg>(mut c: Cmds<Msg>, n: i64) {
+    let args = off_list(["${std.num.max(n, 0)}"])
+    c.call("notify", "badge", args)
+}
+
+/// Hears of the notifications, from `draw`: `v.on_notice({ move n => .Notice(n) })`. An app has either this or reads the same texts from `View.on_news`.
+pub fn View.on_notice<Msg>(mut v: View<Msg>, send: |move NoticeNews| -> Msg) {
+    if v.probe.kind != P_NEWS || !(v.reply is .None) { return }
+    if read_notice(v.probe.text) is .Some(n) { v.reply = .Some(send(move n)) }
+}
+
+/// The same from `View.on_news`: None for all other news.
+pub fn read_notice(news: str) -> Option<NoticeNews> {
+    if news == "notify denied" { return .Some(.Denied) }
+    if news == "notify missing" { return .Some(.Missing) }
+    if news.starts_with("opened ") { return .Some(.Opened { id: news[7..news.len()].clone() }) }
+    if news.starts_with("notice pressed ") {
+        let t = list_words(news)
+        if t.len() == 2 { return .Some(.Pressed { id: t[0].clone(), button: t[1].clone() }) }
+        if t.len() == 3 { return .Some(.Answered { id: t[0].clone(), button: t[1].clone(), text: t[2].clone() }) }
+        return .None
+    }
+    if !news.starts_with("notice planned ") { return .None }
+    let t = list_words(news)
+    let list: Vec<NoticePlan> = []
+    let i: u64 = 0
+    while i + 3 < t.len() {
+        list.push(NoticePlan { id: t[i].clone(), title: t[i + 1].clone(), text: t[i + 2].clone(), at: std.num.parse_i64(t[i + 3]) ?? 0 })
+        i += 4
+    }
+    .Some(.Planned { list })
+}
+
+/// In a test: the person presses a button in a notification, and perhaps types an answer.
+pub fn Test.press_notice<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, id: str, button: str, answer: Option<str> = .None) {
+    t.news(notice_pressed(id, button, answer is .Some(_), answer ?? ""))
+}
+
+/// In a test: answers `Cmds.notice_plans`.
+pub fn Test.planned<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, list: Vec<NoticePlan>) { t.news(notice_planned(list)) }
+
+/// As both phones count: Sunday is 1.
+priv fn notice_day(d: Weekday) -> i64 {
+    match d {
+        .Sunday => 1
+        .Monday => 2
+        .Tuesday => 3
+        .Wednesday => 4
+        .Thursday => 5
+        .Friday => 6
+        .Saturday => 7
+    }
+}
+
+/// As Android counts.
+pub fn Loud.level(l: Loud) -> i64 {
+    match l {
+        .High => 4
+        .Normal => 3
+        .Low => 2
+        .Least => 1
+    }
+}
+
+priv fn notice_pressed(id: str, button: str, typed: bool, text: str) -> str {
+    "notice pressed ${if typed { off_list([id.clone(), button.clone(), text.clone()]) } else { off_list([id.clone(), button.clone()]) }}"
+}
+
+/// The next one first, and each name once.
+priv fn notice_planned(all: Vec<NoticePlan>) -> str {
+    let order: Vec<u64> = []
+    for i in 0..all.len() { order.push(i) }
+    order.sort_by { (a: u64, b: u64) -> std.Ordering => all[a].at.cmp(all[b].at) }
+    let t: Vec<str> = []
+    let seen: Vec<str> = []
+    for i in order {
+        if seen.any({ x => x == all[i].id }) { continue }
+        seen.push(all[i].id.clone())
+        for one in [all[i].id.clone(), all[i].title.clone(), all[i].text.clone(), "${all[i].at}"] { t.push(one.clone()) }
+    }
+    "notice planned ${off_list(t)}"
+}
+
+/// What `Cmds.notice` wrote, when it makes sense: the note as the older calls know it, with the whole list in `more`.
+priv fn read_plan(args: str) -> Option<Note> {
+    let t = list_words(args)
+    if t.len() < 9 || (t.len() - 9) % 4 != 0 || t[0].len() == 0 { return .None }
+    let (seconds, _) = read_number(t[3], 0)
+    .Some(Note { id: t[0].clone(), title: t[1].clone(), text: t[2].clone(), seconds, minute: std.num.parse_i64(t[4]) ?? -1, more: args.clone() })
+}

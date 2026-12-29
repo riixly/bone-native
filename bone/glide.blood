@@ -1,0 +1,144 @@
+/// Movements that the phone carries out by itself, so that the app draws once and not for every frame. See `glide_phone.blood` and `glide_droid.blood`.
+///
+///     v.col("card", bone.Style { move_x: if s.open { 120.0 } else { 0.0 }, opacity: .. }) { mut v => v.glide(bone.BOUNCY) }
+///
+/// `v.spring` is the other way: it gives the app a number for each frame, for what the phone cannot move alone, such as a height.
+namespace bone
+
+/// The view that is open goes smoothly whenever its `move_x`, `move_y`, `scale`, `rotate` or `opacity` change, from where it is seen at that moment.
+/// It takes the springs and curves of `v.spring`. When the person wants less motion, only the opacity is smooth.
+pub fn View.glide<Msg>(mut v: View<Msg>, motion: Motion) { v.set_str(v.parent(), K_GLIDE, "[${motion.told()}]") }
+
+/// The view that is open can be dragged, and those that say `with_finger` with its path go along. The app is not asked, but may hear of the drag through
+/// `v.on_drag` too.
+pub fn View.holds_finger<Msg>(mut v: View<Msg>, o: DragOptions) {
+    let ways = match o.way {
+        .Both => M_ACROSS | M_DOWN
+        .Sideways => M_ACROSS
+        .UpDown => M_DOWN
+    }
+    let node = v.parent()
+    v.want(node, M_TIED | ways | (if o.firm { M_FIRM } else { 0 }) | (if o.hold { M_HELD } else { 0 }))
+}
+
+/// The view that is open goes with the finger that drags the view at `path`, which may be itself. The numbers of a move are how far the finger went, to the
+/// right or down, as `way` says; with `.Both` moves of `.MoveX` count to the right and all others down. When the finger leaves, it goes back with `back`:
+///
+///     v.with_finger("page/card", .Sideways, [bone.ScrollMove { part: .MoveX, from: -300.0, to: 300.0, start: -300.0, end: 300.0 }], bone.BOUNCY)
+pub fn View.with_finger<Msg>(mut v: View<Msg>, path: str, way: Way, moves: Vec<ScrollMove>, back: Motion) {
+    let id = Id.of(path)
+    let how: u32 = match way {
+        .Both => 0
+        .Sideways => 1
+        .UpDown => 2
+    }
+    v.tie_to("$TIE_FINGER,${id.bits >> 32},${id.bits & 0xFFFF_FFFF},$how,${back.told()}", moves)
+}
+
+/// The view that is open goes with the keyboard: the numbers of a move are the keyboard's height. Do not use `v.env.keyboard` for its place as well.
+///
+///     v.with_keyboard([bone.ScrollMove { part: .MoveY, from: 0.0, to: 1000.0, start: 0.0, end: -1000.0 }])
+pub fn View.with_keyboard<Msg>(mut v: View<Msg>, moves: Vec<ScrollMove>) { v.tie_to("$TIE_KEYS,0,0,0,0,0,0,0,0", moves) }
+
+/// The finger moves something without the app.
+pub const M_TIED: u32 = 1 << 16
+
+pub const TIE_FINGER: u32 = 1
+pub const TIE_KEYS: u32 = 2
+/// So many numbers stand before the moves of `K_TIED`.
+priv const TIE_HEAD: u64 = 9
+
+priv fn Motion.told(m: Motion) -> str {
+    let ease: u32 = match m.ease {
+        .In => 0
+        .Out => 1
+        .InOut => 2
+        .Even => 3
+    }
+    "${m.stiffness},${m.damping},${if m.stops { 1u32 } else { 0u32 }},${m.ms},$ease"
+}
+
+priv fn motion_read(n: Vec<f64>, at: u64) -> Motion {
+    if at + 5 > n.len() { return SMOOTH }
+    Motion {
+        stiffness: std.num.max(n[at].to_f32(), 1.0), damping: std.num.max(n[at + 1].to_f32(), 1.0), stops: n[at + 2] == 1.0, ms: std.num.max(n[at + 3].to_f32(), 0.0)
+        ease: if n[at + 4] == 0.0 { .In } else if n[at + 4] == 1.0 { .Out } else if n[at + 4] == 3.0 { .Even } else { .InOut }
+    }
+}
+
+priv fn View.tie_to<Msg>(mut v: View<Msg>, head: str, moves: Vec<ScrollMove>) {
+    let text = "[$head"
+    for m in moves { text.push(",${m.part.number()},${m.from.to_bits()},${m.to.to_bits()},${m.start.to_bits()},${m.end.to_bits()}") }
+    text.push("]")
+    v.set_str(v.parent(), K_TIED, text)
+}
+
+/// The motion of a node that glides.
+pub fn Tree.glides(t: Tree, node: u32) -> Option<Motion> {
+    if t.attr(node, K_GLIDE) == NONE { return .None }
+    .Some(motion_read(list_numbers(t.attr_str(node, K_GLIDE)), 0))
+}
+
+/// A spring that must not swing past its end has at least the resistance for that.
+pub fn Motion.slowed(m: Motion) -> f32 { if m.stops { std.num.max(m.damping, 2.0 * m.stiffness.sqrt()) } else { m.damping } }
+
+/// Where a spring from 0 to 1 is after `t` seconds.
+pub fn Motion.swing(m: Motion, t: f32) -> f32 {
+    let (k, c) = (m.stiffness.to_f64(), m.slowed().to_f64())
+    let time = t.to_f64()
+    let half = c / 2.0
+    let rest = k - half * half
+    let left = if rest > 0.0001 {
+        let w = rest.sqrt()
+        (0.0 - half * time).exp() * ((w * time).cos() + half / w * (w * time).sin())
+    } else if rest < -0.0001 {
+        let w = (0.0 - rest).sqrt()
+        let (a, b) = (half - w, half + w)
+        (b * (0.0 - a * time).exp() - a * (0.0 - b * time).exp()) / (b - a)
+    } else {
+        (0.0 - half * time).exp() * (1.0 + half * time)
+    }
+    (1.0 - left).to_f32()
+}
+
+/// How long it takes until nobody sees it move any more, in seconds.
+pub fn Motion.lasts(m: Motion) -> f32 {
+    if m.ms > 0.0 { return m.ms / 1000.0 }
+    let half = m.slowed() / 2.0
+    let rest = half * half - m.stiffness
+    // One without swing is as slow as the slower of its two halves.
+    let slow = if rest > 0.0 { half - rest.sqrt() } else { half }
+    std.num.clamp(6.9 / std.num.max(slow, 0.1), 0.05, 8.0)
+}
+
+/// What drags now, for the hosts: the slot of the view under the finger, and how far it went.
+@derive(Copy)
+pub struct TieHand { slot: u32 = NONE, dx: f32 = 0.0, dy: f32 = 0.0 }
+
+/// How a node looks that is tied to `kind`, or none when it is not. `slot` is the dragged view, `x` and `y` how far; for the keyboard `y` is its height.
+pub fn Tree.tied_look(t: Tree, node: u32, kind: u32, slot: u32, x: f32, y: f32) -> Option<(Style, Motion)> {
+    if t.attr(node, K_TIED) == NONE { return .None }
+    let n = list_numbers(t.attr_str(node, K_TIED))
+    if n.len() < TIE_HEAD || n[0].to_u32() != kind { return .None }
+    if kind == TIE_FINGER {
+        let at = t.find(Id { bits: n[1].to_u64() << 32 | n[2].to_u64() })
+        if at == NONE || t.nodes[at.to_u64()].slot != slot { return .None }
+    }
+    let s = t.nodes[node.to_u64()].style
+    let i = TIE_HEAD
+    while i + 5 <= n.len() {
+        let across = kind == TIE_FINGER && (n[3] == 1.0 || n[3] == 0.0 && n[i] == 1.0)
+        s = s.followed([0.0, 0.0, n[i], n[i + 1], n[i + 2], n[i + 3], n[i + 4]], if across { x } else { y })
+        i += 5
+    }
+    .Some((s, motion_read(n, 4)))
+}
+
+/// Runtime: tells the phone how far the finger is, without the app.
+pub fn Runtime.tie_tell<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, slot: u32, dx: f32, dy: f32, over: bool) {
+    r.out.word(OP_CALL)
+    r.out.word(0)
+    r.out.str("glide")
+    r.out.str(if over { "leaves" } else { "finger" })
+    r.out.str("[$slot,$dx,$dy]")
+}

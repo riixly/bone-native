@@ -7,12 +7,15 @@ pub extern service Vm {
     @indirect fn word2(f: u64, env: u64, a: u64, b: u64) -> u64;
     @indirect fn word3(f: u64, env: u64, a: u64, b: u64, c: u64) -> u64;
     /// The interpreter for updates: see ota_engine.blood.
+    /// The add-ons that make views, see `own_view_droid.blood` and droid/addons.blood.
+    fn own_door(env: u64, at: u64, text: u64, view: u64) -> u64 = "bone_own_door_droid";
     fn ota_door(what: u64, box: u64, @ptr input: [u8], n: u64) -> u64 = "bone_ota_door";
     @indirect fn find(f: u64, env: u64, name: std.ffi.CStr) -> u64;
     @indirect fn member(f: u64, env: u64, class: u64, name: std.ffi.CStr, sig: std.ffi.CStr) -> u64;
     @indirect fn call_word(f: u64, env: u64, o: u64, m: u64, @ptr args: [u64]) -> u64;
     @indirect fn call_above(f: u64, env: u64, o: u64, class: u64, m: u64, @ptr args: [u64]);
     @indirect fn call_float(f: u64, env: u64, o: u64, m: u64, @ptr args: [u64]) -> f32;
+    @indirect fn call_double(f: u64, env: u64, o: u64, m: u64, @ptr args: [u64]) -> f64;
     @indirect fn call_none(f: u64, env: u64, o: u64, m: u64, @ptr args: [u64]);
     @indirect fn field_float(f: u64, env: u64, o: u64, m: u64) -> f32;
     @indirect fn set_float(f: u64, env: u64, o: u64, m: u64, v: f32);
@@ -32,6 +35,26 @@ pub extern service Vm {
     @indirect fn join(f: u64, vm: u64, mut env: u64, how: u64) -> i32;
     fn room(count: u64, size: u64) -> u64 = "calloc";
     fn give_back(p: u64) = "free";
+    // Crash reports, see `crash_droid.blood`. `crash_guarded` is in droid/droid.blood.
+    fn crash_open(env: u64, at: u64) = "bone_crash_open_droid";
+    fn crash_java(env: u64, at: u64, old: u64, args: u64) = "bone_crash_java";
+    fn crash_stop(why: u64) = "bone_crash_stop";
+    fn crash_guarded(env: u64, at: u64, kind: u64, what: u64, args: u64) -> u64 = "bone_guarded_droid";
+    fn crash_why() -> u64 = "blood_last_trap_msg";
+    fn sound_guarded(shared: u64, frames: i32, out: u64) -> u64 = "bone_sound_guarded_droid";
+    // Heavy work of the app, see `heavy_droid.blood`: in the front door.
+    fn work_guarded(job: u64) -> u64 = "bone_work_guarded";
+    // Code of the app without a page, see `away.blood`.
+    fn away_guarded(box: u64) -> u64 = "bone_away_guarded";
+    fn crash_copy(text: u64) -> u64 = "strdup";
+    // Our own functions in `looks_reader_droid.blood`.
+    @c_symbol("bone_reader_describe") fn reader_on_describe() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bone_reader_does") fn reader_on_act() -> std.ffi.CFn<fn(u64, u64, u64, i32, u64) -> u8>;
+    /// Our own function in `looks_finds_droid.blood`.
+    @c_symbol("bone_link_press") fn link_on_press() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    /// Our own function in `looks_glass_droid.blood`.
+    @c_symbol("bone_glass_draw") fn glass_on_draw() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @indirect fn ask_above(f: u64, env: u64, o: u64, class: u64, m: u64, @ptr args: [u64]) -> u64;
     /// Our own function in `ota_ship_droid.blood`.
     @c_symbol("bone_ota_errand") fn ota_errand() -> std.ffi.CFn<fn(u64, u64, u64) -> u64>;
 }
@@ -61,18 +84,31 @@ pub const D_SDK: u64 = 24
 /// Whether the finger that moves now is pulling the page.
 pub const D_PULL: u64 = 25
 pub const D_ROLE_CLASS: u64 = 26
+/// So a method's number is below 4000.
 priv const FOUND: u64 = 32
 /// Our other classes, and Java itself, for threads that it does not know.
-pub const D_KEYS: u64 = 3000
-pub const D_NEWS: u64 = 3001
-pub const D_VM: u64 = 3002
+pub const D_KEYS: u64 = 4040
+pub const D_NEWS: u64 = 4041
+pub const D_VM: u64 = 4042
 /// One helper of the screen reader for each kind of view: six roles, and for each no switch, off and on.
-pub const D_ROLES: u64 = 3003
+pub const D_ROLES: u64 = 4043  // 21 words
 /// The threads that fetch things from the internet.
-pub const D_POOL: u64 = 3040
+pub const D_POOL: u64 = 4080
+/// While an add-on makes a view: the context that fits its page. See `AddonDroid.look`.
+pub const D_OWN_LOOK: u64 = 4104
 /// From here on the classes that are kept, each at the number of its method.
-pub const D_HOMES: u64 = 3072
-pub const D_WORDS: u64 = 6040
+pub const D_HOMES: u64 = 4112
+/// 1 while a screen inside another app is open, see `inside_droid.blood`.
+pub const D_INSIDE: u64 = 4095
+/// The helpers of a screen reader for what can not be pressed now: 21, as many as there are from `D_ROLES` on. Behind the classes, because
+/// 4090 to 4111 are single words of the parts.
+pub const D_ROLES_OFF: u64 = 8112  // 21 words
+/// The same for round choices: off, half and on, and once more for what can not be pressed.
+pub const D_ROLES_ROUND: u64 = 4098  // 6 words
+/// How many words there are in all.
+pub const D_WORDS: u64 = 8136
+/// The place of a method that has none: it is looked up at each call, see `java` in addondroid.blood.
+pub const UNNUMBERED: u64 = 0xFFFF_FFFF
 
 /// Android as one thread sees it: the table of this thread, and the app's memory.
 @derive(Copy)
@@ -83,7 +119,7 @@ pub fn Droid.get(d: Droid, i: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.
 pub fn Droid.set(d: Droid, i: u64, v: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(d.at + i * 8).write(v) }
 
 /// The function in place `n` of the table.
-priv fn Droid.f(d: Droid, n: u64) -> u64 needs { std.Unsafe } {
+pub fn Droid.f(d: Droid, n: u64) -> u64 needs { std.Unsafe } {
     let table = std.ffi.MutPtr.from_raw<u64>(d.env).read()
     std.ffi.MutPtr.from_raw<u64>(table + n * 8).read()
 }
@@ -115,6 +151,7 @@ pub fn Droid.knows(d: Droid, name: std.ffi.CStr) -> bool needs { Vm, std.Unsafe 
 /// The class `m.on`, for calls that name it. It is looked up once and then kept for good: all of them are Android's own or the app's, and neither
 /// ever goes away. One that was not found is not remembered, because a thread that Java did not start cannot find the app's.
 priv fn Droid.home(d: Droid, m: Java) -> u64 needs { Vm, std.Unsafe } {
+    if m.at == UNNUMBERED { return d.class(m.on) }
     let known = d.get(D_HOMES + m.at)
     if known != 0 { return known }
     let class = d.class(m.on)
@@ -126,6 +163,12 @@ priv fn Droid.home(d: Droid, m: Java) -> u64 needs { Vm, std.Unsafe } {
 }
 
 priv fn Droid.id(d: Droid, m: Java, still: bool) -> u64 needs { Vm, std.Unsafe } {
+    if m.at == UNNUMBERED {
+        let class = d.class(m.on)
+        if class == 0 { return 0 }
+        let id = Vm.member(d.f(if still { 113 } else { 33 }), d.env, class, m.name, m.sig)
+        return if d.calm() { id } else { 0 }
+    }
     let known = d.get(FOUND + m.at)
     if known != 0 { return known }
     // An older Android may lack the whole class.
@@ -177,6 +220,11 @@ pub fn Droid.float(d: Droid, o: u64, m: Java, args: [u64]) -> f32 needs { Vm, st
 pub const JAVA_OBJECT: u64 = 36
 pub const JAVA_INT: u64 = 51
 pub const JAVA_NOTHING: u64 = 63
+pub const JAVA_TRUTH: u64 = 39
+pub const JAVA_LONG: u64 = 54
+/// The same for `still_attempt`.
+pub const JAVA_STILL_OBJECT: u64 = 116
+pub const JAVA_STILL_LONG: u64 = 134
 
 /// A call that may well fail, and whose error tells why. It comes back in `fault`, and nothing is written into the phone's log. An int is in
 /// the lower half of the answer.
@@ -188,6 +236,35 @@ pub fn Droid.attempt(d: Droid, o: u64, m: Java, gives: u64, args: [u64], mut fau
     fault = Vm.word1(d.f(15), d.env, 0)
     Vm.none0(d.f(17), d.env)
     0
+}
+
+/// The same, for a method that belongs to the class itself.
+pub fn Droid.still_attempt(d: Droid, m: Java, gives: u64, args: [u64], mut fault: u64) -> u64 needs { Vm, std.Unsafe } {
+    let id = d.id(m, true)
+    if id == 0 { return 0 }
+    let r = Vm.call_word(d.f(gives), d.env, d.home(m), id, args)
+    if Vm.word1(d.f(228), d.env, 0) & 255 == 0 { return r }
+    fault = Vm.word1(d.f(15), d.env, 0)
+    Vm.none0(d.f(17), d.env)
+    0
+}
+
+/// The object in a field, by its name. 0 when there is none.
+pub fn Droid.held(d: Droid, o: u64, class: std.ffi.CStr, name: std.ffi.CStr, sig: std.ffi.CStr) -> u64 needs { Vm, std.Unsafe } {
+    if o == 0 { return 0 }
+    let id = Vm.member(d.f(94), d.env, d.class(class), name, sig)
+    if !d.calm() || id == 0 { 0 } else { Vm.word2(d.f(95), d.env, o, id) }
+}
+
+/// Ends the use of an object before the frame that it was found in ends, in a long loop.
+pub fn Droid.drop_local(d: Droid, o: u64) needs { Vm, std.Unsafe } { if o != 0 { let _ = Vm.word1(d.f(23), d.env, o) } }
+
+/// For methods that answer with a number of twice the size of `float`.
+pub fn Droid.double(d: Droid, o: u64, m: Java, args: [u64]) -> f64 needs { Vm, std.Unsafe } {
+    let id = d.id(m, false)
+    if o == 0 || id == 0 { return 0.0 }
+    let r = Vm.call_double(d.f(60), d.env, o, id, args)
+    if d.calm() { r } else { 0.0 }
 }
 
 /// An empty `byte[]`.
@@ -241,6 +318,14 @@ pub fn Droid.run_above(d: Droid, o: u64, m: Java, args: [u64]) needs { Vm, std.U
     if o == 0 || id == 0 { return }
     Vm.call_above(d.f(93), d.env, o, d.home(m), id, args)
     let _ = d.calm()
+}
+
+/// The same for one that answers yes or no.
+pub fn Droid.yes_above(d: Droid, o: u64, m: Java, args: [u64]) -> bool needs { Vm, std.Unsafe } {
+    let id = d.id(m, false)
+    if o == 0 || id == 0 { return false }
+    let r = Vm.ask_above(d.f(69), d.env, o, d.home(m), id, args)
+    d.calm() && r & 255 != 0
 }
 
 /// Methods that belong to the class itself.
@@ -442,8 +527,17 @@ pub fn Droid.teach(d: Droid, move bone: Behind, move role: Behind, move keys: Ve
     d.calm()
 }
 
+/// Only what listeners need, for work in a process that has no page: see `later_droid.blood`. `heard` is the function behind `bone.Bone`.
+pub fn Droid.learn_ears(d: Droid, heard: u64) -> bool needs { Vm, std.Unsafe } {
+    let loader = d.hold(d.obj(d.get(D_ACTIVITY), LOADER, [0]))
+    let class = d.learn(loader, "bone.Bone", [Behind { name: "invoke", types: "(Ljava/lang/Object;Ljava/lang/reflect/Method;[Ljava/lang/Object;)Ljava/lang/Object;", call: heard }])
+    d.set(D_LOADER, loader)
+    d.set(D_CLASS, class)
+    class != 0
+}
+
 /// One class, for good.
-priv fn Droid.learn(d: Droid, loader: u64, name: str, methods: Vec<Behind>) -> u64 needs { Vm, std.Unsafe } {
+pub fn Droid.learn(d: Droid, loader: u64, name: str, methods: Vec<Behind>) -> u64 needs { Vm, std.Unsafe } {
     let class = d.obj(loader, LOAD, [d.words(name)])
     if class == 0 { return 0 }
     // Three words for each: the name of the method, its types, and the function.
@@ -511,6 +605,21 @@ pub fn Droid.teller(d: Droid, name: str, kind: u32, what: u64) -> u64 needs { Vm
     let make = Vm.member(d.f(33), d.env, class, c"<init>", c"(Ljava/lang/reflect/InvocationHandler;)V")
     if !d.calm() || make == 0 { return 0 }
     let o = Vm.call_word(d.f(30), d.env, class, make, [d.ear(d.get(D_CLASS), kind, what)])
+    if d.calm() { o } else { 0 }
+}
+
+/// One of our classes by its name, or 0 when the app has none.
+pub fn Droid.load(d: Droid, name: str) -> u64 needs { Vm, std.Unsafe } { d.obj_quiet(d.get(D_LOADER), LOAD, [d.words(name)]) }
+
+/// How an object of our own class is made. For `make_own`.
+pub fn Droid.maker(d: Droid, class: u64, sig: std.ffi.CStr) -> u64 needs { Vm, std.Unsafe } {
+    if class == 0 { return 0 }
+    let id = Vm.member(d.f(33), d.env, class, c"<init>", sig)
+    if d.calm() { id } else { 0 }
+}
+
+pub fn Droid.make_own(d: Droid, class: u64, maker: u64, args: [u64]) -> u64 needs { Vm, std.Unsafe } {
+    let o = Vm.call_word(d.f(30), d.env, class, maker, args)
     if d.calm() { o } else { 0 }
 }
 

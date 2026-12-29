@@ -1,0 +1,32 @@
+/// Links in a text on Android: see `looks_finds.blood`. Each is the class `Link` of tools/classes.blood, a part of the text that can be pressed.
+namespace bone
+
+pub const AT_LINK: u32 = 4106
+
+/// The class `bone.Link`. 1 when the app has none.
+priv const D_LINK: u64 = 4069
+
+priv const LINK_WAY: Java = Java { at: 2770, on: c"android/text/method/LinkMovementMethod", name: c"getInstance", sig: c"()Landroid/text/method/MovementMethod;" }
+priv const SET_WAY: Java = Java { at: 2771, on: c"android/widget/TextView", name: c"setMovementMethod", sig: c"(Landroid/text/method/MovementMethod;)V" }
+
+/// With `dress_text`: this text hears of fingers.
+pub fn DroidHost.link_dress<S, Msg>(h: DroidHost<S, Msg>, o: u64, i: u64) needs { Vm, std.Unsafe } {
+    if h.app.view.tree.attr(i.to_u32(), K_LINKED) != NONE { h.d.run(o, SET_WAY, [h.d.still(LINK_WAY, [0])]) }
+}
+
+/// The link with the number `n` in the text of this slot.
+pub fn Droid.link_span(d: Droid, slot: u32, n: u32) -> u64 needs { Vm, std.Unsafe } {
+    if d.get(D_LINK) == 0 {
+        let class = d.learn(d.get(D_LOADER), "bone.Link", [Behind { name: "onClick", types: "(Landroid/view/View;)V", call: Vm.link_on_press().raw() }])
+        d.set(D_LINK, if class == 0 { 1 } else { class })
+    }
+    if d.get(D_LINK) == 1 { 0 } else { d.ear(d.get(D_LINK), slot, n.to_u64()) }
+}
+
+@c_fn("bone_link_press")
+pub fn link_pressed(env: u64, this: u64, view: u64) {
+    provide { std.Unsafe } { provide { Vm } {
+        let e = ear_of(env, this)
+        Droid { env, at: e.at }.later(AT_LINK, e.what << 32 | e.kind.to_u64(), 0)
+    } }
+}

@@ -1,0 +1,139 @@
+/// Widgets, and what goes on while the phone is locked: a Live Activity with the Dynamic Island on the iPhone, a notification that stays on Android.
+///
+/// The app says what is on them as data. They are drawn while the app is closed, so nothing of the app runs there: a countdown counts by itself, and a plan of
+/// several cards changes at its times. The app's file widgets.json names the widgets, and README.md shows a whole app.
+///
+///     widgets.show(mut cmds, "rain", widgets.Card { title: "Rain", line: "Far thunder", progress: 0.4, link: "myapp://rain" })     // in `on`
+///     widgets.live_start(mut cmds, "timer", widgets.Card { title: "Tea", until: cmds.time() + 180_000 })
+///     widgets.on_news(mut v) { move n => .Widget(n) }                                                                              // in `draw`
+namespace widgets
+
+/// What a widget or a Live Activity shows. Whatever is left out is not there.
+pub struct Card {
+    title: str = ""
+    line: str = ""
+    /// Short and large: "72 %".
+    number: str = ""
+    /// A bar, from 0 to 1. Below 0 there is none.
+    progress: f64 = -1.0
+    /// Counts down to this moment by itself, in milliseconds as `cmds.time()` has them. With `since` the iPhone also moves a bar from there to here.
+    until: i64 = 0
+    since: i64 = 0
+    /// "asset:cup.png", or the path of a file of the app.
+    picture: str = ""
+    /// Where a tap leads, such as "myapp://tea". `View.on_news` hears it with `bone.read_link`, as every link. "" only opens the app.
+    link: str = ""
+    /// Colors of the letters, the small letters, the bar, and behind it all. Left out they are the phone's own, for light and dark.
+    ink: bone.Color = bone.Color { argb: 0 }
+    soft: bone.Color = bone.Color { argb: 0 }
+    tint: bone.Color = bone.Color { argb: 0 }
+    paper: bone.Color = bone.Color { argb: 0 }
+    /// In a plan: from when on it is shown, in milliseconds too.
+    from: i64 = 0
+}
+
+pub enum News {
+    /// The widget has its new card. It is drawn soon, when the phone wants to.
+    Shown { id: str }
+    /// How often the person has each widget on a screen, after `placed`.
+    Placed(Vec<Placed>)
+    /// A Live Activity is there, or has changed.
+    Live { key: str }
+    /// It is gone: the app has ended it, the person has, or the phone.
+    LiveEnded { key: str }
+    /// It did not go. `what` is the function that was called, `why` is for you.
+    Failed { what: str, why: str }
+}
+
+pub struct Placed { id: str, count: u32 }
+
+/// Shows this on all widgets with this id of widgets.json, until something else is shown.
+pub fn show<Msg>(mut c: bone.Cmds<Msg>, id: str, card: Card) { show_plan(mut c, id, [card.clone()]) }
+
+/// Several cards, each from its time `from` on, for what is known ahead: the phone changes them while the app is closed. At most 40.
+pub fn show_plan<Msg>(mut c: bone.Cmds<Msg>, id: str, cards: Vec<Card>) {
+    let o = bone.addon_out()
+    o.str(id)
+    o.whole(cards.len().to_i64())
+    for card in cards { write_card(mut o, card) }
+    c.ask_addon("widgets.show", o.done())
+}
+
+/// Asks how many of them the person has placed. `News.Placed` tells.
+pub fn placed<Msg>(mut c: bone.Cmds<Msg>) { c.ask_addon("widgets.placed") }
+
+/// Begins a Live Activity, only while the app is in front. `key` is your name for it. When one with this key is there, it gets the card.
+pub fn live_start<Msg>(mut c: bone.Cmds<Msg>, key: str, card: Card) { live_ask(mut c, "widgets.live_start", key, card, 0) }
+
+pub fn live_change<Msg>(mut c: bone.Cmds<Msg>, key: str, card: Card) { live_ask(mut c, "widgets.live_change", key, card, 0) }
+
+/// Ends it. `card` is the last thing that it shows, for `stays` seconds on the lock screen; with 0 it goes at once.
+pub fn live_end<Msg>(mut c: bone.Cmds<Msg>, key: str, card: Card, stays: i64 = 0) { live_ask(mut c, "widgets.live_end", key, card, stays) }
+
+priv fn live_ask<Msg>(mut c: bone.Cmds<Msg>, name: str, key: str, card: Card, stays: i64) {
+    let o = bone.addon_out()
+    o.str(key)
+    write_card(mut o, card)
+    o.whole(stays)
+    c.ask_addon(name, o.done())
+}
+
+/// Hears all of it, in `draw`.
+pub fn on_news<Msg>(mut v: bone.View<Msg>, send: |move News| -> Msg) {
+    v.on_addon("widgets.show") { move r => send(if r.ok { .Shown { id: first(r) } } else { failed(r) }) }
+    v.on_addon("widgets.placed") { move r => send(if r.ok { .Placed(read_placed(r.text)) } else { failed(r) }) }
+    v.on_addon("widgets.live_start") { move r => send(if r.ok { .Live { key: first(r) } } else { failed(r) }) }
+    v.on_addon("widgets.live_change") { move r => send(if r.ok { .Live { key: first(r) } } else { failed(r) }) }
+    v.on_addon("widgets.live_end") { move r => send(if r.ok { .LiveEnded { key: first(r) } } else { failed(r) }) }
+    v.on_addon("widgets.live_gone") { move r => send(.LiveEnded { key: first(r) }) }
+}
+
+priv fn first(r: bone.AddonReply) -> str {
+    let i = bone.addon_in(r.text)
+    i.str()
+}
+
+priv fn failed(r: bone.AddonReply) -> News { .Failed { what: r.name.clone(), why: r.why.clone() } }
+
+priv fn read_placed(text: str) -> Vec<Placed> {
+    let i = bone.addon_in(text)
+    let out: Vec<Placed> = []
+    for _ in 0..i.count() {
+        let id = i.str()
+        out.push(Placed { id, count: i.count().to_u32() })
+    }
+    out
+}
+
+/// Card.swift reads the same in the same order. There and in what is kept, times are whole seconds.
+priv fn write_card(mut o: bone.AddonOut, c: Card) {
+    o.whole(c.from / 1000)
+    o.str(c.title)
+    o.str(c.line)
+    o.str(c.number)
+    o.num(c.progress)
+    o.whole(c.until / 1000)
+    o.whole(c.since / 1000)
+    o.str(c.picture)
+    o.str(c.link)
+    for color in [c.ink, c.soft, c.tint, c.paper] { o.whole(color.argb.to_i64()) }
+}
+
+pub fn read_card(mut i: bone.AddonIn) -> Card {
+    let from = i.whole()
+    let title = i.str()
+    let line = i.str()
+    let number = i.str()
+    let progress = i.num()
+    let until = i.whole()
+    let since = i.whole()
+    let picture = i.str()
+    let link = i.str()
+    let ink = read_color(mut i)
+    let soft = read_color(mut i)
+    let tint = read_color(mut i)
+    let paper = read_color(mut i)
+    Card { title, line, number, progress, until, since, picture, link, ink, soft, tint, paper, from }
+}
+
+priv fn read_color(mut i: bone.AddonIn) -> bone.Color { bone.Color { argb: (i.whole() & 0xFFFF_FFFF).to_u32() } }

@@ -11,6 +11,8 @@ pub struct Tab {
     /// A picture instead of a drawing, such as "asset:home.png" or an address. It keeps its own colors.
     pub picture: str = ""
     pub picture_on: str = ""
+    /// The name of one of Apple's own symbols, such as "house.fill". Only for the phone's own bar on an iPhone (`TabLook.system`), so give a drawing too.
+    pub symbol: str = ""
     /// A few letters in a red spot, such as "3". " " is a spot without letters.
     pub badge: str = ""
 }
@@ -28,6 +30,9 @@ pub struct TabLook {
     /// What a screen reader says after the label, in the language of the app: "tab, 2 of 4".
     pub tab_word: str = "tab"
     pub of_word: str = "of"
+    /// The phone's own bar, see bars.blood. On an iPhone the pages then take the whole screen and go on behind it, and `v.env.bottom` is as high as the bar.
+    /// On Android the bar stays bone's and has the colors of the phone.
+    pub system: bool = false
 }
 
 /// Which tabs were opened. The others are not made before somebody looks at them.
@@ -54,9 +59,11 @@ pub fn View.tabs<Msg>(mut v: View<Msg>, key: str, chosen: u64, list: Vec<Tab>, l
     let row = if !android { 49.0 } else if look.labels { 64.0 } else { 56.0 }
     let whole = v.env
     let high = if look.bar { row + whole.bottom } else { 0.0 }
+    if DEVELOPS && look.system { v.lacks |= LEFT_BARS }
+    let own = HAS_BARS && look.system && !android && look.bar
     let overflow: Overflow = .Hidden
     let _ = v.wrap("~pages", V_VIEW, Style { flex: 1.0, overflow })
-    if look.bar { v.env = Env { height: whole.height - high, bottom: 0.0, keyboard: std.num.max(0.0, whole.keyboard - high), ..whole } }
+    if own { v.env = Env { bottom: high, ..whole } } else if look.bar { v.env = Env { height: whole.height - high, bottom: 0.0, keyboard: std.num.max(0.0, whole.keyboard - high), ..whole } }
     for n in 0..list.len() {
         // More than that many tabs are never kept.
         if n != on && (n >= 64 || seen >> n.to_u32() & 1 == 0) { continue }
@@ -66,16 +73,19 @@ pub fn View.tabs<Msg>(mut v: View<Msg>, key: str, chosen: u64, list: Vec<Tab>, l
         // What a page that nobody sees says about the bar at the top does not count.
         let top_bar = v.top_bar
         let bar = v.bar
+        let (top_hold, hold) = (v.top_hold, v.hold)
         if !v.skips() { body(mut v, n) }
         if n != on {
             v.top_bar = top_bar
             v.bar = bar
+            v.top_hold = top_hold
+            v.hold = hold
         }
         v.close()
     }
     v.env = whole
     v.close()
-    if look.bar { v.tab_bar(on, list, look, row, high, send) }
+    if own { v.own_tab_bar(on, list, look, high, send) } else if look.bar { v.tab_bar(on, list, look, row, high, send) }
 }
 
 /// Notes that a tab is open, and gives all that were, as bits.
@@ -93,9 +103,11 @@ priv fn View.tabs_seen<Msg>(mut v: View<Msg>, id: Id, on: u64) -> u64 {
 
 priv fn View.tab_bar<Msg>(mut v: View<Msg>, on: u64, list: Vec<Tab>, look: TabLook, row: f32, high: f32, send: |u64| -> Msg) {
     let android = v.env.platform is .Android
-    let tint = if look.tint.argb != 0 { look.tint } else if android { v.ink() } else if v.env.dark { rgb(0x0A84FF) } else { rgb(0x007AFF) }
+    let mine = if HAS_BARS && look.system { v.env.yours } else { PhoneColors {} }
+    let look = if !mine.there() { look.clone() } else { TabLook { tint: either(look.tint, mine.accent), color: either(look.color, mine.soft), background: either(look.background, mine.raised), ..look.clone() } }
+    let tint = if look.tint.argb != 0 { look.tint } else if v.accent_is_own() || !android { v.accent() } else { v.ink() }
     let plain = if look.color.argb != 0 { look.color } else if android { v.ink().fade(0.7) } else if v.env.dark { rgb(0x98989D) } else { rgb(0x7A7A80) }
-    let back = if look.background.argb != 0 { look.background } else if android { if v.env.dark { rgb(0x1E1E20) } else { rgb(0xF3F3F6) } } else if v.env.dark { rgb(0x161618) } else { rgb(0xF9F9FB) }
+    let back = if look.background.argb != 0 { look.background } else if HAS_THEME && v.suited { v.colors().raised } else if android { if v.env.dark { rgb(0x1E1E20) } else { rgb(0xF3F3F6) } } else if v.env.dark { rgb(0x161618) } else { rgb(0xF9F9FB) }
     let line = if look.line.argb != 0 { look.line } else if android { CLEAR } else { v.ink().fade(0.16) }
     let bar = v.wrap("~bar", V_VIEW, Style { height: high, padding_bottom: v.env.bottom, padding_left: v.env.left, padding_right: v.env.right, background: back })
     v.tree.nodes[bar.to_u64()].flags |= F_TAB_BAR
@@ -207,7 +219,7 @@ pub struct SegmentLook {
 /// A small row of choices with a mark that slides to the chosen one, such as Day, Week, Month. `chosen` counts from 0. It is 34 points high
 /// and as wide as there is room, unless the style says otherwise.
 pub fn View.segments<Msg>(mut v: View<Msg>, key: str, names: Vec<str>, chosen: u64, look: SegmentLook, s: Style, send: |u64| -> Msg) {
-    let back = if look.background.argb != 0 { look.background } else if v.env.dark { rgb(0x2A2A2D) } else { rgb(0xE9E9EC) }
+    let back = if look.background.argb != 0 { look.background } else { v.colors().fill }
     let mark = if look.mark.argb != 0 { look.mark } else if v.env.dark { rgb(0x636368) } else { WHITE }
     let color = if look.color.argb != 0 { look.color } else { v.ink() }
     let color_on = if look.color_on.argb != 0 { look.color_on } else { color }

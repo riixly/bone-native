@@ -1,0 +1,198 @@
+/// More for TalkBack: see `looks_reader.blood`.
+namespace bone
+
+/// The person switched a screen reader on or off, and a view was asked for one of its actions.
+pub const AT_READER: u32 = 4101
+pub const AT_READER_ACT: u32 = 4102
+
+/// The class `bone.Reader` of tools/classes.blood. 1 when the app has none.
+priv const D_READER: u64 = 4066
+/// The number of the first own action of a view. Android wants numbers as a compiled app has them for its own things.
+priv const FIRST_ACT: i32 = 0x7F0B_0100
+/// The news `AT_READER_ACT` have the view below, and above it the number of an own action or one of these.
+priv const ACT_LARGER: u64 = 1 << 63
+priv const ACT_SMALLER: u64 = 1 << 62
+/// Where a view keeps the names of its actions.
+priv const ACTS_KEY: i32 = 0x7F0B_0001
+/// The numbers of the views that are read in an order.
+priv const FIRST_ID: i32 = 0x0100_0000
+
+priv const PUT_NOTE: Java = Java { at: 2680, on: c"android/view/View", name: c"setTag", sig: c"(ILjava/lang/Object;)V" }
+priv const TAKE_NOTE: Java = Java { at: 2681, on: c"android/view/View", name: c"getTag", sig: c"(I)Ljava/lang/Object;" }
+priv const READ_AFTER: Java = Java { at: 2682, on: c"android/view/View", name: c"setAccessibilityTraversalAfter", sig: c"(I)V" }
+priv const DO_ABOVE: Java = Java { at: 2683, on: c"android/view/View$$AccessibilityDelegate", name: c"performAccessibilityAction", sig: c"(Landroid/view/View;ILandroid/os/Bundle;)Z" }
+priv const SPAN_TONGUE: Java = Java { at: 2684, on: c"android/text/style/LocaleSpan", name: c"<init>", sig: c"(Ljava/util/Locale;)V" }
+priv const TONGUE_OF: Java = Java { at: 2685, on: c"java/util/Locale", name: c"forLanguageTag", sig: c"(Ljava/lang/String;)Ljava/util/Locale;" }
+priv const READER_ON: Java = Java { at: 2686, on: c"android/view/accessibility/AccessibilityManager", name: c"isTouchExplorationEnabled", sig: c"()Z" }
+priv const HEAR_READER: Java = Java {
+    at: 2687, on: c"android/view/accessibility/AccessibilityManager", name: c"addTouchExplorationStateChangeListener"
+    sig: c"(Landroid/view/accessibility/AccessibilityManager$$TouchExplorationStateChangeListener;)Z"
+}
+priv const READER_WORDS: Java = Java { at: 2692, on: c"android/content/Context", name: c"getResources", sig: c"()Landroid/content/res/Resources;" }
+priv const READER_WORD_ID: Java = Java { at: 2690, on: c"android/content/res/Resources", name: c"getIdentifier", sig: c"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)I" }
+priv const READER_WORD: Java = Java { at: 2691, on: c"android/content/res/Resources", name: c"getString", sig: c"(I)Ljava/lang/String;" }
+priv const CONTRAST: Java = Java { at: 2688, on: c"android/app/UiModeManager", name: c"getContrast", sig: c"()F" }
+
+/// Our helper for a view that needs more than its role: which view, in `kind`, and its role as for `role_helper`, with one bit more for a slider.
+priv fn Droid.reader_helper(d: Droid, slot: u64, kind: u64) -> u64 needs { Vm, std.Unsafe } {
+    if d.get(D_READER) == 0 {
+        let class = d.learn(d.get(D_LOADER), "bone.Reader", [
+            Behind { name: "onInitializeAccessibilityNodeInfo", types: "(Landroid/view/View;Landroid/view/accessibility/AccessibilityNodeInfo;)V", call: Vm.reader_on_describe().raw() }
+            Behind { name: "performAccessibilityAction", types: "(Landroid/view/View;ILandroid/os/Bundle;)Z", call: Vm.reader_on_act().raw() }
+        ])
+        d.set(D_READER, if class == 0 { 1 } else { class })
+    }
+    if d.get(D_READER) == 1 { 0 } else { d.ear(d.get(D_READER), slot.to_u32(), kind) }
+}
+
+/// With `voice`, for every view. `kind` is what `role_helper` takes. True when the view has our own helper.
+pub fn DroidHost.reader_dress<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u64, kind: u32) -> bool needs { Vm, std.Unsafe } {
+    let d = h.d
+    let t = h.app.view.tree
+    let node = i.to_u32()
+    let role = kind & 0xFFFF
+    let (acts, adjusts) = (t.attr_str(node, K_ACTS), t.attr(node, K_ADJUSTS) != NONE)
+    let unheard = t.attr_true(node, K_UNHEARD)
+    if unheard != h.parts[slot].unheard {
+        h.parts[slot].unheard = unheard
+        d.run(o, SET_HEARD, [ji(if unheard { 4 } else { 0 })])
+    }
+    if role == S_ALERT {
+        // Read out when it comes, and again when its words change. Only pictures have a serial of their own.
+        let name = t.attr_str(node, K_ACCESSIBILITY_LABEL)
+        let text = if name.len() > 0 { name } else { t.words_in(i) }
+        let sum = std.hash.fnv1a(text)
+        if text.len() > 0 && h.parts[slot].serial != sum {
+            h.parts[slot].serial = sum
+            d.run(o, ANNOUNCE, [d.words(text)])
+        }
+    }
+    let wants = acts.len() > 0 || adjusts || role == S_TAB || role == S_SLIDER || role == S_SEARCH
+    let sum = if wants { std.hash.fnv1a("$kind $adjusts $acts") | 1 } else { 0 }
+    if sum == h.parts[slot].reads { return wants }
+    let had = h.parts[slot].reads != 0
+    h.parts[slot].reads = sum
+    if !wants {
+        // `voice` gives it the ordinary one again.
+        if had { h.parts[slot].role = NONE }
+        return false
+    }
+    d.run(o, PUT_NOTE, [ji(ACTS_KEY), if acts.len() > 0 { d.words(acts) } else { 0 }])
+    d.run(o, SET_DELEGATE, [d.reader_helper(slot, (kind | (if adjusts { ROLE_SLIDES } else { 0u32 })).to_u64())])
+    d.run(o, TELL_READER, [ji(2048)])
+    true
+}
+
+/// A field with a cross that empties it: the same as an action of the screen reader. True when the field has one.
+pub fn DroidHost.reader_clears<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, node: u32, slot: u64, named: u32) -> bool needs { Vm, std.Unsafe } {
+    let t = h.app.view.tree
+    if !t.attr_true(node, K_CLEAR_BUTTON_MODE) || !t.attr_true(node, K_EDITABLE) { return false }
+    let sum = std.hash.fnv1a("clear $named") | 1
+    if sum == h.parts[slot].reads { return true }
+    h.parts[slot].reads = sum
+    let d = h.d
+    // Android's own word for it, in the person's language.
+    let all = d.obj(d.get(D_ACTIVITY), READER_WORDS, [0])
+    let id = d.int(all, READER_WORD_ID, [d.words("searchview_description_clear"), d.words("string"), d.words("android")])
+    d.run(o, PUT_NOTE, [ji(ACTS_KEY), if id == 0 { d.words("Clear") } else { d.obj(all, READER_WORD, [ji(id)]) }])
+    d.run(o, SET_DELEGATE, [d.reader_helper(slot, named.to_u64())])
+    true
+}
+
+/// TalkBack asks what a view is. As `describe`: it must not touch the app.
+@c_fn("bone_reader_describe")
+pub fn reader_describe(env: u64, this: u64, view: u64, info: u64) {
+    provide { std.Unsafe } { provide { Vm } {
+        describe(env, this, view, info)
+        let e = ear_of(env, this)
+        let d = Droid { env, at: e.at }
+        let role = (e.what & 0xFFFF).to_u32()
+        let slides = e.what.to_u32() & ROLE_SLIDES != 0
+        if slides || role == S_SLIDER { d.run(info, INFO_CLASS, [d.words("android.widget.SeekBar")]) }
+        if role == S_SEARCH { d.run(info, INFO_CLASS, [d.words("android.widget.SearchView")]) }
+        if role == S_TAB { d.run(d.obj(info, INFO_EXTRAS, [0]), PUT_WORDS, [d.words("AccessibilityNodeInfo.roleDescription"), d.words("tab")]) }
+        if slides { for way in [4096i32, 8192i32] { d.run(info, INFO_ACT, [d.make(NEW_ACT, [ji(way), 0])]) } }
+        let names = d.str(d.obj(view, TAKE_NOTE, [ji(ACTS_KEY)]))
+        if names.len() == 0 { return }
+        let n = FIRST_ACT
+        for name in names.split("\n") {
+            d.run(info, INFO_ACT, [d.make(NEW_ACT, [ji(n), d.words(name)])])
+            n += 1
+        }
+    } }
+}
+
+/// The person chose an action. The page hears it a moment later, because it may be busy.
+@c_fn("bone_reader_does")
+pub fn reader_does(env: u64, this: u64, view: u64, action: i32, more: u64) -> u8 {
+    provide { std.Unsafe } { provide { Vm } {
+        let e = ear_of(env, this)
+        let d = Droid { env, at: e.at }
+        let slides = e.what.to_u32() & ROLE_SLIDES != 0
+        let what: u64 = if slides && action == 4096 { ACT_LARGER } else if slides && action == 8192 { ACT_SMALLER } else if action >= FIRST_ACT && action < FIRST_ACT + 256 { (action - FIRST_ACT).to_u64() << 32 } else { NOT_OURS }
+        if what == NOT_OURS { return if d.yes_above(this, DO_ABOVE, [view, ji(action), more]) { 1 } else { 0 } }
+        d.later(AT_READER_ACT, what | e.kind.to_u64(), 0)
+        1
+    } }
+}
+
+priv const NOT_OURS: u64 = 0xFFFF_FFFF_FFFF_FFFF
+
+pub fn DroidHost.reader_news<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, about: u64) needs { Vm, std.Unsafe } {
+    let slot = (about & 0xFFFF_FFFF).to_u32()
+    if about & (ACT_LARGER | ACT_SMALLER) != 0 {
+        act_news(mut w, slot, adjust_name(about & ACT_LARGER != 0))
+        return
+    }
+    let node = h.app.view.tree.find_slot(slot)
+    if node == NONE { return }
+    if HAS_CLEAR && h.app.view.tree.attr_true(node, K_CLEAR_BUTTON_MODE) {
+        h.clear_field(mut w, slot)
+        return
+    }
+    let names = h.app.view.tree.acts(node)
+    let n = about >> 32
+    if n < names.len() { act_news(mut w, slot, names[n]) }
+}
+
+/// The language that all of a text is written in.
+pub fn Droid.tongue_span(d: Droid, code: str) -> u64 needs { Vm, std.Unsafe } { d.make(SPAN_TONGUE, [d.still(TONGUE_OF, [d.words(code)])]) }
+
+/// After each layout, when all views are there: the orders in which things are read. Android goes by numbers that the views have.
+pub fn DroidHost.reader_orders<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let d = h.d
+    // What each view comes after, 0 for nothing.
+    let after = Vec.filled<i32>(h.parts.len(), 0)
+    for i in 0..h.app.view.tree.nodes.len() {
+        if h.app.view.tree.attr(i.to_u32(), K_ORDER) == NONE { continue }
+        let last: i32 = 0
+        for slot in h.app.view.tree.reading(i) {
+            after[slot] = last
+            last = FIRST_ID + slot.to_i32()
+            // A box that lets fingers through says so with its number.
+            if h.parts[slot].obj != 0 && !h.parts[slot].through { d.run(h.parts[slot].obj, SET_TAG, [ji(last)]) }
+        }
+    }
+    for slot in 0..h.parts.len() {
+        if h.parts[slot].obj == 0 || h.parts[slot].after == after[slot] { continue }
+        h.parts[slot].after = after[slot]
+        d.run(h.parts[slot].obj, READ_AFTER, [ji(if after[slot] == 0 { -1 } else { after[slot] })])
+    }
+}
+
+/// What the person has switched on. Android has no setting for less that shines through.
+pub fn Droid.sense(d: Droid, e: Env, config: u64) -> Env needs { Vm, std.Unsafe } {
+    let me = d.get(D_ACTIVITY)
+    let reader = d.yes(d.obj(me, SERVICE, [d.words("accessibility")]), READER_ON, [0])
+    // Android 12 and 14.
+    let heavier = if e.os >= 31 { d.int_field(config, c"android/content/res/Configuration", c"fontWeightAdjustment") } else { 0 }
+    let contrast = e.os >= 34 && d.float(d.obj(me, SERVICE, [d.words("uimode")]), CONTRAST, [0]) > 0.0
+    Env { reader, bold_text: heavier > 0 && heavier <= 1000, more_contrast: contrast, ..e }
+}
+
+/// Once for each page: Android tells when the screen reader comes or goes. The other settings are looked at when the app comes back.
+pub fn Droid.sense_listen(d: Droid) needs { Vm, std.Unsafe } {
+    let _ = d.yes(d.obj(d.get(D_ACTIVITY), SERVICE, [d.words("accessibility")]), HEAR_READER, [
+        d.listener(c"android/view/accessibility/AccessibilityManager$$TouchExplorationStateChangeListener", AT_READER, 0)
+    ])
+}

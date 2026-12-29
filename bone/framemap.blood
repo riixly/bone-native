@@ -15,6 +15,18 @@ pub struct DroidMap {
     pins: Vec<MapPin> = []
     lines_text: str = ""
     lines: Vec<MapLine> = []
+    /// See `framepins_droid.blood`: areas and circles, pictures for pins, which pins are one at which step, whether the app hears of the part, and where
+    /// `map_fit` wants to go.
+    shapes_text: str = ""
+    shapes: Vec<MapShape> = []
+    stamps: Vec<MapStamp> = []
+    joins: bool = false
+    groups: Vec<MapGroup> = []
+    alone: Vec<bool> = []
+    group_step: f64 = -1.0
+    part: bool = false
+    part_told: str = ""
+    fits: Vec<MapSpot> = []
     tiles: str = ""
     thanks: str = ""
     nearest: f64 = 19.0
@@ -75,7 +87,7 @@ priv struct MapWish { key: u64, far: f64, address: str }
 
 pub const MAP_ASKS: u32 = 500
 pub const AT_MAP_FIRST: u32 = 530
-priv const AT_MAP_TOUCH: u32 = 530
+priv const AT_MAP_TOUCH: u32 = 530  // the same as AT_MAP_FIRST
 priv const AT_MAP_LAID: u32 = 531
 priv const AT_MAP_FIT: u32 = 532
 priv const AT_MAP_GLIDE: u32 = 533
@@ -172,13 +184,15 @@ pub fn DroidHost.map_dress<S, Msg>(mut h: DroidHost<S, Msg>, slot: u32, node: u3
         d.run(h.frame.maps[k].credit, SET_CLICKABLE, [jb(ours)])
         h.frame.maps[k].thanks = move thanks
     }
-    if pins != h.frame.maps[k].pins_text {
+    let fresh = pins != h.frame.maps[k].pins_text
+    if fresh {
         h.frame.maps[k].pins = frame_pins(pins)
         let names = ""
         for p in h.frame.maps[k].pins { if p.title.len() > 0 { names.push("${p.title}, ") } }
         d.run(h.frame.maps[k].glass, SET_LABEL, [d.words(names)])
         h.frame.maps[k].pins_text = move pins
     }
+    if HAS_MAPS { h.map_more(k, node, fresh) }
     if lines != h.frame.maps[k].lines_text {
         h.frame.maps[k].lines = frame_lines(lines)
         h.frame.maps[k].lines_text = move lines
@@ -227,6 +241,7 @@ priv fn map_end(d: Droid, mut m: DroidMap) needs { Vm, std.Unsafe } {
     map_lose(d, mut m)
     m.glides += 1
     m.glide = 0
+    if HAS_MAPS { map_stamps_end(d, mut m) }
     if m.glass == 0 { return }
     d.run(m.glass, SET_BACK, [0])
     d.run(d.obj(m.glass, PARENT, [0]), REMOVE, [m.glass])
@@ -244,6 +259,13 @@ pub fn DroidHost.map_call<S, Msg>(mut h: DroidHost<S, Msg>, slot: u32, method: s
             h.frame.maps[k].finds = false
             h.map_goes(k, frame_eye(n))
             h.map_draw(k)
+            return true
+        }
+        if HAS_MAPS && method == "fit" {
+            let spots = map_fit_asked(n, h.frame.maps[k].pins)
+            if spots.is_empty() { return false }
+            h.frame.maps[k].fits = move spots
+            h.map_fits(k)
             return true
         }
         if method != "me" { return false }
@@ -324,6 +346,7 @@ pub fn DroidHost.map_draw<S, Msg>(mut h: DroidHost<S, Msg>, k: u64) needs { Vm, 
     h.frame.maps[k].eye = map_held(h.frame.maps[k], h.frame.maps[k].eye, scale)
     // What the app knows has the same limits, or each touch would be news.
     h.frame.maps[k].told = map_held(h.frame.maps[k], h.frame.maps[k].told, scale)
+    if HAS_MAPS { h.map_join(k) }
     d.frame()
     let picture = d.make(NEW_PICTURE, [0])
     let canvas = d.obj(picture, PICTURE_BEGIN, [ji(h.frame.maps[k].w.to_i32()), ji(h.frame.maps[k].h.to_i32())])
@@ -336,6 +359,7 @@ pub fn DroidHost.map_draw<S, Msg>(mut h: DroidHost<S, Msg>, k: u64) needs { Vm, 
     d.run(picture, PICTURE_END, [0])
     d.run(h.frame.maps[k].glass, SET_BACK, [d.make(NEW_PICTURE_VIEW, [picture])])
     d.end_frame()
+    if HAS_MAPS { h.map_part_looks(k) }
 }
 
 @derive(Copy)
@@ -447,6 +471,7 @@ priv fn MapShelf.tidy(mut s: MapShelf, d: Droid) needs { Vm, std.Unsafe } {
 priv fn map_paint(d: Droid, m: DroidMap, b: MapBrush) needs { Vm, std.Unsafe } {
     let k = b.scale.to_f64()
     let (mid_x, mid_y) = (m.w / 2.0, m.h / 2.0)
+    if HAS_MAPS { map_shapes_paint(d, m, b) }
     d.run(b.brush, PAINT_STYLE, [b.stroke])
     d.run(b.brush, PAINT_CAP, [d.constant(c"android/graphics/Paint$$Cap", c"ROUND", c"Landroid/graphics/Paint$$Cap;")])
     d.run(b.brush, PAINT_JOIN, [d.constant(c"android/graphics/Paint$$Join", c"ROUND", c"Landroid/graphics/Paint$$Join;")])
@@ -495,10 +520,17 @@ priv fn map_paint(d: Droid, m: DroidMap, b: MapBrush) needs { Vm, std.Unsafe } {
             d.run(b.canvas, MAP_CIRCLE, [map_dot(mid_x + x), map_dot(mid_y + y), map_dot(one.0 * k), b.brush])
         }
     }
+    let number: u64 = 0
     for p in m.pins {
+        number += 1
+        if HAS_MAPS && !m.stands(number - 1) { continue }
         let (x, y) = map_way(m.eye, p.lat, p.lon, b.scale)
         let (px_, py_) = (mid_x + x, mid_y + y)
-        if px_ < -20.0 * k || px_ > m.w + 20.0 * k || py_ < -10.0 * k || py_ > m.h + 50.0 * k { continue }
+        if px_ < -20.0 * k || px_ > m.w + 20.0 * k || py_ < -10.0 * k || py_ > m.h + 50.0 * k {
+            // A picture may be larger.
+            if !HAS_MAPS || p.picture.len() == 0 || px_.abs() > m.w + 400.0 * k || py_.abs() > m.h + 400.0 * k { continue }
+        }
+        if HAS_MAPS && p.picture.len() > 0 && map_stamp(d, m, b, p, px_, py_) { continue }
         d.frame()
         let path = d.make(NEW_PATH, [0])
         // A drop that stands on its tip.
@@ -522,8 +554,11 @@ priv fn map_paint(d: Droid, m: DroidMap, b: MapBrush) needs { Vm, std.Unsafe } {
         d.run(b.canvas, DRAW_PATH, [path, b.brush])
         d.end_frame()
     }
+    if HAS_MAPS && m.joins { map_groups_paint(d, m, b) }
+    number = 0
     for p in m.pins {
-        if p.id != m.picked || p.title.len() == 0 || m.picked.len() == 0 { continue }
+        number += 1
+        if p.id != m.picked || p.title.len() == 0 || m.picked.len() == 0 || HAS_MAPS && !m.stands(number - 1) { continue }
         d.frame()
         let (x, y) = map_way(m.eye, p.lat, p.lon, b.scale)
         let text = d.words(p.title)
@@ -533,7 +568,7 @@ priv fn map_paint(d: Droid, m: DroidMap, b: MapBrush) needs { Vm, std.Unsafe } {
         let wide = long + 20.0 * k
         // Beside the edge rather than beyond it.
         let left = std.f64.max(std.f64.min(mid_x + x - wide / 2.0, m.w - wide - 4.0 * k), 4.0 * k)
-        let top = mid_y + y - 70.0 * k
+        let top = mid_y + y - (p.tall() + 37.0) * k
         for one in [(1.0f64, 0x4000_0000u64), (0.0, 0xFFFF_FFFFu64)] {
             d.run(b.brush, PAINT_COLOR, [one.1])
             d.run(b.canvas, MAP_BUBBLE, [map_dot(left - one.0 * k), map_dot(top), map_dot(left + wide + one.0 * k), map_dot(top + (30.0 + one.0 * 2.0) * k), map_dot(8.0 * k), map_dot(8.0 * k), b.brush])
@@ -575,7 +610,9 @@ pub fn DroidHost.map_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: 
     while k < h.frame.maps.len() && h.frame.maps[k].id != id { k += 1 }
     if k == h.frame.maps.len() || h.frame.maps[k].glass == 0 { return }
     let slot = h.frame.maps[k].slot
-    if what == AT_MAP_TOUCH {
+    if HAS_MAPS && what == AT_MAP_PART {
+        h.map_tells_part(mut w, k)
+    } else if what == AT_MAP_TOUCH {
         h.map_touch(mut w, k, d.item(args, 1))
     } else if what == AT_MAP_LAID {
         let glass = h.frame.maps[k].glass
@@ -584,6 +621,7 @@ pub fn DroidHost.map_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: 
         h.frame.maps[k].w = d.int(h.frame.maps[k].glass, WIDTH, [0]).to_f64()
         h.frame.maps[k].h = d.int(h.frame.maps[k].glass, HEIGHT, [0]).to_f64()
         h.map_draw(k)
+        if HAS_MAPS { h.map_fits(k) }
     } else if what == AT_MAP_GLIDE {
         if h.frame.maps[k].glide != 0 && h.frame.maps[k].glides == turn { h.map_step(mut w, k) }
     } else if what == AT_MAP_TAP {
@@ -687,9 +725,12 @@ pub fn DroidHost.map_lift<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, k: u64,
     let near = scale.to_f64()
     let hit = ""
     let any = false
+    let number: u64 = 0
     for p in h.frame.maps[k].pins {
+        number += 1
+        if HAS_MAPS && !h.frame.maps[k].stands(number - 1) { continue }
         let (at_x, at_y) = map_way(eye, p.lat, p.lon, scale)
-        if (x - at_x).abs() < 22.0 * near && y > at_y - 44.0 * near && y < at_y + 8.0 * near {
+        if (x - at_x).abs() < 22.0 * near && y > at_y - std.f64.max(p.tall(), 44.0) * near && y < at_y + 8.0 * near {
             hit = p.id.clone()
             any = true
         }
@@ -699,6 +740,10 @@ pub fn DroidHost.map_lift<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, k: u64,
         view_says(mut w, h.frame.maps[k].slot, "pin $hit")
         h.frame.maps[k].picked = move hit
         h.map_draw(k)
+        return
+    }
+    if HAS_MAPS && h.map_many_tapped(k, x, y) {
+        h.frame.maps[k].touch.waits = false
         return
     }
     if t.waits && h.frame.maps[k].free {

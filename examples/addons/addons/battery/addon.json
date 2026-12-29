@@ -1,0 +1,8 @@
+{
+  "name": "battery",
+  "version": "1.0.0",
+  "about": "How full the battery is, and news when that changes.",
+  "license": "MIT",
+  "iphone": { "min": "17.4", "frameworks": ["UIKit"], "class": "BatteryAddon" },
+  "android": { "min": 28, "class": "app.tuandev.battery.BatteryAddon" }
+}

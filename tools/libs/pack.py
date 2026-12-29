@@ -36,7 +36,7 @@ def fetch(line, store):
         return file
     data = ask(url)
     if hashlib.sha256(data).hexdigest() != wanted:
-        sys.exit(f"{url} is not the file that tools/libs/lock.txt names. Nothing was built.")
+        sys.exit(f"{url} is not the file that the list of checksums names. Nothing was built.")
     file.parent.mkdir(parents=True, exist_ok=True)
     part = file.with_suffix(".part")
     part.write_bytes(data)
@@ -98,11 +98,35 @@ def firebase(app, app_id, out):
     path.write_bytes(xml.tostring(root, "utf-8"))
 
 
+def addon_lines():
+    """Those of the app's add-ons, which tools/addons.py has looked through: a checksum and an address in one of the two shops."""
+    out = []
+    for file in sorted((here.parent.parent / "build/addons").glob("*/libraries.lock")):
+        out += [f"{file.parent.name} {n}" for n in file.read_text("utf-8").splitlines() if n and n[0] != "#"]
+    return out
+
+
+def newest(lines):
+    """Two that need one library in two versions get the newer one, as with Gradle. Both are in a list with their checksums."""
+    def order(url):
+        version = url.split("/")[-2]
+        main, _, rest = version.partition("-")
+        return [int(n) for n in re.findall(r"\d+", main)], not rest or rest in ("jre", "android"), rest
+
+    best = {}
+    for line in lines:
+        key = line.split()[2].rsplit("/", 2)[0]
+        if key not in best or order(line.split()[2]) > order(best[key].split()[2]):
+            best[key] = line
+    return list(best.values())
+
+
 def open_all(features, store, out, manifest_file, app):
     features, store, out, manifest_file, app = features.split(), pathlib.Path(store), pathlib.Path(out), pathlib.Path(manifest_file), pathlib.Path(app)
     info = plistlib.loads((app / "Info.plist").read_bytes())
     app_id = info["CFBundleIdentifier"]
     lines = [n for n in (here / "lock.txt").read_text("utf-8").splitlines() if n and n[0] != "#" and set(n.split()[0].split(",")) & set(features)]
+    lines = newest(lines + addon_lines())
     with concurrent.futures.ThreadPoolExecutor(3) as pool:
         files = list(pool.map(lambda n: fetch(n, store), lines))
     shutil.rmtree(out, ignore_errors=True)
@@ -144,7 +168,8 @@ def open_all(features, store, out, manifest_file, app):
     (out / "rules.pro").write_text("\n".join(rules), "utf-8")
     (out / "names.json").write_text(json.dumps(names), "utf-8")
     manifest_file.write_bytes(xml.tostring(whole, "utf-8", xml_declaration=True))
-    print(f"{len(files)} libraries for {' and '.join(features)}")
+    if files:
+        print(f"{len(files)} libraries")
 
 
 class Pool:
@@ -218,7 +243,7 @@ def write_names(out):
                 klass = f"{package.replace('.', '/')}/R${kind}"
                 jar.writestr(f"{klass}.class", name_class(klass, numbers, lists))
     # What the program that makes the dex files reads, one word on each line.
-    (out / "inputs.txt").write_text("\n".join(p.as_posix() for p in [*sorted((out / "jars").glob("*.jar")), out / "names.jar"]), "utf-8")
+    (out / "inputs.txt").write_text("\n".join(p.as_posix() for p in [*sorted((out / "jars").glob("*.jar")), *([out / "names.jar"] if zipfile.ZipFile(out / "names.jar").namelist() else [])]), "utf-8")
 
 
 def put(out, apk):
@@ -236,4 +261,5 @@ def put(out, apk):
             shutil.copyfile(file, abi / file.name)
 
 
-{"open": open_all, "names": write_names, "put": put}[sys.argv[1]](*sys.argv[2:])
+if __name__ == "__main__":
+    {"open": open_all, "names": write_names, "put": put}[sys.argv[1]](*sys.argv[2:])

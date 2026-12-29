@@ -1,0 +1,344 @@
+/// Transfers on Android, with HttpURLConnection, each on a thread of the pool that `net_droid.blood` has. Java sends and gets the bytes in pieces of 64 KB.
+/// News of this part are 2600 to 2699, its Java methods have the places 3280 to 3299.
+namespace bone
+
+/// How far one is or how it ended, and its time is over.
+priv const AT_TRANSFER_SAID: u32 = 2640
+priv const AT_TRANSFER_LATE: u32 = 2641
+/// For a thread, so it ends in 90 to 99: see `for_thread`.
+pub const AT_TRANSFER_WORK: u32 = 2690
+/// On the line of the files: what the app wrote before is there now.
+pub const AT_TRANSFER_SOON: u32 = 2691
+
+priv const TRANSFER_FIXED: Java = Java { at: 3280, on: c"java/net/HttpURLConnection", name: c"setFixedLengthStreamingMode", sig: c"(J)V" }
+priv const TRANSFER_KEY: Java = Java { at: 3281, on: c"java/net/URLConnection", name: c"getHeaderFieldKey", sig: c"(I)Ljava/lang/String;" }
+priv const TRANSFER_VALUE: Java = Java { at: 3282, on: c"java/net/URLConnection", name: c"getHeaderField", sig: c"(I)Ljava/lang/String;" }
+priv const TRANSFER_LONG: Java = Java { at: 3283, on: c"java/net/URLConnection", name: c"getContentLengthLong", sig: c"()J" }
+priv const TRANSFER_FROM: Java = Java { at: 3284, on: c"java/io/FileInputStream", name: c"<init>", sig: c"(Ljava/lang/String;)V" }
+priv const TRANSFER_WRITE: Java = Java { at: 3285, on: c"java/io/OutputStream", name: c"write", sig: c"([BII)V" }
+
+priv const TRANSFER_PIECE: u64 = 65536
+/// So many at the same time. The others wait.
+priv const TRANSFER_AT_ONCE: u64 = 6
+
+/// `box` is the work of one that waits, 0 once it has begun. `stop` is from `net_stopper`.
+@derive(Copy)
+priv struct TransferRunDroid { serial: u64, name: u64, box: u64, stop: u64, late: f64, gone: bool = false }
+
+pub struct TransferDroid { serial: u64 = 0, runs: Vec<TransferRunDroid> = [] }
+
+/// `half` is for those that go on where they stopped, see `later_droid.blood`: the file that keeps the first half, or "".
+priv struct TransferWork { serial: u64, args: str, stop: u64, half: str = "" }
+
+pub fn DroidHost.transfer_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
+    // Without `BoneBackground` it runs while the app does.
+    if !HAS_LATER && method == "later" { return h.transfer_call("begin", later_ask(args).inner) }
+    let t = list_words(if method == "later" { later_ask(args).inner } else { args.clone() })
+    if t.is_empty() { return .No }
+    let found = HAS_LATER && h.later_stop(t[0])
+    for i in 0..h.transfer.runs.len() {
+        if h.transfer.runs[i].gone || h.transfer.runs[i].name != std.hash.fnv1a(t[0]) { continue }
+        h.transfer_leave(i)
+        found = true
+    }
+    h.transfer_tidy()
+    if HAS_LATER && method == "later" { return h.later_begin(args, t[0]) }
+    if method != "begin" { return if found { .Yes } else { .No } }
+    if HAS_COOKIES { h.d.cookies_on() }
+    h.transfer.serial += 1
+    // What an earlier run left behind, before the first one writes there.
+    if h.transfer.serial == 1 { let _ = h.d.files_drop("${h.d.files_folder(.Parts)}_transfer") }
+    let stop = h.d.net_stopper()
+    let time = if t.len() > 5 { list_numbers(t[5]) } else { [] }
+    let box = std.hot.box_new_shared<TransferWork>(TransferWork { serial: h.transfer.serial, args: args.clone(), stop })
+    h.transfer.runs.push(TransferRunDroid { serial: h.transfer.serial, name: std.hash.fnv1a(t[0]), box, stop, late: if time.len() == 1 { time[0] } else { 0.0 } })
+    h.transfer_go_on()
+    .Yes
+}
+
+/// Nobody wants to hear of it any more. Its thread ends by itself.
+priv fn DroidHost.transfer_leave<S, Msg>(mut h: DroidHost<S, Msg>, i: u64) needs { Vm, std.Unsafe } {
+    h.transfer.runs[i].gone = true
+    if h.transfer.runs[i].box == 0 { h.d.net_stop(h.transfer.runs[i].stop) }
+}
+
+/// Takes those away that never began.
+priv fn DroidHost.transfer_tidy<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    for r in h.transfer.runs {
+        if !r.gone || r.box == 0 { continue }
+        std.hot.box_drop<TransferWork>(r.box)
+        h.d.let_go(r.stop)
+    }
+    h.transfer.runs.retain { r => !(r.gone && r.box != 0) }
+}
+
+priv fn DroidHost.transfer_go_on<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let busy: u64 = 0
+    for r in h.transfer.runs { if r.box == 0 { busy += 1 } }
+    for i in 0..h.transfer.runs.len() {
+        let r = h.transfer.runs[i]
+        if r.box == 0 || busy >= TRANSFER_AT_ONCE { continue }
+        busy += 1
+        h.transfer.runs[i].box = 0
+        if HAS_FILES && h.files.queue != 0 { h.d.net_do_on(h.files.queue, AT_TRANSFER_SOON, r.box) } else { h.d.net_do(AT_TRANSFER_WORK, r.box) }
+        if r.late > 0.0 { h.d.later(AT_TRANSFER_LATE, r.serial, (std.num.min(r.late, 86400.0) * 1000.0).to_i64()) }
+    }
+}
+
+/// What `more_event` hears for this part. True when the app must hear of it.
+pub fn DroidHost.transfer_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, about: u64) -> bool needs { Vm, std.Unsafe } {
+    if what == AT_TRANSFER_LATE {
+        for i in 0..h.transfer.runs.len() {
+            if h.transfer.runs[i].serial != about || h.transfer.runs[i].gone { continue }
+            // Its thread says so when it is stopped.
+            h.d.net_stop(h.transfer.runs[i].stop)
+        }
+        return false
+    }
+    if what != AT_TRANSFER_SAID { return false }
+    let said = std.hot.box_into_inner<TransferSaid>(about)
+    for i in 0..h.transfer.runs.len() { if h.transfer.runs[i].serial == said.serial && !h.transfer.runs[i].gone { say_news(mut w, said.text) } }
+    if said.is_end {
+        if HAS_COOKIES { h.d.cookies_save() }
+        for r in h.transfer.runs { if r.serial == said.serial { h.d.let_go(r.stop) } }
+        h.transfer.runs.retain { r => r.serial != said.serial }
+        h.transfer_go_on()
+    }
+    !w.words.is_empty()
+}
+
+/// How far it is, on its thread.
+priv struct TransferCount { serial: u64, name: str, sent: i64 = 0, of: i64 = 0, got: i64 = 0, whole: i64 = 0, last: u64 = 0, is_later: bool = false, until: u64 = 0 }
+
+/// Tells it, but not all the time.
+priv fn Droid.transfer_step(d: Droid, mut c: TransferCount) needs { Vm, std.Unsafe } {
+    // A refresh, which nobody watches.
+    if c.serial == 0 { return }
+    let now = d.still_long(UPTIME, [0])
+    if now < c.last + 100 { return }
+    c.last = now
+    if HAS_LATER && c.is_later {
+        d.later_step(c)
+        return
+    }
+    d.frame()
+    let said = TransferSaid { serial: c.serial, text: transfer_moves(c.name, c.sent, c.of, c.got, c.whole), is_end: false }
+    d.later(AT_TRANSFER_SAID, std.hot.box_new_shared<TransferSaid>(move said), 0)
+    d.end_frame()
+}
+
+/// On a thread of the pool.
+pub fn Droid.transfer_work(d: Droid, kind: u32, box: u64) needs { Vm, std.Unsafe } {
+    if kind == AT_TRANSFER_SOON {
+        d.frame()
+        d.net_do(AT_TRANSFER_WORK, box)
+        d.end_frame()
+        return
+    }
+    if kind != AT_TRANSFER_WORK { return }
+    d.frame()
+    let j = std.hot.box_into_inner<TransferWork>(box)
+    let now = d.still_long(CLOCK, [0])
+    let ask = transfer_ask(j.args, "bone-${std.hash.fnv1a("$now ${j.serial}")}-${std.hash.fnv1a("$box $now")}")
+    let count = TransferCount { serial: j.serial, name: ask.name.clone() }
+    let text = d.transfer_do(ask, j, mut count)
+    d.later(AT_TRANSFER_SAID, std.hot.box_new_shared<TransferSaid>(TransferSaid { serial: j.serial, text: move text, is_end: true }), 0)
+    d.end_frame()
+}
+
+/// Whether the main thread has stopped it: then the connection's fault says nothing.
+priv fn Droid.transfer_stopped(d: Droid, stop: u64) -> bool needs { Vm, std.Unsafe } { d.same(d.obj(stop, TRANSFER_HOLDS, [0]), stop) }
+priv const TRANSFER_HOLDS: Java = Java { at: 3286, on: c"java/util/concurrent/atomic/AtomicReference", name: c"get", sig: c"()Ljava/lang/Object;" }
+
+priv fn Droid.transfer_broke(d: Droid, name: str, link: u64, stop: u64, fault: u64) -> str needs { Vm, std.Unsafe } {
+    d.run(link, NET_END, [0])
+    // The app hears this only when its time was over: one that it stopped itself is not told any more.
+    transfer_failed(name, if d.transfer_stopped(stop) { "timeout" } else { net_why_fault(d.str(fault)) })
+}
+
+/// All of it. Gives the news for the app.
+pub fn Droid.transfer_do(d: Droid, ask: TransferAsk, j: TransferWork, mut count: TransferCount) -> str needs { Vm, std.Unsafe } {
+    let name = ask.name.clone()
+    if net_host(ask.url) == "" { return transfer_failed(name, "address") }
+    let to = ""
+    if ask.into.len() > 0 {
+        let .Some(place) = files_place(ask.into, false) else { return transfer_no_file(name, .Name) }
+        to = "${d.files_folder(place.0)}/${place.1}"
+    }
+    // How long all of it is, before the first byte goes out: the server is told.
+    let paths: Vec<str> = []
+    for p in ask.pieces {
+        if p.file.len() == 0 {
+            count.of += p.bytes.len().to_i64()
+            paths.push("")
+            continue
+        }
+        let .Some(place) = files_place(p.file, false) else { return transfer_no_file(name, .Name) }
+        let path = "${d.files_folder(place.0)}/${place.1}"
+        let .Some(it) = d.files_look(path) else { return transfer_no_file(name, .Missing) }
+        if it.1 { return transfer_no_file(name, .Broken) }
+        count.of += it.0.to_i64()
+        paths.push(path)
+    }
+    if HAS_COOKIES { d.cookies_gather(ask.url) }
+    let fault: u64 = 0
+    let link = d.obj(d.make(NEW_URL, [d.words(ask.url)]), URL_OPEN, [0])
+    if link == 0 { return transfer_failed(name, "address") }
+    // From here on `net_stop` ends the connection. When it came first, there is nothing to do.
+    if !d.yes(j.stop, NET_STOP_FIRST, [0, link]) { return transfer_failed(name, "timeout") }
+    let quiet = (if ask.timeout > 0.0 { std.num.min(ask.timeout, 86400.0) } else { NET_SILENT }) * 1000.0
+    d.run(link, HTTP_WAIT, [ji(std.num.max(std.num.min(quiet, NET_CONNECT), 1.0).to_i32())])
+    d.run(link, HTTP_READ_WAIT, [ji(std.num.max(quiet, 1.0).to_i32())])
+    d.run(link, HTTP_METHOD, [d.words(ask.method)])
+    for h in ask.headers { d.run(link, HTTP_HEADER, [d.words(h.0), d.words(h.1)]) }
+    // The rest of a file, if the server still has the same one. Java would unpack a packed answer, and then its bytes are not those of the half.
+    let halves = (HAS_LATER || HAS_REFRESH) && j.half.len() > 0 && to.len() > 0
+    let there: i64 = 0
+    if halves {
+        if d.files_look(j.half) is .Some(it) { there = it.0.to_i64() }
+        let tag = d.later_read("${j.half}.tag")
+        if tag.len() == 0 { there = 0 }
+        d.run(link, HTTP_HEADER, [d.words("Accept-Encoding"), d.words("identity")])
+        if there > 0 {
+            d.run(link, HTTP_HEADER, [d.words("Range"), d.words("bytes=$there-")])
+            d.run(link, HTTP_HEADER, [d.words("If-Range"), d.words(tag)])
+        }
+    }
+    // Android has nothing to end before it begins to connect, so look once more.
+    if !d.yes(j.stop, NET_STOP_FIRST, [link, link]) { return transfer_failed(name, "timeout") }
+    let piece = d.new_bytes(TRANSFER_PIECE)
+    if piece == 0 { return transfer_failed(name, "large") }
+    if ask.has_body {
+        d.run(link, HTTP_OUT, [1])
+        // With this Java sends the bytes as they come, and does not gather them first.
+        d.run(link, TRANSFER_FIXED, [count.of.to_u64()])
+        let out = d.attempt(link, HTTP_BODY, JAVA_OBJECT, [0], mut fault)
+        if fault != 0 || out == 0 { return d.transfer_broke(name, link, j.stop, fault) }
+        for i in 0..ask.pieces.len() {
+            if paths[i].len() == 0 {
+                let at: u64 = 0
+                while at < ask.pieces[i].bytes.len() && fault == 0 {
+                    let end = std.num.min(at + TRANSFER_PIECE, ask.pieces[i].bytes.len())
+                    let some = d.bytes(ask.pieces[i].bytes[at..end])
+                    let _ = d.attempt(out, TRANSFER_WRITE, JAVA_NOTHING, [some, 0, end - at], mut fault)
+                    d.drop_local(some)
+                    count.sent += (end - at).to_i64()
+                    at = end
+                    d.transfer_step(mut count)
+                }
+            } else {
+                let from = d.make(TRANSFER_FROM, [d.words(paths[i])])
+                if from == 0 {
+                    d.run(link, NET_END, [0])
+                    return transfer_no_file(name, .Broken)
+                }
+                while fault == 0 {
+                    let n = d.attempt(from, NET_READ, JAVA_INT, [piece], mut fault) & 0xFFFF_FFFF
+                    // Minus one is the end.
+                    if fault != 0 || n > TRANSFER_PIECE { break }
+                    let _ = d.attempt(out, TRANSFER_WRITE, JAVA_NOTHING, [piece, 0, n], mut fault)
+                    count.sent += n.to_i64()
+                    d.transfer_step(mut count)
+                }
+                d.run(from, NET_IN_END, [0])
+                d.drop_local(from)
+            }
+            if fault != 0 { return d.transfer_broke(name, link, j.stop, fault) }
+        }
+        let _ = d.attempt(out, OUT_CLOSE, JAVA_NOTHING, [0], mut fault)
+        if fault != 0 { return d.transfer_broke(name, link, j.stop, fault) }
+    }
+    let status = (d.attempt(link, HTTP_STATUS, JAVA_INT, [0], mut fault) & 0xFFFF_FFFF).to_u32()
+    if fault != 0 { return d.transfer_broke(name, link, j.stop, fault) }
+    if status == 0 || status > 999 { return transfer_failed(name, "broken") }
+    let r = TransferReply { status, ok: transfer_yes(status) }
+    let i: i32 = 0
+    while i < 200 {
+        let value = d.obj(link, TRANSFER_VALUE, [ji(i)])
+        if value == 0 { break }
+        let key = d.obj(link, TRANSFER_KEY, [ji(i)])
+        // The first one is the line with the status and has no name. Android adds some of its own.
+        if key != 0 {
+            let said = transfer_small(d.str(key))
+            if !said.starts_with("x-android-") { r.headers.push((said, d.str(value))) }
+        }
+        d.drop_local(key)
+        d.drop_local(value)
+        i += 1
+    }
+    count.whole = std.num.max(d.long(link, TRANSFER_LONG, [0]), 0)
+    if halves && (status == 416 || status == 206) && !(status == 206 && there > 0 && later_goes_on(r.header("content-range"), there.to_u64())) {
+        // What is there does not fit any more, so the next try begins anew.
+        d.run(link, NET_END, [0])
+        let _ = d.files_drop(j.half)
+        return transfer_failed(name, "broken")
+    }
+    if status != 206 { there = 0 }
+    if halves && there > 0 {
+        // For the app it is the whole file.
+        r.status = 200
+        count.got = there
+        if count.whole > 0 { count.whole += there }
+    }
+    let from = if status >= 400 { d.obj(link, HTTP_ERR, [0]) } else { d.attempt(link, HTTP_IN, JAVA_OBJECT, [0], mut fault) }
+    if fault != 0 { return d.transfer_broke(name, link, j.stop, fault) }
+    let keeps = to.len() > 0 && r.ok
+    let parts = "${d.files_folder(.Parts)}_transfer"
+    let part = if halves { j.half.clone() } else { "$parts/${j.serial}" }
+    if keeps && halves && there == 0 {
+        // Before the first byte, so that no half stands beside the word of another file.
+        let _ = d.files_drop(part)
+        let _ = d.later_write("$part.tag", later_tag(r.header("etag"), r.header("last-modified")))
+    }
+    if keeps && !halves { d.files_make_folder(parts) }
+    let pile = if keeps { d.make(FILES_OUT, [d.words(part), jb(there > 0)]) } else { d.make(NET_NEW_PILE, [0]) }
+    if pile == 0 { return if keeps { transfer_no_file(name, .Broken) } else { transfer_failed(name, "large") } }
+    let most = if ask.most == 0 && !keeps { TRANSFER_MOST } else { ask.most }
+    let written: u64 = 0
+    let large = false
+    while from != 0 && fault == 0 && written == 0 {
+        let n = d.attempt(from, NET_READ, JAVA_INT, [piece], mut fault) & 0xFFFF_FFFF
+        if fault != 0 || n > TRANSFER_PIECE { break }
+        count.got += n.to_i64()
+        if most > 0 && count.got > most.to_i64() {
+            large = true
+            break
+        }
+        let _ = d.attempt(pile, TRANSFER_WRITE, JAVA_NOTHING, [piece, 0, n], mut written)
+        d.transfer_step(mut count)
+    }
+    // The last bytes of a file may fail only here.
+    if keeps { let _ = d.attempt(pile, OUT_CLOSE, JAVA_NOTHING, [0], mut written) }
+    if from != 0 { d.run(from, NET_IN_END, [0]) }
+    // Not every Java minds when less comes than the server said. What was packed for the way has another length.
+    let short = count.whole > 0 && count.got < count.whole && ask.method != "HEAD" && r.header("content-encoding") == ""
+    let text = ""
+    if large {
+        d.run(link, NET_END, [0])
+        text = transfer_failed(name, "large")
+    } else if fault != 0 {
+        text = d.transfer_broke(name, link, j.stop, fault)
+    } else if written != 0 {
+        d.run(link, NET_END, [0])
+        text = transfer_no_file(name, files_why_fault(d.str(written)))
+    } else if short {
+        text = transfer_failed(name, "broken")
+    } else if keeps {
+        d.files_make_folder(files_above(to))
+        let moved: u64 = 0
+        if d.files_move(part, to, mut moved) { r.file = ask.into.clone() }
+        text = if r.file.len() > 0 { transfer_done(name, r) } else { transfer_no_file(name, files_why_fault(d.str(moved))) }
+    } else {
+        let all = d.obj(pile, NET_PILE_ALL, [0])
+        r.bytes = d.read_bytes(all, d.count_bytes(all))
+        text = transfer_done(name, r)
+    }
+    // A half stays for the next try when its server can tell whether the file is still the same.
+    let stays = halves && !large && written == 0 && (fault != 0 || short)
+    if keeps && !stays { let _ = d.yes(d.files_at(part), FILES_DROP, [0]) }
+    if keeps && halves && !stays { let _ = d.yes(d.files_at("$part.tag"), FILES_DROP, [0]) }
+    text
+}
+
+/// Seconds without a sign from the server, as on the iPhone.
+priv const NET_SILENT: f64 = 60.0

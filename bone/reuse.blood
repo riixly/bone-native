@@ -1,0 +1,46 @@
+/// Views that a list or a page gives up are kept for a while and used again for the next row, because making a view costs far more than giving it another look.
+/// The app sees nothing of it.
+///
+/// Only two kinds take part: boxes and texts, of which rows are made. Anything with a state of the phone does not: fields, pages that scroll, web pages, films,
+/// maps, switches, and pictures, whose size is in the picture and not in the view. And of the two only plain ones: what is written on their node must be in the
+/// list below, for which `pool_put` of each phone puts everything back. So a new attribute of a view, which this file does not know, keeps the view out by itself.
+namespace bone
+
+/// So many of each kind wait at most. Rows of about one screen.
+priv const POOL_MOST: u64 = 40
+
+/// Those that wait. `boxes` and `texts` are what a phone has for a view: its address, or on Android that of its note.
+pub struct ViewPool { boxes: Vec<u64> = [], texts: Vec<u64> = [], hears: bool = false }
+
+priv const POOL_FLAGS: u32 = F_PRESS | F_LABEL | F_ROW | F_SPOKEN | F_KEPT | F_LIST | F_RTL | F_RTL_STILL
+
+/// Whether a node has only what a view can be freed of again.
+pub fn Tree.is_plain(t: Tree, i: u64) -> bool {
+    if t.nodes[i].flags & ~POOL_FLAGS != 0 || t.nodes[i].wants != 0 { return false }
+    let at = t.nodes[i].attrs
+    while at != NONE {
+        let key = t.attrs[at.to_u64()].key
+        if key != K_COLLAPSABLE && key != K_ACCESSIBLE && key != K_ACCESSIBILITY_LABEL && key != K_ACCESSIBILITY_ROLE && key != K_NUMBER_OF_LINES && key != K_ELLIPSIZE_MODE && key != K_RTL { return false }
+        at = t.attrs[at.to_u64()].next
+    }
+    true
+}
+
+/// One that can be used again, or 0.
+pub fn ViewPool.takes(mut p: ViewPool, view: u32) -> u64 {
+    if view == V_TEXT { return p.texts.pop() catch { _ => 0 } }
+    if view == V_VIEW { return p.boxes.pop() catch { _ => 0 } }
+    0
+}
+
+/// Whether there is room for one more.
+pub fn ViewPool.wants(p: ViewPool, view: u32) -> bool { view == V_VIEW && p.boxes.len() < POOL_MOST || view == V_TEXT && p.texts.len() < POOL_MOST }
+
+pub fn ViewPool.gets(mut p: ViewPool, view: u32, what: u64) { if view == V_TEXT { p.texts.push(what) } else { p.boxes.push(what) } }
+
+/// Gives all of them away.
+pub fn ViewPool.empty(mut p: ViewPool) -> Vec<u64> {
+    let out = std.mem.take(mut p.boxes)
+    for one in std.mem.take(mut p.texts) { out.push(one) }
+    out
+}

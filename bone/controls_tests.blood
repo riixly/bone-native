@@ -206,11 +206,11 @@ test "the condensed font has a name on both phones" {
     assert android.prop("title", "fontFamily") == "sans-serif-condensed"
 }
 
-test "an off switch can be seen in the dark" {
+test "an off switch can be seen on a light page and on a dark one" {
     let light = Test.open_in<Form, FormMsg>(Form {}, Env { platform: .Android }, draw_look, on_form)
     let dark = Test.open_in<Form, FormMsg>(Form {}, Env { platform: .Android, dark: true }, draw_look, on_form)
-    assert light.prop("wifi", "trackTintColor") == "#${BLACK.fade(0.26).argb}"
-    assert dark.prop("wifi", "trackTintColor") == "#${WHITE.fade(0.3).argb}"
+    assert light.prop("wifi", "trackTintColor") == "#${rgb(0x202124).argb}"
+    assert dark.prop("wifi", "trackTintColor") == "#${WHITE.argb}"
     assert dark.prop("wifi", "trackColorForFalse") == dark.prop("wifi", "trackTintColor")
     dark.flip("wifi", true)
     assert dark.prop("wifi", "trackTintColor") == "#${rgb(0xC4122F).argb}"
@@ -373,4 +373,52 @@ test "the wheel tells the minute of the day" {
     assert t.app.state == 1439
     t.slide("at", 0.0)
     assert t.app.state == 0
+}
+
+priv enum LostMsg { Tap, Long }
+
+priv struct Lost { taps: u32 = 0, longs: u32 = 0 }
+
+priv fn draw_lost(s: Lost, mut v: View<LostMsg>) {
+    v.col("spot", Style { width: 100.0, height: 100.0 }) { mut v =>
+        v.on_press(.Tap)
+        v.on_long_press(.Long)
+    }
+}
+
+priv fn on_lost(mut s: Lost, move msg: LostMsg, mut c: Cmds<LostMsg>) {
+    match msg {
+        .Tap => s.taps += 1
+        .Long => s.longs += 1
+    }
+}
+
+test "a tap counts though the phone never told that the finger before it left" {
+    let t = Test.open<Lost, LostMsg>(Lost {}, draw_lost, on_lost)
+    t.press("spot")
+    t.wait(600.0)
+    assert t.app.state.longs == 1
+    // No release: the view went from under the finger.
+    t.tap("spot")
+    assert t.app.state.taps == 1
+}
+
+test "a handle between threads may have 20 digits" {
+    assert pick_number("18446744073709551615") == 18446744073709551615
+    assert pick_number("12 and more") == 12
+    assert pick_number("") == 0
+}
+
+priv fn draw_pages(s: Lost, mut v: View<LostMsg>) {
+    v.col("night", Style { background: rgb(0x101418) }) { mut v => v.col("in", Style { background: WHITE.fade(0.1) }) { mut v => v.row("wheel", Style {}) { v => } } }
+    v.col("day", Style { background: WHITE }) { mut v => v.row("wheel", Style {}) { v => } }
+}
+
+test "a control knows whether it stands on a dark page" {
+    let t = Test.open<Lost, LostMsg>(Lost {}, draw_pages, on_lost)
+    let tree = t.app.view.tree
+    for dark in [true, false] {
+        assert tree.on_dark(tree.find(Id.of("night/in/wheel")), dark)
+        assert !tree.on_dark(tree.find(Id.of("day/wheel")), dark)
+    }
 }

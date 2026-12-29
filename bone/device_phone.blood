@@ -1,0 +1,120 @@
+/// The phone itself, on the iPhone. See `device.blood`. All of it runs on the main thread, behind `device_door`.
+namespace bone
+
+pub extern service DeviceKit {
+    @objc("currentDevice") fn device(class: Obj) -> Obj;
+    @objc("setBatteryMonitoringEnabled:") fn set_watch(o: Obj, on: bool);
+    @objc("isBatteryMonitoringEnabled") fn watches(o: Obj) -> bool;
+    @objc("batteryLevel") fn level(o: Obj) -> f32;
+    /// 0 is not known, 1 no power, 2 it loads, 3 it is full.
+    @objc("batteryState") fn power(o: Obj) -> i64;
+    @objc("systemName") fn system(o: Obj) -> Obj;
+    @objc("systemVersion") fn version(o: Obj) -> Obj;
+    @objc("processInfo") fn process(class: Obj) -> Obj;
+    @objc("isLowPowerModeEnabled") fn saves(o: Obj) -> bool;
+    @objc("bundleIdentifier") fn app_id(o: Obj) -> u64;
+    @objc("stringValue") fn number_text(o: Obj) -> u64;
+    @objc("removeObserver:") fn unlisten(o: Obj, who: Obj);
+    fn ask_system(name: std.ffi.CStr, out: u64, long: u64, set: u64, set_long: u64) -> i32 = "sysctlbyname";
+    @c_symbol("bone_device_power") fn on_power() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+}
+
+/// Something about the battery changed. That of saving power comes on any thread, so the page asks again on the main one.
+@c_fn("bone_device_power")
+pub fn device_power(this: u64, cmd: u64, note: u64) { provide { std.Unsafe } { provide { Kit } { tell_page("\u{1}device power") } } }
+
+/// "iPhone16,2". In a simulator it is that of the Mac.
+priv fn device_model() -> str needs { Kit, DeviceKit, std.Unsafe } {
+    let long = Kit.memory(1, 8)
+    let room = Kit.memory(1, 256)
+    std.ffi.MutPtr.from_raw<u64>(long).write(255)
+    let ok = DeviceKit.ask_system(c"hw.machine", room, long, 0, 0) == 0
+    let out = std.bytes.Bytes.new()
+    if ok {
+        for i in 0u64..255u64 {
+            let c = std.ffi.MutPtr.from_raw<u8>(room + i).read()
+            if c == 0 { break }
+            out.push_byte(c)
+        }
+    }
+    Kit.give_back(room)
+    Kit.give_back(long)
+    out.into_str_lossy()
+}
+
+/// A fact of the Info.plist, which should be a text.
+priv fn device_about(name: str) -> str needs { Kit, DeviceKit } {
+    let o = Kit.about_app(Kit.bundle(Kit.class(c"NSBundle")), words(name))
+    if o == 0 { return "" }
+    if Kit.is_a(Obj { raw: o }, Kit.class(c"NSString")) { Kit.utf8(Obj { raw: o }) ?? "" } else { "" }
+}
+
+/// Our own listener, which the app's class holds.
+priv fn device_ear() -> Obj needs { Kit, DeviceKit } {
+    let home = Kit.class(c"BoneApp")
+    let there = Kit.tied(home, Kit.sel(c"boneDevice"))
+    if there != 0 { return Obj { raw: there } }
+    let c = Kit.new_class(Kit.class(c"NSObject"), c"BoneDevice", 0)
+    let _ = Kit.add_method(c, Kit.sel(c"power:"), DeviceKit.on_power().raw(), c"v@:@")
+    Kit.end_class(c)
+    let made = Kit.make(c)
+    Kit.tie(home, Kit.sel(c"boneDevice"), made.raw, 1)
+    Kit.release(made)
+    made
+}
+
+/// What the app hears now, as a text of iOS, or 0 when that was all.
+pub fn device_go(method_at: u64, args_at: u64) -> u64 needs { Kit, DeviceKit, std.Unsafe } {
+    let method = Kit.utf8(Obj { raw: method_at }) ?? ""
+    let me = DeviceKit.device(Kit.class(c"UIDevice"))
+    if method == "facts" {
+        let id = DeviceKit.app_id(Kit.bundle(Kit.class(c"NSBundle")))
+        return words(device_facts_say(DeviceFacts {
+            model: device_model(), maker: "Apple", system: Kit.utf8(DeviceKit.system(me)) ?? "", version: Kit.utf8(DeviceKit.version(me)) ?? ""
+            app_version: device_about("CFBundleShortVersionString"), app_build: device_about("CFBundleVersion"), app_id: if id == 0 { "" } else { Kit.utf8(Obj { raw: id }) ?? "" }
+        })).raw
+    }
+    if method == "brightness" {
+        let page = page_now()
+        let window = if page == 0 { 0 } else { Kit.window(Obj { raw: page }) }
+        let screen = if window == 0 { 0 } else { Kit.screen(Obj { raw: window }) }
+        return if screen == 0 { 0 } else { words("device brightness [${Kit.brightness(Obj { raw: screen })}]").raw }
+    }
+    let follows = DeviceKit.watches(me)
+    if method == "follow" {
+        let on = list_numbers(Kit.utf8(Obj { raw: args_at }) ?? "") == [1.0]
+        if on != follows {
+            let from = Kit.center(Kit.class(c"NSNotificationCenter"))
+            if on {
+                for name in ["UIDeviceBatteryLevelDidChangeNotification", "UIDeviceBatteryStateDidChangeNotification", "NSProcessInfoPowerStateDidChangeNotification"] {
+                    Kit.listen(from, device_ear(), Kit.sel(c"power:"), words(name), 0)
+                }
+            } else {
+                DeviceKit.unlisten(from, device_ear())
+            }
+            DeviceKit.set_watch(me, on)
+        }
+        if !on { return 0 }
+        follows = true
+    }
+    // One that comes after the app no longer follows.
+    if method == "power" && !follows { return 0 }
+    // iOS knows the battery only while somebody watches it.
+    if !follows { DeviceKit.set_watch(me, true) }
+    let level = DeviceKit.level(me).to_f64()
+    let power = DeviceKit.power(me)
+    if !follows { DeviceKit.set_watch(me, false) }
+    words(device_battery_says(Battery { level: if level < 0.0 { -1.0 } else { level }, plugged: power == 2 || power == 3, saving: DeviceKit.saves(DeviceKit.process(Kit.class(c"NSProcessInfo"))) })).raw
+}
+
+pub fn Host.device_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> Did needs { Kit } {
+    let said = Kit.device_door(DOOR_DEVICE, words(method).raw, words(args).raw)
+    if said != 0 { h.reply_news(Kit.utf8(Obj { raw: said }) ?? "") }
+    .Yes
+}
+
+/// What `more_news` hears for this part.
+pub fn Host.device_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire) needs { Kit } {
+    let said = Kit.device_door(DOOR_DEVICE, words("power").raw, words("[]").raw)
+    if said != 0 { say_news(mut w, Kit.utf8(Obj { raw: said }) ?? "") }
+}

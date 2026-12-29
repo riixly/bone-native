@@ -1,0 +1,445 @@
+/// The app that checks itself: it tries bone's calls and views one after the other, without a person, and writes a line for each: `ok NAME`,
+/// `wrong NAME: reason` or `skipped NAME: why`, and at the end one with the counts. The lines go into the log and into its file `check.txt`.
+///
+/// Each step has its time, so one that hangs costs only that. Before each the app keeps where it is: when a step ends the app, the next start says so
+/// and goes on behind it. `tools/check_phone.sh` starts it again by itself, and does what an app cannot do: see README.md.
+namespace app
+
+/// One thing to try. After `ms` without an answer it is over. A page is held for that long, and `about` says what one should see.
+pub struct Step { name: str, ms: f32 = 6000.0, about: str = "", page: bool = false }
+
+/// When it is given up. What waits for an answer has at least 40 seconds, because a slow machine may need them, and a late answer would count for the next step. It
+/// ends as soon as the answer is there. Pages are for the eye, and the others here pass when nothing comes, so they take the time that they ask for.
+fn Step.longest(step: Step) -> f32 { if step.page || step.name.starts_with("calls.") || step.name == "touch.disabled" { step.ms } else { std.num.max(step.ms, 40_000.0) } }
+
+/// What the app is told when it starts: whether a step is expected to end it.
+pub struct State {
+    steps: Vec<Step> = []
+    at: u64 = 0
+    /// Counts up with each step, so that an old timer says nothing any more.
+    serial: u32 = 0
+    begun: bool = false
+    done: bool = false
+    over: bool = false
+    /// Not written yet, and the last ones for the screen.
+    lines: Vec<str> = []
+    last: Vec<str> = []
+    good: u32 = 0
+    bad: u32 = 0
+    left: u32 = 0
+    /// What an earlier start left behind: the kept line, the report of its end, and the text of `keep_state`.
+    kept: str = ""
+    crash: str = ""
+    restored: str = ""
+    ios: bool = true
+    /// Dots for each point.
+    scale: f32 = 1.0
+    wide: f32 = 390.0
+    high: f32 = 800.0
+    /// What the script beside the app can do, such as "tap". Empty without it.
+    can: Vec<str> = []
+    /// For the step that runs now. All of it is empty when one begins.
+    n: u64 = 0
+    m: u64 = 0
+    word: str = ""
+    names: Vec<str> = []
+    bytes: Vec<u8> = []
+    on: bool = false
+    /// For the choice of a color, which wants it from the state.
+    paint: bone.Shade = bone.Shade { hue: 210.0, full: 0.8, light: 0.9 }
+    /// Whether the page that shows has told what it should.
+    sign: str = ""
+}
+
+pub enum Msg {
+    Start { kept: str, ios: bool, scale: f32, wide: f32, high: f32 }, Restored(str), Judge, Begin(u32), Late(u32)
+    /// Made in `draw`: what only a view knows, such as a date in the phone's words.
+    Seen(Vec<str>), Beat, Turn(bool), Number(u64), Typed(str), Heard(str), Sign(str), Nothing
+    Reply(bone.Reply), News(str), Crashed(bone.Crash), Left, Back
+    Db(bone.DbNews), File(bone.FileNews), Moved(bone.TransferNews), Worked(bone.Worked), May(bone.Allowed), Net(bone.NetState), Cookies(bone.Cookies), Random(bone.Random)
+    Sealed(bone.Sealed), Bytes(bone.SockBytes), Fresh(bone.Refreshed), Player(bone.PlayerNews), Record(bone.RecordNews), Notice(bone.NoticeNews), Photo(bone.PhotoNews)
+    Device(bone.DeviceNews), Address(bone.AddressNews), Shot(bone.ScreenNews), Track(bone.MayTrack), Secret(bone.Secret)
+    Film(bone.VideoNews), Web(bone.WebNews), Map(bone.MapNews), Part(bone.MapPart), Own(bone.OwnNews), Drag(bone.Drag), Marked(u32, u32), Pen(u64)
+    Plain(PlainNews), Native(NativeNews)
+}
+
+/// Where the script finds the local server on both phones: Android gets there by `adb reverse`.
+pub const SERVER: str = "http://localhost:8399"
+const REPORT: str = "check.txt"
+
+// ---------------------------------------------------------------- lines
+
+pub fn State.now(s: State) -> str { if s.at < s.steps.len() { s.steps[s.at].name.clone() } else { "" } }
+
+pub fn State.line(mut s: State, text: str) {
+    // One line for each, whatever the phone answered.
+    let flat = std.text.join(std.text.split(text, "\n"), " / ")
+    s.lines.push(flat.clone())
+    if flat.starts_with("asks: ") { return }
+    s.last.push(flat)
+    if s.last.len() > 14 { s.last = s.last[s.last.len() - 14..s.last.len()].to_vec() }
+}
+
+pub fn State.good(mut s: State, name: str) {
+    s.good += 1
+    s.line("ok $name")
+}
+
+pub fn State.bad(mut s: State, name: str, why: str) {
+    s.bad += 1
+    s.line("wrong $name: $why")
+}
+
+pub fn State.left(mut s: State, name: str, why: str) {
+    s.left += 1
+    s.line("skipped $name: $why")
+}
+
+/// One of several things that a step looks at.
+pub fn State.test(mut s: State, name: str, right: bool, why: str) { if right { s.good(name) } else { s.bad(name, why) } }
+
+/// The two compared, with both in the line when they differ.
+pub fn State.same(mut s: State, name: str, got: str, want: str) { s.test(name, got == want, "it is \"$got\" and should be \"$want\"") }
+
+/// The step itself is over, with one line for it.
+pub fn State.pass(mut s: State) {
+    if s.done { return }
+    s.good(s.now())
+    s.done = true
+}
+
+pub fn State.fail(mut s: State, why: str) {
+    if s.done { return }
+    s.bad(s.now(), why)
+    s.done = true
+}
+
+pub fn State.skip(mut s: State, why: str) {
+    if s.done { return }
+    s.left(s.now(), why)
+    s.done = true
+}
+
+pub fn State.ends(mut s: State, right: bool, why: str) { if right { s.pass() } else { s.fail(why) } }
+
+/// The step is over, and its lines were written before.
+pub fn State.finish(mut s: State) { s.done = true }
+
+pub fn State.able(s: State, what: str) -> bool { s.can.contains(what) }
+
+/// Asks the script beside the app for something that only somebody outside can do. False when it cannot, and then the step is over.
+pub fn State.asks(mut s: State, what: str, words: str) -> bool {
+    if !s.able(what) {
+        s.skip("it needs a person, or a script that can do \"$what\"")
+        return false
+    }
+    s.line("asks: $what${if words.len() > 0 { " " } else { "" }}$words")
+    true
+}
+
+// ---------------------------------------------------------------- one step after the other
+
+fn all_steps() -> Vec<Step> {
+    let all: Vec<Step> = []
+    let parts: Vec<Vec<Step>> = [data_steps(), net_steps(), phone_steps(), plain_steps(), native_steps(), page_steps(), touch_steps(), last_steps()]
+    for list in parts { for one in list { all.push(one.clone()) } }
+    all
+}
+
+/// Kept before a step begins. When the app ends in the middle of it, the next start finds this.
+fn State.keep(s: State, mut c: bone.Cmds<Msg>) { c.save("check", "${s.at} ${s.good} ${s.bad} ${s.left} ${std.text.join(s.can, ",")}") }
+
+fn State.next(mut s: State, mut c: bone.Cmds<Msg>) {
+    s.serial += 1
+    s.begun = false
+    s.done = false
+    s.n = 0
+    s.m = 0
+    s.word = ""
+    s.names = []
+    s.bytes = []
+    s.on = false
+    s.sign = ""
+    s.keep(mut c)
+    // A moment, so that the phone has written it down.
+    c.after(80.0, .Begin(s.serial))
+}
+
+fn State.close(mut s: State, mut c: bone.Cmds<Msg>) {
+    s.over = true
+    s.line("done: ${s.good} ok, ${s.bad} wrong, ${s.left} skipped")
+    c.save("check", "")
+}
+
+fn begin(mut s: State, mut c: bone.Cmds<Msg>) {
+    if s.at >= s.steps.len() { return }
+    let step = s.steps[s.at].clone()
+    s.begun = true
+    c.after(step.longest(), .Late(s.serial))
+    if step.page {
+        page_begin(mut s, step.name, mut c)
+        return
+    }
+    data_begin(mut s, step.name, mut c)
+    net_begin(mut s, step.name, mut c)
+    phone_begin(mut s, step.name, mut c)
+    plain_begin(mut s, step.name, mut c)
+    native_begin(mut s, step.name, mut c)
+    touch_begin(mut s, step.name, mut c)
+    last_begin(mut s, step.name, mut c)
+}
+
+/// The time is over.
+fn late(mut s: State) {
+    let step = s.steps[s.at].clone()
+    if step.page {
+        let why = page_judge(s, step.name)
+        if why.starts_with("skipped ") { s.skip(why[8..why.len()]) } else { s.ends(why.len() == 0, why) }
+        return
+    }
+    if step.name.starts_with("calls.") {
+        s.pass()
+        return
+    }
+    if step.name == "touch.disabled" {
+        s.ends(s.n == 0, "it was pressed though it is off")
+        return
+    }
+    let more = if s.word.len() > 0 { ", and the last that came was: ${s.word}" } else { "" }
+    s.fail("nothing came in ${(step.longest() / 1000.0).to_i64()} seconds$more")
+}
+
+/// After a start: what happened to the step that was at work when the app ended.
+fn judge(mut s: State, mut c: bone.Cmds<Msg>) {
+    if s.kept.len() == 0 {
+        c.file_delete(REPORT)
+        s.line("begins with ${s.steps.len()} steps on ${if s.ios { "an iPhone" } else { "Android" }}")
+        s.next(mut c)
+        return
+    }
+    let t = std.text.split(s.kept, " ")
+    if t.len() != 5 {
+        s.line("begins anew, because the kept line was \"${s.kept}\"")
+        s.next(mut c)
+        return
+    }
+    s.at = std.num.parse_u64(t[0]) ?? 0
+    s.good = std.num.parse_u32(t[1]) ?? 0
+    s.bad = std.num.parse_u32(t[2]) ?? 0
+    s.left = std.num.parse_u32(t[3]) ?? 0
+    // What the script can do was asked at the first start.
+    for one in std.text.split(t[4], ",") { if one.len() > 0 { s.can.push(one.clone()) } }
+    if s.at >= s.steps.len() {
+        s.close(mut c)
+        return
+    }
+    let name = s.now()
+    if !last_judge(mut s, name) {
+        s.bad(name, if s.crash.len() > 0 { "it ended the app: ${s.crash}" } else { "the app ended or hung here, and left no report" })
+    }
+    s.at += 1
+    s.next(mut c)
+}
+
+pub fn on(mut s: State, move msg: Msg, mut c: bone.Cmds<Msg>) {
+    heard(mut s, move msg, mut c)
+    if s.begun && s.done {
+        s.at += 1
+        if s.at < s.steps.len() { s.next(mut c) } else {
+            s.begun = false
+            s.close(mut c)
+        }
+    }
+    if s.lines.len() == 0 { return }
+    let lines = std.mem.take(mut s.lines)
+    for one in lines { c.log("check $one") }
+    c.file_add(REPORT, "${std.text.join(lines, "\n")}\n")
+    if s.over {
+        // Also on a third way, which tries an upload once more. The answer does not matter.
+        c.transfer("report", bone.Transfer { url: "$SERVER/report", body: .File { name: REPORT } })
+    } else if s.begun { s.keep(mut c) }
+}
+
+fn heard(mut s: State, move msg: Msg, mut c: bone.Cmds<Msg>) {
+    match move msg {
+        .Restored(text) => s.restored = move text
+        .Crashed(r) => s.crash = "${r.name} ${r.text}"
+        .Start { kept, ios, scale, wide, high } => {
+            s.steps = all_steps()
+            s.kept = move kept
+            s.ios = ios
+            s.scale = scale
+            s.wide = wide
+            s.high = high
+            // The report of the last end comes soon after the start.
+            c.after(1500.0, .Judge)
+        }
+        .Judge => judge(mut s, mut c)
+        .Begin(n) => if n == s.serial { begin(mut s, mut c) }
+        .Late(n) => if n == s.serial && s.begun && !s.done { late(mut s) }
+        .Nothing => {}
+        .Sign(text) => s.sign = move text
+        .Pen(n) => s.n += n
+        .Drag(d) => touch_drag(mut s, d)
+        .File(f) => data_file(mut s, move f, mut c)
+        .Db(d) => data_db(mut s, move d, mut c)
+        .Random(r) => data_random(mut s, move r, mut c)
+        .Sealed(x) => data_sealed(mut s, move x)
+        .Worked(w) => data_worked(mut s, move w, mut c)
+        .Seen(list) => data_seen(mut s, move list)
+        .Secret(x) => data_secret(mut s, move x, mut c)
+        .Reply(r) => net_reply(mut s, move r, mut c)
+        .Moved(m) => net_moved(mut s, move m, mut c)
+        .Cookies(k) => net_cookies(mut s, move k, mut c)
+        .Net(n) => net_state(mut s, n)
+        .Bytes(b) => net_bytes(mut s, move b, mut c)
+        .Fresh(r) => net_fresh(mut s, move r, mut c)
+        .News(text) => {
+            net_news(mut s, text, mut c)
+            phone_news(mut s, text, mut c)
+        }
+        .May(a) => phone_may(mut s, a, mut c)
+        .Player(p) => phone_player(mut s, p, mut c)
+        .Record(r) => phone_record(mut s, move r, mut c)
+        .Notice(n) => phone_notice(mut s, move n, mut c)
+        .Photo(p) => phone_photo(mut s, move p, mut c)
+        .Device(d) => phone_device(mut s, move d)
+        .Address(a) => phone_address(mut s, move a, mut c)
+        .Track(t) => phone_track(mut s, t)
+        .Shot(x) => if s.now() == "touch.screenshot" { s.ends(x == .Taken, "other news came") }
+        .Left => if s.now() == "touch.leave" { s.on = true }
+        .Back => if s.now() == "touch.leave" { s.ends(s.on, "the app heard that it is back and never that it was gone") }
+        .Beat => beat(mut s, mut c)
+        .Turn(on) => turned(mut s, on, mut c)
+        .Number(n) => page_number(mut s, n)
+        .Typed(text) => page_typed(mut s, text)
+        .Heard(what) => told(mut s, what, mut c)
+        .Film(n) => page_film(mut s, move n)
+        .Web(n) => page_web(mut s, move n)
+        .Map(n) => if n is .Failed { why } { s.sign = "failed $why" }
+        .Part(p) => if p.zoom > 0.0 { s.sign = "ok" }
+        .Own(n) => if n is .Failed { why } { s.sign = "failed $why" }
+        .Marked(from, to) => if from == 1 && to == 4 { s.m += 1 }
+        .Plain(n) => plain_heard(mut s, move n, mut c)
+        .Native(n) => native_heard(mut s, move n, mut c)
+    }
+}
+
+/// A timer of a step.
+fn turned(mut s: State, on: bool, mut c: bone.Cmds<Msg>) {
+    s.on = on
+    let name = s.now()
+    if name == "work.stop" && on {
+        c.work_stop("long")
+        c.after(1500.0, .Turn(false))
+    } else if name == "work.stop" { s.pass() }
+    if name == "pages.begin" { s.pass() }
+    phone_go(mut s, name, mut c)
+    if name.starts_with("touch.") { touch_go(mut s, name, mut c) }
+    if name.starts_with("last.") { last_go(mut s, name, mut c) }
+    if s.at < s.steps.len() && s.steps[s.at].page { page_go(mut s, name, mut c) }
+}
+
+/// A word that a step has sent to itself, or that a view of it has sent.
+fn told(mut s: State, what: str, mut c: bone.Cmds<Msg>) {
+    let name = s.now()
+    if name == "transfer.stop" && what == "quiet" { s.pass() }
+    if name == "refresh.open" && what == "planned" { let _ = s.asks("refresh", "") }
+    if name == "sound.own" {
+        // `on_sound` only tells what somebody else did, so here it plays for a while and must not end by itself.
+        if what == "silence" { s.fail("it stopped by itself") }
+        if what == "enough" {
+            c.pause()
+            s.pass()
+        }
+    }
+    if name.starts_with("touch.") { touch_heard(mut s, what, mut c) }
+}
+
+fn beat(mut s: State, mut c: bone.Cmds<Msg>) {
+    if s.n == 0 { s.m = c.time().to_u64() }
+    s.n += 1
+    if s.now() == "app.timers" && s.n == 11 {
+        // Ten times 100 ms, and as much again on a slow machine.
+        let took = c.time().to_u64() - s.m
+        s.ends(took >= 900 && took < 3000, "ten times 100 ms took $took ms")
+    }
+}
+
+// ---------------------------------------------------------------- the screen
+
+pub const INK: bone.Color = bone.rgb(0x16181D)
+pub const PAPER: bone.Color = bone.WHITE
+pub const BLUE: bone.Color = bone.rgb(0x2F6FED)
+pub const RED: bone.Color = bone.rgb(0xDC283C)
+pub const GREEN: bone.Color = bone.rgb(0x28A050)
+pub const GREY: bone.Color = bone.rgb(0xD9DDE3)
+
+fn to_text(s: State) -> str { if s.now() == "touch.kept" { "kept words" } else { "" } }
+
+fn from_text(text: str) -> Option<Msg> { .Some(.Restored(text.clone())) }
+
+pub fn draw(s: State, mut v: bone.View<Msg>) {
+    v.keep_state("check 1", s, to_text, from_text)
+    v.status_bar(if s.now() == "page dark" { .Light } else { .Dark })
+    v.on_leave(.Left)
+    v.on_return(.Back)
+    v.on_crash({ move r => .Crashed(r) })
+    v.on_db({ move n => .Db(n) })
+    v.on_files({ move n => .File(n) })
+    v.on_transfer({ move n => .Moved(n) })
+    v.on_work({ move n => .Worked(n) })
+    v.on_allow({ move n => .May(n) })
+    v.on_net({ n => .Net(n) })
+    v.on_cookies({ move n => .Cookies(n) })
+    v.on_random({ move n => .Random(n) })
+    v.on_sealed({ move n => .Sealed(n) })
+    v.on_sock_bytes({ move n => .Bytes(n) })
+    v.on_refresh({ move n => .Fresh(n) })
+    v.on_player({ n => .Player(n) })
+    v.on_record({ move n => .Record(n) })
+    v.on_notice({ move n => .Notice(n) })
+    v.on_photo({ move n => .Photo(n) })
+    v.on_device({ move n => .Device(n) })
+    v.on_address({ move n => .Address(n) })
+    v.on_screenshot({ n => .Shot(n) })
+    v.on_track({ n => .Track(n) })
+    v.on_sound(.Heard("sound"), .Heard("silence"))
+    plain_listen(mut v)
+    native_listen(mut v)
+    v.on_news { move n => .News(n) }
+    let ios = v.env.platform is .Ios
+    let scale = v.env.scale
+    let (wide, high) = (v.env.width, v.env.height)
+    v.call("start", "storage", "get", "[\"check\"]") { move r => .Start { kept: r.body.clone(), ios, scale, wide, high } }
+    let running = s.begun && s.at < s.steps.len()
+    if running {
+        data_asks(s, mut v)
+        net_asks(s, mut v)
+        if s.steps[s.at].page {
+            page_draw(s, mut v)
+            return
+        }
+        if s.now().starts_with("touch.") {
+            touch_draw(s, mut v)
+            return
+        }
+    }
+    v.col("all", bone.Style { flex: 1.0, background: if s.over && s.bad == 0 { bone.rgb(0xE4F6E8) } else { PAPER }, padding: 20.0, padding_top: v.env.top + 16.0, gap: 8.0 }) { mut v =>
+        v.text("title", if s.over { "Done" } else { "Checking" }, bone.Style { font_size: 34.0, weight: .Bold, color: INK })
+        v.text("count", "${s.good} ok, ${s.bad} wrong, ${s.left} skipped", bone.Style { font_size: 20.0, color: if s.bad > 0 { RED } else { INK } })
+        v.text("now", "${std.num.min(s.at + 1, s.steps.len())} of ${s.steps.len()}  ${s.now()}", bone.Style { font_size: 17.0, weight: .Bold, color: BLUE })
+        for i in 0..s.last.len() { v.lines("last$i", s.last[i], 2, bone.Style { font_size: 13.0, color: if s.last[i].starts_with("wrong") { RED } else { INK } }) }
+    }
+}
+
+pub struct Sound { at: f32 = 0.0 }
+
+pub fn Sound.new() -> Sound { Sound {} }
+
+/// A quiet tone, only heard while the step about the app's own sound runs.
+pub fn Sound.step(mut s: Sound, knobs: [f32; 64]) -> (f32, f32) {
+    s.at += 0.02
+    if s.at > 1.0 { s.at -= 2.0 }
+    (s.at * 0.05, s.at * 0.05)
+}

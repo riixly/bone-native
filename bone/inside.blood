@@ -1,0 +1,21 @@
+/// A bone app as one screen of an app that is written in Swift or Kotlin: `bone library ios APP` and `bone library android APP` build it, see tools/inside.py.
+/// The app around it opens the screen with some words, says more while it is open, hears what the screen tells, and closes it.
+///
+/// `inside_phone.blood` and `inside_droid.blood` are the two sides, entry/inside.blood and droid/inside.blood what the app around it calls.
+namespace bone
+
+/// Hears the words of the app around this one: those it opened the screen with come first, once the screen is there. Agree on a form for them, such as JSON.
+/// In an app of its own nobody says anything.
+///
+///     v.on_host({ move text => .Host { text } })
+pub fn View.on_host<Msg>(mut v: View<Msg>, send: |move str| -> Msg) {
+    if v.probe.kind != P_NEWS || !(v.reply is .None) || !v.probe.text.starts_with(HOST_SAYS) { return }
+    let rest = v.probe.text[HOST_SAYS.len()..v.probe.text.len()].clone()
+    v.reply = .Some(send(move rest))
+}
+
+/// Tells the app around this one something, such as "done", after which it may close the screen.
+pub fn Cmds.tell_host<Msg>(mut c: Cmds<Msg>, text: str) { c.call("host", "tell", "[${quoted(text)}]") }
+
+/// No text from a server begins like this.
+pub const HOST_SAYS: str = "\u{1}host "

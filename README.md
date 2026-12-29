@@ -11,10 +11,10 @@
 views in step with it. There is no Java, Kotlin or JavaScript file, neither in your app nor in the framework. The only Swift is the iPhone's alarm, which Apple offers
 to nothing else.
 
-Early work. A first full app made with it runs on a real iPhone, through TestFlight. On Android it has only [run in the emulator](#limits) so far.
+Early work. [Dozewave](https://apps.apple.com/us/app/dozewave/id6852057073), an app made with it, is in the App Store. On Android it has only [run in the emulator](#limits) so far, and no app made with it is in Google Play.
 An independent project, not affiliated with the Blood team.
 
-[An app](#an-app) · [What works](#what-works) · [Not yet](#not-yet) · [Size and speed](#size-and-speed) · [Build it](#build-it) · [Examples](#examples) · [How it works](#how-it-works) · [Limits](#limits) · [Credits](#credits)
+[Guide](docs/guide/README.md) · [An app](#an-app) · [What works](#what-works) · [Not yet](#not-yet) · [Size and speed](#size-and-speed) · [Build it](#build-it) · [Examples](#examples) · [How it works](#how-it-works) · [Limits](#limits) · [Credits](#credits)
 
 ## An app
 
@@ -60,6 +60,8 @@ pub fn draw(s: State, mut v: bone.View<Msg>) {
 ```
 
 After each message `draw` runs again, and only what changed reaches the screen. The same file becomes both apps.
+
+The [guide](docs/guide/README.md) begins with [a first app](docs/guide/first-app.md), step by step, and has a short page for each subject.
 
 Apps can be tested without a phone:
 
@@ -131,21 +133,54 @@ Seen in the iPhone simulator and in the Android emulator; a real iPhone has run 
 | Links that open the app | own links tried in both; links of a web site not yet | yes |
 | Purchases and subscriptions | built, but nothing was ever bought with it | add-on |
 | Notifications from a server | built, but none was ever sent | add-on |
-| Seeing a change in the running app, with its state kept | yes, 2 to 3 seconds in the simulator and the emulator; a real iPhone installs the app again, untried | yes |
-| Pages that run from the right, for Arabic and Hebrew | rows, texts and `padding_start` turn, tried in the simulator and the emulator; gestures, page transitions and sideways strips do not | yes |
+| Seeing a change in the running app, with its state kept | yes, 2 to 3 seconds in the simulator and the emulator; on a real iPhone untried | yes |
+| Pages that run from the right, for Arabic and Hebrew | rows, texts and `padding_start` turn, tried in the simulator and the emulator; swipes and page changes turn too, tried in both; strips begin at the right, but that is only compiled so far; swiped pages and sideways lists still begin at the left | yes |
 | An app that opens where it was, after the phone ended it | yes, tried in the simulator and the emulator | add-on |
 | Updates without a store, signed, and back again when one fails | yes, tried in the simulator and the emulator | add-on |
-| Released apps in the stores | not yet | yes |
+| An app in several languages, with plurals and a choice that is remembered | yes, tried in the simulator and the emulator | add-on |
+| Released apps in the stores | App Store: one, [Dozewave](https://apps.apple.com/us/app/dozewave/id6852057073). Google Play: not yet | yes |
+
+## New, tried only by a test app
+
+These are new. A test app (`examples/check`) went through most of them on an Android emulator and an iPhone simulator, and most worked. Some were seen on one of the two only, and a few are only compiled, such as filling in passwords, signing in with Apple or Google,
+own server keys, new code on a real iPhone and Bone Player. No person has used them yet, and none ran on a real phone. [The guide](docs/guide/README.md) shows how each is used, and what one of the phones lacks.
+
+- **Lists:** rows that keep their views when others go or move, chats, grids, headings that stay, swiped pages, zooming, headers that shrink.
+- **Pages and parts:** menus, a theme, checkboxes, choices, drop-downs, short messages, cards, forms, tables, 95 icons, a drawer, two pages side by side, sheets of any height, a search field in the header.
+- **Looks and text:** moving GIFs, blur, views that come and go, more gradients and shadows, masks, double tap, text that can be marked, links found in a text, buttons above the keyboard, progress bars.
+- **Data and internet:** a database, own files, sending files with progress, transfers that go on in the background, a refresh now and then, cookies, own server keys, hashes and encryption, signing in.
+- **The phone:** sound files, recording, saving and cutting photos, mail, messages, printing, battery, addresses, screenshots, planned notifications with buttons and answers.
+- **For everyone:** several languages, dates, numbers and money as the person writes them, more words and actions for screen readers.
+- **For developers:** add-ons, app bundles (`.aab`) for Google Play, Apple's privacy file, an inspector, recorded tests, Android builds on Windows, crash reports, new code on a real iPhone, help with new Blood versions, a preview in the browser,
+  Bone Player, which runs an app without installing it, and an app as one screen of an app in Swift or Kotlin.
+- **Bars and movement:** the iPhone's own bars and tabs with glass from iOS 26 on, pictures that fly from page to page, movements that the phone does alone, phones that fold.
+- **Drawing and input:** a canvas, small shaders, keyboard shortcuts, mouse and pencil, dragging from app to app, the menu on the app's icon, films in a small window with subtitles, maps with areas and joined pins.
+- **Less work for the phone:** parts of a page that are not drawn anew, heavy work beside the screen. Not measured yet.
+
+**Kits** are add-ons that we make ourselves, for what only some apps need: [contacts, calendar, motion, speech, widgets, Bluetooth, NFC, health, places while the app is closed, Siri, proof that an app is genuine, and on the iPhone what other apps share](kits/README.md). In the test app they build and answer. Nobody has yet
+put a widget on a home screen, asked Siri, or used Bluetooth, tags, health data or the proof with real devices.
+The kits for widgets and Siri have a small part in Swift, because Apple offers those to Swift alone.
+
+## Known problems
+
+- **iPhone:** once in about ten runs of the test app, the text of `v.keep_state` was gone after a restart. We do not know why yet. Keep what must not be lost with `cmds.save` or in a file.
+- **Android:** the kit `away` told of no area in the emulator. Not tried on a real phone.
+- **iPhone:** swiping back from the edge worked in earlier versions. In this one nobody has seen it, because our test tool cannot make that swipe.
+- **iPhone:** once, reading aloud did not say which word it was at.
 
 ## Not yet
 
 - Everything marked "not yet" above.
-- Bluetooth, motion sensors, contacts and calendars, home screen widgets, location and downloads while the app is closed.
-- Web and desktop.
+- A real Android phone, VoiceOver used by a person, real purchases and push messages.
+- Web, desktop, watches and TVs: Bone Native is for phones and tablets.
 
 If you need any of this today, take React Native.
 
 ## Size and speed
+
+**The sizes in the pictures and tables belong to an older version, that of 26 December 2026.** The version after it made the same screen 0.44 MB on the iPhone and 0.43 MB on Android. The present one makes it 0.42 MB on Android, 37 KB more than the version before, with 32.5 MB
+of memory instead of 32.0, measured on 29 December in a busy emulator. On the iPhone it has not been measured. Memory and start times are
+from the build of 25 December.
 
 ### iPhone
 
@@ -201,8 +236,8 @@ If you need any of this today, take React Native.
 - **React Native's APK does not run in that emulator.** We ran a copy with the same code, whose libraries Android unpacks while installing. All raw numbers: [`bench/android-results.md`](bench/android-results.md).
 - **Our sizes are from 26 December 2026,** after rows of any height, notifications and more for screen readers came in. Our memory and start times are from the build of the day before,
   which was 0.37 MB on the iPhone and 0.35 MB on Android.
-- **The version after that, with gestures and all the other new parts,** makes the same screen 0.44 MB on the iPhone (0.22 MB zipped) and 0.43 MB on Android. The tables and pictures above
-  still show the build before it. `examples/parts`, which uses everything, is 0.68 MB on the iPhone and 1.8 MB on Android with Google's shop library.
+- **The version after that, with gestures and all the other new parts,** made the same screen 0.44 MB on the iPhone (0.22 MB zipped) and 0.43 MB on Android. The tables and pictures above
+  still show the build before it. `examples/parts`, which used everything there was, was 0.68 MB on the iPhone and 1.8 MB on Android with Google's shop library. The present version has been measured on Android only, see above.
 - How size grows in a large app has not been measured.
 
 </details>
@@ -228,7 +263,7 @@ bone new my-app                                            # a small app, shown 
 bone dev                                                   # shows every change at once
 bone test                                                  # the tests, without a phone
 bone build ios                                             # on a Mac: for the simulator, or with --phone for an iPhone
-bone build android                                         # an .apk
+bone build android                                         # an .apk, or with --bundle an .aab for Google Play
 ```
 
 It calls the scripts below. `doctor`, `new`, `test` and both builds run on GitHub's machines after every change, and the first three also on Windows. `bone dev` we have not tried yet, only the script behind it.
@@ -272,7 +307,7 @@ which translates arm64. The build ends with an error when a library in the app d
 python tools/new.py ../my-app --name "My App" --id com.me.myapp
 ```
 
-This makes a small app that works, and shows it in a running simulator or emulator. After that, every save of `app.blood` shows there by itself. If your computer
+This makes a small app that works, with an `AGENTS.md` that tells a coding agent how to work on it, and shows it in a running simulator or emulator. After that, every save of `app.blood` shows there by itself. If your computer
 lacks something, it says what. The name and the id are in the app's `Info.plist`, for both phones.
 
 To build it without that, or to run its tests without a phone:
@@ -299,6 +334,13 @@ Other features ask in the same way, so that no app carries permissions or librar
 | `BoneFace` | face, fingerprint or PIN | `NSFaceIDUsageDescription` |
 | `CFBundleURLTypes`, `BoneDomain` | links that open the app | for a web site, its two files under `/.well-known` |
 | `BoneShop` | purchases | your products in the stores |
+| `BoneBackground`, `BoneRefresh`, `BoneOnline` | transfers without the app, a refresh now and then, whether there is internet | |
+| `BoneAudio`, `BoneMic` | sound files with the screen off, recording | `NSMicrophoneUsageDescription` for recording |
+| `BoneSave`, `BonePhotos` | saving to the photo library, reading all of it | see [the guide](docs/guide/phone.md) |
+| `BoneMail`, `BoneReview`, `BoneAddress`, `BoneScreenshots`, `BoneTrack` | mail and messages, a review, addresses, screenshots, Apple's question about tracking | see [the guide](docs/guide/phone.md) |
+| `BoneNoBackup` | the app's data stays out of the phones' backups | see [the guide](docs/guide/saving.md#no-backup) |
+| `BoneParts` | parts that the build does not see in the code | see [the guide](docs/guide/developing.md) |
+| `BonePins` | only the keys of your own server | a spare key. Read [the guide](docs/guide/internet.md) first: a lost key locks everybody out |
 | `BonePush` | notifications from a server | Android: `google-services.json` in the app's folder. iPhone: push switched on for the App ID |
 
 With `BoneShop` or `BonePush` the Android build fetches Google's own Java libraries, each checked against [a list](tools/libs/lock.txt), and the app grows by about 1 MB.
@@ -371,7 +413,7 @@ The private key stays in `~/.bone/keys`, outside your project. Whoever has it ca
   [license agreement](https://developer.apple.com/support/terms/apple-developer-program-license-agreement/) (3.3.1 B) allows interpreted code that does not change what the app is for; its
   [review guidelines](https://developer.apple.com/app-store/review/guidelines/) (2.5.2) say more strictly that an app may not load code that changes its features. Google Play
   [forbids](https://support.google.com/googleplay/android-developer/answer/9888379) apps to update themselves and to load executable code, except for code in an interpreter that reaches Android only indirectly.
-  Read both before you rely on it. No app with this has been through a review.
+  Read both before you rely on it. No app that updates itself has been through a review: Dozewave does not do it.
 - **Tried so far:** the rules above in tests with broken files, wrong keys, cut downloads, a full disk and an end at every step, and Android's part with a real server and real signatures on a PC. On a simulator and an emulator `examples/update` changed from update 0 to 1 while its first page was shown, and kept it without a server. On both it also went on with 1 by itself when update 2 broke. It has not run on a real phone yet.
 
 ### See changes at once
@@ -385,7 +427,8 @@ Apps you build for others have none of this in them.
 
 For the iPad, add 2 to `UIDeviceFamily` in the `Info.plist`; the script adds the icons and that the app turns in all directions there, which Apple wants.
 
-For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for Android.
+For an icon, add `icon.png` (1024 by 1024) beside `app.blood`. Both phones get theirs from it, and Android cuts it into its own shape. Layers of your own, dark and tinted icons and a start screen with a logo are in
+[Icon and start screen](docs/guide/icon-and-start.md), several languages in [Languages](docs/guide/languages.md). These are new and only compiled so far.
 
 `blood check` and `blood test` need no phone tools and also work on Windows. GitHub runs them for every example after each push, and builds for both phones.
 
@@ -403,9 +446,13 @@ For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for
 | [`talk`](examples/talk/app.blood) | A WebSocket, a request that is cancelled, and what is said when one fails |
 | [`pictures`](examples/pictures/app.blood) | A long list of large photos from the internet |
 | [`update`](examples/update/app.blood) | An app that brings itself up to date while its first page plays |
+| [`list`](examples/list/app.blood) | The shopping list of the guide's [first lesson](docs/guide/first-app.md) |
+| [`words`](examples/words/app.blood) | An app in English, Arabic, Spanish and Polish, with a start screen |
 | [`tour`](examples/tour/app.blood) | Most of the table above in one app: typing, controls, internet, pages, long lists, notifications, questions, sharing, saving |
 
 ## How it works
+
+In short here, and in full in [docs/architecture.md](docs/architecture.md).
 
 <picture>
   <source media="(prefers-reduced-motion: reduce) and (max-width: 640px)" srcset="docs/assets/how-mobile.png">
@@ -435,6 +482,7 @@ For an icon, add `icon.png` (1024 by 1024) for the iPhone and `icon-192.png` for
 | `examples` | The apps above |
 | `tools` | The scripts that build, and the one for TestFlight |
 | `bench` | The same screen in other frameworks, the measuring scripts and the robot. `java` tries Android's internet and updates on a PC, see `tools/javatest.py` |
+| `docs/guide` | The guide |
 | `docs/art` | The pictures of this page, made with [bloodyframes](https://github.com/tuancookiez-hub/bloodyframes) |
 
 Apps are built for size. If yours calculates a lot, put `BONE_OPT=3` before the build command: it makes the code faster and larger.
@@ -455,8 +503,8 @@ For each step the update gets what the phone has to say, and answers with the fi
 
 ## Limits
 
-- **It has run on one real iPhone, with one app, and on no real Android phone.** Not checked there yet: sound with the screen locked, and the sleep timer.
-- **No app made with it has been through App Store review.** Apple has accepted one for TestFlight. Use Blood 0.0.23 or newer: programs from 0.0.22 contain two
+- **We have tried it on one real iPhone, with one app, and on no real Android phone.** Not checked there yet: sound with the screen locked, and the sleep timer.
+- **One app made with it has been through App Store review:** [Dozewave](https://apps.apple.com/us/app/dozewave/id6852057073). None has been through that of Google Play, for which the build still lacks the file format `.aab` and the version of the app: on Android that is always 0.1. Use Blood 0.0.23 or newer: programs from 0.0.22 contain two
   private Apple calls (`___ulock_wait`, `___ulock_wake`).
 - **An alarm on Android is lost when the person ends the app with "Force stop"** in the settings, until the app is opened again. Android does that to every app.
   On a phone with a PIN it rings before the first unlock after a restart, but the app itself can only show after it.

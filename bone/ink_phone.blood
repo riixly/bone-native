@@ -2,10 +2,12 @@
 namespace bone
 
 /// Draws the shapes of an svg, or borders on single sides, when they or the size changed. All of them live in one layer.
-pub fn Host.draw_ink<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64, f: Frame) needs { Kit } {
+pub fn Host.draw_ink<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64, f: Frame) needs { Kit, std.Unsafe } {
     let p = h.pieces[slot]
     if !p.stale && f == p.frame { return }
     h.pieces[slot].stale = false
+    if HAS_SKETCH { h.sketch_draw(i, slot, f) }
+    if HAS_SHADE && (h.pieces[slot].shade != 0 || h.app.view.tree.attr(i.to_u32(), K_SHADE) != NONE) { h.shade_draw(i, slot, f) }
     let s = h.app.view.tree.nodes[i].style
     let svg = is_svg(p.view)
     if !svg && !s.has_edges() && p.ink == 0 { return }
@@ -37,26 +39,32 @@ pub fn Host.draw_ink<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64, f: Frame) n
     }
 }
 
-priv fn draw_shape(o: Obj, s: InkShape) needs { Kit } {
+/// A path of iOS, which whoever asks for it ends with `Kit.path_end`.
+pub fn phone_path(t: Trace) -> u64 needs { Kit } {
     let p = Kit.path()
     let at: u64 = 0
-    for step in s.path.steps {
+    for step in t.steps {
         match step {
             .Move => {
-                Kit.path_move(p, 0, s.path.at[at], s.path.at[at + 1])
+                Kit.path_move(p, 0, t.at[at], t.at[at + 1])
                 at += 2
             }
             .Line => {
-                Kit.path_line(p, 0, s.path.at[at], s.path.at[at + 1])
+                Kit.path_line(p, 0, t.at[at], t.at[at + 1])
                 at += 2
             }
             .Curve => {
-                Kit.path_curve(p, 0, s.path.at[at], s.path.at[at + 1], s.path.at[at + 2], s.path.at[at + 3], s.path.at[at + 4], s.path.at[at + 5])
+                Kit.path_curve(p, 0, t.at[at], t.at[at + 1], t.at[at + 2], t.at[at + 3], t.at[at + 4], t.at[at + 5])
                 at += 6
             }
             .Close => Kit.path_close(p)
         }
     }
+    p
+}
+
+priv fn draw_shape(o: Obj, s: InkShape) needs { Kit } {
+    let p = phone_path(s.path)
     Kit.set_path(o, p)
     Kit.path_end(p)
     Kit.set_fill(o, Kit.core(paint(s.fill)))
@@ -200,6 +208,7 @@ pub fn Host.set_words<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, what: u32, f:
         if r.style.line is .Under && what == WORDS_ALL { Kit.save(looks, Kit.number(numbers, 1), words("NSUnderline")) }
         if r.style.line is .Through && what == WORDS_ALL { Kit.save(looks, Kit.number(numbers, 1), words("NSStrikethrough")) }
         if lift != 0.0 { Kit.save(looks, Kit.real(numbers, lift), words("NSBaselineOffset")) }
+        if HAS_FINDS && r.link != NONE && what == WORDS_ALL { Kit.save(looks, link_mark(r.link), words("NSLink")) }
         if lean { Kit.save(looks, Kit.real(numbers, 0.2), words("NSObliqueness")) }
         let part = Kit.styled(Kit.alloc(Kit.class(c"NSAttributedString")), words(r.text), looks)
         Kit.append(all, part)

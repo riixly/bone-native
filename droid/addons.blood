@@ -1,0 +1,109 @@
+/// How Android's front door asks the add-ons. Written by tools/addons.py before each build, for the add-ons of the app at hand.
+namespace droid
+
+/// What they remember.
+struct Addons {}
+
+fn addons_ask(mut it: Addons, d: bone.Droid, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Vm, std.Unsafe } {
+    bone.addon_none(ask)
+}
+
+/// About a view of an add-on, see bone/own_view.blood. For a new one the view itself, otherwise 0.
+fn addons_view(mut it: Addons, d: bone.Droid, ask: bone.OwnAsk) -> u64 needs { bone.Vm, std.Unsafe } {
+    0
+}
+
+/// The host asks this in the middle of a drawing, on the main thread.
+@c_fn("bone_own_door_droid")
+pub fn own_door(env: u64, at: u64, text: u64, view: u64) -> u64 {
+    if !bone.HAS_OWN { return 0 }
+    provide { std.Unsafe } { provide { bone.Vm } {
+        let d = bone.Droid { env, at }
+        let box = addons_box(d)
+        let .Some(it) = std.hot.try_box_take<Addons>(box) else { return 0 }
+        let made = addons_view(mut it, d, d.own_asked(text, view))
+        std.hot.box_put<Addons>(box, move it)
+        made
+    } }
+}
+
+/// Something that the add-on with this number waited for.
+fn addons_pass(mut it: Addons, d: bone.Droid, me: u32, heard: bone.AddonHeard) -> u64 needs { bone.Vm, std.Unsafe } {
+    0
+}
+
+/// On a thread of its own, without what they remember.
+fn addons_work(d: bone.Droid, me: u32, what: u32) needs { bone.Vm, std.Unsafe } {
+}
+
+/// The same with a text.
+fn addons_job(d: bone.Droid, j: bone.AddonJob) needs { bone.Vm, std.Unsafe } {
+}
+
+/// On a thread of Android's. True when that was all.
+fn addons_any(d: bone.Droid, me: u32, heard: bone.AddonHeard) -> bool needs { bone.Vm, std.Unsafe } {
+    false
+}
+
+/// The app went out of sight, or is back.
+fn addons_sight(d: bone.Droid, seen: bool) needs { bone.Vm, std.Unsafe } {
+}
+
+fn addons_box(d: bone.Droid) -> u64 needs { std.Unsafe } {
+    if d.get(bone.D_ADDON) == 0 { d.set(bone.D_ADDON, std.hot.box_new<Addons>(Addons {})) }
+    d.get(bone.D_ADDON)
+}
+
+/// News for the add-ons: a question of the app, what a listener heard, or work for this thread. The answer is what Android gets back.
+fn addons_heard(d: bone.Droid, e: bone.Ear, name: str, args: u64) -> u64 needs { bone.Vm, std.Unsafe } {
+    if d.addon_told(e.kind, e.what, name, args) { return 0 }
+    if e.kind == bone.AT_ADDON_ANY {
+        let (who, heard) = d.addon_any(e.what, name, args)
+        if !addons_any(d, who, heard) { d.addon_pass_on(e.what, heard) }
+        return 0
+    }
+    if e.kind == bone.AT_ADDON_JOB {
+        addons_job(d, bone.addon_job_of(e.what))
+        return 0
+    }
+    let me = (e.what >> 32).to_u32()
+    let what = (e.what & 0xFFFF_FFFF).to_u32()
+    if e.kind == bone.AT_ADDON_WORK {
+        addons_work(d, me, what)
+        return 0
+    }
+    let box = addons_box(d)
+    let .Some(it) = std.hot.try_box_take<Addons>(box) else {
+        // Another question is still being asked, so this one comes again.
+        if e.kind == bone.AT_ADDON_ASK || e.kind == bone.AT_ADDON_PASSED { d.later(e.kind, e.what, 5) }
+        return 0
+    }
+    let back: u64 = 0
+    if e.kind == bone.AT_ADDON_HEARD {
+        back = addons_pass(mut it, d, me, bone.AddonHeard { what, name: name.clone(), args })
+    } else if e.kind == bone.AT_ADDON_PASSED {
+        let (who, heard, kept) = d.addon_passed(e.what)
+        let _ = addons_pass(mut it, d, who, heard)
+        d.let_go(kept)
+    } else if d.addon_asked(e.what) is .Some(ask) {
+        let said = addons_ask(mut it, d, ask)
+        d.addon_said(ask, said)
+    }
+    std.hot.box_put<Addons>(box, move it)
+    back
+}
+
+/// Another page answered, or the person did. True when an add-on had asked.
+fn addons_result(d: bone.Droid, kind: u32, about: u64, args: u64) -> bool needs { bone.Vm, std.Unsafe } {
+    let .Some(asked) = bone.addon_requested(about) else { return false }
+    let box = addons_box(d)
+    if std.hot.try_box_take<Addons>(box) is .Some(it) {
+        let name = if kind == bone.AT_RESULT { "result" } else { "allowed" }
+        let _ = addons_pass(mut it, d, asked.0, bone.AddonHeard { what: asked.1, name, args, code: (about & 0xFFFF_FFFF).to_u32().to_i32() })
+        std.hot.box_put<Addons>(box, move it)
+    }
+    true
+}
+
+/// Something outside has called the open page, such as a shortcut.
+fn addons_intent(d: bone.Droid, intent: u64) needs { bone.Vm, std.Unsafe } { }

@@ -1,0 +1,187 @@
+/// The people in the phone's contacts. What an app writes; the phones are in contacts_phone.blood and contacts_droid.blood. See README.md.
+///
+///     contacts.pick(mut cmds, .Phone)                                  // in `on`: the phone's own page, no permission
+///     contacts.on_picked(mut v) { move one => .Picked(one) }           // in `draw`
+///     contacts.search(mut cmds, "Ada")                                 // asks the person for permission the first time
+///     contacts.on_found(mut v) { move found => .Found(found) }
+namespace contacts
+
+/// A number or an address, and what it is: "mobile", "home", "work", "other", or the person's own word.
+pub struct Line { pub label: str = "mobile", pub text: str }
+
+pub struct Person {
+    /// The phone's name for this person, for `read` and `change`. Another phone has another one.
+    pub id: str = ""
+    /// The whole name as the phone writes it. Only read: `add` and `change` take the parts.
+    pub name: str = ""
+    pub given: str = ""
+    pub family: str = ""
+    pub company: str = ""
+    pub job: str = ""
+    pub phones: Vec<Line> = []
+    pub mails: Vec<Line> = []
+}
+
+/// What the person is to choose.
+@derive(Copy, Eq)
+pub enum Pick {
+    /// Somebody. The iPhone gives all that `Person` has. Android gives the name, and the rest only when the app may read the contacts anyway.
+    Person
+    /// One phone number, with the name. It is the only one in `phones`, on both phones without a permission.
+    Phone
+    /// One mail address, in `mails`.
+    Mail
+}
+
+/// One person, or none: then `why` is empty when nobody was chosen, and otherwise says for you what went wrong.
+pub struct One { pub person: Option<Person> = .None, pub why: str = "" }
+
+pub struct Found {
+    /// What was searched for, because an earlier search may answer late.
+    pub words: str = ""
+    pub people: Vec<Person> = []
+    /// There are more after these: search again with `from` further on.
+    pub more: bool = false
+    pub why: str = ""
+}
+
+/// The `id` of who was added or changed, or why not.
+pub struct Saved { pub id: str = "", pub why: str = "" }
+
+/// Opens the phone's own page. `on_picked` hears who was chosen. It needs no permission.
+pub fn pick<Msg>(mut c: bone.Cmds<Msg>, what: Pick = .Person) { c.ask_addon("contacts.pick", if what == .Phone { "[1]" } else if what == .Mail { "[2]" } else { "[0]" }) }
+
+pub fn on_picked<Msg>(mut v: bone.View<Msg>, send: |move One| -> Msg) { v.on_addon("contacts.pick") { move r => send(read_one(r)) } }
+
+/// What the person allows, without a question. The others below ask by themselves when they must.
+pub fn look<Msg>(mut c: bone.Cmds<Msg>) { c.ask_addon("contacts.may") }
+
+/// Asks the person, when the phone still lets an app do that. `on_may` hears the answer.
+pub fn ask<Msg>(mut c: bone.Cmds<Msg>) { c.ask_addon("contacts.ask") }
+
+/// `Partly`: iOS 18 lets the person choose which contacts the app sees.
+pub fn on_may<Msg>(mut v: bone.View<Msg>, send: |move bone.AddonMay| -> Msg) {
+    v.on_addon("contacts.may") { move r => send(read_may(r)) }
+    v.on_addon("contacts.ask") { move r => send(read_may(r)) }
+}
+
+/// People whose name fits, or whose number or mail address does. "" is everybody. In the order of the phone's own list, at most `most` (up to 500) from
+/// the one with the number `from` on.
+pub fn search<Msg>(mut c: bone.Cmds<Msg>, words: str, from: u64 = 0, most: u64 = 50) {
+    let o = bone.addon_out()
+    o.str(words)
+    o.whole(from.to_i64())
+    o.whole(std.num.clamp(most, 1, 500).to_i64())
+    c.ask_addon("contacts.search", o.done())
+}
+
+pub fn on_found<Msg>(mut v: bone.View<Msg>, send: |move Found| -> Msg) { v.on_addon("contacts.search") { move r => send(read_found(r)) } }
+
+/// One person by the `id`.
+pub fn read<Msg>(mut c: bone.Cmds<Msg>, id: str) { c.ask_addon("contacts.read", "[${bone.quoted(id)}]") }
+
+pub fn on_read<Msg>(mut v: bone.View<Msg>, send: |move One| -> Msg) { v.on_addon("contacts.read") { move r => send(read_one(r)) } }
+
+/// Adds somebody. The `id` in it does not count.
+pub fn add<Msg>(mut c: bone.Cmds<Msg>, who: Person) { c.ask_addon("contacts.add", person_text(who)) }
+
+/// Writes all that `Person` has, so change what `read` or `search` gave and hand it back whole. What `Person` does not have, such as a picture, stays.
+pub fn change<Msg>(mut c: bone.Cmds<Msg>, who: Person) { c.ask_addon("contacts.change", person_text(who)) }
+
+/// Hears of `add` and `change`.
+pub fn on_saved<Msg>(mut v: bone.View<Msg>, send: |move Saved| -> Msg) {
+    v.on_addon("contacts.add") { move r => send(read_saved(r)) }
+    v.on_addon("contacts.change") { move r => send(read_saved(r)) }
+}
+
+/// For tests: `t.addon_answers("contacts.pick", contacts.one_text(who))`.
+pub fn one_text(who: Person) -> str { found_text("", [who.clone()], false) }
+
+/// For tests: `t.addon_answers("contacts.search", contacts.found_text("Ada", [who], false))`.
+pub fn found_text(words: str, people: Vec<Person>, more: bool) -> str {
+    let o = bone.addon_out()
+    o.str(words)
+    o.yes(more)
+    o.whole(people.len().to_i64())
+    for p in people { put_person(mut o, p) }
+    o.done()
+}
+
+priv fn put_person(mut o: bone.AddonOut, p: Person) {
+    for s in [p.id.clone(), p.name.clone(), p.given.clone(), p.family.clone(), p.company.clone(), p.job.clone()] { o.str(s) }
+    put_lines(mut o, p.phones)
+    put_lines(mut o, p.mails)
+}
+
+priv fn put_lines(mut o: bone.AddonOut, list: Vec<Line>) {
+    o.whole(list.len().to_i64())
+    for l in list {
+        o.str(l.label)
+        o.str(l.text)
+    }
+}
+
+pub fn person_text(p: Person) -> str {
+    let o = bone.addon_out()
+    put_person(mut o, p)
+    o.done()
+}
+
+pub fn take_person(mut i: bone.AddonIn) -> Person {
+    let p = Person { id: i.str(), name: i.str(), given: i.str(), family: i.str(), company: i.str(), job: i.str() }
+    p.phones = take_lines(mut i)
+    p.mails = take_lines(mut i)
+    p
+}
+
+priv fn take_lines(mut i: bone.AddonIn) -> Vec<Line> {
+    let out: Vec<Line> = []
+    for _ in 0..i.count() { out.push(Line { label: i.str(), text: i.str() }) }
+    out
+}
+
+priv fn read_found(r: bone.AddonReply) -> Found {
+    if !r.ok { return Found { why: r.why.clone() } }
+    let i = bone.addon_in(r.text)
+    let f = Found { words: i.str(), more: i.yes() }
+    for _ in 0..i.count() { f.people.push(take_person(mut i)) }
+    f
+}
+
+priv fn read_one(r: bone.AddonReply) -> One {
+    let f = read_found(r)
+    if f.people.is_empty() { One { why: f.why.clone() } } else { One { person: .Some(f.people[0].clone()) } }
+}
+
+priv fn read_saved(r: bone.AddonReply) -> Saved {
+    if !r.ok { return Saved { why: r.why.clone() } }
+    let i = bone.addon_in(r.text)
+    Saved { id: i.str() }
+}
+
+priv fn read_may(r: bone.AddonReply) -> bone.AddonMay {
+    let i = bone.addon_in(r.text)
+    if r.ok { bone.addon_may(i.str()) } else { .Missing }
+}
+
+/// A question that waits for what the person says.
+pub struct Waits { pub id: u32, pub what: str, pub args: str }
+
+/// What the add-on remembers.
+pub struct Addon {
+    /// The question for the phone's page that is open now, or 0, and what it asked for.
+    picking: u32 = 0
+    wants: i64 = 0
+    asked: bool = false
+    waits: Vec<Waits> = []
+}
+
+/// Whether this question reads or writes contacts and so needs the permission.
+priv fn needs_may(what: str) -> bool { what == "search" || what == "read" || what == "add" || what == "change" }
+
+priv fn may_text(m: bone.AddonMay) -> str { "[${bone.quoted(m.word())}]" }
+
+/// Why a question that needs the permission is not answered, for the maker of the app.
+priv fn refused(m: bone.AddonMay) -> str {
+    if m == .Missing { "The app's Info.plist has no NSContactsUsageDescription, which contacts needs on both phones for all but `pick`." } else { "The person does not allow the app to see the contacts." }
+}

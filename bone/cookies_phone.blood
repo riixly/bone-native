@@ -1,0 +1,47 @@
+/// Cookies on the iPhone: those of its own store, which all requests of the app share. iOS writes them down by itself.
+namespace bone
+
+priv fn cookies_store() -> Obj needs { Kit } { Kit.cookie_store(Kit.class(c"NSHTTPCookieStorage")) }
+
+/// Of an address, or all of them when it is "". 0 when there are none.
+priv fn cookies_of(url: str) -> u64 needs { Kit } {
+    if url.len() == 0 { return Kit.cookie_all(cookies_store()) }
+    let at = if net_host(url) == "" { 0 } else { Kit.url(Kit.class(c"NSURL"), words(url)) }
+    if at == 0 { 0 } else { Kit.cookie_for(cookies_store(), Obj { raw: at }) }
+}
+
+priv fn cookie_read(o: Obj) -> Cookie needs { Kit } {
+    let end = Kit.cookie_end(o)
+    Cookie {
+        name: Kit.utf8(Kit.cookie_name(o)) ?? "", value: Kit.utf8(Kit.cookie_value(o)) ?? "", domain: Kit.utf8(Kit.cookie_domain(o)) ?? "", path: Kit.utf8(Kit.cookie_path(o)) ?? "/"
+        until: if end == 0 { 0 } else { (Kit.pic_time(Obj { raw: end }) * 1000.0).to_i64() }, secure: Kit.cookie_safe(o), hidden: Kit.cookie_hidden(o)
+    }
+}
+
+pub fn Host.cookies_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> Did needs { Kit } {
+    let t = list_words(args)
+    if method == "look" && t.len() == 1 {
+        let list: Vec<Cookie> = []
+        let all = if t[0].len() == 0 { 0 } else { cookies_of(t[0]) }
+        if all != 0 { for i in 0..Kit.count(Obj { raw: all }) { list.push(cookie_read(Kit.item(Obj { raw: all }, i))) } }
+        say_news(mut h.replies, cookies_say(t[0], list))
+    } else if method == "clear" && t.len() == 2 {
+        let all = cookies_of(t[0])
+        if all != 0 {
+            for i in 0..Kit.count(Obj { raw: all }) {
+                let one = Kit.item(Obj { raw: all }, i)
+                if t[1].len() == 0 || (Kit.utf8(Kit.cookie_name(one)) ?? "") == t[1] { Kit.cookie_drop(cookies_store(), one) }
+            }
+        }
+    } else if method == "set" && t.len() == 8 {
+        let url = if net_host(t[0]) == "" { 0 } else { Kit.url(Kit.class(c"NSURL"), words(t[0])) }
+        if url == 0 { return .No }
+        let .Some(line) = cookie_line(cookie_from(t[1..8]), ((Kit.unix() + 978_307_200.0) * 1000.0).to_i64()) else { return .No }
+        let heads = Kit.make(Kit.class(c"NSMutableDictionary"))
+        Kit.save(heads, words(line), words("Set-Cookie"))
+        let made = Kit.cookie_parse(Kit.class(c"NSHTTPCookie"), heads, Obj { raw: url })
+        Kit.cookie_put(cookies_store(), made, Obj { raw: url }, 0)
+        Kit.release(heads)
+    }
+    .Yes
+}

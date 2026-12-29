@@ -1,0 +1,105 @@
+/// Boxes without a view on Android. See `flat.blood`. A view that gets another one around it loses the finger that is on it, so a box gives its view back only
+/// while no finger is down.
+namespace bone
+
+/// All views of a change are made and nothing is dropped yet: gives and takes the views of boxes, and puts everything into the right view.
+pub fn DroidHost.flat_fit<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let n = h.app.view.tree.nodes.len()
+    let left: Vec<Part> = []
+    h.flat.turned.clear()
+    for i in 0..n {
+        let up = h.app.view.tree.nodes[i].parent
+        if up == NONE { continue }
+        // It depends on the node itself, the one around it and those in it.
+        let around = h.app.view.tree.nodes[up.to_u64()].slot.to_u64()
+        if h.parts[h.app.view.tree.nodes[i].slot.to_u64()].changed {
+            h.flat_look(i, mut left)
+            h.flat_look(up.to_u64(), mut left)
+        } else if h.parts[around].changed { h.flat_look(i, mut left) }
+    }
+    if !h.flat.turned.is_empty() { h.resized = true }
+    // What is inside comes first, as in the list of changes.
+    let i = n
+    while i > 0 {
+        i -= 1
+        let slot = h.app.view.tree.nodes[i].slot.to_u64()
+        if !h.flat.takes(slot) { continue }
+        if h.parts[slot].flat {
+            let up = h.app.view.tree.nodes[i].parent
+            if up != NONE { h.flat.adopt(h.app.view.tree.nodes[up.to_u64()].slot.to_u64()) }
+        } else {
+            let kids = h.flat_kids(i)
+            h.adopt(slot, kids)
+        }
+    }
+    // They have another view around them now, so their old place means nothing.
+    for at in std.mem.take(mut h.flat.turned) { for slot in h.flat_kids(at) { h.parts[slot].frame.w = -1.0 } }
+    for was in left {
+        h.d.run(h.d.obj(was.obj, PARENT, [0]), REMOVE, [was.obj])
+        if REUSE && h.pool_put(was) { continue }
+        h.d.let_go(was.obj)
+        h.d.let_go(was.ball)
+        h.d.let_go(was.brush)
+        Vm.give_back(was.note)
+    }
+}
+
+priv fn DroidHost.flat_look<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, mut left: Vec<Part>) needs { Vm, std.Unsafe } {
+    let slot = h.app.view.tree.nodes[i].slot.to_u64()
+    let up = h.app.view.tree.nodes[i].parent
+    let p = h.parts[slot]
+    if p.view != V_VIEW || up == NONE { return }
+    if h.app.view.tree.is_flat(i) {
+        if p.flat || p.lively || !p.plain || h.flat.fingers > 0 || p.glides || p.ball != 0 { return }
+        left.push(p)
+        h.parts[slot] = Part { view: V_VIEW, flat: true, born: p.born }
+    } else if p.flat {
+        h.make(slot, V_VIEW)
+        h.parts[slot].born = p.born
+        h.parts[slot].frame.w = -1.0
+        h.parts[slot].lively = h.app.view.tree.nodes[i].style.is_lively()
+    } else {
+        if h.app.view.tree.nodes[i].style.is_lively() { h.parts[slot].lively = true }
+        return
+    }
+    h.flat.turned.push(i)
+    h.flat.adopt(slot)
+    h.flat.adopt(h.app.view.tree.nodes[up.to_u64()].slot.to_u64())
+}
+
+/// The slots of what is in a node and in the flat boxes in it.
+pub fn DroidHost.flat_kids<S, Msg>(h: DroidHost<S, Msg>, i: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let c = i + 1
+    while c < h.app.view.tree.nodes[i].end.to_u64() {
+        let slot = h.app.view.tree.nodes[c].slot.to_u64()
+        if h.parts[slot].flat {
+            c += 1
+        } else {
+            out.push(slot)
+            c = h.app.view.tree.nodes[c].end.to_u64()
+        }
+    }
+    out
+}
+
+/// How far the flat boxes around node `i` move it. Nodes come after what is around them.
+pub fn DroidHost.flat_shift<S, Msg>(mut h: DroidHost<S, Msg>, i: u64) -> Frame {
+    let f = h.layout.frames[i]
+    if i == 0 { h.flat.shift.clear() }
+    let up = h.app.view.tree.nodes[i].parent
+    let by: (f32, f32) = (0.0, 0.0)
+    if up != NONE && h.parts[h.app.view.tree.nodes[up.to_u64()].slot.to_u64()].flat {
+        let (x, y) = h.flat.shift[up.to_u64()]
+        by = (x + h.layout.frames[up.to_u64()].x, y + h.layout.frames[up.to_u64()].y)
+    }
+    h.flat.shift.push(by)
+    Frame { x: f.x + by.0, y: f.y + by.1, ..f }
+}
+
+/// The nearest node around `i` that has a view, or NONE.
+pub fn DroidHost.flat_around<S, Msg>(h: DroidHost<S, Msg>, i: u64) -> u32 {
+    let up = h.app.view.tree.nodes[i].parent
+    while up != NONE && h.parts[h.app.view.tree.nodes[up.to_u64()].slot.to_u64()].flat { up = h.app.view.tree.nodes[up.to_u64()].parent }
+    up
+}

@@ -2,7 +2,7 @@
 namespace bone
 
 /// The desk of this part in the app's memory.
-pub const D_LIVE: u64 = 3071
+pub const D_LIVE: u64 = 4111
 
 /// News for the main thread: a visit, play again, take the message away, and the app has a new page.
 pub const AT_LIVE_VISIT: u32 = 490
@@ -24,6 +24,7 @@ pub fn live_droid(desk: u64) -> u64 {
         while true {
             let s = live_guest(desk, door)
             if s < 0 { continue }
+            live_put_word(desk, L_MEMORY, live_memory())
             if live_visit(desk, s) {
                 live_post(live_word(desk, L_AT))
                 live_answer(desk, s)
@@ -32,6 +33,21 @@ pub fn live_droid(desk: u64) -> u64 {
         }
     } }
     0
+}
+
+/// The memory that the process has in use, from the second number of /proc/self/statm, which counts pages.
+priv fn live_memory() -> u64 needs { LiveDoor } {
+    let file = LiveDoor.open(c"/proc/self/statm", 0)
+    if file < 0 { return 0 }
+    let part: [u8; 128] = [0; 128]
+    let n = LiveDoor.read(file, mut part, 128)
+    let _ = LiveDoor.close(file)
+    let pages: u64 = 0
+    let word: u64 = 0
+    for i in 0..(if n > 0 { n.to_u64() } else { 0 }) {
+        if part[i] == ' ' { word += 1 } else if word == 1 && part[i] >= '0' && part[i] <= '9' { pages = pages * 10 + (part[i] - '0').to_u64() }
+    }
+    pages * LiveDoor.page().to_u64()
 }
 
 /// Calls the main thread from one that Java does not know. See `broken`.
@@ -153,9 +169,13 @@ pub fn DroidHost.live_wear<S: std.Storable + LiveWhole, Msg: std.Clone + std.Sto
     lost
 }
 
+/// The answer to a question of the inspector or the recorder.
+pub fn DroidHost.look_answer<S: std.Storable + LiveWhole, Msg: std.Clone + std.Storable + LiveForm>(mut h: DroidHost<S, Msg>, ask: str, memory: u64) -> str { h.app.look_answer(ask, h.layout.frames, h.far.box != 0, memory) }
+
 /// The new code has taken over: the views and the sound of the old one go.
 pub fn DroidHost.live_leave<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Vm, std.Unsafe } {
     let d = h.d
+    if REUSE { h.pool_empty() }
     for slot in 0..h.parts.len() {
         let p = h.parts[slot]
         if p.obj != 0 && is_more(p.view) { h.more_drop(p.obj, slot, p.view) }

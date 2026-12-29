@@ -1,0 +1,8 @@
+{
+  "name": "counter",
+  "version": "1.0.0",
+  "about": "The phone's own control for counting up and down, as a view.",
+  "license": "MIT",
+  "iphone": { "min": "17.4" },
+  "android": { "min": 28 }
+}

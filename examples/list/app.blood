@@ -1,0 +1,84 @@
+/// A shopping list that is still there tomorrow. docs/guide/first-app.md builds it step by step.
+namespace app
+
+pub struct Item { name: str, done: bool = false }
+
+pub struct State { items: Vec<Item> = [], draft: str = "" }
+
+pub enum Msg { Draft(str), Add, Tick(u64), Remove(u64), Loaded(str) }
+
+const GREEN: bone.Color = bone.rgb(0x1E7B4F)
+
+/// What a message changes.
+pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) {
+    match move msg {
+        .Draft(text) => { s.draft = move text }
+        .Add => {
+            let name = s.draft.trim()
+            if name == "" { return }
+            s.items.push(Item { name })
+            s.draft = ""
+            cmds.save("items", to_text(s))
+        }
+        .Tick(i) => {
+            s.items[i].done = !s.items[i].done
+            cmds.haptic(.Select)
+            cmds.save("items", to_text(s))
+        }
+        .Remove(i) => {
+            let _ = s.items.remove(i) catch { _ => Item { name: "" } }
+            cmds.save("items", to_text(s))
+        }
+        .Loaded(text) => { s.items = from_text(text) }
+    }
+}
+
+/// One line for each thing: a sign that tells whether it is done, and its name.
+fn to_text(s: State) -> str {
+    let out = ""
+    for item in s.items { out.push("${if item.done { "x" } else { "-" }}${item.name}\n") }
+    out
+}
+
+fn from_text(text: str) -> Vec<Item> {
+    let out: Vec<Item> = []
+    for line in text.lines() {
+        if line.len() > 1 { out.push(Item { name: line[1..line.len()].clone(), done: line.starts_with("x") }) }
+    }
+    out
+}
+
+/// What the screen looks like now.
+pub fn draw(s: State, mut v: bone.View<Msg>) {
+    v.call("load", "storage", "get", "[\"items\"]") { move r => .Loaded(r.body.clone()) }
+    let page = bone.Style { flex: 1.0, background: v.paper(), padding_top: v.env.top + 16.0 }
+    v.col("page", page) { mut v =>
+        v.text("title", "Shopping", bone.Style { margin_x: 20.0, ..bone.TITLE })
+        v.row("new", bone.Style { gap: 10.0, padding: 20.0 }) { mut v =>
+            let field = bone.Style { flex: 1.0, padding: 12.0, radius: 12.0, font_size: 17.0, color: v.ink(), background: v.ink().fade(0.07) }
+            v.field("draft", s.draft, bone.Field { placeholder: "What do you need?", return_key: .Done }, field) { move text => .Draft(move text) }
+            v.on_submit(.Add)
+            v.button("add", "Add", .Add, bone.Style { padding: 12.0, radius: 12.0, font_size: 17.0, background: GREEN, color: bone.WHITE, press_opacity: 0.7 })
+        }
+        v.list("items", s.items.len(), 56.0, bone.Style { flex: 1.0, padding_bottom: v.env.bottom + v.env.keyboard }) { mut v, i => row(s.items[i], i, mut v) }
+    }
+}
+
+fn row(item: Item, i: u64, mut v: bone.View<Msg>) {
+    let remove = bone.RowAction<Msg> { label: "Delete", msg: .Remove(i), full: true, gone: true }
+    v.swipe_row("row", bone.Style { flex: 1.0 }, [move remove], []) { mut v =>
+        v.row("line", bone.Style { flex: 1.0, gap: 14.0, padding_x: 20.0, background: v.paper() }) { mut v =>
+            v.on_press(.Tick(i))
+            v.role(.Checkbox)
+            v.checked(item.done)
+            v.label(item.name)
+            v.space("box", bone.Style { width: 22.0, height: 22.0, radius: 11.0, border_width: 2.0, border_color: GREEN, background: if item.done { GREEN } else { bone.CLEAR } })
+            v.text("name", item.name, bone.Style { opacity: if item.done { 0.5 } else { 1.0 }, line: if item.done { .Through } else { .None }, ..bone.BODY })
+        }
+    }
+}
+
+/// This app is silent.
+pub struct Sound {}
+pub fn Sound.new() -> Sound { Sound {} }
+pub fn Sound.step(mut s: Sound, knobs: [f32; 64]) -> (f32, f32) { (0.0, 0.0) }

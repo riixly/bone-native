@@ -153,7 +153,7 @@ pub fn heard_news(root: u64, note: u64) needs { Kit } {
     if text != 0 && Kit.is_a(Obj { raw: text }, Kit.class(c"NSString")) { again_later(root, c"boneNews:", text) }
 }
 
-/// News that must not be lost: it comes back when the app was busy.
+/// Calls the page in the next turn of the main thread, from any thread.
 pub fn again_later(root: u64, name: std.ffi.CStr, what: u64) needs { Kit } { Kit.on_main(Obj { raw: root }, Kit.sel(name), Obj { raw: what }, false) }
 
 pub fn listen_wake(root: u64) needs { Kit } {

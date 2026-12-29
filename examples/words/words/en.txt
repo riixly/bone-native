@@ -1,0 +1,12 @@
+# What stands before the first = is the name, what stands behind it is shown.
+language = English
+CFBundleDisplayName = Shopping
+title = Shopping
+hello = Hello, {name}!\nWhat do you need today?
+items.one = {n} thing to buy
+items.other = {n} things to buy
+price = About {sum} in all
+less = Less
+more = More
+share = Share
+phone = As the phone

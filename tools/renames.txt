@@ -1,0 +1,7 @@
+# What Bone Native itself has named anew, for `bone upgrade`. One line for each, with the version that brought it:
+#
+#   0.2.0  bone.OldName -> bone.NewName
+#   0.2.0  .old_call( -> .new_call(
+#
+# Only names that say the same as before. Whatever needs a thought goes into CHANGELOG.md. The names of Blood itself are not here: its own
+# lists come with it, in share/blood/migrations.

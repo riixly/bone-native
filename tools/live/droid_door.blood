@@ -7,7 +7,7 @@ extern service LiveCalls { @c_symbol("bone_live_back") fn back() -> std.ffi.CFn<
 
 @export("ANativeActivity_onCreate")
 pub fn start(activity: u64, saved: u64, size: u64) {
-    provide { std.Unsafe } { provide { bone.Vm, bone.LiveDoor, Calls, LiveCalls } {
+    provide { std.Unsafe } { provide { bone.Vm, bone.Audio, bone.LiveDoor, Calls, LiveCalls } {
         begin_page(activity)
         let at = std.ffi.MutPtr.from_raw<u64>(activity + 56).read()
         if at == 0 { return }
@@ -45,8 +45,16 @@ fn live_again(d: bone.Droid) -> bool needs { bone.Vm, std.Unsafe } {
     true
 }
 
+/// The app has stopped. It stays on the screen with the reason above it, and takes the next code.
+fn live_ended(d: bone.Droid, why: str) -> bool needs { bone.Vm, std.Unsafe } {
+    if d.get(bone.D_LIVE) == 0 { return false }
+    d.live_cover(bone.live_ended_text(why), false)
+    true
+}
+
 /// After each event the app is written down, so that new code can go on even when the old one stopped in the middle.
 fn live_after(mut h: bone.DroidHost<app.State, app.Msg>, what: u32) needs { bone.Vm, std.Unsafe } {
+    h.look_done()
     let d = h.d
     let desk = d.get(bone.D_LIVE)
     if desk == 0 || what == bone.AT_FRAME || what == bone.AT_SCROLL || what == bone.AT_TOUCH { return }
@@ -80,6 +88,13 @@ fn live_visit(d: bone.Droid) needs { bone.Vm, bone.Audio, bone.Ruler, std.Unsafe
         d.live_cover(bone.live_read(bone.live_word(desk, bone.L_TEXT)), false)
     } else if kind == bone.LIVE_FINE {
         d.live_uncover()
+    } else if kind == bone.LIVE_ASK {
+        let answer = "no: the app is busy."
+        if std.hot.try_box_take<App>(d.get(bone.D_APP)) is .Some(it) {
+            answer = it.host.look_answer(bone.live_read(bone.live_word(desk, bone.L_TEXT)), bone.live_word(desk, bone.L_MEMORY))
+            std.hot.box_put<App>(d.get(bone.D_APP), move it)
+        }
+        d.live_set_text(bone.L_REPLY, answer)
     } else if !live_swap(d, desk) {
         return
     }
@@ -136,13 +151,14 @@ pub fn live_take(env: u64, desk: u64) -> u64 {
     provide { std.Unsafe } { provide { bone.Vm, bone.Audio, Calls, LiveCalls } { provide { bone.DroidRuler } {
         let d = bone.Droid { env, at: bone.live_word(desk, bone.L_AT) }
         if !teach(d) { return 0 }
-        let shared = bone.Vm.room(1, bone.SHARED_BYTES)
-        bone.share_sound(shared, std.hot.box_new_shared<Maker>(Maker { sound: app.Sound.new() }))
+        d.waits_clear()
+        let shared = new_sound(d)
         bone.live_sound(shared, bone.live_word(desk, bone.L_SHARED))
         let host = bone.DroidHost.new<app.State, app.Msg>(app.State {}, d, shared, Calls.sound().raw(), Calls.broken().raw())
         let lost = host.live_wear(bone.live_read(bone.live_word(desk, bone.L_PACK)), true, bone.live_word(desk, bone.L_KIND) == bone.LIVE_FRESH)
         d.set(bone.D_APP, std.hot.box_new<App>(App { host: move host }))
-        tell(d, bone.AT_LAYOUT, 0, 0)
+        // Without the guard: when this code stops at once, the old one goes on.
+        let _ = pass(d, bone.AT_LAYOUT, 0, 0, false)
         bone.live_put_word(desk, bone.L_BACK, LiveCalls.back().raw())
         let text = bone.live_lost(lost)
         d.live_set_text(bone.L_REPLY, text)

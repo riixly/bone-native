@@ -1,0 +1,61 @@
+/// An app with three add-ons, in its folder `addons`: `brightness` in Blood alone, `battery` with a part in Swift and one in Java, and `counter`, which makes a view.
+namespace app
+
+pub struct State { level: f64 = 0.5, full: f64 = -1.0, charging: bool = false, trouble: str = "", many: f64 = 3.0 }
+
+pub enum Msg {
+    Bright(bone.AddonReply)
+    Battery(bone.AddonReply)
+    Slide(f32)
+    Counted(bone.OwnNews)
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) {
+    match move msg {
+        .Slide(level) => cmds.ask_addon("brightness.set", "[$level]")
+        .Bright(r) => {
+            s.trouble = r.why.clone()
+            let n = r.numbers()
+            if r.ok && n.len() == 1 { s.level = n[0] }
+        }
+        .Counted(news) => {
+            let n = news.numbers()
+            if n.len() == 1 { s.many = n[0] }
+            if news is .Failed { why } { s.trouble = why.clone() }
+        }
+        .Battery(r) => {
+            let n = r.numbers()
+            if r.ok && n.len() == 2 {
+                s.full = n[0]
+                s.charging = n[1] != 0.0
+            } else {
+                s.trouble = r.why.clone()
+            }
+        }
+    }
+}
+
+pub fn draw(s: State, mut v: bone.View<Msg>) {
+    // Each asks once, when the page first appears.
+    v.ask_addon("light", "brightness.get", "[]") { move r => .Bright(r) }
+    v.ask_addon("power", "battery.get", "[]") { move r => .Battery(r) }
+    // The answers to `cmds.ask_addon`, and news.
+    v.on_addon("brightness.set") { move r => .Bright(r) }
+    v.on_addon("battery.changed") { move r => .Battery(r) }
+
+    let ink = if v.env.dark { bone.WHITE } else { bone.BLACK }
+    let paper = if v.env.dark { bone.BLACK } else { bone.WHITE }
+    v.col("page", bone.Style { flex: 1.0, gap: 24.0, padding: 32.0, background: paper, justify: .Center }) { mut v =>
+        v.text("bright", "The screen: ${(s.level * 100.0).round().to_i64()} %", bone.Style { font_size: 28.0, weight: .Bold, color: ink })
+        v.slider("level", s.level.to_f32(), bone.rgb(0xDC1F3A), bone.Style {}, |to| { .Slide(to) })
+        v.text("battery", if s.full < 0.0 { "The battery says nothing" } else { "The battery: ${(s.full * 100.0).round().to_i64()} %${if s.charging { ", charging" } else { "" }}" }, bone.Style { font_size: 20.0, color: ink })
+        v.text("counted", "Counted: ${s.many}", bone.Style { font_size: 20.0, color: ink })
+        v.own_view("counter", "counter.stepper", "[${s.many},0,10]", bone.Style { align_self: .Start }) { move n => .Counted(n) }
+        if s.trouble.len() > 0 { v.text("trouble", s.trouble, bone.Style { color: bone.rgb(0xDC1F3A) }) }
+    }
+}
+
+/// This app is silent.
+pub struct Sound {}
+pub fn Sound.new() -> Sound { Sound {} }
+pub fn Sound.step(mut s: Sound, knobs: [f32; 64]) -> (f32, f32) { (0.0, 0.0) }

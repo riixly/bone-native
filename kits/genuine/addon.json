@@ -1,0 +1,15 @@
+{
+  "name": "genuine",
+  "version": "1.0.0",
+  "about": "Proof for your server that it speaks with your real app on a real phone: Apple's App Attest and Google's Play Integrity.",
+  "license": "MIT",
+  "iphone": {
+    "min": "17.4",
+    "frameworks": ["DeviceCheck"],
+    "rights": { "com.apple.developer.devicecheck.appattest-environment": "production" }
+  },
+  "android": {
+    "min": 28,
+    "libraries": ["com.google.android.play:integrity:1.7.0"]
+  }
+}

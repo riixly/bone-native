@@ -1,0 +1,12 @@
+language = العربية
+hello = يوم سعيد
+name = اسمي {who}
+things.zero = لا أشياء
+things.one = شيء واحد
+things.two = شيئان
+things.few = {n} أشياء
+things.many = {n} شيئًا
+things.other = {n} شيء
+hello_en = Good day
+hello_de = Guten Tag
+hello_ar = يوم سعيد

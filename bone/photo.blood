@@ -1,0 +1,188 @@
+/// Photos: cutting, turning, making smaller, saving to the phone's library, and reading that library. What an app writes, the same for both phones.
+///
+///     cmds.photo_edit(bone.PhotoEdit { file: "file:picked/17-0.jpg", most: 1600, turn: 90 })
+///     cmds.save_photo("file:picked/17-0.jpg")
+///     v.on_photo({ move p => .Photo(p) })
+///
+/// A file is one of the app's own, as `Cmds.file_write` names it, or one that the person picked. All work is done off the main thread, one piece after the
+/// other, and the answers come in that order.
+///
+/// To let the person choose photos an app needs nothing of this: `Cmds.pick_photos` opens the phone's own page, without a permission.
+namespace bone
+
+/// The file for the result: JPEG for photos, PNG for drawings and for what can be seen through. JPEG makes black of that.
+@derive(Copy, Eq)
+pub enum PhotoForm { Jpeg, Png }
+
+/// A part of the picture as it is seen: 0 is the left or upper edge, 1 the right or lower one.
+@derive(Copy, Eq)
+pub struct PhotoCut { pub x: f64 = 0.0, pub y: f64 = 0.0, pub width: f64 = 1.0, pub height: f64 = 1.0 }
+
+/// First it is cut, then turned, then mirrored. A photo that the camera wrote sideways is put upright before that, so all of this is about the picture as
+/// the person sees it.
+pub struct PhotoEdit {
+    pub file: str
+    /// The name of the result. Without one it goes to a file that the phone may delete when it needs the room.
+    pub to: str = ""
+    pub cut: PhotoCut = PhotoCut {}
+    /// To the right, in whole quarters: 90, 180 or 270.
+    pub turn: i64 = 0
+    /// Left and right change places.
+    pub mirror: bool = false
+    /// The longest side of the result in dots. 0 leaves its size. It never grows.
+    pub most: i64 = 0
+    pub form: PhotoForm = .Jpeg
+    /// Of a JPEG, from 0 to 1.
+    pub quality: f64 = 0.85
+    /// Whether the place where the photo was taken goes along, when the file has one. Only in a JPEG. Everything else that the camera noted is always left out.
+    pub keep_place: bool = false
+}
+
+/// A photo in the phone's library. `at` is when it was taken, in milliseconds since 1970.
+pub struct LibraryPhoto { pub id: str, pub wide: i64 = 0, pub high: i64 = 0, pub at: i64 = 0 }
+
+pub enum PhotoNews {
+    /// From `Cmds.photo_edit`. `file` is the one it was made of, `to` the new one.
+    Edited { file: str, to: str, wide: i64, high: i64 }
+    /// It is in the phone's library.
+    Saved { file: str }
+    /// From `Cmds.photo_list`, the newest first. An empty one is the end.
+    List { from: i64, photos: Vec<LibraryPhoto> }
+    /// From `Cmds.photo_get`: a copy of the app's own.
+    Got { id: str, file: str }
+    /// The person does not allow it.
+    Denied
+    /// The app's Info.plist lacks a key.
+    Missing
+    /// It is no picture, is not there any more, or the phone has no room or memory for it.
+    Failed { file: str }
+}
+
+/// Makes a new picture of an old one.
+pub fn Cmds.photo_edit<Msg>(mut c: Cmds<Msg>, e: PhotoEdit) {
+    let args = off_list([
+        e.file.clone(), e.to.clone(), "${e.cut.x}", "${e.cut.y}", "${e.cut.width}", "${e.cut.height}", "${((e.turn % 360 + 360) % 360 + 45) / 90 % 4}"
+        if e.mirror { "1" } else { "0" }, "${std.num.max(e.most, 0)}", if e.form == .Png { "png" } else { "jpg" }, "${e.quality}", if e.keep_place { "1" } else { "0" }
+    ])
+    c.call("photo", "edit", args)
+}
+
+/// Puts a picture into the phone's library. It needs `BoneSave` in the Info.plist, and for the iPhone `NSPhotoLibraryAddUsageDescription`: a permission only to
+/// add, with which the app sees nothing of the library. Android asks nobody from Android 10 on.
+pub fn Cmds.save_photo<Msg>(mut c: Cmds<Msg>, file: str) {
+    let args = off_list([file.clone()])
+    c.call("photo", "save", args)
+}
+
+/// The same for a film.
+pub fn Cmds.save_film<Msg>(mut c: Cmds<Msg>, file: str) {
+    let args = off_list([file.clone()])
+    c.call("photo", "save_film", args)
+}
+
+/// Lists photos of the phone's library, for an app that has to show them itself: `count` of them, after the first `from`. It needs `BonePhotos` in the
+/// Info.plist and asks the person for the whole library. Both stores want a good reason for that, so take `Cmds.pick_photos` if it will do.
+pub fn Cmds.photo_list<Msg>(mut c: Cmds<Msg>, from: i64, count: i64) {
+    let args = off_list(["${std.num.max(from, 0)}", "${std.num.min(std.num.max(count, 1), 500)}"])
+    c.call("photo", "list", args)
+}
+
+/// Copies a photo of the library into a file of the app, no side longer than `most` dots; 0 leaves its size. The phone may delete that file when it needs
+/// the room.
+pub fn Cmds.photo_get<Msg>(mut c: Cmds<Msg>, id: str, most: i64) {
+    let args = off_list([id.clone(), "${std.num.max(most, 0)}"])
+    c.call("photo", "get", args)
+}
+
+/// Hears of all this, from `draw`: `v.on_photo({ move p => .Photo(p) })`.
+pub fn View.on_photo<Msg>(mut v: View<Msg>, send: |move PhotoNews| -> Msg) {
+    if v.probe.kind != P_NEWS || !(v.reply is .None) { return }
+    if read_photo(v.probe.text) is .Some(p) { v.reply = .Some(send(move p)) }
+}
+
+/// The same from `View.on_news`: None for all other news.
+pub fn read_photo(news: str) -> Option<PhotoNews> {
+    if !news.starts_with("photo ") { return .None }
+    let (word, rest) = pick_split(news[6..news.len()])
+    let t = list_words(rest)
+    if word == "denied" { return .Some(.Denied) }
+    if word == "missing" { return .Some(.Missing) }
+    if t.is_empty() { return .None }
+    if word == "saved" { return .Some(.Saved { file: t[0].clone() }) }
+    if word == "failed" { return .Some(.Failed { file: t[0].clone() }) }
+    if word == "got" && t.len() == 2 { return .Some(.Got { id: t[0].clone(), file: t[1].clone() }) }
+    if word == "edited" && t.len() == 4 { return .Some(.Edited { file: t[0].clone(), to: t[1].clone(), wide: photo_whole(t[2]), high: photo_whole(t[3]) }) }
+    if word != "list" { return .None }
+    let photos: Vec<LibraryPhoto> = []
+    let i: u64 = 1
+    while i + 3 < t.len() {
+        photos.push(LibraryPhoto { id: t[i].clone(), wide: photo_whole(t[i + 1]), high: photo_whole(t[i + 2]), at: photo_whole(t[i + 3]) })
+        i += 4
+    }
+    .Some(.List { from: photo_whole(t[0]), photos })
+}
+
+/// In a test: answers the oldest of these calls.
+pub fn Test.photo<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, answer: PhotoNews) {
+    let _ = t.oldest("photo")
+    t.news(match answer {
+        .Edited { file, to, wide, high } => "photo edited ${off_list([file.clone(), to.clone(), "$wide", "$high"])}"
+        .Saved { file } => "photo saved ${off_list([file.clone()])}"
+        .List { from, photos } => photo_list_says(from, photos)
+        .Got { id, file } => "photo got ${off_list([id.clone(), file.clone()])}"
+        .Denied => "photo denied"
+        .Missing => "photo missing"
+        .Failed { file } => photo_failed(file)
+    })
+}
+
+priv fn photo_whole(text: str) -> i64 { std.num.parse_i64(text) ?? 0 }
+
+priv fn photo_failed(file: str) -> str { "photo failed ${off_list([file.clone()])}" }
+
+priv fn photo_list_says(from: i64, photos: Vec<LibraryPhoto>) -> str {
+    let t: Vec<str> = ["$from"]
+    for p in photos {
+        t.push(p.id.clone())
+        t.push("${p.wide}")
+        t.push("${p.high}")
+        t.push("${p.at}")
+    }
+    "photo list ${off_list(t)}"
+}
+
+/// What `photo_edit` wrote, read again on the other thread.
+pub struct PhotoWork { file: str, to: str, x: f64, y: f64, wide: f64, high: f64, turns: i64, mirror: bool, most: f64, png: bool, quality: f64, place: bool }
+
+/// `mark` makes the name of a result that has none.
+priv fn photo_work_of(args: str, mark: str) -> Option<PhotoWork> {
+    let t = list_words(args)
+    if t.len() != 12 { return .None }
+    let n: Vec<f64> = []
+    for i in [2u64, 3, 4, 5, 8, 10] {
+        if t[i].len() == 0 { return .None }
+        let (v, _) = read_number(t[i], 0)
+        n.push(v)
+    }
+    let x = std.num.min(std.num.max(n[0], 0.0), 1.0)
+    let y = std.num.min(std.num.max(n[1], 0.0), 1.0)
+    let png = t[9] == "png"
+    .Some(PhotoWork {
+        file: t[0].clone(), to: if t[1].len() > 0 { t[1].clone() } else { temp_file("photo-$mark.${if png { "png" } else { "jpg" }}") }, x, y
+        wide: std.num.min(std.num.max(n[2], 0.0), 1.0 - x), high: std.num.min(std.num.max(n[3], 0.0), 1.0 - y), turns: photo_whole(t[6]), mirror: t[7] == "1"
+        most: n[4], png, quality: std.num.min(std.num.max(n[5], 0.0), 1.0), place: t[11] == "1" && !png
+    })
+}
+
+/// The part to be cut out of a picture of this size, in whole dots: where it begins, and how large it is. Never nothing.
+pub fn PhotoWork.part(p: PhotoWork, wide: f64, high: f64) -> (f64, f64, f64, f64) {
+    let x = std.num.min((p.x * wide).round(), wide - 1.0)
+    let y = std.num.min((p.y * high).round(), high - 1.0)
+    (x, y, std.num.max(std.num.min((p.wide * wide).round(), wide - x), 1.0), std.num.max(std.num.min((p.high * high).round(), high - y), 1.0))
+}
+
+/// How much smaller the whole picture may be read, so that the part comes out as large as it is wanted.
+pub fn PhotoWork.scale(p: PhotoWork, wide: f64, high: f64) -> f64 {
+    let (_, _, w, h) = p.part(wide, high)
+    if p.most < 1.0 || std.num.max(w, h) <= p.most { 1.0 } else { p.most / std.num.max(w, h) }
+}

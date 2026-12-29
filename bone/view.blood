@@ -31,6 +31,7 @@ pub struct Probe {
     drag: Drag = Drag {}
     pinch: Pinch = Pinch {}
     swipe: Swipe = .Left
+    pen: Pen = Pen {}
 }
 
 pub struct Scroll {
@@ -60,6 +61,59 @@ pub struct Scroll {
     push: bool = false
     calm: bool = false
     rest: u32 = 0
+    /// The keys of all rows, for a list that has some.
+    marks: Vec<u64> = []
+    /// It scrolls sideways, stops at whole pages, or has as much in a line as fits, so that its width counts.
+    across: bool = false
+    paged: bool = false
+    fits: bool = false
+    /// How long all of it is.
+    full: f32 = 0.0
+    /// The rows around the screen are ready too, the timer for that, and how often it was put off.
+    warm: bool = false
+    warming: u32 = 0
+    /// How many pieces of that are still to come, see `Runtime.list_yields`.
+    chill: u32 = 0
+    waits: u32 = 0
+    /// Points in a millisecond, and when the phone last said where the page is.
+    speed: f32 = 0.0
+    moved_at: i64 = 0
+    /// Where the page glides to. `soft`: it shall glide to `aim`, and `due`: all is measured for that. `glides` goes with `push`.
+    to: f32 = UNSET
+    soft: bool = false
+    due: bool = false
+    glides: bool = false
+    /// The page moves by so much without anybody seeing it, because all rows do.
+    shift: f32 = 0.0
+    /// A chat: whether it stays at its end, whether new rows glide in, and how many rows and what height it had before.
+    chat: bool = false
+    follow: bool = false
+    glide_new: bool = false
+    had: u64 = 0
+    high_was: f32 = 0.0
+    /// How wide all of it is, as the phone says.
+    broad: f32 = 0.0
+    /// What the app has heard of it, and the timer that finds out when it lies still.
+    told_top: Option<u64> = .None
+    told_end: Option<u64> = .None
+    quiet: u32 = 0
+    still: bool = false
+    /// How many things stand in one row, and how many there are, when that is not one each. Where each begins and ends, for a `View.mosaic`.
+    per: u64 = 1
+    items: u64 = 0
+    tops: Vec<f32> = []
+    ends: Vec<f32> = []
+    /// The page of a `View.pages` that the app knows of, and how wide it was then.
+    page_is: u64 = NO_ROW
+    page_wide: f32 = 0.0
+    /// Where it was scrolled and which rows were seen when the app last heard of it, and when that was. For how many rows it has news to give.
+    told_x: f32 = 0.0
+    told_y: f32 = 0.0
+    told_at: i64 = 0
+    told_first: u64 = NO_ROW
+    told_last: u64 = NO_ROW
+    rows_at: i64 = 0
+    heard: u64 = NO_ROW
 }
 
 pub struct Task {
@@ -103,11 +157,18 @@ pub struct View<Msg> {
     /// Rows that can be moved aside, lists that can be put in order, tabs, and the strokes that the app waits for.
     asides: Vec<Aside> = []
     sorts: Vec<Sorting> = []
+    /// Sheets that a finger can move, see nav_sheet.blood.
+    sheets: Vec<SheetGrip> = []
     tabbed: Vec<Tabbed> = []
+    zooms: Vec<Zoomed> = []
     swipes: Vec<SwipeWish> = []
+    /// Views that hear two quick taps, and their messages.
+    doubles: Vec<(Id, u32)> = []
     moving: bool = false
     turn: u32 = 0
     needs: u32 = 0
+    /// See left_out.blood. Only a development build writes it.
+    lacks: u32 = 0
     inputs: Vec<Input> = []
     parts: Parts = Parts {}
     under_bar: u32 = NONE
@@ -115,17 +176,55 @@ pub struct View<Msg> {
     pull: Pull = Pull {}
     bar: StatusBar = .Auto
     top_bar: Option<StatusBar> = .None
+    /// What the page on top asks of the screen, see nav_hold.blood.
+    hold: PageHold = PageHold {}
+    top_hold: Option<PageHold> = .None
+    /// The pages that are drawn now stand beside others, see nav_split.blood.
+    beside: bool = false
     fonts: Vec<str> = []
     now: i64 = 0
     offset: i64 = 0
     /// What the app wants to hear when the sound starts or stops by itself.
     sound_on: u32 = NONE
     sound_off: u32 = NONE
+    /// And when it goes out of sight and comes back.
+    sight_off: u32 = NONE
+    sight_on: u32 = NONE
     /// What the app wrote for `keep_state`.
     kept: str = ""
+    /// What the phone wrote for it, see money.blood.
+    said: Said = Said {}
+    /// Whether this page stays out of screenshots, see device_screen.blood.
+    hidden: bool = false
+    /// The look of the app, see theme.blood, and whether it gave one.
+    suit: Theme = Theme {}
+    suited: bool = false
+    /// The menus of this drawing, see menu.blood.
+    menus: Vec<MenuSpot> = []
+    /// What keys do, and how the view is marked that they are on, see keys.blood.
+    shortcuts: Vec<KeyWish> = []
+    key_mark: Option<KeyMark> = .None
+    /// In a test all rows around the screen are there at once.
+    eager: bool = false
+    /// The page that scrolls that was drawn last, and what the app wants to hear of these.
+    just: u32 = NONE
+    /// The film that was drawn last, for what is said about it after it.
+    film: u32 = NONE
+    /// The same for a map.
+    map_now: u32 = NONE
+    hears: Vec<Hear> = []
+    /// What flies between pages, and the page that a finger draws aside, see fly.blood.
+    flies: Vec<(u32, Id)> = []
+    pulled: FlyPull = FlyPull {}
+    /// The parts of `keep_drawn` in this drawing, the drawing before, and whether the present part can not be kept: see kept.blood.
+    keeps: KeptAll = KeptAll {}
+    before: KeptBefore<Msg>
+    unkept: bool = false
+    /// How large the phone made each canvas, see sketch.blood.
+    sketched: Vec<SketchSize> = []
 }
 
-pub fn View.new<Msg>() -> View<Msg> { View<Msg> { tree: Tree { text: std.bytes.Bytes.new() } } }
+pub fn View.new<Msg>() -> View<Msg> { View<Msg> { tree: Tree { text: std.bytes.Bytes.new() }, before: KeptBefore<Msg> { tree: Tree { text: std.bytes.Bytes.new() } } } }
 
 pub fn View.start<Msg>(mut v: View<Msg>, env: Env) {
     v.env = env
@@ -134,15 +233,31 @@ pub fn View.start<Msg>(mut v: View<Msg>, env: Env) {
     v.open.clear()
     v.tasks.clear()
     v.swipes.clear()
+    v.doubles.clear()
     v.reply = .None
     v.moving = false
     v.under_bar = NONE
     v.slides = false
+    v.just = NONE
+    v.film = NONE
+    v.map_now = NONE
+    v.hears.clear()
+    v.flies.clear()
     v.sound_on = NONE
     v.sound_off = NONE
+    v.sight_off = NONE
+    v.sight_on = NONE
     v.pull = Pull {}
+    v.hidden = false
     v.bar = .Auto
     v.top_bar = .None
+    v.hold = PageHold {}
+    v.top_hold = .None
+    v.beside = false
+    v.suited = false
+    v.menus.clear()
+    v.shortcuts.clear()
+    v.key_mark = .None
     v.turn += 1
     v.tree.nodes.push(Node { id: ROOT, scope: ROOT, view: V_ROOT, parent: NONE, style: Style { height_pct: 100.0, background: v.paper() } })
     v.open.push(0)
@@ -150,10 +265,10 @@ pub fn View.start<Msg>(mut v: View<Msg>, env: Env) {
 
 pub fn View.finish<Msg>(mut v: View<Msg>) { v.close() }
 
-pub fn View.ink<Msg>(v: View<Msg>) -> Color { if v.env.dark { WHITE } else { BLACK } }
+pub fn View.ink<Msg>(v: View<Msg>) -> Color { if HAS_THEME && v.suited { v.colors().ink } else if v.env.dark { WHITE } else { BLACK } }
 
 pub fn View.paper<Msg>(v: View<Msg>) -> Color {
-    if !v.env.dark { WHITE } else if v.env.platform is .Android { rgb(0x111111) } else { BLACK }
+    if HAS_THEME && v.suited { v.colors().paper } else if !v.env.dark { WHITE } else if v.env.platform is .Android { rgb(0x111111) } else { BLACK }
 }
 
 pub fn View.inked<Msg>(v: View<Msg>, s: Style) -> Style { if s.color.argb != 0 { s } else { Style { color: v.ink(), ..s } } }
@@ -191,7 +306,7 @@ pub fn View.skips<Msg>(v: View<Msg>) -> bool {
     if v.probe.kind == P_NONE { return false }
     if v.reply is .Some(_) { return true }
     // News belongs to no view, so it looks everywhere.
-    if v.probe.kind == P_NEWS || HAS_KEEP && v.probe.kind >= P_KEEP { return false }
+    if v.probe.kind == P_NEWS || (HAS_ICON || HAS_SHARED || HAS_DROP) && v.probe.kind == P_CAME || HAS_ADDON && v.probe.kind == P_ADDON || HAS_KEEP && v.probe.kind >= P_KEEP { return false }
     let id = v.parent_id()
     for t in v.probe.trail {
         if t == id { return false }
@@ -207,7 +322,9 @@ pub fn View.leaf<Msg>(mut v: View<Msg>, key: str, view: u32, s: Style) -> u32 {
 
 priv fn View.push<Msg>(mut v: View<Msg>, key: str, view: u32, s: Style) -> u32 {
     let id = v.id(key)
-    v.push_as(id, id, view, s)
+    let i = v.push_as(id, id, view, s)
+    v.tree.look_key(key)
+    i
 }
 
 priv fn View.push_as<Msg>(mut v: View<Msg>, id: Id, scope: Id, view: u32, s: Style) -> u32 {
@@ -220,6 +337,7 @@ priv fn View.push_as<Msg>(mut v: View<Msg>, id: Id, scope: Id, view: u32, s: Sty
 pub fn View.wrap<Msg>(mut v: View<Msg>, key: str, view: u32, s: Style) -> u32 {
     let scope = v.scope()
     let i = v.push_as(scope.child(key), scope, view, s)
+    v.tree.look_key(key)
     v.open.push(i)
     i
 }
@@ -233,7 +351,11 @@ pub fn View.begin<Msg>(mut v: View<Msg>, key: str, view: u32, s: Style) -> u32 {
 pub fn View.close<Msg>(mut v: View<Msg>) {
     let i = (v.open.pop() catch { _ => 0 }).to_u64()
     v.tree.nodes[i].end = v.tree.nodes.len().to_u32()
-    if v.tree.nodes[i].flags & F_PRESS != 0 { v.press_style(i) }
+    if v.tree.nodes[i].flags & F_SCROLL != 0 { v.just = i.to_u32() }
+    if v.tree.nodes[i].flags & F_PRESS != 0 {
+        if v.tree.is_off(i.to_u32()) { v.switch_off(i) }
+        v.press_style(i)
+    }
     if v.tree.nodes[i].flags & (F_LABEL | F_PRESS) == F_LABEL && v.tree.nodes[i].view == V_VIEW && !v.fills_scroll(i) && !v.holds_controls(i) { v.set_bool(i.to_u32(), K_ACCESSIBLE, true) }
 }
 
@@ -250,7 +372,7 @@ priv fn View.holds_controls<Msg>(v: View<Msg>, i: u64) -> bool {
 }
 
 priv fn View.press_style<Msg>(mut v: View<Msg>, i: u64) {
-    let held = v.tree.nodes[i].id == v.pressed
+    let held = v.tree.nodes[i].id == v.pressed && v.tree.nodes[i].flags & F_OFF == 0
     let s = v.tree.nodes[i].style
     if held && s.press_opacity != UNSET { v.tree.nodes[i].style.opacity = s.press_opacity }
     if held && s.press_background.argb != 0 { v.tree.nodes[i].style.background = s.press_background }
@@ -264,7 +386,7 @@ priv fn View.attr<Msg>(mut v: View<Msg>, node: u32, key: u32, kind: u32, bits: u
     v.link(node, Attr { key, kind, bits })
 }
 
-priv fn View.link<Msg>(mut v: View<Msg>, node: u32, move a: Attr) {
+pub fn View.link<Msg>(mut v: View<Msg>, node: u32, move a: Attr) {
     let at = v.tree.attrs.len().to_u32()
     v.tree.attrs.push(move a)
     let n = node.to_u64()
@@ -324,8 +446,9 @@ pub fn View.space<Msg>(mut v: View<Msg>, key: str, s: Style) { let _ = v.leaf(ke
 
 pub fn View.text<Msg>(mut v: View<Msg>, key: str, text: str, s: Style) { v.lines(key, text, 0, s) }
 
-priv fn View.paragraph<Msg>(mut v: View<Msg>, key: str, s: Style) -> u32 {
-    let i = v.begin(key, V_TEXT, v.inked(s))
+pub fn View.paragraph<Msg>(mut v: View<Msg>, key: str, s: Style) -> u32 {
+    // A text that can be marked is another view on the iPhone, so it needs a name of its own when that changes.
+    let i = v.begin(if s.selectable { "$key~select" } else { key.clone() }, V_TEXT, v.inked(s))
     if v.env.platform is .Ios { v.set_bool(i, K_ACCESSIBLE, true) }
     i
 }
@@ -336,7 +459,7 @@ pub fn View.lines<Msg>(mut v: View<Msg>, key: str, text: str, max: u32, s: Style
         v.set_num(i, K_NUMBER_OF_LINES, max.to_f32())
     }
     v.set_name(i, K_ELLIPSIZE_MODE, S_TAIL)
-    v.raw("text", text)
+    v.raw("text", if s.caps is .AsIs { text.clone() } else { s.caps.of(text) })
     v.close()
 }
 
@@ -353,7 +476,7 @@ pub fn View.rich<Msg>(mut v: View<Msg>, key: str, s: Style, body: |mut View<Msg>
 
 pub fn View.span<Msg>(mut v: View<Msg>, key: str, text: str, s: Style) {
     let _ = v.begin(key, V_SPAN, s)
-    v.raw("text", text)
+    v.raw("text", if s.caps is .AsIs { text.clone() } else { s.caps.of(text) })
     v.close()
 }
 
@@ -390,7 +513,7 @@ pub fn View.pressable<Msg>(mut v: View<Msg>, i: u64) {
     if v.role_at(i) == NONE { v.set_name(i.to_u32(), K_ACCESSIBILITY_ROLE, S_BUTTON) }
 }
 
-priv fn View.role_at<Msg>(v: View<Msg>, i: u64) -> u32 {
+pub fn View.role_at<Msg>(v: View<Msg>, i: u64) -> u32 {
     let at = v.tree.nodes[i].attrs
     while at != NONE && v.tree.attrs[at.to_u64()].key != K_ACCESSIBILITY_ROLE { at = v.tree.attrs[at.to_u64()].next }
     at
@@ -425,6 +548,7 @@ pub fn Style.type_part(s: Style) -> Style {
         line: s.line
         tabular: s.tabular
         text_align: s.text_align
+        caps: s.caps
     }
 }
 
@@ -465,7 +589,7 @@ pub fn View.selected<Msg>(mut v: View<Msg>, on: bool) { v.set_bool(v.parent(), K
 pub fn View.hold_label<Msg>(mut v: View<Msg>, text: str) { v.set_str(v.parent(), K_HOLD_LABEL, text) }
 
 @derive(Copy, Eq)
-pub enum Role { Button, Link, Header, Image, Switch, Checkbox }
+pub enum Role { Button, Link, Header, Image, Switch, Checkbox, Progress, Tab, Slider, Search, Alert }
 
 pub fn View.role<Msg>(mut v: View<Msg>, role: Role) {
     let i = v.parent()
@@ -476,6 +600,11 @@ pub fn View.role<Msg>(mut v: View<Msg>, role: Role) {
         .Image => S_IMAGE
         .Switch => S_SWITCH
         .Checkbox => S_CHECKBOX
+        .Progress => S_PROGRESS
+        .Tab => S_TAB
+        .Slider => S_SLIDER
+        .Search => S_SEARCH
+        .Alert => S_ALERT
     }
     let at = v.role_at(i.to_u64())
     if at == NONE { v.set_name(i, K_ACCESSIBILITY_ROLE, name) } else { v.tree.attrs[at.to_u64()].bits = name }

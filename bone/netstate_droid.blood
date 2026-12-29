@@ -1,0 +1,50 @@
+/// The internet on Android. `bone.Online` in tools/classes.blood hears of the network that apps use by themselves, on the main thread. News of this part are
+/// 3710 to 3719, its Java methods have the places 3660 to 3669.
+namespace bone
+
+priv const AT_ONLINE: u32 = 3710
+
+priv const EYE_HEARS: Java = Java { at: 3660, on: c"android/net/ConnectivityManager", name: c"registerDefaultNetworkCallback", sig: c"(Landroid/net/ConnectivityManager$$NetworkCallback;Landroid/os/Handler;)V" }
+priv const EYE_WAY: Java = Java { at: 3661, on: c"android/net/NetworkCapabilities", name: c"hasTransport", sig: c"(I)Z" }
+priv const EYE_CAN: Java = Java { at: 3662, on: c"android/net/NetworkCapabilities", name: c"hasCapability", sig: c"(I)Z" }
+priv const EYE_SAVES: Java = Java { at: 3663, on: c"android/net/ConnectivityManager", name: c"getRestrictBackgroundStatus", sig: c"()I" }
+priv const EYE_NOW: Java = Java { at: 3664, on: c"android/net/ConnectivityManager", name: c"getActiveNetwork", sig: c"()Landroid/net/Network;" }
+
+/// The first page is there. It lives as long as the app's process.
+pub fn DroidHost.net_open<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs { Vm, std.Unsafe } {
+    if h.eye.watch != 0 { return }
+    let d = h.d
+    h.eye.watch = d.hold(d.teller("bone.Online", AT_ONLINE, 0))
+    let net = d.system("connectivity")
+    if h.eye.watch != 0 { d.run(net, EYE_HEARS, [h.eye.watch, d.get(D_HANDLER)]) }
+    // Android is silent about a network that is not there.
+    if d.obj(net, EYE_NOW, [0]) == 0 { h.net_changed(mut w, net_says(NetState {})) }
+}
+
+pub fn DroidHost.net_look<S, Msg>(mut h: DroidHost<S, Msg>) -> Did {
+    // Otherwise the first news is on its way.
+    if h.eye.last.len() > 0 { say_news(mut h.replies, h.eye.last) }
+    .Yes
+}
+
+/// Android tells of every change in the strength of the network too.
+priv fn DroidHost.net_changed<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, text: str) {
+    if h.eye.last == text { return }
+    h.eye.last = text.clone()
+    say_news(mut w, text)
+}
+
+/// What `background_event` hears for this part.
+pub fn DroidHost.net_heard<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, args: u64) needs { Vm, std.Unsafe } {
+    if what != AT_ONLINE { return }
+    let d = h.d
+    let said = d.told(args)
+    if said == "onLost" { h.net_changed(mut w, net_says(NetState {})) }
+    if said != "onCapabilitiesChanged" { return }
+    let can = d.item(args, 2)
+    // 16: Android has reached the internet through it, not only the door of a hotel.
+    let on = d.yes(can, EYE_CAN, [ji(16)])
+    let way: NetWay = if !on { .None } else if d.yes(can, EYE_WAY, [ji(1)]) { .Wifi } else if d.yes(can, EYE_WAY, [0]) { .Mobile } else { .Other }
+    // 11: it costs nothing. 3: the person saves data.
+    h.net_changed(mut w, net_says(NetState { way, paid: on && !d.yes(can, EYE_CAN, [ji(11)]), saving: on && d.int(d.system("connectivity"), EYE_SAVES, [0]) == 3 }))
+}

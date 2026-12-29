@@ -1,0 +1,77 @@
+/// More for a screen reader, about the view that is open: what a press does, how far something is, what is off, and what is open.
+namespace bone
+
+/// How something stands, said after its name.
+pub enum Value {
+    /// In words of the app, such as "Half full".
+    Text(str)
+    /// A number, the least and the most that it can be. It is said as so many percent.
+    Range(f32, f32, f32)
+}
+
+/// What a press does, when the label does not say it, such as "Opens the story". It is said last.
+pub fn View.hint<Msg>(mut v: View<Msg>, text: str) {
+    let i = v.parent()
+    v.tree.nodes[i.to_u64()].flags |= F_LABEL
+    v.set_str(i, K_ACCESSIBILITY_HINT, text)
+}
+
+/// How it stands: `v.value(.Text("Half full"))`, or `v.value(.Range(3.0, 0.0, 5.0))` for "60%". Not beside `checked`, which says "on" or "off" itself.
+pub fn View.value<Msg>(mut v: View<Msg>, value: Value) {
+    let i = v.parent()
+    v.tree.nodes[i.to_u64()].flags |= F_LABEL
+    match value {
+        .Text(words) => v.set_str(i, K_SAID, words)
+        .Range(now, least, most) => v.set_str(i, K_SAID, percent(if most > least { (now - least) / (most - least) } else { 0.0 }))
+    }
+}
+
+/// From 0 to 1, as "60%".
+pub fn percent(part: f32) -> str {
+    let whole = (std.num.max(0.0f32, std.num.min(1.0f32, part)) * 100.0).round().to_u32()
+    "$whole%"
+}
+
+/// Off: nothing in the view answers a press, and a screen reader says that it is off. Switches, sliders, time wheels and fields in it are off too. A
+/// press on it goes to nothing else. What it looks like is yours, such as a lower `opacity`. Say it before you draw what is inside.
+pub fn View.disabled<Msg>(mut v: View<Msg>, off: bool) {
+    if !off { return }
+    let i = v.parent()
+    v.tree.nodes[i.to_u64()].flags |= F_OFF
+    if v.tree.attr(i, K_DISABLED) == NONE { v.set_bool(i, K_DISABLED, true) }
+}
+
+/// Whether the part that this button opens is open, such as a menu or the answer to a question.
+pub fn View.expanded<Msg>(mut v: View<Msg>, open: bool) {
+    let i = v.parent()
+    v.tree.nodes[i.to_u64()].flags |= F_LABEL
+    v.set_bool(i, K_EXPANDED, open)
+}
+
+/// Whether the view `i`, or one around it, is off.
+pub fn Tree.is_off(t: Tree, i: u32) -> bool {
+    let at = i
+    while at != NONE {
+        if t.nodes[at.to_u64()].flags & F_OFF != 0 { return true }
+        at = t.nodes[at.to_u64()].parent
+    }
+    false
+}
+
+/// For a view that is closed now: nobody hears a press on it, but it still takes it.
+pub fn View.switch_off<Msg>(mut v: View<Msg>, i: u64) {
+    v.tree.nodes[i].press = NONE
+    v.tree.nodes[i].long_press = NONE
+    v.tree.nodes[i].flags |= F_OFF
+    if v.tree.attr(i.to_u32(), K_DISABLED) == NONE { v.set_bool(i.to_u32(), K_DISABLED, true) }
+}
+
+/// What is said after the name. `opens`: also whether it is open, for phones that have no other way.
+pub fn Tree.said(t: Tree, node: u32, opens: bool) -> str {
+    let out = t.attr_str(node, K_SAID)
+    if opens && t.attr(node, K_EXPANDED) != NONE {
+        if out.len() > 0 { out.push(", ") }
+        out.push(if t.attr_true(node, K_EXPANDED) { "Expanded" } else { "Collapsed" })
+    }
+    out
+}

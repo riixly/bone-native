@@ -1,0 +1,297 @@
+/// The words of an app in several languages. Each language is a text file named after it, in the folder `words` of the app: `en.txt`, `de.txt`,
+/// `pt-br.txt`, `zh-hant.txt`.
+///
+///     # What stands before the first = is the name, what stands behind it is shown.
+///     language = English
+///     title = Shopping
+///     hello = Hello, {name}!\nWhat do you need?
+///     items.one = {n} thing to buy
+///     items.other = {n} things to buy
+///
+///     let w = v.words()                              // in `draw`, and `cmds.words()` in `on`
+///     w.say("title")
+///     w.say_with("hello", [("name", "Ada")])
+///     w.count("items", 3)                            // the right plural of the language
+///     w.number(1234.5, 1u32)                         // 1,234.5 or 1.234,5 or 1 234,5
+///     cmds.choose_language("de")                     // "" is the phone's own again
+///
+/// tools/names.py builds the files into the app and looks for mistakes: a name that nobody has, one that only a translation has, a plural that a
+/// language needs and lacks. A text that is still to be translated is shown in the main language.
+///
+/// The main language is `CFBundleDevelopmentRegion` in Info.plist, else English when there is one. The app begins in the first language of the
+/// person that it has. A choice in the app is remembered by the phone: it is the same one that iOS and Android 13 show in their settings.
+namespace bone
+
+/// A language in eight letters, so that `Env` can be copied: "pt-br".
+@derive(Copy, Eq)
+pub struct Tongue { a: u32 = 0, b: u32 = 0 }
+
+pub fn Tongue.of(tag: str) -> Tongue {
+    let low = words_plain(tag)
+    let t = Tongue {}
+    for i in 0..std.num.min(low.len(), 8) {
+        let c = low.byte(i).to_u32()
+        if i < 4 { t.a |= c << (i * 8).to_u32() } else { t.b |= c << ((i - 4) * 8).to_u32() }
+    }
+    t
+}
+
+pub fn Tongue.tag(t: Tongue) -> str {
+    let out = std.bytes.Bytes.new()
+    for word in [t.a, t.b] {
+        let left = word
+        while left != 0 {
+            out.push_byte((left & 255).to_u8())
+            left >>= 8
+        }
+    }
+    out.into_str_lossy()
+}
+
+/// Whether it is written from the right.
+pub fn Tongue.from_right(t: Tongue) -> bool {
+    match words_parts(t.tag()).0 {
+        "ar" | "he" | "fa" | "ur" | "ps" | "sd" | "ug" | "yi" | "dv" | "ckb" => true
+        _ => false
+    }
+}
+
+/// The texts of one language. It is only a number, so it can be handed on freely.
+@derive(Copy)
+pub struct Words { at: u64 = 0 }
+
+/// A language of the app: `tag` is what `Cmds.choose_language` takes, and `name` what the language calls itself, from the line `language` of its file.
+pub struct Language { pub tag: str, pub name: str }
+
+pub fn View.words<Msg>(v: View<Msg>) -> Words { words_for(v.env.tongue) }
+
+pub fn Cmds.words<Msg>(c: Cmds<Msg>) -> Words { words_for(c.tongue) }
+
+/// All languages of the app, the main one first.
+pub fn languages() -> Vec<Language> {
+    let out: Vec<Language> = []
+    if !HAS_WORDS { return out }
+    for i in 0..WORD_TAGS.len { out.push(Language { tag: WORD_TAGS[i].clone(), name: words_find(i, "language") ?? WORD_TAGS[i].clone() }) }
+    out
+}
+
+/// Changes the language of the app, for good. "" follows the phone again. One that the app does not have changes nothing.
+pub fn Cmds.choose_language<Msg>(mut c: Cmds<Msg>, tag: str) {
+    let t = quoted(tag)
+    c.call("words", "choose", "[$t]")
+}
+
+/// Which one it is, as in the name of its file: "pt-br".
+pub fn Words.language(w: Words) -> str { WORD_TAGS[w.at].clone() }
+
+/// The text with this name. A name that nobody has is shown itself, so that it is seen.
+pub fn Words.say(w: Words, name: str) -> str { words_find(w.at, name) ?? (words_find(0, name) ?? name.clone()) }
+
+/// With the names in braces filled in. What is filled in is not looked through again.
+pub fn Words.say_with(w: Words, name: str, fill: [(str, str)]) -> str { words_fill(w.say(name), fill) }
+
+/// So many of something, with the right plural. `{n}` is the number, and more can be filled in beside it.
+pub fn Words.count(w: Words, name: str, n: i64, fill: [(str, str)] = []) -> str {
+    let all: Vec<(str, str)> = [("n", w.number(n.to_f64()))]
+    for (k, v) in fill { all.push((k.clone(), v.clone())) }
+    // The rule is that of the language in which the words are found.
+    for i in [w.at, 0u64] {
+        let form = plural_form(WORD_TAGS[i], if n < 0 { (0 - n).to_u64() } else { n.to_u64() })
+        for one in [form, "other"] {
+            if words_find(i, "$name.$one") is .Some(s) { return words_fill(s, all.view_of()) }
+        }
+    }
+    words_fill(w.say(name), all.view_of())
+}
+
+/// A number as the language writes it, with so many places behind the point.
+pub fn Words.number(w: Words, v: f64, places: u32 = 0) -> str {
+    let (l, _, land) = words_parts(WORD_TAGS[w.at])
+    let far = l == "pt" && land == "pt"
+    let (group, point) = match l {
+        "de" if land == "ch" => ("\u{2019}", ".")
+        "es" if land == "mx" || land == "419" => (",", ".")
+        "de" | "es" | "it" | "nl" | "da" | "id" | "tr" | "el" | "ro" | "hr" | "bs" | "sl" | "sr" | "mk" | "is" | "vi" | "ca" | "gl" | "eu" | "az" => (".", ",")
+        "pt" => (if far { "\u{a0}" } else { "." }, ",")
+        "fr" => ("\u{202f}", ",")
+        "ru" | "uk" | "be" | "pl" | "cs" | "sk" | "sv" | "nb" | "fi" | "hu" | "bg" | "lt" | "lv" | "et" | "ka" | "hy" | "kk" | "ky" | "uz" | "sq" => ("\u{a0}", ",")
+        _ => (",", ".")
+    }
+    let most = std.num.min(places, 9u32)
+    let step: u64 = 1
+    for _ in 0u32..most { step *= 10 }
+    // Too large to be counted, or no number at all.
+    if !(v.abs() < 1.0e15 / step.to_f64()) { return "$v" }
+    let all = (v.abs() * step.to_f64() + 0.5).to_u64()
+    let digits = "${all / step}"
+    let out = if v < 0.0 && all > 0 { "-" } else { "" }
+    // Some leave four digits together. In India only the last three stand together, and pairs before them.
+    let apart = digits.len() > (if l == "es" || l == "pl" || far { 4u64 } else { 3u64 })
+    let pairs = land == "in" || l == "hi" || l == "bn" || l == "mr" || l == "gu" || l == "ta" || l == "te" || l == "kn" || l == "ml" || l == "pa"
+    for i in 0..digits.len() {
+        let left = digits.len() - i
+        if apart && i > 0 && (left == 3 || left > 3 && (if pairs { left % 2 == 1 } else { left % 3 == 0 })) { out.push(group) }
+        out.push(digits[i..i + 1])
+    }
+    if most > 0u32 {
+        let tail = "${all % step}"
+        out.push(point)
+        for _ in tail.len()..most.to_u64() { out.push("0") }
+        out.push(tail)
+    }
+    out
+}
+
+/// In a test: the person has another language now. A test begins in the main one, and `Cmds.choose_language` changes nothing by itself there.
+pub fn Test.language<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, tag: str) {
+    let w = Wire {}
+    w.word(EV_ENV)
+    let tongue = words_pick([tag.clone()])
+    Env { tongue, rtl: tongue.from_right(), ..t.app.env }.write(mut w)
+    t.feed(w)
+}
+
+/// The language to begin with. `wanted` are those of the person, the best first, as the phone writes them: "pt-BR", "zh-Hant-TW".
+pub fn words_pick(wanted: [str]) -> Tongue {
+    // Bone Player does not know which languages the app has that it runs. That one takes the nearest, see `words_for`.
+    if HAS_PLAY && wanted.len > 0 && wanted[0].len() > 0 { return Tongue.of(wanted[0].trim()) }
+    for tag in wanted { if words_book(tag) is .Some(i) { return Tongue.of(WORD_TAGS[i]) } }
+    Tongue.of(WORD_TAGS[0])
+}
+
+/// The same from one text with commas between them, as Android has it.
+pub fn words_pick_from(list: str) -> Tongue { words_pick(list.split(",").view_of()) }
+
+/// What `Cmds.choose_language` was given, in the way the phones write it. `.None` when the app does not have it.
+pub fn words_chosen(args: str) -> Option<str> {
+    let texts = list_words(args)
+    if !HAS_WORDS || texts.len() != 1 { return .None }
+    if texts[0] == "" { return .Some("") }
+    let .Some(i) = words_book(texts[0]) else { return .None }
+    let (l, script, land) = words_parts(WORD_TAGS[i])
+    let out = l.clone()
+    if script != "" { out.push("-${script[0..1].upper()}${script[1..4]}") }
+    if land != "" { out.push("-${land.upper()}") }
+    .Some(out)
+}
+
+priv fn words_for(t: Tongue) -> Words {
+    if t.a == 0 || !HAS_WORDS { return Words {} }
+    let tag = t.tag()
+    for i in 0..WORD_TAGS.len { if WORD_TAGS[i] == tag { return Words { at: i } } }
+    // An update without a store may have others than the app that runs it.
+    Words { at: words_book(tag) ?? 0 }
+}
+
+/// Which file comes nearest to a language. Another region is better than nothing, another script is not.
+priv fn words_book(tag: str) -> Option<u64> {
+    let (l, script, land) = words_parts(tag)
+    let best: Option<u64> = .None
+    let most: u32 = 0
+    for i in 0..WORD_TAGS.len {
+        let (bl, bs, br) = words_parts(WORD_TAGS[i])
+        if bl != l || bs != "" && script != "" && bs != script { continue }
+        let near: u32 = if br == land { 8 } else if br == "419" && land != "" && land != "es" { 6 } else if br == "" { 4 } else { 1 }
+        let fit = near + (if bs == script { 2u32 } else { 0u32 })
+        if fit > most {
+            most = fit
+            best = .Some(i)
+        }
+    }
+    best
+}
+
+/// Small letters, and - between the parts.
+priv fn words_plain(tag: str) -> str { tag.trim().lower().replace("_", "-") }
+
+/// Language, script and land. What else the phone may write behind them does not count.
+priv fn words_parts(tag: str) -> (str, str, str) {
+    let parts = words_plain(tag).split("-")
+    let l = match parts[0] {
+        "iw" => "he"
+        "in" => "id"
+        "ji" => "yi"
+        "no" | "nn" => "nb"
+        "tl" => "fil"
+        other => other.clone()
+    }
+    let script = ""
+    let land = ""
+    for i in 1..parts.len() {
+        let n = parts[i].len()
+        if n == 1 { break }
+        if n == 4 && script == "" && land == "" { script = parts[i].clone() } else if (n == 2 || n == 3) && land == "" { land = parts[i].clone() }
+    }
+    if l == "zh" && script == "" && land != "" { script = if land == "tw" || land == "hk" || land == "mo" { "hant" } else { "hans" } }
+    (l, script, land)
+}
+
+/// The names are in order, so half of them fall away with each look.
+priv fn words_find(book: u64, name: str) -> Option<str> {
+    if !HAS_WORDS { return .None }
+    let (low, high) = (0u64, WORD_NAMES.len)
+    while low < high {
+        let mid = (low + high) / 2
+        if WORD_NAMES[mid] < name { low = mid + 1 } else { high = mid }
+    }
+    if low >= WORD_NAMES.len || WORD_NAMES[low] != name { return .None }
+    let at = book * (WORD_NAMES.len + 1) + low
+    let from = WORD_PLACES[at].to_u64()
+    let to = WORD_PLACES[at + 1].to_u64()
+    if from == to { .None } else { .Some(word_book(book)[from..to].clone()) }
+}
+
+priv fn words_fill(text: str, fill: [(str, str)]) -> str {
+    let out = ""
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < text.len() {
+        if text.byte(i) != '{' {
+            i += 1
+            continue
+        }
+        let end = i + 1
+        while end < text.len() && text.byte(end) != '}' { end += 1 }
+        if end >= text.len() { break }
+        for (k, v) in fill {
+            if k != text[i + 1..end] { continue }
+            out.push(text[from..i])
+            out.push(v)
+            from = end + 1
+            break
+        }
+        i = if from == end + 1 { from } else { i + 1 }
+    }
+    out.push(text[from..text.len()])
+    out
+}
+
+/// Which plural a whole number takes, by the rules of Unicode (CLDR). tools/words.py knows which ones each language has: change both.
+pub fn plural_form(tag: str, n: u64) -> str {
+    let (l, _, land) = words_parts(tag)
+    let (ten, hundred) = (n % 10, n % 100)
+    let few = ten >= 2 && ten <= 4 && (hundred < 12 || hundred > 14)
+    let first = ten == 1 && hundred != 11
+    match l {
+        "ja" | "zh" | "yue" | "ko" | "vi" | "th" | "id" | "ms" | "lo" | "my" | "km" | "jv" => "other"
+        "es" | "it" | "ca" => if n == 1 { "one" } else if n != 0 && n % 1_000_000 == 0 { "many" } else { "other" }
+        "fr" | "pt" => if n == 1 || n == 0 && land != "pt" { "one" } else if n != 0 && n % 1_000_000 == 0 { "many" } else { "other" }
+        "hi" | "bn" | "fa" | "gu" | "kn" | "pa" | "am" | "hy" | "si" | "zu" => if n < 2 { "one" } else { "other" }
+        "ru" | "uk" | "be" => if first { "one" } else if few { "few" } else { "many" }
+        "sr" | "hr" | "bs" => if first { "one" } else if few { "few" } else { "other" }
+        "is" | "mk" => if first { "one" } else { "other" }
+        "pl" => if n == 1 { "one" } else if few { "few" } else { "many" }
+        "cs" | "sk" => if n == 1 { "one" } else if n >= 2 && n <= 4 { "few" } else { "other" }
+        "lt" => if hundred >= 11 && hundred <= 19 || ten == 0 { "other" } else if ten == 1 { "one" } else { "few" }
+        "lv" => if ten == 0 || hundred >= 11 && hundred <= 19 { "zero" } else if ten == 1 { "one" } else { "other" }
+        "ro" => if n == 1 { "one" } else if n == 0 || hundred >= 1 && hundred <= 19 { "few" } else { "other" }
+        "sl" => if hundred == 1 { "one" } else if hundred == 2 { "two" } else if hundred == 3 || hundred == 4 { "few" } else { "other" }
+        "he" => if n == 1 { "one" } else if n == 2 { "two" } else { "other" }
+        "ar" => if n == 0 { "zero" } else if n == 1 { "one" } else if n == 2 { "two" } else if hundred >= 3 && hundred <= 10 { "few" } else if hundred >= 11 { "many" } else { "other" }
+        "cy" => if n == 0 { "zero" } else if n == 1 { "one" } else if n == 2 { "two" } else if n == 3 { "few" } else if n == 6 { "many" } else { "other" }
+        "ga" => if n == 1 { "one" } else if n == 2 { "two" } else if n >= 3 && n <= 6 { "few" } else if n >= 7 && n <= 10 { "many" } else { "other" }
+        "mt" => if n == 1 { "one" } else if n == 2 { "two" } else if n == 0 || hundred >= 3 && hundred <= 10 { "few" } else if hundred >= 11 && hundred <= 19 { "many" } else { "other" }
+        "fil" => if ten == 4 || ten == 6 || ten == 9 { "other" } else { "one" }
+        _ => if n == 1 { "one" } else { "other" }
+    }
+}

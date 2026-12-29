@@ -1,0 +1,107 @@
+/// For your own tests: what a phone would say about drawings, keys, pointers and what comes from other apps.
+namespace bone
+
+priv fn test_slot<S: std.Storable, Msg: std.Clone + std.Storable>(t: Test<S, Msg>, path: str) -> u32 {
+    let at = if path.starts_with("#") { t.app.view.tree.find_named(path[1..path.len()]) } else { t.app.view.tree.find(Id.of(path)) }
+    if at == NONE { NONE } else { t.app.view.tree.nodes[at.to_u64()].slot }
+}
+
+/// The phone has laid out a canvas: `t.size("page/chart", 320.0, 160.0)`. Without it only a canvas with a `width` and a `height` in its style is drawn.
+pub fn Test.size<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str, width: f32, height: f32) {
+    let slot = test_slot(t, path)
+    assert slot != NONE
+    let w = Wire {}
+    w.word(EV_SIZE)
+    w.word(slot)
+    w.num(width)
+    w.num(height)
+    t.feed(w)
+}
+
+/// What a canvas shows, one line for each thing in it, such as `fill`, `line #FF0000FF 2` or `text Sales`.
+pub fn Test.drawn<S: std.Storable, Msg: std.Clone + std.Storable>(t: Test<S, Msg>, path: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let slot = test_slot(t, path)
+    if slot == NONE { return out }
+    let text = t.app.view.tree.attr_str(t.app.view.tree.find_slot(slot), K_SKETCH)
+    let r = SketchReader {}
+    let _ = r.num(text)
+    let _ = r.num(text)
+    while r.next(text) is .Some(one) {
+        out.push(match move one {
+            .Fill { .. } => "fill"
+            .Stroke { line, .. } => "line ${line.width}"
+            .Text { text, .. } => "text $text"
+            .Image { name, .. } => "image $name"
+            .Clip { .. } => "clip"
+            .Push { .. } => "part"
+            .Pop => "end"
+        })
+    }
+    out
+}
+
+/// The person presses the keys of a shortcut: `t.keys("cmd+s")`.
+pub fn Test.keys<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, keys: str) {
+    let w = Wire {}
+    say_key(mut w, key_name(keys, t.app.env.platform is .Android))
+    t.feed(w)
+}
+
+/// A finger or a pencil draws through these points of a view with `on_pen`, and leaves it.
+pub fn Test.pen<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str, kind: PenKind, points: Vec<PenPoint>) {
+    let slot = test_slot(t, path)
+    assert slot != NONE
+    let tool: u32 = match kind {
+        .Finger => 0
+        .Pencil => 1
+        .Eraser => 2
+        .Mouse => 3
+    }
+    for i in 0..points.len() + 1 {
+        let p = points[std.num.min(i, points.len() - 1)]
+        let w = Wire {}
+        say_point(mut w, if i == 0 { 0 } else if i == points.len() { 2 } else { 1 }, slot, tool, [p.x, p.y, p.pressure, p.tilt, p.angle])
+        t.feed(w)
+    }
+}
+
+/// A mouse goes over a view, or leaves it.
+pub fn Test.hover<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str, on: bool) {
+    let slot = test_slot(t, path)
+    assert slot != NONE
+    let w = Wire {}
+    say_point(mut w, if on { POINT_IN } else { POINT_OUT }, slot, 0, [1.0, 1.0])
+    t.feed(w)
+}
+
+/// The person chose an entry of the menu on the app's icon.
+pub fn Test.icon_menu<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, id: str) {
+    let w = Wire {}
+    say_came(mut w, "icon $id")
+    t.feed(w)
+}
+
+/// Another app shares something with this one.
+pub fn Test.shared<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, what: Shared) {
+    let w = Wire {}
+    say_came(mut w, "shared ${shared_told(what)}")
+    t.feed(w)
+}
+
+/// Something is dropped on a view with `on_drop`.
+pub fn Test.drop_on<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str, what: Shared) {
+    let slot = test_slot(t, path)
+    assert slot != NONE
+    let node = t.app.view.tree.find_slot(slot)
+    let w = Wire {}
+    say_came(mut w, "drop ${t.app.view.tree.nodes[node.to_u64()].id.bits} ${shared_told(what)}")
+    t.feed(w)
+}
+
+priv fn shared_told(s: Shared) -> str {
+    let out = "[${quoted(s.text)},${quoted(s.link)}"
+    for f in s.files { out.push(",${quoted(f.link)},${quoted(f.name)},${quoted("${f.bytes}")}") }
+    out.push("]")
+    out
+}

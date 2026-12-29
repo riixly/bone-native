@@ -1,0 +1,80 @@
+/// What is allowed on Android. See `allow.blood`. Its questions have the numbers 2800 to 2802, its Java methods the places 3320 to 3339.
+namespace bone
+
+priv const ALLOW_FIRST: u32 = 2800
+
+priv const ALLOW_WHY: Java = Java { at: 3320, on: c"android/app/Activity", name: c"shouldShowRequestPermissionRationale", sig: c"(Ljava/lang/String;)Z" }
+priv const ALLOW_PACKAGES: Java = Java { at: 3321, on: c"android/content/Context", name: c"getPackageManager", sig: c"()Landroid/content/pm/PackageManager;" }
+priv const ALLOW_PACKAGE: Java = Java { at: 3322, on: c"android/content/pm/PackageManager", name: c"getPackageInfo", sig: c"(Ljava/lang/String;I)Landroid/content/pm/PackageInfo;" }
+priv const ALLOW_DATA: Java = Java { at: 3323, on: c"android/content/Intent", name: c"setData", sig: c"(Landroid/net/Uri;)Landroid/content/Intent;" }
+
+/// The permissions of it. Any of them will do, the first one is the whole of it.
+priv fn allow_names(what: Allow) -> Vec<str> {
+    match what {
+        .Camera => ["android.permission.CAMERA"]
+        .Location => ["android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION"]
+        .Notifications => ["android.permission.POST_NOTIFICATIONS"]
+        .Microphone => ["android.permission.RECORD_AUDIO"]
+    }
+}
+
+/// Whether the app's manifest has it: tools/features.py leaves it out when the Info.plist does not ask for it.
+priv fn allow_has(d: Droid, name: str) -> bool needs { Vm, std.Unsafe } {
+    let info = d.obj(d.obj(d.get(D_ACTIVITY), ALLOW_PACKAGES, [0]), ALLOW_PACKAGE, [d.words(d.package()), ji(4096)])
+    let list = d.held(info, c"android/content/pm/PackageInfo", c"requestedPermissions", c"[Ljava/lang/String;")
+    for i in 0..d.count_bytes(list) { if d.str(d.item(list, i)) == name { return true } }
+    false
+}
+
+/// Where it is noted that the person was asked. There is nothing secret in it.
+priv fn allow_notes_of(d: Droid) -> u64 needs { Vm, std.Unsafe } { d.obj(d.whole(), PREFS, [d.words("bone.allow"), 0]) }
+
+priv fn allow_state(d: Droid, what: Allow) -> MayI needs { Vm, std.Unsafe } {
+    let names = allow_names(what)
+    if !allow_has(d, names[0]) { return .Missing }
+    // Before Android 13 nobody is asked for notifications, and the person may still switch them off.
+    if what == .Notifications && (d.get(D_SDK) < 33 || d.may(names[0])) { return if d.yes(d.system("notification"), NOTICES_ON, [0]) { .Yes } else { .No } }
+    if d.may(names[0]) { return .Yes }
+    if names.len() > 1 && d.may(names[1]) { return .Partly }
+    // Android says this only between the first no and the last one.
+    if d.yes(d.get(D_ACTIVITY), ALLOW_WHY, [d.words(names[0])]) { return .Ask }
+    if d.obj(allow_notes_of(d), PREF_GET, [d.words(what.word()), 0]) != 0 { .No } else { .Ask }
+}
+
+pub fn DroidHost.allow_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
+    let d = h.d
+    if method == "settings" {
+        let go = d.make(NEW_INTENT, [d.words("android.settings.APPLICATION_DETAILS_SETTINGS")])
+        let _ = d.obj(go, ALLOW_DATA, [d.still(URI, [d.words("package:${d.package()}")])])
+        let fault: u64 = 0
+        let _ = d.attempt(d.get(D_ACTIVITY), GO, JAVA_NOTHING, [go], mut fault)
+        return if fault == 0 { .Yes } else { .No }
+    }
+    let t = list_words(args)
+    if t.len() != 1 { return .No }
+    let .Some(what) = allow_of(t[0]) else { return .No }
+    let state = allow_state(d, what)
+    // After a last no Android answers by itself, without a word to the person. So it is always the phone that decides, and not our note.
+    let asks = method == "ask" && (state == .Ask || state == .Partly || state == .No && !d.may(allow_names(what)[0]) && !(what == .Notifications && d.get(D_SDK) < 33))
+    if !asks {
+        h.reply_news(allow_says(what, state))
+        return .Yes
+    }
+    let names: Vec<u64> = []
+    for n in allow_names(what) { names.push(d.words(n)) }
+    let number: u32 = if what == .Camera { 0 } else if what == .Location { 1 } else if what == .Microphone { 3 } else { 2 }
+    d.run(d.get(D_ACTIVITY), ASK_PERSON, [d.list(c"java/lang/String", names), (ALLOW_FIRST + number).to_u64()])
+    .Yes
+}
+
+/// The person has answered. `names` is empty when another question was on the screen: then this one was never seen.
+pub fn DroidHost.allow_result<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, request: u32, names: u64) needs { Vm, std.Unsafe } {
+    let what: Allow = if request == ALLOW_FIRST { .Camera } else if request == ALLOW_FIRST + 1 { .Location } else if request == ALLOW_FIRST + 3 { .Microphone } else { .Notifications }
+    let d = h.d
+    if d.count_bytes(names) > 0 {
+        let edit = d.obj(allow_notes_of(d), PREF_EDIT, [0])
+        let _ = d.obj(edit, PREF_PUT, [d.words(what.word()), d.words("asked")])
+        d.run(edit, PREF_SAVE, [0])
+    }
+    say_news(mut w, allow_says(what, allow_state(d, what)))
+}

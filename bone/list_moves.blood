@@ -1,0 +1,101 @@
+/// What the runtime does for lists between two drawings: it hears where they are scrolled, prepares rows and sends the page to a place.
+namespace bone
+
+/// The phone says where a page is.
+pub fn Runtime.list_moved<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, i: u64, x: f32, y: f32) {
+    r.view.scrolls[i].moved(x, y, r.now)
+    if r.view.scrolls[i].stale() { r.dirty = true }
+    if HAS_HEARS { r.list_listens(i) }
+    if r.view.scrolls[i].slip != 0.0 || r.view.scrolls[i].to != UNSET { r.list_rests(i, REST) }
+}
+
+/// The page lies still when nothing more is heard for so long.
+priv fn Runtime.list_rests<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, i: u64, ms: f32) {
+    if r.view.scrolls[i].rest != 0 {
+        r.out.word(OP_CLEAR_TIMER)
+        r.out.word(r.view.scrolls[i].rest)
+    }
+    r.view.scrolls[i].rest = r.set_timer(ms)
+}
+
+/// Whether a timer was one of a list.
+pub fn Runtime.list_timer<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, token: u32) -> bool {
+    for i in 0..r.view.scrolls.len() {
+        if r.view.scrolls[i].rest == token {
+            r.view.scrolls[i].rest = 0
+            r.view.scrolls[i].calm = true
+            // Wherever it glided to, it is there, or a finger has stopped it.
+            r.view.scrolls[i].to = UNSET
+            r.dirty = true
+            return true
+        }
+        if r.view.scrolls[i].warming == token {
+            r.view.scrolls[i].warming = 0
+            if TOUCH_FIRST && r.list_yields(i) { return true }
+            if r.view.moving && r.view.scrolls[i].waits < LIST_WAITS {
+                r.view.scrolls[i].waits += 1
+                r.view.scrolls[i].warming = r.set_timer(LIST_WARM)
+                return true
+            }
+            if TOUCH_FIRST { r.view.scrolls[i].warms() } else { r.view.scrolls[i].warm = true }
+            r.dirty = true
+            return true
+        }
+    }
+    false
+}
+
+/// Rows beside the screen can wait. While a finger is down none are made, so that what the finger does is seen in the next frame. True when they wait. A finger
+/// that lies still for long does not keep them away for ever.
+priv fn Runtime.list_yields<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, i: u64) -> bool {
+    if r.fingers == 0 || r.view.scrolls[i].waits >= LIST_YIELDS { return false }
+    r.view.scrolls[i].waits += 1
+    r.view.scrolls[i].warming = r.set_timer(LIST_WARM)
+    true
+}
+
+/// A command names a row. The next drawing knows where that is.
+pub fn Runtime.list_aims<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, id: Id, row: u64, soft: bool) {
+    for at in 0..r.view.scrolls.len() {
+        if r.view.scrolls[at].id != id || r.view.scrolls[at].row <= 0.0 { continue }
+        r.view.scrolls[at].aim = row
+        r.view.scrolls[at].soft = soft && !r.env.reduce_motion
+        r.view.scrolls[at].due = false
+        r.view.scrolls[at].to = UNSET
+        r.view.scrolls[at].follow = row == NO_ROW - 1
+    }
+}
+
+/// After a drawing: the pages go where they should be, and lists that are new prepare more in a moment.
+pub fn Runtime.list_goes<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
+    for i in 0..r.view.scrolls.len() {
+        if r.view.scrolls[i].count > 0 && !r.view.scrolls[i].warm && r.view.scrolls[i].warming == 0 { r.view.scrolls[i].warming = r.set_timer(LIST_WARM) }
+        if TOUCH_FIRST && r.view.scrolls[i].warm && r.view.scrolls[i].chill > 0 && r.view.scrolls[i].warming == 0 { r.view.scrolls[i].warming = r.set_timer(LIST_PIECE) }
+        let id = r.view.scrolls[i].id
+        let across = r.view.scrolls[i].across
+        if r.view.scrolls[i].push {
+            let glides = r.view.scrolls[i].glides
+            let to = if glides { r.view.scrolls[i].to } else { r.view.scrolls[i].at() }
+            r.view.scrolls[i].push = false
+            r.view.scrolls[i].glides = false
+            r.command(id, C_SCROLL_TO, if across { "[$to,0,$glides]" } else { "[0,$to,$glides]" })
+            // The phone tells of a leap while the app is at work, and that news is not kept. So whoever listens hears it from here.
+            if HAS_HEARS && !glides {
+                r.view.scrolls[i].moved_at = r.now
+                r.list_listens(i)
+            }
+            // Should the way be blocked, nothing is heard of it.
+            if glides { r.list_rests(i, REST * 4.0) }
+        } else if r.view.scrolls[i].shift != 0.0 {
+            let by = r.view.scrolls[i].shift
+            // By so much, from wherever the phone has it now.
+            r.command(id, C_SCROLL_TO, if across { "[$by,0,false,true]" } else { "[0,$by,false,true]" })
+        }
+        r.view.scrolls[i].shift = 0.0
+        // Other rows, though nothing was scrolled.
+        if HAS_HEARS && r.view.scrolls[i].heard != r.view.scrolls[i].count {
+            r.view.scrolls[i].heard = r.view.scrolls[i].count
+            r.list_listens(i)
+        }
+    }
+}

@@ -106,7 +106,7 @@ priv fn is_row(d: Dir) -> bool { d is .Row || d is .RowReverse }
 
 /// Things that only the phone can measure.
 pub fn is_measured(view: u32) -> bool {
-    view == V_TEXT || view == V_SWITCH || view == V_SLIDER || view == V_SPINNER || view == V_INPUT || view == V_INPUT_ANDROID || view == V_SWITCH_ANDROID || view == V_SPINNER_ANDROID
+    view == V_TEXT || view == V_SWITCH || view == V_SLIDER || view == V_SPINNER || view == V_INPUT || view == V_INPUT_ANDROID || view == V_SWITCH_ANDROID || view == V_SPINNER_ANDROID || view == V_OWN
 }
 
 /// The size of node `i`. An exact side is as large as its room, the other sides are at most that. With `place` set, it also
@@ -144,7 +144,7 @@ priv fn Layout.fit(mut l: Layout, t: Tree, i: u64, w: f32, h: f32, exact_w: bool
 /// The children that stand in line. `room` is the space inside the padding.
 priv fn Layout.flow(mut l: Layout, t: Tree, i: u64, s: Style, room: Frame, exact_w: bool, exact_h: bool, place: bool) -> (f32, f32) needs { Ruler } {
     let row = is_row(s.dir)
-    let scrolls = t.nodes[i].view == V_SCROLL
+    let scrolls = t.nodes[i].view == V_SCROLL || t.nodes[i].view == V_HSCROLL_ANDROID
     let main = if scrolls { FREE } else if row { room.w } else { room.h }
     let across = if row { room.h } else { room.w }
     let exact = !scrolls && (if row { exact_w } else { exact_h })

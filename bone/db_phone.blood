@@ -1,0 +1,242 @@
+/// The database on the iPhone: its own SQLite, called as C calls it. `db_work` runs on the thread of its queue, see `off_phone.blood`.
+namespace bone
+
+pub extern service DbKit {
+    fn db_open(path: std.ffi.CStr, mut db: u64, how: i32, vfs: u64) -> i32 = "sqlite3_open_v2";
+    fn db_close(db: u64) -> i32 = "sqlite3_close_v2";
+    fn db_patience(db: u64, ms: i32) -> i32 = "sqlite3_busy_timeout";
+    fn db_code(db: u64) -> i32 = "sqlite3_extended_errcode";
+    fn db_message(db: u64) -> u64 = "sqlite3_errmsg";
+    fn db_changed(db: u64) -> i32 = "sqlite3_changes";
+    fn db_last(db: u64) -> i64 = "sqlite3_last_insert_rowid";
+    fn db_prepare(db: u64, @ptr sql: [u8], n: i32, mut made: u64, rest: u64) -> i32 = "sqlite3_prepare_v2";
+    fn db_step(s: u64) -> i32 = "sqlite3_step";
+    fn db_end(s: u64) -> i32 = "sqlite3_finalize";
+    fn db_nothing(s: u64, i: i32) -> i32 = "sqlite3_bind_null";
+    fn db_whole(s: u64, i: i32, n: i64) -> i32 = "sqlite3_bind_int64";
+    fn db_real(s: u64, i: i32, n: f64) -> i32 = "sqlite3_bind_double";
+    fn db_text(s: u64, i: i32, @ptr text: [u8], n: i32, copies: i64) -> i32 = "sqlite3_bind_text";
+    fn db_bytes(s: u64, i: i32, @ptr bytes: [u8], n: i32, copies: i64) -> i32 = "sqlite3_bind_blob";
+    fn db_wide(s: u64) -> i32 = "sqlite3_column_count";
+    fn db_name(s: u64, i: i32) -> u64 = "sqlite3_column_name";
+    fn db_kind(s: u64, i: i32) -> i32 = "sqlite3_column_type";
+    fn db_get_whole(s: u64, i: i32) -> i64 = "sqlite3_column_int64";
+    fn db_get_real(s: u64, i: i32) -> f64 = "sqlite3_column_double";
+    fn db_get_text(s: u64, i: i32) -> u64 = "sqlite3_column_text";
+    fn db_get_bytes(s: u64, i: i32) -> u64 = "sqlite3_column_blob";
+    fn db_long(s: u64, i: i32) -> i32 = "sqlite3_column_bytes";
+    fn db_length(text: u64) -> u64 = "strlen";
+    fn db_take(@ptr mut to: [u8], from: u64, n: u64) -> u64 = "memcpy";
+}
+
+/// The bytes at an address of SQLite, which they leave with the next step.
+priv fn db_copy(from: u64, n: u64) -> Vec<u8> needs { DbKit } {
+    if from == 0 || n == 0 { return [] }
+    let out = Vec.filled<u8>(n, 0u8)
+    let _ = DbKit.db_take(mut out, from, n)
+    out
+}
+
+priv fn db_said(at: u64) -> str needs { DbKit } { if at == 0 { "" } else { std.bytes.Bytes.from_vec(db_copy(at, DbKit.db_length(at))).into_str_lossy() } }
+
+priv fn db_oops(db: u64) -> DbOops needs { DbKit } { DbOops { why: db_why_code(DbKit.db_code(db).to_i64()), text: db_said(DbKit.db_message(db)) } }
+
+/// Bytes with an address, also when there are none: SQLite takes the address 0 for `null`.
+priv fn db_some(bytes: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for b in bytes { out.push(b) }
+    if out.is_empty() { out.push(0) }
+    out
+}
+
+/// A statement with its values. Whoever gets it ends it.
+priv fn db_make(db: u64, sql: str, values: Vec<DbValue>) -> u64 needs { DbKit } fails { DbOops } {
+    let s: u64 = 0
+    if DbKit.db_prepare(db, sql, sql.len().to_i32(), mut s, 0) != 0 || s == 0 { fail db_oops(db) }
+    for i in 0..values.len() {
+        let at = i.to_i32() + 1
+        // Minus one: SQLite makes a copy of its own.
+        let code = match values[i] {
+            .Nothing => DbKit.db_nothing(s, at)
+            .Whole(n) => DbKit.db_whole(s, at, n)
+            .Real(n) => DbKit.db_real(s, at, n)
+            .Text(text) => {
+                let some = db_some(std.bytes.of_str(text))
+                DbKit.db_text(s, at, some, text.len().to_i32(), -1)
+            }
+            .Bytes(bytes) => {
+                let some = db_some(bytes)
+                DbKit.db_bytes(s, at, some, bytes.len().to_i32(), -1)
+            }
+        }
+        if code == 0 { continue }
+        let e = db_oops(db)
+        let _ = DbKit.db_end(s)
+        fail e
+    }
+    s
+}
+
+/// Does one statement to its end.
+priv fn db_do(db: u64, sql: str, values: Vec<DbValue>) -> () needs { DbKit } fails { DbOops } {
+    let s = db_make(db, sql, values)?
+    let code = DbKit.db_step(s)
+    while code == 100 { code = DbKit.db_step(s) }
+    if code != 101 {
+        let e = db_oops(db)
+        let _ = DbKit.db_end(s)
+        fail e
+    }
+    let _ = DbKit.db_end(s)
+}
+
+priv fn db_read(db: u64, sql: str, values: Vec<DbValue>) -> DbRows needs { DbKit } fails { DbOops } {
+    let s = db_make(db, sql, values)?
+    let out = DbRows {}
+    let wide = DbKit.db_wide(s)
+    for i in 0..wide { out.columns.push(db_said(DbKit.db_name(s, i))) }
+    let code = DbKit.db_step(s)
+    while code == 100 {
+        for i in 0..wide {
+            let kind = DbKit.db_kind(s, i)
+            if kind == 1 {
+                out.cells.push(.Whole { n: DbKit.db_get_whole(s, i) })
+            } else if kind == 2 {
+                out.cells.push(.Real { n: DbKit.db_get_real(s, i) })
+            } else if kind == 3 {
+                // The address first: only then does SQLite know the length.
+                let at = DbKit.db_get_text(s, i)
+                out.cells.push(.Text { text: std.bytes.Bytes.from_vec(db_copy(at, DbKit.db_long(s, i).to_u64())).into_str_lossy() })
+            } else if kind == 4 {
+                let at = DbKit.db_get_bytes(s, i)
+                out.cells.push(.Bytes { bytes: db_copy(at, DbKit.db_long(s, i).to_u64()) })
+            } else {
+                out.cells.push(.Nothing)
+            }
+        }
+        code = DbKit.db_step(s)
+    }
+    if code != 101 {
+        let e = db_oops(db)
+        let _ = DbKit.db_end(s)
+        fail e
+    }
+    let _ = DbKit.db_end(s)
+    out
+}
+
+/// Takes back all since `begin`. After some faults SQLite has done so already, and then this fails without harm.
+priv fn db_back(db: u64) needs { DbKit } { let _ = try db_do(db, "rollback", []) }
+
+/// Several statements as one. Gives how many rows changed.
+priv fn db_do_all(db: u64, list: Vec<DbDo>) -> i64 needs { DbKit } fails { DbOops } {
+    db_do(db, "begin immediate", [])?
+    let changed: i64 = 0
+    for one in list {
+        try { db_do(db, one.sql, one.values)? } catch { DbOops { why, text } => {
+            db_back(db)
+            fail DbOops { why, text }
+        } }
+        if db_counts(one.sql) { changed += DbKit.db_changed(db).to_i64() }
+    }
+    try { db_do(db, "commit", [])? } catch { DbOops { why, text } => {
+        db_back(db)
+        fail DbOops { why, text }
+    } }
+    changed
+}
+
+/// The steps that this database has not seen. Gives their number.
+priv fn db_steps(db: u64, steps: Vec<str>) -> i64 needs { DbKit } fails { DbOops } {
+    let was = db_read(db, "pragma user_version", [])?.whole(0, "user_version")
+    let all = steps.len().to_i64()
+    if was > all { fail DbOops { why: .Newer, text: "it has seen $was steps, and the app knows $all" } }
+    db_do(db, "pragma foreign_keys = off", [])?
+    for i in std.num.max(was, 0)..all {
+        let list: Vec<DbDo> = []
+        for one in db_cut(steps[i.to_u64()]) { list.push(DbDo { sql: one.sql.clone() }) }
+        // A number that we made: SQLite takes no value in this place.
+        list.push(DbDo { sql: "pragma user_version = ${i + 1}" })
+        let _ = db_do_all(db, list)?
+    }
+    db_do(db, "pragma foreign_keys = on", [])?
+    all
+}
+
+priv fn db_folder() -> str needs { Kit } { "${Kit.utf8(Kit.pic_home()) ?? ""}/Library/Application Support/bone_db" }
+
+priv fn db_begin(path: str) -> u64 needs { DbKit } fails { DbOops } {
+    let db: u64 = 0
+    // To read, to write, to make it when it is not there, and for any thread.
+    let code = provide { std.mem.Arena } { DbKit.db_open(std.ffi.CStr.from_str(path) catch { std.Malformed { .. } => c"" }, mut db, 0x10006, 0) }
+    if code != 0 {
+        let e = if db == 0 { DbOops { why: .Broken, text: "" } } else { db_oops(db) }
+        // SQLite gives one also when it failed.
+        if db != 0 { let _ = DbKit.db_close(db) }
+        fail e
+    }
+    let _ = DbKit.db_patience(db, 5000)
+    db
+}
+
+/// One piece of work, and the news for the app.
+pub fn db_work(j: OffJob) -> str needs { Kit, DbKit } {
+    let shelf = std.hot.box_take<DbShelf>(j.shelf)
+    let text = db_piece(mut shelf, j)
+    std.hot.box_put<DbShelf>(j.shelf, move shelf)
+    text
+}
+
+priv fn db_piece(mut shelf: DbShelf, j: OffJob) -> str needs { Kit, DbKit } {
+    let t = list_words(j.args)
+    if t.is_empty() || !db_name_ok(t[0]) { return db_failed(if t.is_empty() { "" } else { t[0].clone() }, "", DbOops { why: .Name, text: "" }) }
+    let name = t[0].clone()
+    let path = "${db_folder()}/$name.db"
+    let db = shelf.find(name)
+    if j.method == "open" {
+        files_make_folder(db_folder())
+        let steps: Vec<str> = []
+        for i in 1..t.len() { steps.push(t[i].clone()) }
+        let version = try {
+            if db == 0 {
+                db = db_begin(path)?
+                shelf.open.push((name.clone(), db))
+            }
+            db_steps(db, steps)?
+        } catch { DbOops { why, text } => {
+            // It counts as open only when its tables are those that the app expects.
+            shelf.open.retain { o => o.0 != name }
+            if db != 0 { let _ = DbKit.db_close(db) }
+            return db_failed(name, "", DbOops { why, text })
+        } }
+        return db_opened(name, version)
+    }
+    if j.method == "close" || j.method == "delete" {
+        shelf.open.retain { o => o.0 != name }
+        if db != 0 { let _ = DbKit.db_close(db) }
+        if j.method == "delete" { for end in ["", "-journal", "-wal", "-shm"] { let _ = Kit.pic_drop(files_manager(), words("$path$end"), 0) } }
+        return db_closed(name)
+    }
+    if t.len() < 4 { return db_failed(name, "", DbOops { why: .Wrong, text: "no statement" }) }
+    let tag = t[1].clone()
+    if db == 0 { return db_failed(name, tag, DbOops { why: .NotOpen, text: "" }) }
+    let list = db_list(t, 2)
+    for one in list {
+        let no = db_refuse(one.sql, one.values.len(), j.method == "query")
+        if no.len() > 0 { return db_failed(name, tag, DbOops { why: .Wrong, text: no }) }
+    }
+    try {
+        if j.method == "query" {
+            db_rows(name, tag, db_read(db, list[0].sql, list[0].values)?)
+        } else {
+            let changed = db_do_all(db, list)?
+            db_did(name, tag, changed, DbKit.db_last(db))
+        }
+    } catch { DbOops { why, text } => db_failed(name, tag, DbOops { why, text }) }
+}
+
+pub fn Host.db_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> Did needs { Kit } {
+    if h.db.shelf == 0 { h.db.shelf = std.hot.box_new_shared<DbShelf>(DbShelf {}) }
+    off_send(mut h.db, OFF_DB, method, args)
+    .Yes
+}

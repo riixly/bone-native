@@ -7,9 +7,7 @@
 # The files are kept in BONE_STORE, or in build/libs. BONE_SHRINK=0 keeps all their code: the app is larger and the build is quicker.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-platform=$(ls -d "$ANDROID_HOME"/platforms/android-* | sort -V | tail -1)
-java=java; if [ -n "${JAVA_HOME:-}" ]; then java="$JAVA_HOME/bin/java"; fi
+. tools/here.sh   # tools, platform, java, and python3
 case "$1" in
 open)
   python3 -I tools/libs/pack.py open "$2" "${BONE_STORE:-build/libs}" "$3" "$4" "$5"

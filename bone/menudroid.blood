@@ -1,0 +1,144 @@
+/// Android's menus. A `PopupMenu` hangs on a view, and is dark or light like the app and not like the theme of its window.
+namespace bone
+
+/// A line was chosen, and a list of choices was left without one.
+pub const AT_MENU_PICK: u32 = 2500
+pub const AT_SHEET_PICK: u32 = 2501
+pub const AT_SHEET_LEFT: u32 = 2502
+
+priv const MENU_CONTEXT: Java = Java { at: 2360, on: c"android/view/ContextThemeWrapper", name: c"<init>", sig: c"(Landroid/content/Context;I)V" }
+priv const MENU_NEW: Java = Java { at: 2361, on: c"android/widget/PopupMenu", name: c"<init>", sig: c"(Landroid/content/Context;Landroid/view/View;I)V" }
+priv const MENU_OF: Java = Java { at: 2362, on: c"android/widget/PopupMenu", name: c"getMenu", sig: c"()Landroid/view/Menu;" }
+priv const MENU_ON: Java = Java { at: 2363, on: c"android/widget/PopupMenu", name: c"setOnMenuItemClickListener", sig: c"(Landroid/widget/PopupMenu$$OnMenuItemClickListener;)V" }
+priv const MENU_SHOW: Java = Java { at: 2364, on: c"android/widget/PopupMenu", name: c"show", sig: c"()V" }
+/// Android 10 and later.
+priv const MENU_ICONS: Java = Java { at: 2365, on: c"android/widget/PopupMenu", name: c"setForceShowIcon", sig: c"(Z)V" }
+priv const MENU_ADD: Java = Java { at: 2366, on: c"android/view/Menu", name: c"add", sig: c"(IIILjava/lang/CharSequence;)Landroid/view/MenuItem;" }
+priv const MENU_SUB: Java = Java { at: 2367, on: c"android/view/Menu", name: c"addSubMenu", sig: c"(IIILjava/lang/CharSequence;)Landroid/view/SubMenu;" }
+priv const MENU_SUB_LINE: Java = Java { at: 2368, on: c"android/view/SubMenu", name: c"getItem", sig: c"()Landroid/view/MenuItem;" }
+priv const MENU_LINES: Java = Java { at: 2369, on: c"android/view/Menu", name: c"setGroupDividerEnabled", sig: c"(Z)V" }
+priv const MENU_ICON: Java = Java { at: 2370, on: c"android/view/MenuItem", name: c"setIcon", sig: c"(Landroid/graphics/drawable/Drawable;)Landroid/view/MenuItem;" }
+priv const MENU_TICKS: Java = Java { at: 2371, on: c"android/view/MenuItem", name: c"setCheckable", sig: c"(Z)Landroid/view/MenuItem;" }
+priv const MENU_TICK: Java = Java { at: 2372, on: c"android/view/MenuItem", name: c"setChecked", sig: c"(Z)Landroid/view/MenuItem;" }
+priv const MENU_USABLE: Java = Java { at: 2373, on: c"android/view/MenuItem", name: c"setEnabled", sig: c"(Z)Landroid/view/MenuItem;" }
+priv const MENU_NUMBER: Java = Java { at: 2374, on: c"android/view/MenuItem", name: c"getItemId", sig: c"()I" }
+priv const MENU_RICH: Java = Java { at: 2375, on: c"android/text/SpannableString", name: c"<init>", sig: c"(Ljava/lang/CharSequence;)V" }
+priv const MENU_SPAN: Java = Java { at: 2376, on: c"android/text/SpannableString", name: c"setSpan", sig: c"(Ljava/lang/Object;III)V" }
+priv const MENU_RED: Java = Java { at: 2377, on: c"android/text/style/ForegroundColorSpan", name: c"<init>", sig: c"(I)V" }
+priv const MENU_LONG: Java = Java { at: 2378, on: c"java/lang/CharSequence", name: c"length", sig: c"()I" }
+priv const SHEET_NEW: Java = Java { at: 2379, on: c"android/app/AlertDialog$$Builder", name: c"<init>", sig: c"(Landroid/content/Context;I)V" }
+priv const SHEET_LEFT: Java = Java { at: 2380, on: c"android/app/AlertDialog$$Builder", name: c"setOnCancelListener", sig: c"(Landroid/content/DialogInterface$$OnCancelListener;)Landroid/app/AlertDialog$$Builder;" }
+
+pub fn DroidHost.menu_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, args: str) -> Did needs { Vm, std.Unsafe } {
+    let d = h.d
+    let n = list_numbers(args)
+    let t = list_words(args)
+    if n.is_empty() || t.len() < 4 { return .No }
+    let slot = n[0].to_u64()
+    let o = if slot < h.parts.len() { h.parts[slot].obj } else { 0 }
+    if o == 0 { return .No }
+    let look = pick_style(d, if h.env.dark { c"Theme_DeviceDefault" } else { c"Theme_DeviceDefault_Light" })
+    // 0x800003 is where a line begins.
+    let box = d.make(MENU_NEW, [d.make(MENU_CONTEXT, [d.get(D_ACTIVITY), ji(look)]), o, ji(0x800003)])
+    if box == 0 { return .No }
+    let menu = d.obj(box, MENU_OF, [0])
+    d.run(menu, MENU_LINES, [1])
+    if t[0].len() > 0 { let _ = d.obj(d.obj(menu, MENU_ADD, [0, ji(-1), 0, d.words(t[0])]), MENU_USABLE, [0]) }
+    let lines = menu_lines(t)
+    let into = menu
+    let group: i32 = 1
+    let icons = false
+    for i in 0..lines.len() {
+        // A menu inside one that is inside another is refused by Android, so its lines follow in the same one.
+        if lines[i].deep == 0 { into = menu }
+        if lines[i].line { group += 1 }
+        let label = d.menu_words(lines[i].label, lines[i].danger, h.env.dark)
+        let item: u64 = 0
+        if lines[i].opens && lines[i].deep == 0 {
+            into = d.obj(menu, MENU_SUB, [ji(group), ji(-1), ji(i.to_i32()), label])
+            item = d.obj(into, MENU_SUB_LINE, [0])
+        } else {
+            item = d.obj(into, MENU_ADD, [ji(group), ji(if lines[i].opens { -1 } else { lines[i].pick.to_i32() }), ji(i.to_i32()), label])
+        }
+        if lines[i].on {
+            let _ = d.obj(item, MENU_TICKS, [1])
+            let _ = d.obj(item, MENU_TICK, [1])
+        }
+        if lines[i].off || lines[i].opens && lines[i].deep > 0 { let _ = d.obj(item, MENU_USABLE, [0]) }
+        let ink = if lines[i].danger { menu_red(h.env.dark) } else if h.env.dark { WHITE } else { rgb(0x3C3C40) }
+        let shapes = menu_ink(lines[i].icon, 24.0, if lines[i].off { ink.fade(0.4) } else { ink })
+        if !shapes.is_empty() {
+            icons = true
+            let _ = d.obj(item, MENU_ICON, [d.small_picture(shapes, 24.0, h.env.scale)])
+        }
+    }
+    if icons && d.get(D_SDK) >= 29 { d.run(box, MENU_ICONS, [1]) }
+    d.run(box, MENU_ON, [d.listener(c"android/widget/PopupMenu$$OnMenuItemClickListener", AT_MENU_PICK, token.to_u64())])
+    d.run(box, MENU_SHOW, [0])
+    .Later
+}
+
+priv fn menu_red(dark: bool) -> Color { if dark { THEME_DARK.danger } else { THEME_LIGHT.danger } }
+
+priv fn Droid.menu_words(d: Droid, text: str, red: bool, dark: bool) -> u64 needs { Vm, std.Unsafe } {
+    let plain = d.words(text)
+    if !red || text.len() == 0 { return plain }
+    let rich = d.make(MENU_RICH, [plain])
+    d.run(rich, MENU_SPAN, [d.make(MENU_RED, [menu_red(dark).argb.to_u64()]), 0, ji(d.int(rich, MENU_LONG, [0])), ji(33)])
+    rich
+}
+
+/// A list of choices in the middle, with the red one red. The one that cancels is a button below, and also what the back gesture means.
+pub fn DroidHost.sheet_ask<S, Msg>(h: DroidHost<S, Msg>, token: u32, t: Vec<str>) needs { Vm, std.Unsafe } {
+    if t.len() < 4 { return }
+    let d = h.d
+    let look = pick_style(d, if h.env.dark { c"Theme_DeviceDefault_Dialog_Alert" } else { c"Theme_DeviceDefault_Light_Dialog_Alert" })
+    let box = d.make(SHEET_NEW, [d.get(D_ACTIVITY), ji(look)])
+    // Android shows a message or a list, not both, so the message stands below the title.
+    let head = if t[0].len() > 0 && t[1].len() > 0 { "${t[0]}\n${t[1]}" } else { "${t[0]}${t[1]}" }
+    if head.len() > 0 { let _ = d.obj(box, ALERT_TITLE, [d.words(head)]) }
+    let rows: Vec<u64> = []
+    let cancel: u64 = 0xFFFF_FFFF
+    for i in 0..(t.len() - 2) / 2 {
+        if t[3 + i * 2] == "cancel" && cancel == 0xFFFF_FFFF {
+            cancel = i
+            continue
+        }
+        rows.push(d.menu_words(t[2 + i * 2], t[3 + i * 2] == "destructive", h.env.dark))
+    }
+    let face = c"android/content/DialogInterface$$OnClickListener"
+    // The number of the row that cancels goes along, because the rows after it stand one higher.
+    let about = cancel << 32 | token.to_u64()
+    if !rows.is_empty() { let _ = d.obj(box, ALERT_LIST, [d.list(c"java/lang/CharSequence", rows), d.listener(face, AT_SHEET_PICK, about)]) }
+    if cancel != 0xFFFF_FFFF {
+        let _ = d.obj(box, ALERT_NO, [d.words(t[2 + cancel * 2]), d.listener(face, AT_SHEET_LEFT, about)])
+        let _ = d.obj(box, SHEET_LEFT, [d.listener(c"android/content/DialogInterface$$OnCancelListener", AT_SHEET_LEFT, about)])
+    } else {
+        let _ = d.obj(box, ALERT_FIRM, [0])
+    }
+    let _ = d.obj(box, ALERT_SHOW, [0])
+}
+
+pub fn DroidHost.menu_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, about: u64, args: u64) -> bool needs { Vm, std.Unsafe } {
+    let d = h.d
+    let token = (about & 0xFFFF_FFFF).to_u32()
+    if what == AT_MENU_PICK {
+        let pick = d.int(d.item(args, 0), MENU_NUMBER, [0])
+        // A line that only opens others.
+        if pick < 0 { return false }
+        say_reply(mut w, token, true, pick.to_u32(), "")
+        return true
+    }
+    let cancel = (about >> 32).to_u32()
+    if what == AT_SHEET_LEFT {
+        say_reply(mut w, token, true, cancel, "")
+        return true
+    }
+    if what != AT_SHEET_PICK { return false }
+    let row = d.int(d.item(args, 1), NUMBER, [0]).to_u32()
+    say_reply(mut w, token, true, if row >= cancel { row + 1 } else { row }, "")
+    true
+}
+
+/// What Android expects back at once: that the line was taken.
+pub fn Droid.menu_answer(d: Droid, kind: u32) -> u64 needs { Vm, std.Unsafe } { if kind == AT_MENU_PICK { d.box_bool(true) } else { 0 } }

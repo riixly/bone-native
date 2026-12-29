@@ -1,0 +1,120 @@
+/// Things to choose with: a checkbox, round choices of which one counts, and a line that opens a list of choices. All in the look of the theme.
+namespace bone
+
+/// A box with a tick and words beside it. A press anywhere on the line changes it. With `label` "" only the box is there; then say what it is with
+/// `v.label` in a box around it.
+///
+///     v.checkbox("terms", "I have read the terms", s.agreed, bone.Style {}) { on => .Agree(on) }
+pub fn View.checkbox<Msg>(mut v: View<Msg>, key: str, label: str, on: bool, s: Style, send: |bool| -> Msg) {
+    let c = v.colors()
+    v.choice_begin(key, s)
+    v.on_press(send(!on))
+    v.role(.Checkbox)
+    v.checked(on)
+    if label.len() > 0 { v.label(label) }
+    let off = v.tree.is_off(v.parent())
+    let _ = v.begin("~box", V_VIEW, Style {
+        width: 24.0, height: 24.0, shrink: 0.0, radius: v.corner(.Small), align: .Center, justify: .Center, border_width: 2.0
+        border_color: if on { c.accent } else { c.faint }, background: if on { c.accent } else { CLEAR }, opacity: if off { 0.4 } else { UNSET }
+    })
+    if on { v.small_icon("~tick", ICON_CHECK, 18.0, c.on_accent, true) }
+    v.close()
+    v.choice_words(label, s, off)
+    v.close()
+}
+
+/// Round choices below each other, of which one counts. `name` says to a screen reader what they are about. `chosen` counts from 0; `.None` is
+/// none so far.
+///
+///     v.choices("size", "Size", ["Small", "Large"], .Some(s.size), bone.Style {}) { n => .Size(n) }
+pub fn View.choices<Msg>(mut v: View<Msg>, key: str, name: str, options: Vec<str>, chosen: Option<u64>, s: Style, send: |u64| -> Msg) {
+    let c = v.colors()
+    let _ = v.begin(key, V_VIEW, s.box_part(if s.align is .Auto { .Stretch } else { s.align }, s.justify))
+    let off = v.tree.is_off(v.parent())
+    for n in 0..options.len() {
+        let mine = if chosen is .Some(at) { at == n } else { false }
+        v.choice_begin("~choice$n", Style {})
+        v.on_press(send(n))
+        // A checkbox that is also one of several is a round one to both screen readers.
+        v.role(.Checkbox)
+        v.selected(mine)
+        v.checked(mine)
+        let about = if n == 0 && name.len() > 0 { "$name, " } else { "" }
+        v.label("$about${options[n]}, ${n + 1} of ${options.len()}")
+        let _ = v.begin("~ring", V_VIEW, Style {
+            width: 24.0, height: 24.0, shrink: 0.0, radius: 12.0, align: .Center, justify: .Center, border_width: 2.0
+            border_color: if mine { c.accent } else { c.faint }, opacity: if off { 0.4 } else { UNSET }
+        })
+        if mine { v.space("~dot", Style { width: 12.0, height: 12.0, radius: 6.0, background: c.accent }) }
+        v.close()
+        v.choice_words(options[n], s, off)
+        v.close()
+    }
+    v.close()
+}
+
+/// The line of one choice, high enough for a finger.
+priv fn View.choice_begin<Msg>(mut v: View<Msg>, key: str, s: Style) {
+    let base = Style { dir: .Row, align: .Center, gap: 12.0, min_height: TOUCH, padding_y: 8.0, press_opacity: 0.6 }
+    let all = s.upon(base)
+    let _ = v.begin(key, V_VIEW, all.box_part(all.align, all.justify))
+}
+
+priv fn View.choice_words<Msg>(mut v: View<Msg>, label: str, s: Style, off: bool) {
+    if label.len() == 0 { return }
+    let look = s.type_part().upon(v.letters(.Body))
+    v.text("~label", label, Style { shrink: 1.0, opacity: if off { 0.4 } else { UNSET }, ..look })
+}
+
+/// How a line that opens choices looks.
+pub struct Dropdown {
+    /// Stands above, small, and is said before the choice.
+    pub label: str = ""
+    /// Stands in it while nothing is chosen.
+    pub placeholder: str = "Choose"
+}
+
+/// A line with what is chosen, which opens the phone's menu with all choices and a tick at this one. `chosen` counts from 0.
+///
+///     v.dropdown("land", bone.Dropdown { label: "Country" }, ["Austria", "Malaysia"], s.land, bone.Style {}) { n => .Land(n) }
+pub fn View.dropdown<Msg>(mut v: View<Msg>, key: str, look: Dropdown, options: Vec<str>, chosen: Option<u64>, s: Style, send: |u64| -> Msg) {
+    let c = v.colors()
+    let now = if chosen is .Some(at) { if at < options.len() { options[at].clone() } else { "" } } else { "" }
+    let _ = v.begin(key, V_VIEW, Style { gap: 6.0, ..s.box_part(if s.align is .Auto { .Stretch } else { s.align }, s.justify).outer_part() })
+    if look.label.len() > 0 { v.text("~name", look.label, v.letters(.Label)) }
+    let _ = v.begin("~line", V_VIEW, s.inner_part().upon(Style {
+        dir: .Row, align: .Center, gap: 8.0, min_height: 48.0, padding_x: 14.0, padding_y: 10.0, radius: v.corner(.Medium), background: c.fill, press_opacity: 0.6
+    }))
+    let off = v.tree.is_off(v.parent())
+    let items: Vec<MenuItem<Msg>> = []
+    for n in 0..options.len() { items.push(MenuItem<Msg> { label: options[n].clone(), msg: .Some(send(n)), on: chosen == .Some(n) }) }
+    v.menu("", move items)
+    let shown = if now.len() > 0 { now.clone() } else { look.placeholder.clone() }
+    v.label(if look.label.len() > 0 { "${look.label}, $shown" } else { shown.clone() })
+    v.hint("Opens a list")
+    let ink = if off { c.faint } else if now.len() > 0 { c.ink } else { c.soft }
+    v.lines("~now", shown, 1, Style { flex: 1.0, ..s.type_part().upon(Style { color: ink, ..v.letters(.Body) }) })
+    v.small_icon("~open", "M8 10l4-4l4 4M8 14l4 4l4-4", 20.0, c.soft, true)
+    v.close()
+    v.close()
+}
+
+/// Of a style for a part in two boxes: what places the outer one.
+pub fn Style.outer_part(s: Style) -> Style {
+    Style {
+        flex: s.flex, grow: s.grow, shrink: s.shrink, basis: s.basis, width: s.width, width_pct: s.width_pct, min_width: s.min_width, max_width: s.max_width
+        margin: s.margin, margin_x: s.margin_x, margin_y: s.margin_y, margin_top: s.margin_top, margin_right: s.margin_right, margin_bottom: s.margin_bottom
+        margin_left: s.margin_left, margin_start: s.margin_start, margin_end: s.margin_end, position: s.position, top: s.top, right: s.right, bottom: s.bottom, left: s.left
+        align_self: s.align_self, z: s.z, opacity: s.opacity, hidden: s.hidden, align: .Stretch
+    }
+}
+
+/// And what the inner one looks like.
+pub fn Style.inner_part(s: Style) -> Style {
+    Style {
+        height: s.height, min_height: s.min_height, max_height: s.max_height, gap: s.gap, padding: s.padding, padding_x: s.padding_x, padding_y: s.padding_y
+        padding_top: s.padding_top, padding_right: s.padding_right, padding_bottom: s.padding_bottom, padding_left: s.padding_left, padding_start: s.padding_start
+        padding_end: s.padding_end, radius: s.radius, border_width: s.border_width, border_color: s.border_color, background: s.background
+        shadow_y: s.shadow_y, shadow_blur: s.shadow_blur, shadow_color: s.shadow_color, press_opacity: s.press_opacity, press_scale: s.press_scale, press_background: s.press_background
+    }
+}

@@ -1,0 +1,115 @@
+/// Hashes, random bytes and encryption. The calculating is done by Blood's own library `std.crypto`, the random bytes come from the phone. Nothing of it is
+/// made here.
+///
+///     let sum = bone.sha256_hex("abc")
+///     cmds.random("key", 32)
+///     cmds.seal("note", key, "for nobody else")
+///     let plain = bone.open_sealed(key, sealed)
+///
+/// What is sealed can be read and changed only with the key, and a change is noticed (AES-256-GCM). Such a key must never lock two things with the same
+/// "nonce", so the app cannot choose one: `seal` takes a fresh one from the phone each time and puts it in front.
+namespace bone
+
+/// SHA-256 of a text or of bytes: 32 bytes. It finds out whether two things are the same. It is not made for passwords.
+pub fn sha256(data: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for b in std.crypto.sha256(data) { out.push(b) }
+    out
+}
+
+/// The same as 64 small letters and numbers.
+pub fn sha256_hex(data: [u8]) -> str { std.enc.hex_str(sha256(data)) }
+
+/// HMAC-SHA-256: 32 bytes that only somebody with the key can make for this data. Compare them with `same_bytes`.
+pub fn hmac_sha256(key: [u8], data: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for b in std.crypto.hmac_sha256(key, data) { out.push(b) }
+    out
+}
+
+pub fn hmac_sha256_hex(key: [u8], data: [u8]) -> str { std.enc.hex_str(hmac_sha256(key, data)) }
+
+/// Whether both are the same. It takes as long for a wrong one as for the right one, so nobody can guess the bytes one after the other.
+pub fn same_bytes(a: [u8], b: [u8]) -> bool { std.crypto.ct_eq(a, b) }
+
+pub struct Random { pub name: str, pub bytes: Vec<u8> }
+
+/// `sealed` has 12 bytes nonce, then what was locked, then 16 bytes with which a change is noticed: 28 bytes more than before. Other programs read it the same way.
+pub struct Sealed { pub name: str, pub sealed: Vec<u8> }
+
+/// Asks for up to 4096 bytes that nobody can guess, such as a key: that has 32. They come to `View.on_random`. Keep a key with `cmds.keep_secret`.
+pub fn Cmds.random<Msg>(mut c: Cmds<Msg>, name: str, count: u64) {
+    let args = off_list([name.clone(), "$count"])
+    c.call("hash", "random", args)
+}
+
+/// Locks bytes or a text. The answer comes to `View.on_sealed`. `key` has 32 random bytes; with any other number nothing is sealed, and `sealed` comes empty.
+/// `about` is not hidden and not stored, but must be the same again for opening, such as the name of a person: so nobody can put the note of one into the place of another.
+/// It all is in memory several times meanwhile, so use it for some megabytes at most.
+pub fn Cmds.seal<Msg>(mut c: Cmds<Msg>, name: str, key: [u8], plain: [u8], about: str = "") {
+    let args = off_list([name.clone(), off_letters(key), off_letters(plain), about.clone()])
+    c.call("hash", "seal", args)
+}
+
+/// Opens what `seal` has made. None when the key or `about` is another one, or a single bit was changed.
+pub fn open_sealed(key: [u8], sealed: [u8], about: str = "") -> Option<Vec<u8>> {
+    if key.len != 32 || sealed.len < 28 { return .None }
+    let out = std.bytes.Bytes.new()
+    std.crypto.aes_gcm_open(key, sealed[0..12], about, sealed[12..sealed.len], mut out) catch { _ => return .None }
+    .Some(out.into_vec())
+}
+
+/// `v.on_random({ move r => .Key(r) })`, from `draw`.
+pub fn View.on_random<Msg>(mut v: View<Msg>, send: |move Random| -> Msg) {
+    if v.probe.kind != P_NEWS || !(v.reply is .None) { return }
+    if hash_read(v.probe.text, "random") is .Some(r) { v.reply = .Some(send(Random { name: r.0.clone(), bytes: off_bytes(r.1) })) }
+}
+
+/// `v.on_sealed({ move s => .Sealed(s) })`, from `draw`.
+pub fn View.on_sealed<Msg>(mut v: View<Msg>, send: |move Sealed| -> Msg) {
+    if v.probe.kind != P_NEWS || !(v.reply is .None) { return }
+    if hash_read(v.probe.text, "sealed") is .Some(r) { v.reply = .Some(send(Sealed { name: r.0.clone(), sealed: off_bytes(r.1) })) }
+}
+
+/// The name, and the letters of the bytes.
+priv fn hash_read(news: str, what: str) -> Option<(str, str)> {
+    if !news.starts_with("hash [") { return .None }
+    let t = list_words(news)
+    if t.len() != 3 || t[0] != what { return .None }
+    .Some((t[1].clone(), t[2].clone()))
+}
+
+priv fn hash_says(what: str, name: str, bytes: [u8]) -> str { "hash ${off_list([what.clone(), name.clone(), off_letters(bytes)])}" }
+
+/// How many random bytes a call needs.
+priv fn hash_wants(method: str, t: Vec<str>) -> u64 { if method == "seal" { 12 } else if t.len() == 2 { std.num.min(std.num.parse_u64(t[1]) ?? 0, 4096) } else { 0 } }
+
+/// The news for a call. `dice` are fresh random bytes, only for this call. When the phone gave fewer than were asked for, nothing is made of them.
+priv fn hash_answer(method: str, t: Vec<str>, dice: Vec<u8>) -> Option<str> {
+    let none: Vec<u8> = []
+    let ok = dice.len() == hash_wants(method, t) && dice.len() > 0
+    if method == "random" && t.len() == 2 { return .Some(hash_says("random", t[0], if ok { dice } else { none })) }
+    if method != "seal" || t.len() != 4 { return .None }
+    let key = off_bytes(t[1])
+    if !ok || key.len() != 32 { return .Some(hash_says("sealed", t[0], none)) }
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(dice)
+    let plain = off_bytes(t[2])
+    std.crypto.aes_gcm_seal(key, dice, t[3], plain, mut out) catch { _ => return .Some(hash_says("sealed", t[0], none)) }
+    .Some(hash_says("sealed", t[0], out.into_vec()))
+}
+
+/// In a test: the phone answers `random` with these bytes.
+pub fn Test.random<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, name: str, bytes: Vec<u8>) { t.news(hash_says("random", name, bytes)) }
+
+/// In a test: the phone answers `seal`. The nonce is always the same here, which only a test may do.
+pub fn Test.seals<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, name: str) {
+    let text = ""
+    for c in t.screen.calls {
+        if c.module != "hash" || c.method != "seal" { continue }
+        let words = list_words(c.args)
+        if words[0] == name { text = hash_answer("seal", words, Vec.filled<u8>(12, 7u8)) ?? "" }
+    }
+    assert text != ""
+    t.news(text)
+}

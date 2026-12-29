@@ -24,6 +24,10 @@ pub const F_TAB_BAR: u32 = 8192
 pub const F_TAB: u32 = 16384
 pub const F_TAB_ON: u32 = 32768
 pub const F_ASLEEP: u32 = 65536
+/// It is off: see `View.disabled`.
+pub const F_OFF: u32 = 1 << 17
+/// A row whose height the phone tells, see `View.learn`.
+pub const F_ROW: u32 = 1 << 18
 pub const F_TOUCHED: u32 = F_PRESS | F_SCROLL | F_FIELD | F_SWITCH | F_SLIDER | F_TELLS
 
 pub struct Attr {
@@ -57,6 +61,8 @@ pub struct Tree {
     nodes: Vec<Node> = []
     attrs: Vec<Attr> = []
     text: std.bytes.Bytes
+    /// For the inspector of `bone dev`, otherwise empty.
+    look: LookKeys = LookKeys {}
 }
 
 pub fn Tree.clear(mut t: Tree) {
@@ -110,6 +116,23 @@ pub fn Tree.attr_str(t: Tree, node: u32, key: u32) -> str {
     let from = t.attrs[at.to_u64()].from.to_u64()
     let len = t.attrs[at.to_u64()].len.to_u64()
     std.bytes.to_str(t.text.view_range(from, from + len)) catch { _ => "" }
+}
+
+pub fn Tree.attr_bits(t: Tree, node: u32, key: u32) -> u32 {
+    let at = t.attr(node, key)
+    if at == NONE { 0 } else { t.attrs[at.to_u64()].bits }
+}
+
+pub fn Tree.attr_num(t: Tree, node: u32, key: u32) -> f32 { std.f32.from_bits(t.attr_bits(node, key)) }
+
+pub fn Tree.attr_false(t: Tree, node: u32, key: u32) -> bool {
+    let at = t.attr(node, key)
+    at != NONE && t.attrs[at.to_u64()].kind == T_FALSE
+}
+
+pub fn Tree.attr_true(t: Tree, node: u32, key: u32) -> bool {
+    let at = t.attr(node, key)
+    at != NONE && t.attrs[at.to_u64()].kind == T_TRUE
 }
 
 pub struct Slots {
@@ -355,7 +378,9 @@ pub fn reconcile(old: Tree, mut new: Tree, mut slots: Slots, mut s: Scratch, mut
             w.word(OP_PROPS)
             w.word(slot)
             let at = w.reserve_count()
-            let count = diff_style(mut w, old.nodes[from.to_u64()].style, new.nodes[i].style, p) + diff_attrs(mut w, old, from, new, i.to_u32())
+            // One that was taken over is the same for certain.
+            let kept = KEEPS && !OTA_INSIDE && new.nodes[i].flags & F_KEPT != 0
+            let count = if kept { 0 } else { diff_style(mut w, old.nodes[from.to_u64()].style, new.nodes[i].style, p) + diff_attrs(mut w, old, from, new, i.to_u32()) }
             let view = new.nodes[i].view
             let inner = s.moved[i] || s.dirty[i] && new.tells_inside(i) || (count > 0 && (view == V_TEXT || view == V_SPAN))
             if count == 0 && !inner {

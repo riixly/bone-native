@@ -1,0 +1,148 @@
+/// More for maps: areas, circles, own pictures as pins, many pins as one, a map that shows all of them, and the part that is seen.
+/// See `framepins_phone.blood` and `framepins_droid.blood`.
+///
+///     v.map("town", bone.MapLook { pins, join_pins: true, areas, circles }, bone.Style { flex: 1.0 }) { move news => .Map(move news) }
+///     v.on_map_part { part => .Seen(part) }
+///
+///     cmds.map_fit("page/town")
+namespace bone
+
+/// The part of the earth that a map shows: its edges in degrees. Where the map shows the line in the Pacific at which the days change, `west` is larger than `east`.
+@derive(Copy, Eq)
+pub struct MapPart {
+    pub south: f64 = 0.0
+    pub west: f64 = 0.0
+    pub north: f64 = 0.0
+    pub east: f64 = 0.0
+    pub zoom: f32 = 0.0
+}
+
+/// Tells which part the map just before shows: once when it is there, and whenever it stands still somewhere else. Good for loading what lies in it.
+pub fn View.on_map_part<Msg>(mut v: View<Msg>, send: |MapPart| -> Msg) {
+    if v.map_now == NONE { return }
+    v.set_bool(v.map_now, K_MAP_PART, true)
+    if v.probing(v.tree.nodes[v.map_now.to_u64()].id, P_TEXT) && v.probe.text.starts_with("part ") {
+        let n = list_numbers(v.probe.text[5..v.probe.text.len()])
+        if n.len() == 5 { v.reply = .Some(send(MapPart { south: n[0], west: n[1], north: n[2], east: n[3], zoom: n[4].to_f32() })) }
+    }
+}
+
+/// Moves the map so that all of its pins are seen.
+pub fn Cmds.map_fit<Msg>(mut c: Cmds<Msg>, path: str) { c.map_fit_spots(path, []) }
+
+/// The same for places of your own, such as the ends of a way.
+pub fn Cmds.map_fit_spots<Msg>(mut c: Cmds<Msg>, path: str, spots: Vec<MapSpot>) {
+    let text = "[${frame_which(path)}"
+    for s in spots { text.push(",${s.lat},${s.lon}") }
+    text.push("]")
+    c.call("map", "fit", text)
+}
+
+/// What `v.map` writes down of areas and circles. A map without them has nothing of this.
+pub fn View.map_more<Msg>(mut v: View<Msg>, i: u32, look: MapLook) {
+    if look.join_pins { v.set_bool(i, K_MAP_JOIN, true) }
+    if look.areas.is_empty() && look.circles.is_empty() { return }
+    let out = std.bytes.Bytes.new()
+    for a in look.areas {
+        if a.points.len() < 3 { continue }
+        if out.len() > 0 { out.push_byte(FRAME_NEXT) }
+        out.push_str("0 ${a.fill.argb} ${a.color.argb} ${a.width}")
+        for p in a.points { out.push_str(" ${p.lat} ${p.lon}") }
+    }
+    for c in look.circles {
+        if c.meters <= 0.0 { continue }
+        if out.len() > 0 { out.push_byte(FRAME_NEXT) }
+        out.push_str("${c.meters} ${c.fill.argb} ${c.color.argb} ${c.width} ${c.lat} ${c.lon}")
+    }
+    v.set_str(i, K_MAP_SHAPES, out.into_str_lossy())
+}
+
+/// An area, or a circle when `meters` is more than 0. Then it has one point.
+pub struct MapShape { meters: f64, fill: Color, color: Color, width: f32, points: Vec<MapSpot> }
+
+pub fn map_shapes_read(text: str) -> Vec<MapShape> {
+    let out: Vec<MapShape> = []
+    if text.len() == 0 { return out }
+    for one in frame_parts(text, FRAME_NEXT) {
+        let n = list_numbers(one)
+        if n.len() < 6 { continue }
+        let points: Vec<MapSpot> = []
+        let i: u64 = 4
+        while i + 1 < n.len() {
+            points.push(MapSpot { lat: n[i], lon: n[i + 1] })
+            i += 2
+        }
+        out.push(MapShape { meters: n[0], fill: Color { argb: n[1].to_u32() }, color: Color { argb: n[2].to_u32() }, width: n[3].to_f32(), points: move points })
+    }
+    out
+}
+
+/// The places in the arguments of `map_fit`, or those of the pins when there are none.
+pub fn map_fit_asked(n: Vec<f64>, pins: Vec<MapPin>) -> Vec<MapSpot> {
+    let out: Vec<MapSpot> = []
+    for i in 0..n.len() / 2 { out.push(MapSpot { lat: n[i * 2], lon: n[i * 2 + 1] }) }
+    if out.is_empty() { for p in pins { out.push(MapSpot { lat: p.lat, lon: p.lon }) } }
+    out
+}
+
+/// How a map of this size, in points, shows all these places with room around them. A single place is shown with the streets around it.
+pub fn map_fitted(spots: Vec<MapSpot>, wide: f64, high: f64) -> MapEye {
+    if spots.is_empty() { return MapEye {} }
+    // Counted from the first place on the shorter way, so that places on both sides of the Pacific stay together.
+    let first = map_x(spots[0].lon)
+    let (left, right, top, bottom) = (0.0f64, 0.0f64, 1.0f64, 0.0f64)
+    for s in spots {
+        let x = map_x(s.lon) - first
+        x -= x.round()
+        let y = map_y(s.lat)
+        left = std.f64.min(left, x)
+        right = std.f64.max(right, x)
+        top = std.f64.min(top, y)
+        bottom = std.f64.max(bottom, y)
+    }
+    // A pin is high, and its half width reaches over its place.
+    let across = std.f64.max(wide - 80.0, wide * 0.5) / 256.0 / std.f64.max(right - left, 1.0e-9)
+    let along = std.f64.max(high - 110.0, high * 0.5) / 256.0 / std.f64.max(bottom - top, 1.0e-9)
+    MapEye { lat: map_lat((top + bottom) / 2.0), lon: map_lon(first + (left + right) / 2.0), zoom: std.f64.clamp(std.f64.min(across, along).log2(), 0.0, 16.0) }
+}
+
+/// The news of the part that is seen.
+pub fn map_part_text(south: f64, west: f64, north: f64, east: f64, zoom: f64) -> str { "part $south $west $north $east $zoom" }
+
+/// How high a pin is, in points.
+pub fn MapPin.tall(p: MapPin) -> f64 { if p.picture.len() > 0 { p.size.to_f64() } else { 33.0 } }
+
+/// Some pins that are drawn as one, on Android: how many, one of them, their middle and their edges on the square of the web.
+@derive(Copy)
+pub struct MapGroup { cell: u64 = 0, count: u32 = 0, one: u64 = 0, x: f64 = 0.0, y: f64 = 0.0, left: f64 = 1.0e9, right: f64 = -1.0e9, top: f64 = 1.0e9, bottom: f64 = -1.0e9 }
+
+/// From this step on every pin stands alone, so that two at one place can be told apart by their titles.
+pub const MAP_ALONE: f64 = 18.0
+
+/// Which pins are one at a step of the zoom: those in the same square of 64 points. It is a matter of the step alone, so nothing changes while a finger moves the map.
+pub fn map_groups(pins: Vec<MapPin>, step: f64) -> Vec<MapGroup> {
+    let squares = 4.0 * std.f64.exp2(step)
+    let order: Vec<(u64, u64)> = []
+    for i in 0..pins.len() {
+        let x = map_x(pins[i].lon)
+        x -= x.floor()
+        let cell = (x * squares).floor().to_u64() << 32 | (map_y(pins[i].lat) * squares).floor().to_u64()
+        // Each in a cell of its own where nothing is joined.
+        order.push((if step >= MAP_ALONE { i } else { cell }, i))
+    }
+    order.sort_by { (a: (u64, u64), b: (u64, u64)) -> std.Ordering => a.0.cmp(b.0) }
+    let out: Vec<MapGroup> = []
+    for o in order {
+        let x = map_x(pins[o.1].lon)
+        x -= x.floor()
+        let y = map_y(pins[o.1].lat)
+        if out.is_empty() || out[out.len() - 1].cell != o.0 { out.push(MapGroup { cell: o.0, one: o.1 }) }
+        let g = out[out.len() - 1]
+        let n = g.count.to_f64()
+        out[out.len() - 1] = MapGroup {
+            count: g.count + 1, x: (g.x * n + x) / (n + 1.0), y: (g.y * n + y) / (n + 1.0), left: std.f64.min(g.left, x), right: std.f64.max(g.right, x), top: std.f64.min(g.top, y)
+            bottom: std.f64.max(g.bottom, y), ..g
+        }
+    }
+    out
+}

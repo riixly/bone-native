@@ -82,7 +82,7 @@ priv fn fake_droid() -> Droid needs { FakeJava, Vm, std.Unsafe } {
 }
 
 priv const FAKE_MAKE: Java = Java { at: 0, on: c"a/A", name: c"<init>", sig: c"()V" }
-priv const FAKE_STILL: Java = Java { at: 2967, on: c"b/B", name: c"of", sig: c"()V" }
+priv const FAKE_STILL: Java = Java { at: 3999, on: c"b/B", name: c"of", sig: c"()V" }
 
 test "a listener carries an address and two numbers and needs no memory of ours" {
     provide { std.Unsafe } { provide { Vm, FakeJava } {

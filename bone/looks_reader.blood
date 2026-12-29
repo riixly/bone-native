@@ -1,0 +1,143 @@
+/// More for a screen reader: own actions, what is made larger and smaller, the order in which things are read, what is left out, and the language
+/// of a text. `looks_reader_phone.blood` and `looks_reader_droid.blood` tell the phones. What the person has switched on is in `Env`.
+namespace bone
+
+/// The name of an action that a screen reader was asked to do.
+pub const P_ACT: u32 = 11
+
+priv const ACT_MORE: str = "\u{2}more"
+priv const ACT_LESS: str = "\u{2}less"
+
+/// Something else that can be done with the view that is open, such as "Archive" for a row of mail: what others reach by swiping or in a menu. A screen
+/// reader offers it by this name, in the language of the app. Call it once for each. For a view that is read as one, with nothing in it to press.
+pub fn View.action<Msg>(mut v: View<Msg>, name: str, move msg: Msg) {
+    let i = v.parent()
+    v.tree.nodes[i.to_u64()].flags |= F_LABEL
+    let at = v.tree.attr(i, K_ACTS)
+    if at == NONE {
+        v.set_str(i, K_ACTS, name)
+    } else {
+        // The whole list again, at the end of the page's texts.
+        let all = "${v.tree.attr_str(i, K_ACTS)}\n$name"
+        let from = v.tree.text.len().to_u32()
+        v.tree.text.push_str(all)
+        v.tree.attrs[at.to_u64()].from = from
+        v.tree.attrs[at.to_u64()].len = all.len().to_u32()
+    }
+    if v.probing(v.parent_id(), P_ACT) && v.probe.text == name { v.reply = .Some(move msg) }
+}
+
+/// For your own slider or counter: a screen reader makes it larger and smaller by swiping up and down. Say how it stands with `v.value`.
+pub fn View.on_adjust<Msg>(mut v: View<Msg>, move more: Msg, move less: Msg) {
+    let i = v.parent()
+    v.tree.nodes[i.to_u64()].flags |= F_LABEL
+    if v.role_at(i.to_u64()) == NONE { v.role(.Slider) }
+    v.set_bool(i, K_ADJUSTS, true)
+    if !v.probing(v.parent_id(), P_ACT) { return }
+    if v.probe.text == ACT_MORE { v.reply = .Some(move more) } else if v.probe.text == ACT_LESS { v.reply = .Some(move less) }
+}
+
+/// A screen reader leaves out the view that is open and all that is in it. Only for what is mere decoration, or said elsewhere.
+pub fn View.unheard<Msg>(mut v: View<Msg>) { v.set_bool(v.parent(), K_UNHEARD, true) }
+
+/// In which order a screen reader goes through what is directly inside the view that is open, by the keys. What is not named comes after it.
+pub fn View.read_order<Msg>(mut v: View<Msg>, keys: [str]) {
+    let all = ""
+    for n in 0..keys.len {
+        if n > 0 { all.push("\n") }
+        all.push(keys[n])
+    }
+    v.set_str(v.parent(), K_ORDER, all)
+}
+
+/// The language that the texts in the view that is open are written in, such as "fr" or "pt-BR", so that a screen reader says them right. Only where it is
+/// another one than that of the app.
+pub fn View.language<Msg>(mut v: View<Msg>, code: str) { v.set_str(v.parent(), K_LANGUAGE, code) }
+
+/// The language that somebody around the node said, or "".
+pub fn Tree.language_of(t: Tree, i: u64) -> str {
+    let at = i.to_u32()
+    while at != NONE {
+        if t.attr(at, K_LANGUAGE) != NONE { return t.attr_str(at, K_LANGUAGE) }
+        at = t.nodes[at.to_u64()].parent
+    }
+    ""
+}
+
+/// The names of the own actions of a node.
+pub fn Tree.acts(t: Tree, node: u32) -> Vec<str> {
+    let out: Vec<str> = []
+    let all = t.attr_str(node, K_ACTS)
+    if all.len() > 0 { for one in all.split("\n") { out.push(one.clone()) } }
+    out
+}
+
+/// The slots of what is directly inside a node, in the order in which they are read.
+pub fn Tree.reading(t: Tree, i: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let scope = t.nodes[i].scope
+    let end = t.nodes[i].end.to_u64()
+    for key in t.attr_str(i.to_u32(), K_ORDER).split("\n") {
+        let id = scope.child(key)
+        let c = i + 1
+        while c < end {
+            if t.nodes[c].id == id { out.push(t.nodes[c].slot.to_u64()) }
+            c = t.nodes[c].end.to_u64()
+        }
+    }
+    let c = i + 1
+    while c < end {
+        let slot = t.nodes[c].slot.to_u64()
+        if !out.contains(slot) { out.push(slot) }
+        c = t.nodes[c].end.to_u64()
+    }
+    out
+}
+
+/// A screen reader was asked for an action. `less` and `more` are for `View.on_adjust`.
+pub fn act_news(mut w: Wire, slot: u32, name: str) {
+    w.word(EV_NATIVE)
+    w.word(E_ACCESSIBILITY_ACTION)
+    w.word(slot)
+    w.word(1)
+    // A text.
+    w.word(2)
+    w.str(name)
+}
+
+pub fn adjust_name(more: bool) -> str { if more { ACT_MORE.clone() } else { ACT_LESS.clone() } }
+
+/// The runtime asks the page what the action with this name means.
+pub fn Runtime.acted<S: std.Storable, Msg: std.Clone + std.Storable>(
+    mut r: Runtime<S, Msg>, slot: u32, name: str, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
+) {
+    let at = r.view.tree.find_slot(slot)
+    // What is off does nothing.
+    if at == NONE || r.view.tree.is_off(at) { return }
+    r.ask_view(Probe { id: r.view.tree.nodes[at.to_u64()].id, kind: P_ACT, trail: r.trail(at), text: name.clone() }, draw, on)
+}
+
+/// In a test: a screen reader does the action with this name.
+pub fn Test.act<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str, name: str) {
+    let at = t.app.view.tree.find(Id.of(path))
+    assert at != NONE
+    let w = Wire {}
+    act_news(mut w, t.app.view.tree.nodes[at.to_u64()].slot, name)
+    t.feed(w)
+}
+
+/// In a test: a screen reader makes it larger, or smaller.
+pub fn Test.adjust<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, path: str, more: bool) { t.act(path, adjust_name(more)) }
+
+/// What the person has switched on, as bits for the way from the phone: a screen reader, bold text, more contrast, less that shines through.
+pub fn sense_word(e: Env) -> u32 { (if e.reader { 1u32 } else { 0u32 }) | (if e.bold_text { 2u32 } else { 0u32 }) | (if e.more_contrast { 4u32 } else { 0u32 }) | (if e.less_clear { 8u32 } else { 0u32 }) }
+
+/// In a test: the phone's settings are others now, such as `Env { reader: true, ..t.env() }`.
+pub fn Test.settings<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, env: Env) {
+    let w = Wire {}
+    w.word(EV_ENV)
+    env.write(mut w)
+    t.feed(w)
+}
+
+pub fn Test.env<S: std.Storable, Msg: std.Clone + std.Storable>(t: Test<S, Msg>) -> Env { t.app.env }

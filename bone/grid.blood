@@ -1,0 +1,163 @@
+/// Things side by side and below each other, such as photos. Only those near the screen exist.
+namespace bone
+
+/// How a grid is divided. `columns` says how many stand side by side. Without it as many as fit, each at least `least` points wide.
+///
+/// `row` is the height of each line, or `aspect` the width of a thing divided by its height: 1 for squares. Without both each line is as tall as the
+/// tallest in it, and `guess` is about how tall that is.
+@derive(Copy)
+pub struct Grid {
+    pub columns: u64 = 0
+    pub least: f32 = 160.0
+    pub row: f32 = 0.0
+    pub aspect: f32 = 0.0
+    pub guess: f32 = 160.0
+    /// The space between two things, and between two lines when that is another one.
+    pub gap: f32 = 0.0
+    pub row_gap: f32 = UNSET
+}
+
+/// A `View.mosaic` looks for what is to be drawn in steps of so many points.
+priv const BAND: f32 = 64.0
+
+/// How many stand side by side in so much room, and how wide each is.
+priv fn Grid.divide(g: Grid, room: f32) -> (u64, f32) {
+    let n: u64 = if g.columns > 0 { g.columns } else { std.num.max((room + g.gap) / std.num.max(g.least + g.gap, 1.0), 1.0).to_u64() }
+    (n, std.num.max((room - (n - 1).to_f32() * g.gap) / n.to_f32(), 1.0))
+}
+
+priv fn Grid.between(g: Grid) -> f32 { if g.row_gap == UNSET { g.gap } else { g.row_gap } }
+
+/// `count` things in lines:
+///
+///     v.grid("photos", s.photos.len(), bone.Grid { least: 110.0, aspect: 1.0, gap: 2.0 }, bone.Style { flex: 1.0 }) { mut v, i => ... }
+pub fn View.grid<Msg>(mut v: View<Msg>, key: str, count: u64, g: Grid, s: Style, body: |mut View<Msg>, u64| -> ()) {
+    v.grid_cells(key, count, g, s, false, { i => "$i" }, body)
+}
+
+/// `View.grid` with a key for each thing, as in `View.list_by`. In lines as tall as what is in them, a thing keeps its views only within its line.
+pub fn View.grid_by<Msg, K: RowId>(mut v: View<Msg>, key: str, count: u64, g: Grid, s: Style, id: |u64| -> K, body: |mut View<Msg>, u64| -> ()) {
+    v.grid_cells(key, count, g, s, true, { i => id(i).row_name() }, body)
+}
+
+/// Things of one width and of any height, each in the column that ends highest, like a wall of photos. `tall` tells the height of a thing for the width
+/// it gets, for a photo from its measures. `row` and `aspect` of the grid mean nothing here.
+pub fn View.mosaic<Msg>(mut v: View<Msg>, key: str, count: u64, g: Grid, s: Style, tall: |u64, f32| -> f32, body: |mut View<Msg>, u64| -> ()) {
+    v.mosaic_cells(key, count, g, s, false, tall, { i => "$i" }, body)
+}
+
+pub fn View.mosaic_by<Msg, K: RowId>(mut v: View<Msg>, key: str, count: u64, g: Grid, s: Style, tall: |u64, f32| -> f32, id: |u64| -> K, body: |mut View<Msg>, u64| -> ()) {
+    v.mosaic_cells(key, count, g, s, true, tall, { i => id(i).row_name() }, body)
+}
+
+/// The place of the grid in `scrolls`, its columns, and how wide each is.
+priv fn View.grid_room<Msg>(mut v: View<Msg>, id: Id, g: Grid, s: Style) -> (u64, u64, f32) {
+    let at = v.scroll_of(id)
+    let (left, _, right, _) = s.paddings()
+    let (columns, wide) = g.divide(v.scrolls[at].width - left - right)
+    // Another width divides it anew.
+    v.scrolls[at].fits = true
+    (at, columns, wide)
+}
+
+priv fn View.grid_cells<Msg>(mut v: View<Msg>, key: str, count: u64, g: Grid, s: Style, keyed: bool, name: |u64| -> str, body: |mut View<Msg>, u64| -> ()) {
+    let id = v.id(key)
+    let s = v.rtl_here(s)
+    let (at, columns, wide) = v.grid_room(id, g, s)
+    v.scrolls[at].per = columns
+    v.scrolls[at].items = count
+    let lines = (count + columns - 1) / columns
+    let between = g.between()
+    let row = if g.row > 0.0 { g.row } else if g.aspect > 0.0 { wide / g.aspect } else { 0.0 }
+    if row <= 0.0 {
+        let _ = v.feed_open(key, lines, g.guess, Style { gap: between, row_gap: UNSET, ..s }, Feeding {})
+        for n in v.scrolls[at].first..std.num.min(v.scrolls[at].last, lines) {
+            v.feed_cell(at, n, "line$n")
+            let _ = v.wrap("~line", V_VIEW, Style { dir: .Row, gap: g.gap })
+            let seen: Vec<u64> = []
+            for i in n * columns..std.num.min(n * columns + columns, count) {
+                let called = if keyed { v.row_key(name(i), i, mut seen) } else { name(i) }
+                let _ = v.begin(called, V_VIEW, Style { width: wide })
+                if !v.skips() { body(mut v, i) }
+                v.close()
+            }
+            v.close()
+            v.close()
+        }
+        v.feed_shut()
+        return
+    }
+    let s = v.above_home(s)
+    let i = v.open_scroll(key, s, ScrollOptions {}, false)
+    v.tree.nodes[i.to_u64()].flags |= F_LIST
+    defer v.close()
+    let (left, top, _, bottom) = s.paddings()
+    let long = lines.to_f32() * (row + between) + top + bottom - (if lines > 0 { between } else { 0.0 })
+    let page = v.open_content(Style { height: long }, false)
+    v.tree.nodes[page.to_u64()].style.height = long
+    defer v.close()
+    let _ = v.ready_rows(id, lines, row + between, top, if lines > 0 { bottom - between } else { bottom }, false)
+    let first = v.scrolls[at].first * columns
+    let last = std.num.min(v.scrolls[at].last * columns, count)
+    let seen: Vec<u64> = []
+    for n in first..last {
+        let called = if keyed { v.row_key(name(n), n, mut seen) } else { name(n) }
+        let place = Style { position: .Absolute, left: left + (n % columns).to_f32() * (wide + g.gap), width: wide, height: row, top: top + (n / columns).to_f32() * (row + between) }
+        let _ = v.begin(called, V_VIEW, place)
+        if !v.skips() { body(mut v, n) }
+        v.close()
+    }
+}
+
+priv fn View.mosaic_cells<Msg>(
+    mut v: View<Msg>, key: str, count: u64, g: Grid, s: Style, keyed: bool, tall: |u64, f32| -> f32, name: |u64| -> str, body: |mut View<Msg>, u64| -> (),
+) {
+    let id = v.id(key)
+    let s = v.above_home(v.rtl_here(s))
+    let (at, columns, wide) = v.grid_room(id, g, s)
+    let i = v.open_scroll(key, s, ScrollOptions {}, false)
+    v.tree.nodes[i.to_u64()].flags |= F_LIST
+    defer v.close()
+    let (left, top, _, bottom) = s.paddings()
+    let between = g.between()
+    // Where each column ends. The next thing goes where that is highest, so the things begin in their order from the top down.
+    let ends = Vec.filled<f32>(columns, top)
+    let tops: Vec<f32> = []
+    let feet: Vec<f32> = []
+    let sides: Vec<u64> = []
+    for n in 0..count {
+        let best: u64 = 0
+        for c in 1..columns { if ends[c] < ends[best] - 0.01 { best = c } }
+        let high = std.num.max(tall(n, wide), 0.0)
+        tops.push(ends[best])
+        feet.push(ends[best] + high)
+        sides.push(best)
+        ends[best] += high + between
+    }
+    let long = top
+    for foot in feet { long = std.num.max(long, foot) }
+    long += bottom
+    let page = v.open_content(Style { height: long }, false)
+    v.tree.nodes[page.to_u64()].style.height = long
+    defer v.close()
+    if v.probe.kind == P_NONE {
+        v.scrolls[at].full = long
+        if v.scrolls[at].aim != NO_ROW { v.scrolls[at].aims_at(if count == 0 { 0.0 } else { tops[std.num.min(v.scrolls[at].aim, count - 1)] - top }) }
+        v.scrolls[at].items = count
+        v.scrolls[at].tops = tops.clone()
+        v.scrolls[at].ends = feet.clone()
+    }
+    let bands = if count == 0 { 0 } else { (long / BAND).ceil().to_u64() }
+    let _ = v.ready_rows(id, bands, BAND, 0.0, long - bands.to_f32() * BAND, false)
+    let from = v.scrolls[at].first.to_f32() * BAND
+    let till = v.scrolls[at].last.to_f32() * BAND
+    let seen: Vec<u64> = []
+    for n in 0..count {
+        if tops[n] >= till { break }
+        if feet[n] < from { continue }
+        let called = if keyed { v.row_key(name(n), n, mut seen) } else { name(n) }
+        let _ = v.begin(called, V_VIEW, Style { position: .Absolute, left: left + sides[n].to_f32() * (wide + g.gap), width: wide, height: feet[n] - tops[n], top: tops[n] })
+        if !v.skips() { body(mut v, n) }
+        v.close()
+    }
+}

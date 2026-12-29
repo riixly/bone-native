@@ -1,0 +1,430 @@
+/// Bluetooth on the iPhone, through CoreBluetooth in Blood. iOS tells one object of ours (`BoneBluetooth`) on the main thread, and that passes everything on
+/// to `Addon.phone_heard`, where the state is.
+namespace bluetooth
+
+pub extern service Core {
+    @objc("authorization") fn allowed(class: bone.Obj) -> i64;
+    @objc("initWithDelegate:queue:") fn open(o: bone.Obj, who: bone.Obj, queue: u64) -> bone.Obj;
+    @objc("state") fn state(o: bone.Obj) -> i64;
+    @objc("scanForPeripheralsWithServices:options:") fn search(o: bone.Obj, services: u64, options: bone.Obj);
+    @objc("stopScan") fn stop(o: bone.Obj);
+    @objc("retrievePeripheralsWithIdentifiers:") fn known(o: bone.Obj, ids: bone.Obj) -> bone.Obj;
+    @objc("connectPeripheral:options:") fn connect(o: bone.Obj, thing: bone.Obj, options: u64);
+    @objc("cancelPeripheralConnection:") fn leave(o: bone.Obj, thing: bone.Obj);
+    @objc("initWithUUIDString:") fn id_from(o: bone.Obj, text: bone.Obj) -> u64;
+    @objc("UUIDWithString:") fn name_from(class: bone.Obj, text: bone.Obj) -> bone.Obj;
+    @objc("UUIDString") fn id_text(o: bone.Obj) -> bone.Obj;
+    @objc("identifier") fn id(o: bone.Obj) -> bone.Obj;
+    @objc("UUID") fn uuid(o: bone.Obj) -> bone.Obj;
+    @objc("name") fn name(o: bone.Obj) -> u64;
+    @objc("discoverServices:") fn look(o: bone.Obj, which: u64);
+    @objc("discoverCharacteristics:forService:") fn look_in(o: bone.Obj, which: u64, service: bone.Obj);
+    @objc("services") fn services(o: bone.Obj) -> u64;
+    @objc("characteristics") fn values(o: bone.Obj) -> u64;
+    @objc("properties") fn can(o: bone.Obj) -> u64;
+    @objc("service") fn service(o: bone.Obj) -> u64;
+    @objc("value") fn bytes(o: bone.Obj) -> u64;
+    @objc("isNotifying") fn tells(o: bone.Obj) -> bool;
+    @objc("readValueForCharacteristic:") fn read(o: bone.Obj, value: bone.Obj);
+    @objc("writeValue:forCharacteristic:type:") fn write(o: bone.Obj, data: bone.Obj, value: bone.Obj, how: i64);
+    @objc("setNotifyValue:forCharacteristic:") fn listen(o: bone.Obj, on: bool, value: bone.Obj);
+    @objc("intValue") fn number(o: bone.Obj) -> i32;
+    @objc("localizedDescription") fn why(o: bone.Obj) -> u64;
+
+    @c_symbol("bluetooth_power") fn on_power() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bluetooth_found") fn on_found() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64, u64) -> ()>;
+    @c_symbol("bluetooth_connected") fn on_connected() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bluetooth_gone") fn on_gone() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
+    @c_symbol("bluetooth_services") fn on_services() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("bluetooth_values") fn on_values() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
+    @c_symbol("bluetooth_value") fn on_value() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
+    @c_symbol("bluetooth_wrote") fn on_wrote() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
+    @c_symbol("bluetooth_listens") fn on_listens() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
+}
+
+/// What the object tells `phone_heard`.
+priv const POWER: u32 = 1
+priv const CONNECTED: u32 = 2
+priv const GONE: u32 = 3
+priv const READY: u32 = 4
+priv const VALUE: u32 = 5
+priv const WROTE: u32 = 6
+priv const LISTENS: u32 = 7
+priv const CLOSED: u32 = 8
+
+/// A thing that is connected, or shall be. We hold the object, because iOS does not.
+pub struct Line { id: str, thing: u64, wanted: bool = false }
+
+pub struct Addon {
+    /// The iPhone's `CBCentralManager`, held for as long as the app runs.
+    center: u64 = 0
+    lines: Vec<Line> = []
+    waits: Vec<Wait> = []
+    /// Questions that wait until Bluetooth is there.
+    early: Vec<bone.AddonAsk> = []
+    searches: bool = false
+
+    // Android's.
+    adapter: u64 = 0
+    hears: u64 = 0
+    seeks: u64 = 0
+    asked: bool = false
+    asking: bool = false
+    name: str = ""
+    again: bool = false
+    seen: Vec<str> = []
+    wires: Vec<Wire> = []
+}
+
+pub fn Addon.phone(mut it: Addon, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Kit, Core, std.Unsafe } {
+    let class = bone.Kit.class_if(c"CBCentralManager")
+    if class == 0 || !bone.addon_key("NSBluetoothAlwaysUsageDescription") {
+        return if ask.what == "look" { .Yes(word_text("missing")) } else { .No("NSBluetoothAlwaysUsageDescription is missing in your Info.plist.") }
+    }
+    let manager = bone.obj(class)
+    if ask.what == "look" {
+        // Making the center would ask the person.
+        let may = Core.allowed(manager)
+        if it.center == 0 && may == 0 { return .Yes(word_text("ask")) }
+        if it.center == 0 && may == 3 { it.open(manager) }
+        let word = if it.center == 0 { "no" } else { power_word(Core.state(bone.obj(it.center))) }
+        // Not known yet: then the news come in a moment.
+        return if word == "" { .Yes(word_text("off")) } else { .Yes(word_text(word)) }
+    }
+    if ask.what == "stop_search" {
+        if it.center != 0 && it.searches { Core.stop(bone.obj(it.center)) }
+        it.searches = false
+        it.early.retain { a => a.what != "search" }
+        return .Yes("[]")
+    }
+    if ask.what != "search" && ask.what != "connect" { return it.act(ask) }
+    if it.center == 0 { it.open(manager) }
+    let word = power_word(Core.state(bone.obj(it.center)))
+    if word == "" {
+        it.early.push(bone.AddonAsk { id: ask.id, addon: ask.addon.clone(), what: ask.what.clone(), args: ask.args.clone() })
+        return .Later
+    }
+    if word != "on" { return .No(power_why(word)) }
+    it.act(ask)
+}
+
+/// "" while iOS does not know it yet.
+priv fn power_word(state: i64) -> str { if state == 5 { "on" } else if state == 4 { "off" } else if state == 3 { "no" } else if state == 2 { "missing" } else { "" } }
+
+priv fn power_why(word: str) -> str { if word == "off" { "Bluetooth is switched off." } else if word == "no" { "The person does not want this app to use Bluetooth." } else { "This phone has no Bluetooth." } }
+
+priv fn Addon.open(mut it: Addon, manager: bone.Obj) needs { bone.Kit, Core } {
+    let c = bone.addon_class(c"BoneBluetooth", c"CBCentralManagerDelegate")
+    let _ = bone.Kit.add_method(c, bone.Kit.sel(c"centralManagerDidUpdateState:"), Core.on_power().raw(), c"v@:@")
+    let _ = bone.Kit.add_method(c, bone.Kit.sel(c"centralManager:didDiscoverPeripheral:advertisementData:RSSI:"), Core.on_found().raw(), c"v@:@@@@")
+    let _ = bone.Kit.add_method(c, bone.Kit.sel(c"centralManager:didConnectPeripheral:"), Core.on_connected().raw(), c"v@:@@")
+    let _ = bone.Kit.add_method(c, bone.Kit.sel(c"centralManager:didFailToConnectPeripheral:error:"), Core.on_gone().raw(), c"v@:@@@")
+    let _ = bone.Kit.add_method(c, bone.Kit.sel(c"centralManager:didDisconnectPeripheral:error:"), Core.on_gone().raw(), c"v@:@@@")
+    let _ = bone.Kit.add_method(c, bone.Kit.sel(c"peripheral:didDiscoverServices:"), Core.on_services().raw(), c"v@:@@")
+    let _ = bone.Kit.add_method(c, bone.Kit.sel(c"peripheral:didDiscoverCharacteristicsForService:error:"), Core.on_values().raw(), c"v@:@@@")
+    let _ = bone.Kit.add_method(c, bone.Kit.sel(c"peripheral:didUpdateValueForCharacteristic:error:"), Core.on_value().raw(), c"v@:@@@")
+    let _ = bone.Kit.add_method(c, bone.Kit.sel(c"peripheral:didWriteValueForCharacteristic:error:"), Core.on_wrote().raw(), c"v@:@@@")
+    let _ = bone.Kit.add_method(c, bone.Kit.sel(c"peripheral:didUpdateNotificationStateForCharacteristic:error:"), Core.on_listens().raw(), c"v@:@@@")
+    bone.Kit.end_class(c)
+    let who = bone.Kit.make(c)
+    bone.addon_keep(c"boneBluetooth", who)
+    // 0: the main thread. This asks the person, the first time.
+    it.center = Core.open(bone.Kit.alloc(manager), who, 0).address()
+}
+
+/// What needs Bluetooth to be there.
+priv fn Addon.act(mut it: Addon, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Kit, Core } {
+    let i = bone.addon_in(ask.args)
+    if ask.what == "search" {
+        let name = i.str()
+        let again = i.yes()
+        let list: Vec<bone.Obj> = []
+        for s in i.strs() {
+            if !is_uuid(s) { return .No("$s is no name of a service.") }
+            list.push(Core.name_from(bone.Kit.class(c"CBUUID"), bone.words(s)))
+        }
+        let who = bone.obj(bone.addon_kept(c"boneBluetooth"))
+        bone.Kit.tie(who, bone.Kit.sel(c"boneName"), bone.words(name).address(), 1)
+        let options = bone.Kit.pair(bone.Kit.class(c"NSDictionary"), bone.Kit.number(bone.Kit.class(c"NSNumber"), if again { 1 } else { 0 }), bone.words("kCBScanOptionAllowDuplicates"))
+        // A search that runs gets the new wishes.
+        Core.search(bone.obj(it.center), if list.is_empty() { 0 } else { bone.Kit.array(bone.Kit.class(c"NSArray"), list, list.len()).address() }, options)
+        it.searches = true
+        return .Yes("[]")
+    }
+    let id = i.str()
+    let service = i.str()
+    let value = i.str()
+    if ask.what == "connect" {
+        for l in it.lines { if l.id == id { return .No("$id|It is connected already, or about to be.") } }
+        let name = Core.id_from(bone.Kit.alloc(bone.Kit.class(c"NSUUID")), bone.words(id))
+        if name == 0 { return .No("$id|This is no name of a thing on an iPhone.") }
+        let found = Core.known(bone.obj(it.center), bone.Kit.array(bone.Kit.class(c"NSArray"), [bone.obj(name)], 1))
+        bone.Kit.release(bone.obj(name))
+        if bone.Kit.count(found) == 0 { return .No("$id|This iPhone does not know it. Search first.") }
+        let thing = bone.Kit.hold(bone.Kit.item(found, 0))
+        bone.Kit.set_delegate(thing, bone.obj(bone.addon_kept(c"boneBluetooth")))
+        it.lines.push(Line { id: id.clone(), thing: thing.address() })
+        it.waits.push(Wait { ask: ask.id, what: "connect", id: id.clone() })
+        Core.connect(bone.obj(it.center), thing, 0)
+        return .Later
+    }
+    let thing: u64 = 0
+    for l in mut it.lines {
+        if l.id != id { continue }
+        thing = l.thing
+        if ask.what == "leave" { l.wanted = true }
+    }
+    if ask.what == "leave" {
+        if thing == 0 { return .Yes(gone_text(id, "")) }
+        it.waits.push(Wait { ask: ask.id, what: "leave", id: id.clone() })
+        // iOS tells of the end also when it was only trying.
+        Core.leave(bone.obj(it.center), bone.obj(thing))
+        return .Later
+    }
+    if ask.what != "read" && ask.what != "write" && ask.what != "listen" { return .Unknown }
+    if thing == 0 { return .No("$id|$NOT_THERE") }
+    let there = find_value(bone.obj(thing), service, value)
+    if there == 0 { return .No("$id|$NO_VALUE") }
+    let can = Core.can(bone.obj(there))
+    let o = bone.obj(there)
+    let wait = Wait { ask: ask.id, what: ask.what.clone(), id: id.clone(), service: service.clone(), value: value.clone() }
+    if ask.what == "read" {
+        if can & 2 == 0 { return .No("$id|$NO_WAY") }
+        it.waits.push(move wait)
+        Core.read(bone.obj(thing), o)
+        return .Later
+    }
+    if ask.what == "listen" {
+        if can & 48 == 0 { return .No("$id|$NO_WAY") }
+        it.waits.push(move wait)
+        Core.listen(bone.obj(thing), i.yes(), o)
+        return .Later
+    }
+    let bytes = unhex(i.str())
+    if can & 12 == 0 { return .No("$id|$NO_WAY") }
+    let sure = if can & 12 == 12 { i.yes() } else { can & 8 != 0 }
+    let data = bone.Kit.ota_data(bone.Kit.class(c"NSData"), bytes, bytes.len())
+    if sure { it.waits.push(move wait) }
+    // 0: with an answer.
+    Core.write(bone.obj(thing), data, o, if sure { 0 } else { 1 })
+    if sure { .Later } else { .Yes(value_out(id, service, value).done()) }
+}
+
+/// iOS ends the app when a name is none.
+priv fn is_uuid(s: str) -> bool {
+    if s.len() != 36 { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let line = i == 8 || i == 13 || i == 18 || i == 23
+        if line != (c == '-') || !line && !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') { return false }
+    }
+    true
+}
+
+priv fn find_value(thing: bone.Obj, service: str, value: str) -> u64 needs { bone.Kit, Core } {
+    let list = Core.services(thing)
+    if list == 0 { return 0 }
+    for n in 0..bone.Kit.count(bone.obj(list)) {
+        let s = bone.Kit.item(bone.obj(list), n)
+        let values = Core.values(s)
+        if values == 0 || name_of(s) != service { continue }
+        for m in 0..bone.Kit.count(bone.obj(values)) {
+            let one = bone.Kit.item(bone.obj(values), m)
+            if name_of(one) == value { return one.address() }
+        }
+    }
+    0
+}
+
+/// Of a service or a value. iOS writes the names that all makers share short.
+priv fn name_of(o: bone.Obj) -> str needs { bone.Kit, Core } { uuid(bone.addon_text(Core.id_text(Core.uuid(o)).address())) }
+
+priv fn thing_id(thing: u64) -> str needs { bone.Kit, Core } { bone.addon_text(Core.id_text(Core.id(bone.obj(thing))).address()) }
+
+/// The iPhone has told something. All of it comes here on the main thread, in its order.
+pub fn Addon.phone_heard(mut it: Addon, heard: bone.AddonPhoneHeard) needs { bone.Kit, Core, std.Unsafe } {
+    let i = bone.addon_in(heard.text)
+    if heard.what == POWER {
+        let word = power_word(Core.state(bone.obj(it.center)))
+        if word == "" { return }
+        bone.addon_say("bluetooth.power", word_text(word))
+        if word != "on" {
+            // iOS forgets all connections without another word.
+            it.searches = false
+            for l in std.mem.take(mut it.lines) {
+                it.ended(l.id, power_why(word), l.wanted)
+                bone.Kit.release(bone.obj(l.thing))
+            }
+        }
+        for ask in std.mem.take(mut it.early) {
+            if word != "on" {
+                bone.addon_answer(ask.id, false, power_why(word))
+                continue
+            }
+            match it.act(ask) {
+                .Yes(text) => bone.addon_answer(ask.id, true, text)
+                .No(why) => bone.addon_answer(ask.id, false, why)
+                _ => {}
+            }
+        }
+        return
+    }
+    let id = i.str()
+    if heard.what == CONNECTED {
+        for l in it.lines { if l.id == id { Core.look(bone.obj(l.thing), 0) } }
+    } else if heard.what == CLOSED {
+        // One of its services cannot be looked into. Whoever waits hears that it is gone, and may try again.
+        for l in it.lines { if l.id == id { Core.leave(bone.obj(it.center), bone.obj(l.thing)) } }
+    } else if heard.what == READY {
+        if take_wait(mut it.waits, "connect", id) is .Some(ask) { bone.addon_answer(ask, true, heard.text) }
+    } else if heard.what == GONE {
+        let why = i.str()
+        for n in 0..it.lines.len() {
+            if it.lines[n].id != id { continue }
+            let l = it.lines.remove(n) catch { _ => return }
+            it.ended(id, why, l.wanted)
+            bone.Kit.release(bone.obj(l.thing))
+            return
+        }
+    } else {
+        let service = i.str()
+        let value = i.str()
+        let what = if heard.what == VALUE { "read" } else if heard.what == WROTE { "write" } else { "listen" }
+        let _ = i.str()
+        let why = i.str()
+        if take_wait(mut it.waits, what, id, service, value) is .Some(ask) {
+            bone.addon_answer(ask, why == "", if why == "" { heard.text } else { "$id|$why" })
+        } else if heard.what == VALUE && why == "" { bone.addon_say("bluetooth.changed", heard.text) }
+    }
+}
+
+/// Tells of the end: whoever waits hears that it did not go, and the app that it is gone.
+priv fn Addon.ended(mut it: Addon, id: str, why: str, wanted: bool) needs { bone.Kit } {
+    let left = take_wait(mut it.waits, "leave", id)
+    let tried = false
+    for w in it.waits { if w.id == id && w.what == "connect" { tried = true } }
+    for ask in drop_waits(mut it.waits, id) { bone.addon_answer(ask, false, "$id|${if wanted { "You left it." } else if why == "" { "The connection has ended." } else { why }}") }
+    if left is .Some(ask) { bone.addon_answer(ask, true, gone_text(id, "")) } else if !tried { bone.addon_say("bluetooth.gone", gone_text(id, if why == "" { "The connection has ended." } else { why })) }
+}
+
+/// The app went out of sight: a search would end there anyway, and only cost power until then. Connections stay as long as iOS lets the app live.
+pub fn Addon.phone_sight(mut it: Addon, seen: bool) needs { bone.Kit, Core } {
+    if seen || !it.searches || it.center == 0 { return }
+    Core.stop(bone.obj(it.center))
+    it.searches = false
+    bone.addon_say("bluetooth.search_ended", "[]")
+}
+
+// ---------------------------------------------------------------- what iOS calls, on the main thread
+
+priv fn tell(what: u32, text: str) needs { bone.Kit } { let _ = bone.addon_tell_phone("bluetooth", what, 0, text) }
+
+priv fn why_text(error: u64) -> str needs { bone.Kit, Core } {
+    if error == 0 { return "" }
+    let text = bone.addon_text(Core.why(bone.obj(error)))
+    if text == "" { "iOS does not say why." } else { text }
+}
+
+@c_fn("bluetooth_power")
+pub fn hear_power(this: u64, cmd: u64, center: u64) { provide { std.Unsafe } { provide { bone.Kit } { tell(POWER, "[]") } } }
+
+@c_fn("bluetooth_found")
+pub fn hear_found(this: u64, cmd: u64, center: u64, thing: u64, facts: u64, strength: u64) {
+    provide { std.Unsafe } { provide { bone.Kit, Core } {
+        let said = bone.Kit.at_key(bone.obj(facts), bone.words("kCBAdvDataLocalName"))
+        let name = bone.addon_text(if said != 0 { said } else { Core.name(bone.obj(thing)) })
+        let begins = bone.addon_text(bone.Kit.tied(bone.obj(this), bone.Kit.sel(c"boneName")))
+        if !name.starts_with(begins) { return }
+        let o = bone.addon_out()
+        o.str(thing_id(thing))
+        o.str(name)
+        // 127: iOS does not know.
+        let n = Core.number(bone.obj(strength))
+        o.whole(if n == 127 { 0 } else { n.to_i64() })
+        o.str(data_hex(bone.Kit.at_key(bone.obj(facts), bone.words("kCBAdvDataManufacturerData"))))
+        let list = bone.Kit.at_key(bone.obj(facts), bone.words("kCBAdvDataServiceUUIDs"))
+        let services: Vec<str> = []
+        if list != 0 { for k in 0..bone.Kit.count(bone.obj(list)) { services.push(uuid(bone.addon_text(Core.id_text(bone.Kit.item(bone.obj(list), k)).address()))) } }
+        o.strs(services)
+        bone.addon_say("bluetooth.found", o.done())
+    } }
+}
+
+priv fn data_hex(data: u64) -> str needs { bone.Kit } {
+    if data == 0 { return "" }
+    let n = bone.Kit.pic_long(bone.obj(data))
+    let bytes = Vec.filled<u8>(n, 0u8)
+    if n > 0 { bone.Kit.files_take(bone.obj(data), mut bytes, n) }
+    hex(bytes)
+}
+
+@c_fn("bluetooth_connected")
+pub fn hear_connected(this: u64, cmd: u64, center: u64, thing: u64) { provide { std.Unsafe } { provide { bone.Kit, Core } { tell(CONNECTED, word_text(thing_id(thing))) } } }
+
+/// It could not be connected, or it was and is no more.
+@c_fn("bluetooth_gone")
+pub fn hear_gone(this: u64, cmd: u64, center: u64, thing: u64, error: u64) { provide { std.Unsafe } { provide { bone.Kit, Core } { tell(GONE, gone_text(thing_id(thing), why_text(error))) } } }
+
+@c_fn("bluetooth_services")
+pub fn hear_services(this: u64, cmd: u64, thing: u64, error: u64) {
+    provide { std.Unsafe } { provide { bone.Kit, Core } {
+        let list = Core.services(bone.obj(thing))
+        let n = if list == 0 { 0u64 } else { bone.Kit.count(bone.obj(list)) }
+        for k in 0..n { Core.look_in(bone.obj(thing), 0, bone.Kit.item(bone.obj(list), k)) }
+        if n == 0 { tell(READY, offers(thing) ?? "[]") }
+    } }
+}
+
+/// Told once for each service. When all are known, the thing is ready.
+@c_fn("bluetooth_values")
+pub fn hear_values(this: u64, cmd: u64, thing: u64, service: u64, error: u64) { provide { std.Unsafe } { provide { bone.Kit, Core } {
+    if error != 0 { return tell(CLOSED, word_text(thing_id(thing))) }
+    if offers(thing) is .Some(text) { tell(READY, text) }
+} } }
+
+/// What it offers, or nothing while some of it is not known yet.
+priv fn offers(thing: u64) -> Option<str> needs { bone.Kit, Core } {
+    let list = Core.services(bone.obj(thing))
+    let n = if list == 0 { 0u64 } else { bone.Kit.count(bone.obj(list)) }
+    let all: Vec<(str, str, u64)> = []
+    for k in 0..n {
+        let s = bone.Kit.item(bone.obj(list), k)
+        let values = Core.values(s)
+        if values == 0 { return .None }
+        for m in 0..bone.Kit.count(bone.obj(values)) {
+            let one = bone.Kit.item(bone.obj(values), m)
+            all.push((name_of(s), name_of(one), Core.can(one)))
+        }
+    }
+    let o = bone.addon_out()
+    o.str(thing_id(thing))
+    o.whole(all.len().to_i64())
+    for one in all {
+        o.str(one.0)
+        o.str(one.1)
+        o.whole(one.2.to_i64())
+    }
+    .Some(o.done())
+}
+
+/// The names of the value, what is in it, and what went wrong.
+priv fn value_text(thing: u64, value: u64, error: u64, with: str) -> str needs { bone.Kit, Core } {
+    let s = Core.service(bone.obj(value))
+    let o = value_out(thing_id(thing), if s == 0 { "" } else { name_of(bone.obj(s)) }, name_of(bone.obj(value)))
+    o.str(with)
+    o.str(why_text(error))
+    o.done()
+}
+
+@c_fn("bluetooth_value")
+pub fn hear_value(this: u64, cmd: u64, thing: u64, value: u64, error: u64) {
+    provide { std.Unsafe } { provide { bone.Kit, Core } { tell(VALUE, value_text(thing, value, error, data_hex(Core.bytes(bone.obj(value))))) } }
+}
+
+@c_fn("bluetooth_wrote")
+pub fn hear_wrote(this: u64, cmd: u64, thing: u64, value: u64, error: u64) { provide { std.Unsafe } { provide { bone.Kit, Core } { tell(WROTE, value_text(thing, value, error, "")) } } }
+
+@c_fn("bluetooth_listens")
+pub fn hear_listens(this: u64, cmd: u64, thing: u64, value: u64, error: u64) {
+    provide { std.Unsafe } { provide { bone.Kit, Core } { tell(LISTENS, value_text(thing, value, error, if Core.tells(bone.obj(value)) { "1" } else { "" })) } }
+}

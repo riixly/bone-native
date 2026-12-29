@@ -1,0 +1,277 @@
+/// The database on Android: `android.database.sqlite`. `Droid.db_work` runs on the thread of its line, see `off_droid.blood`. News of this part are 2500 to
+/// 2599, its Java methods have the places 3240 to 3279.
+namespace bone
+
+/// Java wants a cursor for a question, on the thread that asks. See `Droid.db_read`.
+pub const AT_DB_CURSOR: u32 = 2591
+/// Java says that a database is damaged. By itself it would delete the file at once, so this hears it and does nothing.
+priv const AT_DB_DAMAGED: u32 = 2592
+
+priv const DB_FILE: Java = Java { at: 3240, on: c"android/content/Context", name: c"getDatabasePath", sig: c"(Ljava/lang/String;)Ljava/io/File;" }
+priv const DB_ABOVE: Java = Java { at: 3241, on: c"java/io/File", name: c"getParentFile", sig: c"()Ljava/io/File;" }
+priv const DB_OPEN: Java = Java { at: 3242, on: c"android/database/sqlite/SQLiteDatabase", name: c"openOrCreateDatabase", sig: c"(Ljava/lang/String;Landroid/database/sqlite/SQLiteDatabase$$CursorFactory;Landroid/database/DatabaseErrorHandler;)Landroid/database/sqlite/SQLiteDatabase;" }
+priv const DB_CLOSE: Java = Java { at: 3243, on: c"android/database/sqlite/SQLiteClosable", name: c"close", sig: c"()V" }
+priv const DB_DELETE: Java = Java { at: 3244, on: c"android/database/sqlite/SQLiteDatabase", name: c"deleteDatabase", sig: c"(Ljava/io/File;)Z" }
+priv const DB_BEGIN: Java = Java { at: 3245, on: c"android/database/sqlite/SQLiteDatabase", name: c"beginTransaction", sig: c"()V" }
+priv const DB_WELL: Java = Java { at: 3246, on: c"android/database/sqlite/SQLiteDatabase", name: c"setTransactionSuccessful", sig: c"()V" }
+priv const DB_END: Java = Java { at: 3247, on: c"android/database/sqlite/SQLiteDatabase", name: c"endTransaction", sig: c"()V" }
+priv const DB_MAKE: Java = Java { at: 3248, on: c"android/database/sqlite/SQLiteDatabase", name: c"compileStatement", sig: c"(Ljava/lang/String;)Landroid/database/sqlite/SQLiteStatement;" }
+priv const DB_KEYS: Java = Java { at: 3249, on: c"android/database/sqlite/SQLiteDatabase", name: c"setForeignKeyConstraintsEnabled", sig: c"(Z)V" }
+priv const DB_ASK: Java = Java { at: 3250, on: c"android/database/sqlite/SQLiteDatabase", name: c"rawQueryWithFactory", sig: c"(Landroid/database/sqlite/SQLiteDatabase$$CursorFactory;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;" }
+priv const DB_SET_VERSION: Java = Java { at: 3251, on: c"android/database/sqlite/SQLiteDatabase", name: c"setVersion", sig: c"(I)V" }
+priv const DB_NOTHING: Java = Java { at: 3252, on: c"android/database/sqlite/SQLiteProgram", name: c"bindNull", sig: c"(I)V" }
+priv const DB_WHOLE: Java = Java { at: 3253, on: c"android/database/sqlite/SQLiteProgram", name: c"bindLong", sig: c"(IJ)V" }
+priv const DB_REAL: Java = Java { at: 3254, on: c"android/database/sqlite/SQLiteProgram", name: c"bindDouble", sig: c"(ID)V" }
+priv const DB_TEXT: Java = Java { at: 3255, on: c"android/database/sqlite/SQLiteProgram", name: c"bindString", sig: c"(ILjava/lang/String;)V" }
+priv const DB_BYTES: Java = Java { at: 3256, on: c"android/database/sqlite/SQLiteProgram", name: c"bindBlob", sig: c"(I[B)V" }
+priv const DB_DO: Java = Java { at: 3257, on: c"android/database/sqlite/SQLiteStatement", name: c"executeUpdateDelete", sig: c"()I" }
+priv const DB_NUMBER: Java = Java { at: 3258, on: c"android/database/sqlite/SQLiteStatement", name: c"simpleQueryForLong", sig: c"()J" }
+priv const DB_CURSOR: Java = Java { at: 3259, on: c"android/database/sqlite/SQLiteCursor", name: c"<init>", sig: c"(Landroid/database/sqlite/SQLiteCursorDriver;Ljava/lang/String;Landroid/database/sqlite/SQLiteQuery;)V" }
+priv const DB_NEXT: Java = Java { at: 3260, on: c"android/database/Cursor", name: c"moveToNext", sig: c"()Z" }
+priv const DB_WIDE: Java = Java { at: 3261, on: c"android/database/Cursor", name: c"getColumnCount", sig: c"()I" }
+priv const DB_NAME: Java = Java { at: 3262, on: c"android/database/Cursor", name: c"getColumnName", sig: c"(I)Ljava/lang/String;" }
+priv const DB_KIND: Java = Java { at: 3263, on: c"android/database/Cursor", name: c"getType", sig: c"(I)I" }
+priv const DB_GET_WHOLE: Java = Java { at: 3264, on: c"android/database/Cursor", name: c"getLong", sig: c"(I)J" }
+priv const DB_GET_REAL: Java = Java { at: 3265, on: c"android/database/Cursor", name: c"getDouble", sig: c"(I)D" }
+priv const DB_GET_TEXT: Java = Java { at: 3266, on: c"android/database/Cursor", name: c"getString", sig: c"(I)Ljava/lang/String;" }
+priv const DB_GET_BYTES: Java = Java { at: 3267, on: c"android/database/Cursor", name: c"getBlob", sig: c"(I)[B" }
+priv const DB_ROWS_END: Java = Java { at: 3268, on: c"android/database/Cursor", name: c"close", sig: c"()V" }
+
+/// What a Java error says of itself: its class, a sentence, and mostly "(code 19 SQLITE_CONSTRAINT)".
+priv fn db_fault(text: str) -> DbOops {
+    let at: u64 = 0
+    while at + 6 < text.len() && text[at..at + 6] != "(code " {
+        at += 1
+        // Only whole signs can be cut out.
+        while at + 6 < text.len() && (!text.is_char_boundary(at) || !text.is_char_boundary(at + 6)) { at += 1 }
+    }
+    let code: i64 = 0
+    if at + 6 < text.len() {
+        let i = at + 6
+        while i < text.len() && text.byte(i) >= '0' && text.byte(i) <= '9' && code < 100_000 {
+            code = code * 10 + (text.byte(i) - '0').to_i64()
+            i += 1
+        }
+    }
+    // The class says it better than the number, when Android's own code has found it.
+    let why: DbWhy = if text.contains("SQLiteBlobTooBigException") || text.contains("OutOfMemoryError") {
+        .TooLarge
+    } else if text.contains("SQLiteDatabaseCorruptException") {
+        .Damaged
+    } else if code != 0 {
+        db_why_code(code)
+    } else if text.contains("SQLiteConstraintException") {
+        .Rule
+    } else if text.contains("SQLiteFullException") {
+        .Full
+    } else if text.contains("Locked") {
+        .Busy
+    } else if text.contains("IllegalArgumentException") {
+        .Wrong
+    } else {
+        .Broken
+    }
+    DbOops { why, text: text.clone() }
+}
+
+/// Gives a statement or a question its values.
+priv fn Droid.db_bind(d: Droid, s: u64, values: Vec<DbValue>, mut fault: u64) needs { Vm, std.Unsafe } {
+    for i in 0..values.len() {
+        let at = ji(i.to_i32() + 1)
+        let _ = match values[i] {
+            .Nothing => d.attempt(s, DB_NOTHING, JAVA_NOTHING, [at], mut fault)
+            .Whole(n) => d.attempt(s, DB_WHOLE, JAVA_NOTHING, [at, n.to_u64()], mut fault)
+            .Real(n) => d.attempt(s, DB_REAL, JAVA_NOTHING, [at, std.f64.to_bits(n)], mut fault)
+            .Text(text) => d.attempt(s, DB_TEXT, JAVA_NOTHING, [at, d.words(text)], mut fault)
+            .Bytes(bytes) => d.attempt(s, DB_BYTES, JAVA_NOTHING, [at, d.bytes(bytes)], mut fault)
+        }
+        if fault != 0 { return }
+    }
+}
+
+/// Does one statement. Gives how many rows changed.
+priv fn Droid.db_do(d: Droid, db: u64, sql: str, values: Vec<DbValue>) -> i64 needs { Vm, std.Unsafe } fails { DbOops } {
+    let fault: u64 = 0
+    d.frame()
+    let s = d.attempt(db, DB_MAKE, JAVA_OBJECT, [d.words(sql)], mut fault)
+    if s != 0 { d.db_bind(s, values, mut fault) }
+    let n: u64 = 0
+    if s != 0 && fault == 0 { n = d.attempt(s, DB_DO, JAVA_INT, [0], mut fault) & 0xFFFF_FFFF }
+    d.run(s, DB_CLOSE, [0])
+    let text = if fault == 0 { "" } else { d.str(fault) }
+    d.end_frame()
+    if fault != 0 || s == 0 { fail db_fault(text) }
+    if db_counts(sql) { n.to_i64() } else { 0 }
+}
+
+/// One whole number, such as the version.
+priv fn Droid.db_number(d: Droid, db: u64, sql: str) -> i64 needs { Vm, std.Unsafe } fails { DbOops } {
+    let fault: u64 = 0
+    d.frame()
+    let s = d.attempt(db, DB_MAKE, JAVA_OBJECT, [d.words(sql)], mut fault)
+    let n = d.attempt(s, DB_NUMBER, JAVA_LONG, [0], mut fault)
+    d.run(s, DB_CLOSE, [0])
+    let text = if fault == 0 { "" } else { d.str(fault) }
+    d.end_frame()
+    if fault != 0 || s == 0 { fail db_fault(text) }
+    n.to_i64()
+}
+
+/// Android's usual way to ask makes a text of every value, and then `?` is no number any more. So it asks us for the cursor, and we give the question its
+/// values before we make one. This runs inside of `DB_ASK`. `box` has the values.
+pub fn Droid.db_cursor(d: Droid, box: u64, args: u64) -> u64 needs { Vm, std.Unsafe } {
+    let .Some(values) = std.hot.try_box_take<DbDo>(box) else { return 0 }
+    let fault: u64 = 0
+    let ask = d.item(args, 3)
+    d.db_bind(ask, values.values, mut fault)
+    std.hot.box_put<DbDo>(box, move values)
+    if fault != 0 { return 0 }
+    d.make(DB_CURSOR, [d.item(args, 1), d.item(args, 2), ask])
+}
+
+priv fn Droid.db_read(d: Droid, db: u64, one: DbDo) -> DbRows needs { Vm, std.Unsafe } fails { DbOops } {
+    let fault: u64 = 0
+    let out = DbRows {}
+    let box = std.hot.box_new_shared<DbDo>(DbDo { sql: "", values: one.values.clone() })
+    d.frame()
+    let maker = d.listener(c"android/database/sqlite/SQLiteDatabase$$CursorFactory", AT_DB_CURSOR, box)
+    let rows = d.attempt(db, DB_ASK, JAVA_OBJECT, [maker, d.words(one.sql), 0, 0], mut fault)
+    let wide = d.int(rows, DB_WIDE, [0])
+    for i in 0..wide { out.columns.push(d.str(d.obj(rows, DB_NAME, [ji(i)]))) }
+    // Java asks SQLite only when it looks for the first row.
+    while fault == 0 && rows != 0 && d.attempt(rows, DB_NEXT, JAVA_TRUTH, [0], mut fault) & 255 != 0 {
+        d.frame()
+        for i in 0..wide {
+            let kind = d.int(rows, DB_KIND, [ji(i)])
+            out.cells.push(if kind == 1 {
+                .Whole { n: d.long(rows, DB_GET_WHOLE, [ji(i)]) }
+            } else if kind == 2 {
+                .Real { n: d.double(rows, DB_GET_REAL, [ji(i)]) }
+            } else if kind == 3 {
+                .Text { text: d.str(d.obj(rows, DB_GET_TEXT, [ji(i)])) }
+            } else if kind == 4 {
+                let bytes = d.obj(rows, DB_GET_BYTES, [ji(i)])
+                .Bytes { bytes: d.read_bytes(bytes, d.count_bytes(bytes)) }
+            } else {
+                .Nothing
+            })
+        }
+        d.end_frame()
+    }
+    d.run(rows, DB_ROWS_END, [0])
+    let text = if fault == 0 { "" } else { d.str(fault) }
+    d.end_frame()
+    std.hot.box_drop<DbDo>(box)
+    if fault != 0 || rows == 0 { fail db_fault(text) }
+    out
+}
+
+/// Several statements as one. Gives how many rows changed. `version` is written with them when it is not 0.
+priv fn Droid.db_do_all(d: Droid, db: u64, list: Vec<DbDo>, version: i64) -> i64 needs { Vm, std.Unsafe } fails { DbOops } {
+    let fault: u64 = 0
+    let _ = d.attempt(db, DB_BEGIN, JAVA_NOTHING, [0], mut fault)
+    if fault != 0 { fail db_fault(d.str(fault)) }
+    let changed: i64 = 0
+    for one in list {
+        changed += try { d.db_do(db, one.sql, one.values)? } catch { DbOops { why, text } => {
+            // Without `DB_WELL` this takes all of it back.
+            d.run(db, DB_END, [0])
+            fail DbOops { why, text }
+        } }
+    }
+    if version > 0 { let _ = d.attempt(db, DB_SET_VERSION, JAVA_NOTHING, [ji(version.to_i32())], mut fault) }
+    if fault == 0 { d.run(db, DB_WELL, [0]) }
+    let late: u64 = 0
+    let _ = d.attempt(db, DB_END, JAVA_NOTHING, [0], mut late)
+    if fault != 0 { fail db_fault(d.str(fault)) }
+    if late != 0 { fail db_fault(d.str(late)) }
+    changed
+}
+
+/// The steps that this database has not seen. Gives their number.
+priv fn Droid.db_steps(d: Droid, db: u64, steps: Vec<str>) -> i64 needs { Vm, std.Unsafe } fails { DbOops } {
+    let was = d.db_number(db, "pragma user_version")?
+    let all = steps.len().to_i64()
+    if was > all { fail DbOops { why: .Newer, text: "it has seen $was steps, and the app knows $all" } }
+    d.run(db, DB_KEYS, [0])
+    for i in std.num.max(was, 0)..all {
+        let list: Vec<DbDo> = []
+        for one in db_cut(steps[i.to_u64()]) { list.push(DbDo { sql: one.sql.clone() }) }
+        let _ = d.db_do_all(db, list, i + 1)?
+    }
+    d.run(db, DB_KEYS, [1])
+    all
+}
+
+/// The database, held.
+priv fn Droid.db_begin(d: Droid, file: u64) -> u64 needs { Vm, std.Unsafe } fails { DbOops } {
+    let fault: u64 = 0
+    let _ = d.yes(d.obj(file, DB_ABOVE, [0]), FILES_MAKE, [0])
+    let ear = d.listener(c"android/database/DatabaseErrorHandler", AT_DB_DAMAGED, 0)
+    let db = d.still_attempt(DB_OPEN, JAVA_STILL_OBJECT, [d.words(d.str(file)), 0, ear], mut fault)
+    if db == 0 { fail db_fault(d.str(fault)) }
+    d.hold(db)
+}
+
+/// One piece of work, and the news for the app.
+pub fn Droid.db_work(d: Droid, j: OffJob) -> str needs { Vm, std.Unsafe } {
+    let shelf = std.hot.box_take<DbShelf>(j.shelf)
+    let text = d.db_piece(mut shelf, j)
+    std.hot.box_put<DbShelf>(j.shelf, move shelf)
+    text
+}
+
+priv fn Droid.db_piece(d: Droid, mut shelf: DbShelf, j: OffJob) -> str needs { Vm, std.Unsafe } {
+    let t = list_words(j.args)
+    if t.is_empty() || !db_name_ok(t[0]) { return db_failed(if t.is_empty() { "" } else { t[0].clone() }, "", DbOops { why: .Name, text: "" }) }
+    let name = t[0].clone()
+    let file = d.obj(d.get(D_ACTIVITY), DB_FILE, [d.words("bone_$name.db")])
+    let db = shelf.find(name)
+    if j.method == "open" {
+        let steps: Vec<str> = []
+        for i in 1..t.len() { steps.push(t[i].clone()) }
+        let version = try {
+            if db == 0 {
+                db = d.db_begin(file)?
+                shelf.open.push((name.clone(), db))
+            }
+            d.db_steps(db, steps)?
+        } catch { DbOops { why, text } => {
+            // It counts as open only when its tables are those that the app expects.
+            shelf.open.retain { o => o.0 != name }
+            d.run(db, DB_CLOSE, [0])
+            d.let_go(db)
+            return db_failed(name, "", DbOops { why, text })
+        } }
+        return db_opened(name, version)
+    }
+    if j.method == "close" || j.method == "delete" {
+        shelf.open.retain { o => o.0 != name }
+        d.run(db, DB_CLOSE, [0])
+        d.let_go(db)
+        if j.method == "delete" { let _ = d.still_yes(DB_DELETE, [file]) }
+        return db_closed(name)
+    }
+    if t.len() < 4 { return db_failed(name, "", DbOops { why: .Wrong, text: "no statement" }) }
+    let tag = t[1].clone()
+    if db == 0 { return db_failed(name, tag, DbOops { why: .NotOpen, text: "" }) }
+    let list = db_list(t, 2)
+    for one in list {
+        let no = db_refuse(one.sql, one.values.len(), j.method == "query")
+        if no.len() > 0 { return db_failed(name, tag, DbOops { why: .Wrong, text: no }) }
+    }
+    try {
+        if j.method == "query" {
+            db_rows(name, tag, d.db_read(db, list[0])?)
+        } else {
+            let changed = d.db_do_all(db, list, 0)?
+            db_did(name, tag, changed, d.db_number(db, "select last_insert_rowid()")?)
+        }
+    } catch { DbOops { why, text } => db_failed(name, tag, DbOops { why, text }) }
+}
+
+pub fn DroidHost.db_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
+    if h.db.shelf == 0 { h.db.shelf = std.hot.box_new_shared<DbShelf>(DbShelf {}) }
+    h.d.off_send(mut h.db, OFF_DB, method, args)
+    .Yes
+}

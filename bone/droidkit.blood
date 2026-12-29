@@ -36,6 +36,10 @@ pub const MEASURED_H: Java = Java { at: 49, on: c"android/view/View", name: c"ge
 pub const WIDTH: Java = Java { at: 50, on: c"android/view/View", name: c"getWidth", sig: c"()I" }
 pub const HEIGHT: Java = Java { at: 51, on: c"android/view/View", name: c"getHeight", sig: c"()I" }
 pub const SET_MIN_H: Java = Java { at: 52, on: c"android/view/View", name: c"setMinimumHeight", sig: c"(I)V" }
+pub const TEXT_MARKS: Java = Java { at: 3005, on: c"android/widget/TextView", name: c"setTextIsSelectable", sig: c"(Z)V" }
+/// Android 11 and later.
+pub const SET_STATE: Java = Java { at: 3000, on: c"android/view/View", name: c"setStateDescription", sig: c"(Ljava/lang/CharSequence;)V" }
+pub const INFO_ENABLED: Java = Java { at: 3001, on: c"android/view/accessibility/AccessibilityNodeInfo", name: c"setEnabled", sig: c"(Z)V" }
 pub const SET_LABEL: Java = Java { at: 53, on: c"android/view/View", name: c"setContentDescription", sig: c"(Ljava/lang/CharSequence;)V" }
 pub const SET_CLICKABLE: Java = Java { at: 54, on: c"android/view/View", name: c"setClickable", sig: c"(Z)V" }
 pub const ON_TOUCH: Java = Java { at: 55, on: c"android/view/View", name: c"setOnTouchListener", sig: c"(Landroid/view/View$$OnTouchListener;)V" }
@@ -74,6 +78,7 @@ pub const ON_SEEK: Java = Java { at: 87, on: c"android/widget/SeekBar", name: c"
 pub const ONE_COLOR: Java = Java { at: 88, on: c"android/content/res/ColorStateList", name: c"valueOf", sig: c"(I)Landroid/content/res/ColorStateList;" }
 pub const IS_ON: Java = Java { at: 89, on: c"android/widget/CompoundButton", name: c"isChecked", sig: c"()Z" }
 pub const SET_ON: Java = Java { at: 90, on: c"android/widget/CompoundButton", name: c"setChecked", sig: c"(Z)V" }
+pub const MORE_COLORS: Java = Java { at: 1067, on: c"android/content/res/ColorStateList", name: c"<init>", sig: c"([[I[I)V" }
 pub const SWITCH_TINT: Java = Java { at: 91, on: c"android/widget/Switch", name: c"setTrackTintList", sig: c"(Landroid/content/res/ColorStateList;)V" }
 pub const ACTION: Java = Java { at: 92, on: c"android/view/MotionEvent", name: c"getActionMasked", sig: c"()I" }
 pub const ACTION_INDEX: Java = Java { at: 93, on: c"android/view/MotionEvent", name: c"getActionIndex", sig: c"()I" }
@@ -202,5 +207,7 @@ pub const WHEEL_GET: Java = Java { at: 726, on: c"android/widget/NumberPicker", 
 pub const WHEEL_WORDS: Java = Java { at: 727, on: c"android/widget/NumberPicker", name: c"setDisplayedValues", sig: c"([Ljava/lang/String;)V" }
 pub const ON_WHEEL: Java = Java { at: 728, on: c"android/widget/NumberPicker", name: c"setOnValueChangedListener", sig: c"(Landroid/widget/NumberPicker$$OnValueChangeListener;)V" }
 pub const WHEEL_SIZE: Java = Java { at: 729, on: c"android/widget/NumberPicker", name: c"setTextSize", sig: c"(F)V" }
+/// From Android 10 on.
+pub const WHEEL_INK: Java = Java { at: 1066, on: c"android/widget/NumberPicker", name: c"setTextColor", sig: c"(I)V" }
 pub const NO_TYPING: Java = Java { at: 730, on: c"android/view/ViewGroup", name: c"setDescendantFocusability", sig: c"(I)V" }
 pub const FULL_DAY: Java = Java { at: 731, on: c"android/text/format/DateFormat", name: c"is24HourFormat", sig: c"(Landroid/content/Context;)Z" }

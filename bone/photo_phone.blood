@@ -1,0 +1,281 @@
+/// Photos on the iPhone. See `photo.blood`. All of it runs on the queue of this part, off the main thread, so it may wait there: for the person's answer, and
+/// for a photo that is still in iCloud.
+namespace bone
+
+pub extern service PhotoKit {
+    @objc("imageWithContentsOfFile:") fn open(class: Obj, path: Obj) -> u64;
+    @objc("scale") fn dots(o: Obj) -> f64;
+    @objc("CGImage") fn plain(o: Obj) -> u64;
+    @objc("imageWithCGImage:scale:orientation:") fn turned(class: Obj, plain: u64, scale: f64, how: i64) -> u64;
+    fn jpeg(image: Obj, quality: f64) -> u64 = "UIImageJPEGRepresentation";
+    fn png(image: Obj) -> u64 = "UIImagePNGRepresentation";
+
+    // What the camera noted, only for the place.
+    fn source(url: Obj, options: u64) -> u64 = "CGImageSourceCreateWithURL";
+    fn facts(source: u64, i: u64, options: u64) -> u64 = "CGImageSourceCopyPropertiesAtIndex";
+    fn sink(url: Obj, kind: Obj, count: u64, options: u64) -> u64 = "CGImageDestinationCreateWithURL";
+    fn put(sink: u64, image: u64, facts: Obj) = "CGImageDestinationAddImage";
+    fn finish(sink: u64) -> u8 = "CGImageDestinationFinalize";
+    fn drop(o: u64) = "CFRelease";
+
+    // The library. 1 is only to add, 2 is to read as well.
+    @objc("authorizationStatusForAccessLevel:") fn allowed(class: Obj, level: i64) -> i64;
+    @objc("requestAuthorizationForAccessLevel:handler:") fn ask(class: Obj, level: i64, block: u64);
+    @objc("sharedPhotoLibrary") fn library(class: Obj) -> Obj;
+    @objc("performChangesAndWait:error:") fn change(o: Obj, block: u64, error: u64) -> bool;
+    @objc("creationRequestForAssetFromImageAtFileURL:") fn add_photo(class: Obj, url: Obj) -> u64;
+    @objc("creationRequestForAssetFromVideoAtFileURL:") fn add_film(class: Obj, url: Obj) -> u64;
+    @objc("sortDescriptorWithKey:ascending:") fn sorted(class: Obj, key: Obj, up: bool) -> Obj;
+    @objc("setSortDescriptors:") fn set_sort(o: Obj, list: Obj);
+    @objc("setFetchLimit:") fn set_limit(o: Obj, n: u64);
+    @objc("fetchAssetsWithMediaType:options:") fn photos(class: Obj, kind: i64, options: Obj) -> Obj;
+    @objc("fetchAssetsWithLocalIdentifiers:options:") fn named(class: Obj, ids: Obj, options: u64) -> Obj;
+    @objc("localIdentifier") fn id(o: Obj) -> Obj;
+    @objc("pixelWidth") fn wide(o: Obj) -> u64;
+    @objc("pixelHeight") fn high(o: Obj) -> u64;
+    @objc("creationDate") fn taken(o: Obj) -> u64;
+    @objc("defaultManager") fn manager(class: Obj) -> Obj;
+    @objc("setSynchronous:") fn set_waits(o: Obj, on: bool);
+    @objc("setNetworkAccessAllowed:") fn set_far(o: Obj, on: bool);
+    @objc("setDeliveryMode:") fn set_best(o: Obj, mode: i64);
+    @objc("setResizeMode:") fn set_fit(o: Obj, mode: i64);
+    @objc("requestImageForAsset:targetSize:contentMode:options:resultHandler:") fn picture(o: Obj, asset: Obj, move size: Pair, mode: i64, options: Obj, block: u64) -> i32;
+
+    // Waiting for an answer.
+    fn sign(n: i64) -> u64 = "dispatch_semaphore_create";
+    fn wait(sign: u64, until: u64) -> i64 = "dispatch_semaphore_wait";
+    fn wave(sign: u64) -> i64 = "dispatch_semaphore_signal";
+    @c_symbol("bone_photo_allowed") fn on_allowed() -> std.ffi.CFn<fn(u64, i64) -> ()>;
+    @c_symbol("bone_photo_adds") fn on_adds() -> std.ffi.CFn<fn(u64) -> ()>;
+    @c_symbol("bone_photo_came") fn on_came() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+}
+
+/// What waits for a block: two words of memory whose address the block carries.
+priv fn photo_block(call: u64, room: u64) -> u64 needs { Kit, std.Unsafe } { answer_block(page_now(), call, (room & 0xFFFF_FFFF).to_u32(), room >> 32) }
+priv fn photo_room(block: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(block + 40).read() }
+
+/// The person has answered, on any thread.
+@c_fn("bone_photo_allowed")
+pub fn photo_allowed(block: u64, state: i64) { provide { std.Unsafe } { provide { PhotoKit } { let _ = PhotoKit.wave(photo_room(block)) } } }
+
+/// Inside a change of the library. The first word is the file, the second whether it is a film.
+@c_fn("bone_photo_adds")
+pub fn photo_adds(block: u64) {
+    provide { std.Unsafe } { provide { Kit, PhotoKit } {
+        let at = photo_room(block)
+        let url = Obj { raw: std.ffi.MutPtr.from_raw<u64>(at).read() }
+        let class = Kit.class(c"PHAssetChangeRequest")
+        let _ = if std.ffi.MutPtr.from_raw<u64>(at + 8).read() != 0 { PhotoKit.add_film(class, url) } else { PhotoKit.add_photo(class, url) }
+    } }
+}
+
+/// The photo is here, on the thread that asked.
+@c_fn("bone_photo_came")
+pub fn photo_came(block: u64, image: u64, about: u64) {
+    if image == 0 { return }
+    provide { std.Unsafe } { provide { Kit } {
+        let at = std.ffi.MutPtr.from_raw<u64>(photo_room(block))
+        let old = at.read()
+        at.write(Kit.hold(Obj { raw: image }).raw)
+        if old != 0 { Kit.release(Obj { raw: old }) }
+    } }
+}
+
+/// Whether the app may use the library, after asking the person if nobody has. Nothing when it may, else what to tell the app.
+priv fn photo_may(level: i64) -> str needs { Kit, PhotoKit, std.Unsafe } {
+    let class = Kit.class_if(c"PHPhotoLibrary")
+    // iOS ends an app that asks without a reason.
+    let has = if level == 1 { allow_key("BoneSave") && allow_key("NSPhotoLibraryAddUsageDescription") } else { allow_key("BonePhotos") && allow_key("NSPhotoLibraryUsageDescription") }
+    if class == 0 || !has { return "photo missing" }
+    let library = Obj { raw: class }
+    let state = PhotoKit.allowed(library, level)
+    if state == 0 {
+        let sign = PhotoKit.sign(0)
+        let block = photo_block(PhotoKit.on_allowed().raw(), sign)
+        PhotoKit.ask(library, level, block)
+        let _ = PhotoKit.wait(sign, 0xFFFF_FFFF_FFFF_FFFF)
+        Kit.drop_block(block)
+        Kit.release(Obj { raw: sign })
+        state = PhotoKit.allowed(library, level)
+    }
+    // 3 is all of it, 4 the photos that the person chose.
+    if state == 3 || state == 4 { "" } else { "photo denied" }
+}
+
+priv fn photo_save(file: str, film: bool) -> str needs { Kit, PhotoKit, std.Unsafe } {
+    let path = device_file(file)
+    if path.len() == 0 || files_look(path) is .None { return photo_failed(file) }
+    let no = photo_may(1)
+    if no.len() > 0 { return no }
+    let room = Kit.memory(2, 8)
+    std.ffi.MutPtr.from_raw<u64>(room).write(Kit.file_url(Kit.class(c"NSURL"), words(path)).raw)
+    std.ffi.MutPtr.from_raw<u64>(room + 8).write(if film { 1 } else { 0 })
+    let block = photo_block(PhotoKit.on_adds().raw(), room)
+    let ok = PhotoKit.change(PhotoKit.library(Kit.class(c"PHPhotoLibrary")), block, 0)
+    Kit.drop_block(block)
+    Kit.give_back(room)
+    if ok { "photo saved ${off_list([file.clone()])}" } else { photo_failed(file) }
+}
+
+/// Draws a picture into a new one of this size, moved and scaled. 0 when there is no room for it.
+priv fn photo_draw(o: Obj, move at: Four, wide: f64, high: f64, solid: bool) -> u64 needs { Kit } {
+    Kit.begin_picture(Pair { x: wide, y: high }, solid, 1.0)
+    Kit.draw_image(o, move at)
+    let made = Kit.picture()
+    Kit.end_picture()
+    made
+}
+
+/// The same picture seen in another way: 0 to 7 as `UIImageOrientation` counts.
+priv fn photo_seen(image: u64, how: i64, solid: bool) -> u64 needs { Kit, PhotoKit } {
+    if image == 0 { return 0 }
+    let o = PhotoKit.turned(Kit.class(c"UIImage"), PhotoKit.plain(Obj { raw: image }), 1.0, how)
+    if o == 0 { return 0 }
+    let size = Kit.image_size(Obj { raw: o })
+    photo_draw(Obj { raw: o }, Four { a: 0.0, b: 0.0, c: size.x, d: size.y }, size.x, size.y, solid)
+}
+
+/// Writes it with the place of the old file. False when that has none, or something fails: then it is written without.
+priv fn photo_with_place(image: Obj, quality: f64, from: str, to: str) -> bool needs { Kit, PhotoKit } {
+    let source = PhotoKit.source(Kit.file_url(Kit.class(c"NSURL"), words(from)), 0)
+    if source == 0 { return false }
+    let facts = PhotoKit.facts(source, 0, 0)
+    PhotoKit.drop(source)
+    if facts == 0 { return false }
+    let place = Kit.at_key(Obj { raw: facts }, words("{GPS}"))
+    let ok = false
+    if place != 0 {
+        let more = Kit.make(Kit.class(c"NSMutableDictionary"))
+        Kit.save(more, Obj { raw: place }, words("{GPS}"))
+        Kit.save(more, Kit.real(Kit.class(c"NSNumber"), quality), words("kCGImageDestinationLossyCompressionQuality"))
+        let sink = PhotoKit.sink(Kit.file_url(Kit.class(c"NSURL"), words(to)), words("public.jpeg"), 1, 0)
+        if sink != 0 {
+            PhotoKit.put(sink, PhotoKit.plain(image), more)
+            ok = PhotoKit.finish(sink) != 0
+            PhotoKit.drop(sink)
+        }
+        Kit.release(more)
+    }
+    PhotoKit.drop(facts)
+    ok
+}
+
+priv fn photo_edit_now(args: str, mark: str) -> str needs { Kit, PhotoKit } {
+    let .Some(p) = photo_work_of(args, mark) else { return photo_failed("") }
+    let from = device_file(p.file)
+    let to = device_file(p.to)
+    if from.len() == 0 || to.len() == 0 { return photo_failed(p.file) }
+    // iOS reads the way the camera was held, and gives the size as it is seen.
+    let raw = PhotoKit.open(Kit.class(c"UIImage"), words(from))
+    if raw == 0 { return photo_failed(p.file) }
+    let o = Obj { raw }
+    let dots = PhotoKit.dots(o)
+    let size = Kit.image_size(o)
+    let (wide, high) = (size.x * dots, size.y * dots)
+    if wide < 1.0 || high < 1.0 { return photo_failed(p.file) }
+    let k = p.scale(wide, high)
+    // Read small at once, the large picture would take four bytes for each of its dots.
+    if k < 1.0 {
+        let small = Kit.pic_smaller(o, Pair { x: std.num.max((wide * k / dots).round(), 1.0), y: std.num.max((high * k / dots).round(), 1.0) })
+        if small != 0 { o = Obj { raw: small } }
+    }
+    let (w, h) = (std.num.max((wide * k).round(), 1.0), std.num.max((high * k).round(), 1.0))
+    let (x, y, part_w, part_h) = p.part(w, h)
+    let solid = !p.png
+    let image = photo_draw(o, Four { a: -x, b: -y, c: w, d: h }, part_w, part_h, solid)
+    // To the right, on its head, to the left.
+    if p.turns > 0 { image = photo_seen(image, if p.turns == 1 { 3 } else if p.turns == 2 { 1 } else { 2 }, solid) }
+    if p.mirror { image = photo_seen(image, 4, solid) }
+    if image == 0 { return photo_failed(p.file) }
+    let done = Obj { raw: image }
+    files_make_folder(files_above(to))
+    let ok = p.place && photo_with_place(done, p.quality, from, to)
+    if !ok {
+        let data = if p.png { PhotoKit.png(done) } else { PhotoKit.jpeg(done, p.quality) }
+        ok = data != 0 && Kit.keep_data(Obj { raw: data }, words(to), true)
+    }
+    let last = Kit.image_size(done)
+    if ok { "photo edited ${off_list([p.file.clone(), p.to.clone(), "${last.x.to_i64()}", "${last.y.to_i64()}"])}" } else { photo_failed(p.file) }
+}
+
+priv fn photo_list_now(t: Vec<str>) -> str needs { Kit, PhotoKit, std.Unsafe } {
+    let no = photo_may(2)
+    if no.len() > 0 { return no }
+    let from = pick_number(t[0])
+    let count = pick_number(t[1])
+    let how = Kit.make(Kit.class(c"PHFetchOptions"))
+    PhotoKit.set_sort(how, Kit.array(Kit.class(c"NSArray"), [PhotoKit.sorted(Kit.class(c"NSSortDescriptor"), words("creationDate"), false)], 1))
+    PhotoKit.set_limit(how, from + count)
+    let all = PhotoKit.photos(Kit.class(c"PHAsset"), 1, how)
+    let out: Vec<LibraryPhoto> = []
+    for i in from..std.num.max(Kit.count(all), from) {
+        let one = Kit.item(all, i)
+        let date = PhotoKit.taken(one)
+        out.push(LibraryPhoto {
+            id: Kit.utf8(PhotoKit.id(one)) ?? "", wide: PhotoKit.wide(one).to_i64(), high: PhotoKit.high(one).to_i64()
+            at: if date == 0 { 0 } else { (Kit.pic_time(Obj { raw: date }) * 1000.0).to_i64() }
+        })
+    }
+    Kit.release(how)
+    photo_list_says(from.to_i64(), out)
+}
+
+priv fn photo_get_now(t: Vec<str>, mark: str) -> str needs { Kit, PhotoKit, std.Unsafe } {
+    let no = photo_may(2)
+    if no.len() > 0 { return no }
+    let found = PhotoKit.named(Kit.class(c"PHAsset"), Kit.array(Kit.class(c"NSArray"), [words(t[0])], 1), 0)
+    if Kit.count(found) == 0 { return photo_failed(t[0]) }
+    let one = Kit.item(found, 0)
+    let how = Kit.make(Kit.class(c"PHImageRequestOptions"))
+    PhotoKit.set_waits(how, true)
+    PhotoKit.set_far(how, true)
+    PhotoKit.set_best(how, 1)
+    PhotoKit.set_fit(how, 2)
+    let (wide, high) = (PhotoKit.wide(one).to_f64(), PhotoKit.high(one).to_f64())
+    let most = pick_number(t[1]).to_f64()
+    let k = if most < 1.0 || std.num.max(wide, high) <= most { 1.0 } else { most / std.num.max(wide, high) }
+    let room = Kit.memory(1, 8)
+    let block = photo_block(PhotoKit.on_came().raw(), room)
+    let _ = PhotoKit.picture(PhotoKit.manager(Kit.class(c"PHImageManager")), one, Pair { x: (wide * k).round(), y: (high * k).round() }, 0, how, block)
+    Kit.drop_block(block)
+    Kit.release(how)
+    let image = std.ffi.MutPtr.from_raw<u64>(room).read()
+    Kit.give_back(room)
+    if image == 0 { return photo_failed(t[0]) }
+    let data = PhotoKit.jpeg(Obj { raw: image }, 0.9)
+    Kit.release(Obj { raw: image })
+    let name = temp_file("photo-$mark.jpg")
+    let path = device_file(name)
+    files_make_folder(files_above(path))
+    if data != 0 && Kit.keep_data(Obj { raw: data }, words(path), true) { "photo got ${off_list([t[0].clone(), name])}" } else { photo_failed(t[0]) }
+}
+
+/// One piece of work on the queue. `method` and `args` are texts of iOS, and so is the answer.
+pub fn photo_go(method_at: u64, args_at: u64) -> u64 needs { Kit, PhotoKit, std.Unsafe } {
+    let method = Kit.utf8(Obj { raw: method_at }) ?? ""
+    let args = Kit.utf8(Obj { raw: args_at }) ?? ""
+    let t = list_words(args)
+    let mark = "${(Kit.unix() * 1000.0).to_i64()}"
+    words(if method == "edit" {
+        photo_edit_now(args, mark)
+    } else if (method == "save" || method == "save_film") && t.len() == 1 {
+        photo_save(t[0], method == "save_film")
+    } else if method == "list" && t.len() == 2 {
+        photo_list_now(t)
+    } else if method == "get" && t.len() == 2 {
+        photo_get_now(t, mark)
+    } else {
+        photo_failed("")
+    }).raw
+}
+
+/// On the queue, from `off_work`.
+pub fn photo_work(j: OffJob) -> str needs { Kit } {
+    let said = Kit.device_door(DOOR_PHOTO, words(j.method).raw, words(j.args).raw)
+    if said == 0 { photo_failed("") } else { Kit.utf8(Obj { raw: said }) ?? "" }
+}
+
+pub fn Host.photo_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> Did needs { Kit } {
+    off_send(mut h.photos, OFF_PHOTO, method, args)
+    .Yes
+}

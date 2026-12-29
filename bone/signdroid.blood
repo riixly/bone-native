@@ -1,0 +1,145 @@
+/// Signing in on Android: the page of a server in a Custom Tab, or in the browser where there is none. The steps are in sign.blood.
+///
+/// Its news are 3600 to 3699, those from 3690 on threads of their own, and its Java methods have the places 3600 to 3699. The page ends with a link of the
+/// app's own, which comes the way of all links: see `person_link`.
+namespace bone
+
+priv const AT_SIGN_CAME: u32 = 3600
+priv const AT_SIGN_WORK: u32 = 3690
+
+priv const SIGN_NEW_RANDOM: Java = Java { at: 3600, on: c"java/security/SecureRandom", name: c"<init>", sig: c"()V" }
+priv const SIGN_RANDOM_FILL: Java = Java { at: 3601, on: c"java/security/SecureRandom", name: c"nextBytes", sig: c"([B)V" }
+priv const SIGN_NEW_BUNDLE: Java = Java { at: 3602, on: c"android/os/Bundle", name: c"<init>", sig: c"()V" }
+priv const SIGN_PUT_BINDER: Java = Java { at: 3603, on: c"android/os/Bundle", name: c"putBinder", sig: c"(Ljava/lang/String;Landroid/os/IBinder;)V" }
+priv const SIGN_PUT_TRUTH: Java = Java { at: 3604, on: c"android/os/Bundle", name: c"putBoolean", sig: c"(Ljava/lang/String;Z)V" }
+priv const SIGN_EXTRAS: Java = Java { at: 3605, on: c"android/content/Intent", name: c"putExtras", sig: c"(Landroid/os/Bundle;)Landroid/content/Intent;" }
+priv const SIGN_ONLY_TO: Java = Java { at: 3606, on: c"android/content/Intent", name: c"setPackage", sig: c"(Ljava/lang/String;)Landroid/content/Intent;" }
+priv const SIGN_KIND: Java = Java { at: 3607, on: c"android/content/Intent", name: c"addCategory", sig: c"(Ljava/lang/String;)Landroid/content/Intent;" }
+priv const SIGN_WHO: Java = Java { at: 3608, on: c"android/content/Intent", name: c"resolveActivity", sig: c"(Landroid/content/pm/PackageManager;)Landroid/content/ComponentName;" }
+
+/// Where the page that is open is noted, in case Android ends the app while the person is in the browser.
+priv const SIGN_FILE: str = "bone.sign"
+
+priv fn sign_time(d: Droid) -> i64 needs { Vm, std.Unsafe } { d.still_long(CLOCK, [0]).to_i64() }
+
+pub fn DroidHost.sign_call<S, Msg>(mut h: DroidHost<S, Msg>, token: u32, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
+    let d = h.d
+    let random: Vec<u8> = []
+    if method == "in" || method == "apple" {
+        let bytes = d.new_bytes(SIGN_RANDOM)
+        let from = d.make(SIGN_NEW_RANDOM, [0])
+        if bytes != 0 && from != 0 {
+            d.run(from, SIGN_RANDOM_FILL, [bytes])
+            random = d.read_bytes(bytes, SIGN_RANDOM)
+        }
+        // Zeros would mean that nothing was filled in.
+        if !random.any({ x => x != 0 }) { random = [] }
+    }
+    if !h.sign.call(token, method, args, true, random, sign_time(d)) { return .No }
+    let w = Wire {}
+    h.sign_go(mut w)
+    h.replies.join(w)
+    if token == 0 { .Yes } else { .Later }
+}
+
+/// Does what the steps want.
+priv fn DroidHost.sign_go<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs { Vm, std.Unsafe } {
+    let d = h.d
+    while !h.sign.todo.is_empty() {
+        let one = h.sign.todo.remove(0) catch { _ => return }
+        match one {
+            .Open { url, scheme, back, fresh, way } => {
+                d.sign_note(way)
+                let why = d.sign_open(url, scheme, back, fresh)
+                if why != "" { h.sign.closed(why) }
+            }
+            .Ask { id, ask } => d.net_do(AT_SIGN_WORK, d.hold(d.words(sign_list(["$id", ask.url.clone(), ask.body.clone()]))))
+            .Keep { name, text } => h.person_begin_job(0, JOB_KEEP, [name.clone(), text.clone()])
+            .Forget { name } => h.person_begin_job(0, JOB_FORGET, [name.clone()])
+            .Load { name } => h.person_begin_job(0, JOB_READ, [name.clone()])
+            .Say { text } => say_news(mut w, text)
+            .Answer { token, ok, text } => reply_later(mut w, token, ok, text)
+        }
+    }
+}
+
+/// The safe store has read something for this part.
+pub fn DroidHost.sign_loaded<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, name: str, text: str) needs { Vm, std.Unsafe } {
+    h.sign.loaded(name, text, sign_time(h.d))
+    h.sign_go(mut w)
+}
+
+/// A link of the app. True when it ended a page for signing in, and then the app need not hear of it.
+pub fn DroidHost.sign_link<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, url: str) -> bool needs { Vm, std.Unsafe } {
+    let d = h.d
+    h.sign.recall(d.str(d.obj(d.safe_file(SIGN_FILE), PREF_GET, [d.words("way"), 0])))
+    if !h.sign.back(url) { return false }
+    // A link without the right state leaves the page as it was.
+    if !h.sign.waits_for_page() { d.sign_note("") }
+    h.sign_go(mut w)
+    true
+}
+
+/// The app is in front again. The link comes before this, so without one the person came back by themselves.
+pub fn DroidHost.sign_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, first: bool) needs { Vm, std.Unsafe } {
+    if first || !h.sign.open { return }
+    h.sign.closed("")
+    h.sign_go(mut w)
+}
+
+/// A server has answered.
+pub fn DroidHost.sign_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, about: u64) -> bool needs { Vm, std.Unsafe } {
+    if what != AT_SIGN_CAME { return false }
+    let t = list_words(h.d.addon_text(about))
+    if t.len() == 3 {
+        let n = list_numbers("[${t[0]},${t[1]}]")
+        if n.len() == 2 { h.sign.came(n[0].to_u32(), n[1].to_u64(), t[2], sign_time(h.d)) }
+        h.sign_go(mut w)
+    }
+    !w.words.is_empty()
+}
+
+/// Asks a server, on a thread of the pool.
+pub fn Droid.sign_work(d: Droid, kind: u32, about: u64) needs { Vm, std.Unsafe } {
+    if kind != AT_SIGN_WORK { return }
+    d.frame()
+    let t = list_words(d.addon_text(about))
+    if t.len() == 3 {
+        let a = d.net_fetch(sign_ask(t[1], t[2]), 0)
+        let body = if a.status == 0 { a.why.clone() } else if a.bytes == 0 { "" } else { d.str(d.make(TEXT_OF, [a.bytes, d.words("UTF-8")])) }
+        d.addon_post(AT_SIGN_CAME, sign_list([t[0].clone(), "${a.status}", body]))
+    }
+    d.end_frame()
+}
+
+/// Only the app can read this file, and it is worth nothing without the answer of the page.
+priv fn Droid.sign_note(d: Droid, way: str) needs { Vm, std.Unsafe } {
+    let edit = d.obj(d.safe_file(SIGN_FILE), PREF_EDIT, [0])
+    let _ = if way == "" { d.obj(edit, PREF_DROP, [d.words("way")]) } else { d.obj(edit, PREF_PUT, [d.words("way"), d.words(way)]) }
+    let _ = d.yes(edit, PREF_SURE, [0])
+}
+
+priv fn Droid.sign_view(d: Droid, url: str) -> u64 needs { Vm, std.Unsafe } {
+    let go = d.make(NEW_INTENT, [d.words("android.intent.action.VIEW")])
+    let _ = d.obj(go, SIGN_KIND, [d.words("android.intent.category.BROWSABLE")])
+    let _ = d.obj(go, INTENT_DATA, [d.still(URI, [d.words(url)])])
+    go
+}
+
+/// Opens the page. The answer says what is wrong, or "".
+priv fn Droid.sign_open(d: Droid, url: str, scheme: str, back: str, fresh: bool) -> str needs { Vm, std.Unsafe } {
+    let me = d.get(D_ACTIVITY)
+    // Without this the browser would not find the way back, and the person would be stuck there.
+    let home = d.sign_view(back)
+    let _ = d.obj(home, SIGN_ONLY_TO, [d.words(d.package())])
+    if d.obj(home, SIGN_WHO, [d.obj(me, PERSON_PACKAGES, [0])]) == 0 { return "The scheme $scheme is not among the CFBundleURLTypes in Info.plist, so the page could not come back to the app." }
+    let go = d.sign_view(url)
+    // An empty session is what makes a browser show a Custom Tab: a page over the app, with a cross to close it. Others ignore these.
+    let more = d.make(SIGN_NEW_BUNDLE, [0])
+    d.run(more, SIGN_PUT_BINDER, [d.words("android.support.customtabs.extra.SESSION"), 0])
+    if fresh { d.run(more, SIGN_PUT_TRUTH, [d.words("androidx.browser.customtabs.extra.ENABLE_EPHEMERAL_BROWSING"), 1]) }
+    let _ = d.obj(go, SIGN_EXTRAS, [more])
+    let fault: u64 = 0
+    let _ = d.attempt(me, GO, JAVA_NOTHING, [go], mut fault)
+    if fault == 0 { "" } else { "This phone has no browser that could open the page." }
+}

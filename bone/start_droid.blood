@@ -1,0 +1,12 @@
+/// The start screen on Android: see tools/icons.py. The theme of the page has the same color and logo behind the page as the phone showed while the app
+/// began, so nothing flashes in between.
+namespace bone
+
+priv const START_PAINT: Java = Java { at: 3410, on: c"android/graphics/drawable/ColorDrawable", name: c"<init>", sig: c"(I)V" }
+priv const START_BEHIND: Java = Java { at: 3411, on: c"android/view/Window", name: c"setBackgroundDrawable", sig: c"(Landroid/graphics/drawable/Drawable;)V" }
+
+/// The first page is drawn in this same turn, so the logo behind it goes. Otherwise it would be seen again wherever the page leaves a gap, such as
+/// above a keyboard that opens.
+pub fn Droid.start_over(d: Droid, dark: bool) needs { Vm, std.Unsafe } {
+    d.run(d.obj(d.get(D_ACTIVITY), WINDOW, [0]), START_BEHIND, [d.make(START_PAINT, [(if dark { START_DARK } else { START_LIGHT }).to_u64()])])
+}

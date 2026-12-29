@@ -8,6 +8,12 @@ Package {
     ffi: Ffi {
         symbols: [
             "ANativeActivity_onCreate"
+            "Java_bone_Later_onStartCommand"
+            "Java_bone_Later_onStartJob"
+            "Java_bone_Later_onStopJob"
+            "Java_bone_Screen_close"
+            "Java_bone_Screen_say"
+            "bone_away_guarded"
             "bone_describe"
             "bone_droid_answered"
             "bone_droid_broken"
@@ -21,7 +27,12 @@ Package {
             "bone_droid_result"
             "bone_droid_resume"
             "bone_droid_sound"
+            "bone_droid_stop"
+            "bone_guarded_droid"
             "bone_heard"
+            "bone_own_door_droid"
+            "bone_sound_guarded_droid"
+            "bone_work_guarded"
             "dlopen"
         ]
     }

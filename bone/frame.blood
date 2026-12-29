@@ -46,6 +46,8 @@ pub enum VideoNews {
 pub fn View.video<Msg>(mut v: View<Msg>, key: str, link: str, look: VideoLook, s: Style, send: |move VideoNews| -> Msg) {
     let id = v.id(key)
     let i = frame_leaf(mut v, key, V_VIDEO, s)
+    v.film = i
+    v.redraws()
     v.set_str(i, K_LINK, link)
     v.set_bool(i, K_PLAYING, look.playing)
     v.set_bool(i, K_LOOPS, look.loops)
@@ -180,6 +182,27 @@ pub struct MapPin {
     pub lon: f64
     pub title: str = ""
     pub color: Color = Color { argb: 0xFFE5_3935 }
+    /// A picture of the app in the place of the drop, such as "asset:shop.png". The middle of its lower edge stands on the place, and it is `size` points high.
+    pub picture: str = ""
+    pub size: f32 = 36.0
+}
+
+/// An area, such as a park: at least three corners. The last is joined to the first.
+pub struct MapArea {
+    pub points: Vec<MapSpot>
+    pub fill: Color = Color { argb: 0x401E_88E5 }
+    pub color: Color = Color { argb: 0xFF1E_88E5 }
+    pub width: f32 = 2.0
+}
+
+/// All places that are at most so many meters away from one.
+pub struct MapCircle {
+    pub lat: f64
+    pub lon: f64
+    pub meters: f64
+    pub fill: Color = Color { argb: 0x401E_88E5 }
+    pub color: Color = Color { argb: 0xFF1E_88E5 }
+    pub width: f32 = 2.0
 }
 
 /// A line from place to place, such as a way that was walked.
@@ -197,6 +220,11 @@ pub struct MapLook {
     pub zoom: f32 = 12.0
     pub pins: Vec<MapPin> = []
     pub lines: Vec<MapLine> = []
+    /// Below the lines and the pins.
+    pub areas: Vec<MapArea> = []
+    pub circles: Vec<MapCircle> = []
+    /// Pins that are close together are drawn as one with their number. A tap on it brings the map nearer, and the app hears of that as `.Moved`.
+    pub join_pins: bool = false
     /// Shows where the person is, and asks for the permission. Needs `BoneLocation` in the app's Info.plist too.
     pub person: bool = false
     /// Only a picture: it cannot be moved. Taps still count.
@@ -226,6 +254,8 @@ pub enum MapNews {
 pub fn View.map<Msg>(mut v: View<Msg>, key: str, look: MapLook, s: Style, send: |move MapNews| -> Msg) {
     let id = v.id(key)
     let i = frame_leaf(mut v, key, V_MAP, s)
+    v.map_now = i
+    v.redraws()
     v.set_str(i, K_VALUE, "${look.lat} ${look.lon} ${look.zoom}")
     let pins = std.bytes.Bytes.new()
     for p in look.pins {
@@ -235,6 +265,12 @@ pub fn View.map<Msg>(mut v: View<Msg>, key: str, look: MapLook, s: Style, send: 
         pins.push_str("${p.lat} ${p.lon} ${p.color.argb}")
         pins.push_byte(FRAME_PART)
         pins.push_str(p.title)
+        if p.picture.len() > 0 {
+            pins.push_byte(FRAME_PART)
+            pins.push_str(p.picture)
+            pins.push_byte(FRAME_PART)
+            pins.push_str("${p.size}")
+        }
     }
     v.set_str(i, K_PINS, pins.into_str_lossy())
     let ways = std.bytes.Bytes.new()
@@ -245,6 +281,7 @@ pub fn View.map<Msg>(mut v: View<Msg>, key: str, look: MapLook, s: Style, send: 
         for p in l.points { ways.push_str(" ${p.lat} ${p.lon}") }
     }
     v.set_str(i, K_D, ways.into_str_lossy())
+    if HAS_MAPS { v.map_more(i, look) }
     v.set_bool(i, K_SELECTED, look.person)
     v.set_bool(i, K_SCROLL_ENABLED, !look.fixed)
     if v.env.platform is .Android {
@@ -358,7 +395,7 @@ pub fn frame_pins(text: str) -> Vec<MapPin> {
     for one in frame_parts(text, FRAME_NEXT) {
         let p = frame_parts(one, FRAME_PART)
         let n = list_numbers(frame_part(p, 1))
-        if n.len() == 3 { out.push(MapPin { id: p[0].clone(), lat: n[0], lon: n[1], title: frame_part(p, 2), color: Color { argb: n[2].to_u32() } }) }
+        if n.len() == 3 { out.push(MapPin { id: p[0].clone(), lat: n[0], lon: n[1], title: frame_part(p, 2), color: Color { argb: n[2].to_u32() }, picture: frame_part(p, 3), size: (std.num.parse_f64(frame_part(p, 4)) ?? 36.0).to_f32() }) }
     }
     out
 }

@@ -1,0 +1,67 @@
+/// News of the phone that come while the app is at work. The app can only hear one after the other, and some come in the middle of its own work: when `Cmds.focus`
+/// puts the cursor into a field, the phone tells at once that this field has the keyboard. Such news waits in a short list and is handed over right after the
+/// work, in its order.
+///
+/// Not everything waits, and both phones say what does, in `waits_for` and `Droid.waits_for`. What comes again anyway is left out, such as the next frame or
+/// where a page is scrolled to, and on Android what only repeats what the app itself has just done, such as a text that it put into a field.
+///
+/// The list lies outside the app's own memory, which is away while the app works. It is as long as `WAITS_MOST`, and so many are handed over in one go. When there
+/// is still news then, such as from two fields that take the keyboard from each other for ever, it goes on in the phone's next turn, so that the page stays alive.
+namespace bone
+
+pub const WAITS_MOST: u64 = 32
+/// How many there are, and then four words for each.
+pub const WAITS_WORDS: u64 = 1 + 4 * WAITS_MOST
+
+pub struct Waiting { pub what: u32, pub a: u64, pub b: u64 }
+
+/// `at` is the list, or 0 when nothing has ever waited.
+pub fn waits_count(at: u64) -> u64 needs { std.Unsafe } { if at == 0 { 0 } else { std.ffi.MutPtr.from_raw<u64>(at).read() } }
+
+pub fn waits_has(at: u64, what: u32) -> bool needs { std.Unsafe } {
+    let list = std.ffi.MutPtr.from_raw<u64>(at)
+    for i in 0..waits_count(at) { if list.read_at(1 + 4 * i) == what.to_u64() { return true } }
+    false
+}
+
+/// Behind the others. False when the list is full.
+pub fn waits_push(at: u64, n: Waiting) -> bool needs { std.Unsafe } {
+    let count = waits_count(at)
+    if count >= WAITS_MOST { return false }
+    waits_write(at, count, n)
+    std.ffi.MutPtr.from_raw<u64>(at).write(count + 1)
+    true
+}
+
+/// In front of the others again, right after `waits_next`.
+pub fn waits_put_back(at: u64, n: Waiting) -> bool needs { std.Unsafe } {
+    let count = waits_count(at)
+    if count >= WAITS_MOST { return false }
+    let list = std.ffi.MutPtr.from_raw<u64>(at)
+    let i = 4 * count
+    while i > 0 {
+        list.write_at(i + 4, list.read_at(i))
+        i -= 1
+    }
+    waits_write(at, 0, n)
+    list.write(count + 1)
+    true
+}
+
+/// Takes the first one out.
+pub fn waits_next(at: u64) -> Option<Waiting> needs { std.Unsafe } {
+    let count = waits_count(at)
+    if count == 0 { return .None }
+    let list = std.ffi.MutPtr.from_raw<u64>(at)
+    let n = Waiting { what: (list.read_at(1) & 0xFFFF_FFFF).to_u32(), a: list.read_at(2), b: list.read_at(3) }
+    for i in 1..1 + 4 * (count - 1) { list.write_at(i, list.read_at(i + 4)) }
+    list.write(count - 1)
+    .Some(n)
+}
+
+priv fn waits_write(at: u64, place: u64, n: Waiting) needs { std.Unsafe } {
+    let list = std.ffi.MutPtr.from_raw<u64>(at)
+    list.write_at(1 + 4 * place, n.what.to_u64())
+    list.write_at(2 + 4 * place, n.a)
+    list.write_at(3 + 4 * place, n.b)
+}

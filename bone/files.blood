@@ -1,0 +1,301 @@
+/// Files of the app's own: what an app writes, the same for both phones.
+///
+/// A file has a name such as "notes/today.txt"; its folders are made when it is written. Such files stay until the app deletes them, and the phone's backup
+/// takes them along. `temp_file("map.png")` names one in a folder that the phone may empty when it needs the room. What the person picked,
+/// "file:picked/17-0.jpg", is a name here as well. No name leads out of these three folders: one with "..", with a line in front or with a colon is
+/// answered with `FileWhy.Name`.
+///
+/// The work is done off the main thread, one piece after the other, and the answers come in that order to `View.on_files`. A file is written under another
+/// name first and then takes its place in one step, so there is always the old one or the new one, and never a half.
+namespace bone
+
+/// The name of a file that may be thrown away. The phone does that only when it needs the room, and never while the app is on the screen.
+pub fn temp_file(name: str) -> str { "$FILES_TEMP$name" }
+
+/// What the app had asked for.
+@derive(Copy, Eq)
+pub enum FileDid { Write, Add, Read, List, Look, Delete, Rename, Copy, Share }
+
+/// Why it did not work.
+@derive(Copy, Eq)
+pub enum FileWhy {
+    /// There is no such file or folder.
+    Missing
+    /// The name leads out of the app's folders, or no phone would take it.
+    Name
+    /// The phone has no room left.
+    Full
+    /// The file is longer than 64 MB, which is the most that is read or written at once.
+    TooLarge
+    /// It was read as text and is none. `Cmds.file_read_bytes` reads anything.
+    NotText
+    /// Any other reason.
+    Broken
+}
+
+pub struct FileInfo {
+    /// Without the folder it is in, when it comes from `Cmds.file_list`.
+    pub name: str = ""
+    pub bytes: i64 = 0
+    pub is_folder: bool = false
+}
+
+/// What came of it. `name` is the one that the app gave.
+pub enum FileNews {
+    /// From `Cmds.file_read`.
+    Text { name: str, text: str }
+    /// From `Cmds.file_read_bytes`.
+    Bytes { name: str, bytes: Vec<u8> }
+    /// From `Cmds.file_list`, in the order of the alphabet.
+    List { folder: str, files: Vec<FileInfo> }
+    /// From `Cmds.file_look`.
+    Info { file: FileInfo }
+    /// It is done. After `Rename` and `Copy` this is the new name, after `Share` the sheet is open.
+    Done { did: FileDid, name: str }
+    Failed { did: FileDid, name: str, why: FileWhy }
+}
+
+/// Hears of the files, from `draw`: `v.on_files({ move f => .File(f) })`.
+pub fn View.on_files<Msg>(mut v: View<Msg>, send: |move FileNews| -> Msg) {
+    if v.probe.kind != P_NEWS || !(v.reply is .None) { return }
+    if read_files(v.probe.text) is .Some(f) { v.reply = .Some(send(move f)) }
+}
+
+/// Writes a text, in place of an older file with this name.
+pub fn Cmds.file_write<Msg>(mut c: Cmds<Msg>, name: str, text: str) {
+    let args = off_list([name.clone(), "t", text.clone()])
+    c.call("files", "write", args)
+}
+
+pub fn Cmds.file_write_bytes<Msg>(mut c: Cmds<Msg>, name: str, bytes: [u8]) {
+    let args = off_list([name.clone(), "b", off_letters(bytes)])
+    c.call("files", "write", args)
+}
+
+/// Adds a text at the end, or begins the file with it. The whole file is copied for that, so that no half of it can stay: what grows by many small pieces
+/// belongs into a database.
+pub fn Cmds.file_add<Msg>(mut c: Cmds<Msg>, name: str, text: str) {
+    let args = off_list([name.clone(), "t", text.clone()])
+    c.call("files", "add", args)
+}
+
+pub fn Cmds.file_add_bytes<Msg>(mut c: Cmds<Msg>, name: str, bytes: [u8]) {
+    let args = off_list([name.clone(), "b", off_letters(bytes)])
+    c.call("files", "add", args)
+}
+
+/// Reads a text in UTF-8. `FileNews.Text` follows.
+pub fn Cmds.file_read<Msg>(mut c: Cmds<Msg>, name: str) {
+    let args = off_list([name.clone(), "t"])
+    c.call("files", "read", args)
+}
+
+/// Reads any file. `FileNews.Bytes` follows.
+pub fn Cmds.file_read_bytes<Msg>(mut c: Cmds<Msg>, name: str) {
+    let args = off_list([name.clone(), "b"])
+    c.call("files", "read", args)
+}
+
+/// What is in a folder, without what is in the folders inside it. "" is the app's own folder, `temp_file("")` the one that may be emptied.
+pub fn Cmds.file_list<Msg>(mut c: Cmds<Msg>, folder: str) {
+    let args = off_list([folder.clone()])
+    c.call("files", "list", args)
+}
+
+/// How large it is, or `FileWhy.Missing`.
+pub fn Cmds.file_look<Msg>(mut c: Cmds<Msg>, name: str) {
+    let args = off_list([name.clone()])
+    c.call("files", "look", args)
+}
+
+/// Deletes a file, or a folder with all that is in it.
+pub fn Cmds.file_delete<Msg>(mut c: Cmds<Msg>, name: str) {
+    let args = off_list([name.clone()])
+    c.call("files", "delete", args)
+}
+
+/// Gives it another name, perhaps in another folder. A file that has this name already is replaced.
+pub fn Cmds.file_rename<Msg>(mut c: Cmds<Msg>, from: str, to: str) {
+    let args = off_list([from.clone(), to.clone()])
+    c.call("files", "rename", args)
+}
+
+/// Copies a file. One that has this name already is replaced.
+pub fn Cmds.file_copy<Msg>(mut c: Cmds<Msg>, from: str, to: str) {
+    let args = off_list([from.clone(), to.clone()])
+    c.call("files", "copy", args)
+}
+
+/// Opens the phone's share sheet with a file. `called` is the name that others see, such as "Report.pdf".
+pub fn Cmds.share_file<Msg>(mut c: Cmds<Msg>, name: str, called: str) {
+    let args = off_list([name.clone(), called.clone()])
+    c.call("files", "share", args)
+}
+
+/// The words that travel. All of them begin with "files".
+pub fn FileDid.word(d: FileDid) -> str {
+    match d {
+        .Write => "write"
+        .Add => "add"
+        .Read => "read"
+        .List => "list"
+        .Look => "look"
+        .Delete => "delete"
+        .Rename => "rename"
+        .Copy => "copy"
+        .Share => "share"
+    }
+}
+
+priv fn file_did(word: str) -> FileDid {
+    for d in [FileDid.Write, FileDid.Add, FileDid.Read, FileDid.List, FileDid.Look, FileDid.Delete, FileDid.Rename, FileDid.Copy] { if d.word() == word { return d } }
+    .Share
+}
+
+pub fn FileWhy.word(w: FileWhy) -> str {
+    match w {
+        .Missing => "missing"
+        .Name => "name"
+        .Full => "full"
+        .TooLarge => "large"
+        .NotText => "nottext"
+        .Broken => "broken"
+    }
+}
+
+priv fn file_why(word: str) -> FileWhy {
+    for w in [FileWhy.Missing, FileWhy.Name, FileWhy.Full, FileWhy.TooLarge, FileWhy.NotText] { if w.word() == word { return w } }
+    .Broken
+}
+
+/// The same from `View.on_news`: None for all other news.
+pub fn read_files(news: str) -> Option<FileNews> {
+    if !news.starts_with("files ") { return .None }
+    let (word, rest) = pick_split(news[6..news.len()])
+    let t = list_words(rest)
+    if t.is_empty() { return .None }
+    let name = t[0].clone()
+    if word == "text" && t.len() == 2 { return .Some(.Text { name, text: t[1].clone() }) }
+    if word == "bytes" && t.len() == 2 { return .Some(.Bytes { name, bytes: off_bytes(t[1]) }) }
+    if word == "done" && t.len() == 2 { return .Some(.Done { did: file_did(t[0]), name: t[1].clone() }) }
+    if word == "failed" && t.len() == 3 { return .Some(.Failed { did: file_did(t[0]), name: t[1].clone(), why: file_why(t[2]) }) }
+    if word == "info" && t.len() == 3 { return .Some(.Info { file: FileInfo { name, bytes: std.num.parse_i64(t[1]) ?? 0, is_folder: t[2] == "1" } }) }
+    if word != "list" { return .None }
+    let files: Vec<FileInfo> = []
+    let i: u64 = 1
+    while i + 2 < t.len() {
+        files.push(FileInfo { name: t[i].clone(), bytes: std.num.parse_i64(t[i + 1]) ?? 0, is_folder: t[i + 2] == "1" })
+        i += 3
+    }
+    .Some(.List { folder: name, files })
+}
+
+/// The most that is read or written at once.
+priv const FILES_MOST: u64 = 67_108_864
+
+priv const FILES_TEMP: str = "file:temp/"
+/// What the other thread says when the main one has to open the share sheet: the name, and where the file for it is.
+priv const FILES_SHARES: str = "\u{1}share "
+
+/// The folders. `Parts` has what is still being written, `Shares` the copies that other apps may read.
+@derive(Copy, Eq)
+priv enum FileRoom { Own, Temp, Picked, Parts, Shares }
+
+/// Which folder a name means, and the way in it. None when it would lead out of it.
+priv fn files_place(name: str, may_top: bool) -> Option<(FileRoom, str)> {
+    let (room, rest): (FileRoom, str) = if name.starts_with(FILES_TEMP) {
+        (.Temp, name[FILES_TEMP.len()..name.len()].clone())
+    } else if name.starts_with(PICK_FOLDER) {
+        (.Picked, name[PICK_FOLDER.len()..name.len()].clone())
+    } else {
+        (.Own, name.clone())
+    }
+    if rest.len() == 0 { return if may_top { .Some((room, rest)) } else { .None } }
+    if rest.len() > 800 { return .None }
+    let from: u64 = 0
+    for i in 0..rest.len() + 1 {
+        if i < rest.len() && rest.byte(i) != '/' {
+            let c = rest.byte(i)
+            if c < 32 || c == 127 || c == '\\' || c == ':' { return .None }
+            continue
+        }
+        // One part of the way: "", ".", ".." and what no phone can write.
+        let part = rest[from..i]
+        if part.len() == 0 || part.len() > 200 || part == "." || part == ".." { return .None }
+        from = i + 1
+    }
+    .Some((room, rest))
+}
+
+priv fn files_done(did: str, name: str) -> str { "files done ${off_list([did.clone(), name.clone()])}" }
+
+priv fn files_failed(did: str, name: str, why: FileWhy) -> str { "files failed ${off_list([did.clone(), name.clone(), why.word()])}" }
+
+/// The answer to `read`: `plain` when the app wants a text.
+priv fn files_read_says(name: str, move bytes: Vec<u8>, plain: bool) -> str {
+    if !plain { return "files bytes ${off_list([name.clone(), off_letters(bytes)])}" }
+    let text = std.bytes.Bytes.from_vec(move bytes).into_str() catch { std.Malformed { .. } => return files_failed("read", name, .NotText) }
+    "files text ${off_list([name.clone(), move text])}"
+}
+
+/// The answer to `list`.
+priv fn files_list_says(folder: str, move files: Vec<FileInfo>) -> str {
+    files.sort_by { (a: FileInfo, b: FileInfo) -> std.Ordering => a.name.cmp(b.name) }
+    let t: Vec<str> = [folder.clone()]
+    for f in files {
+        t.push(f.name.clone())
+        t.push("${f.bytes}")
+        t.push(if f.is_folder { "1" } else { "0" })
+    }
+    "files list ${off_list(t)}"
+}
+
+priv fn files_info_says(name: str, bytes: u64, is_folder: bool) -> str { "files info ${off_list([name.clone(), "$bytes", if is_folder { "1" } else { "0" }])}" }
+
+/// What `write` and `add` were given: a text, or bytes as letters.
+priv fn files_given(kind: str, text: str) -> Vec<u8> {
+    if kind == "b" { return off_bytes(text) }
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    out.push_str(text)
+    out.into_vec()
+}
+
+// ---------------------------------------------------------------- in a test
+
+/// Answers the oldest call for a file: it worked. For `file_read`, `file_list` and `file_look` there are answers of their own.
+pub fn Test.file_did<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>) {
+    let c = t.oldest("files")
+    let n = list_words(c.args)
+    let two = c.method == "rename" || c.method == "copy"
+    t.news(files_done(c.method, if two { n[1].clone() } else { n[0].clone() }))
+}
+
+/// Answers the oldest call for a file: this is what is in it.
+pub fn Test.file_has<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, bytes: [u8]) {
+    let c = t.oldest("files")
+    assert c.method == "read"
+    let n = list_words(c.args)
+    let copy: Vec<u8> = []
+    for b in bytes { copy.push(b) }
+    t.news(files_read_says(n[0], move copy, n[1] == "t"))
+}
+
+/// Answers the oldest call, a `file_list`.
+pub fn Test.file_lists<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, move files: Vec<FileInfo>) {
+    let c = t.oldest("files")
+    assert c.method == "list"
+    t.news(files_list_says(list_words(c.args)[0], move files))
+}
+
+/// Answers the oldest call, a `file_look`.
+pub fn Test.file_is<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, bytes: u64, is_folder: bool) {
+    let c = t.oldest("files")
+    assert c.method == "look"
+    t.news(files_info_says(list_words(c.args)[0], bytes, is_folder))
+}
+
+/// Answers the oldest call for a file: it did not work.
+pub fn Test.file_fails<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, why: FileWhy) {
+    let c = t.oldest("files")
+    t.news(files_failed(c.method, list_words(c.args)[0], why))
+}

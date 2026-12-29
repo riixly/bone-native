@@ -5,12 +5,37 @@ namespace bone
 /// The iOS view of one slot.
 @derive(Copy)
 priv struct Piece {
+    /// All that was ever written on its node can be put back: see `reuse.blood`.
+    plain: bool = true
+    /// A box without a view, and one that has moved and so keeps its view: see `flat.blood`.
+    flat: bool = false
+    lively: bool = false
+    /// The change that it was made in, and how it goes: see `looks_comes.blood`.
+    born: u32 = 0
+    goes: Comes = Comes { ms: 0.0 }
+    /// The view that blurs what lies behind.
+    glass: u64 = 0
+    /// The layers of its rare looks, and whether it has any: see `looks_paint.blood`.
+    under: u64 = 0
+    over: u64 = 0
+    painted: bool = false
     obj: u64 = 0
     view: u32 = 0
     gradient: u64 = 0
     /// The layer of its drawing, and whether that must be drawn again.
     ink: u64 = 0
     stale: bool = false
+    /// The layer of its canvas, see `sketch_phone.blood`.
+    sketch: u64 = 0
+    /// That of its shader, see `shade_phone.blood`.
+    shade: u64 = 0
+    /// The looks that it had, for one that glides to new ones. See `glide_phone.blood`.
+    moved: Option<Style> = .None
+    /// Which gestures of a mouse it has, see `pointer_phone.blood`.
+    points: u32 = 0
+    /// Whether it hears of drops, and whether it can be dragged away.
+    drops: bool = false
+    drags: bool = false
     frame: Frame = Frame {}
     content: Frame = Frame {}
     changed: bool = false
@@ -26,6 +51,15 @@ priv struct Piece {
     wants: u32 = 0
     hidden: bool = false
     above: f32 = 0.0
+    /// What is written on it about fingers, and whether they go through it.
+    reach: u64 = 0
+    shut: bool = false
+    /// Whether a screen reader was told a hint, a value, or whether it is open.
+    helps: bool = false
+    said: bool = false
+    opens: bool = false
+    /// It is a text that can be marked.
+    marks: bool = false
     /// The two labels of a text with looks: what lies behind, and the letters.
     behind: u64 = 0
     letters: u64 = 0
@@ -48,10 +82,19 @@ pub struct Host<S, Msg> {
     replies: Wire = Wire {}
     env: Env = Env {}
     started: bool = false
+    /// The app is out of sight.
+    away: bool = false
     last: f64 = 0.0
     sound: Sounder = Sounder {}
     night: Night = Night {}
     shine: Shine = Shine {}
+    come: ComeState = ComeState {}
+    shade: ShadeDesk = ShadeDesk {}
+    hand_tie: TieHand = TieHand {}
+    keys: KeyDesk = KeyDesk {}
+    pen: PenHand = PenHand {}
+    /// Drops whose parts are still coming.
+    drops: Vec<DropWait> = []
     /// The slot that a finger touched last.
     hand: u32 = NONE
     serial: u64 = 0
@@ -83,7 +126,24 @@ pub struct Host<S, Msg> {
     live: LiveState = LiveState {}
     net: NetLine = NetLine {}
     sock: SockList = SockList {}
+    files: Off = Off {}
+    db: Off = Off {}
+    photos: Off = Off {}
+    transfer: TransferPhone = TransferPhone {}
+    later: LaterList = LaterList {}
+    eye: NetEye = NetEye {}
+    player: PlayerDesk = PlayerDesk {}
+    record: RecordDesk = RecordDesk {}
+    may: AllowPhone = AllowPhone {}
     ota: OtaShip = OtaShip {}
+    /// Heavy work of the app beside the main thread.
+    work: WorkList = WorkList {}
+    pool: ViewPool = ViewPool {}
+    flat: FlatDesk = FlatDesk {}
+    addon: AddonDesk = AddonDesk {}
+    sign: SignDesk = SignDesk {}
+    bars: BarsPhone = BarsPhone {}
+    own: OwnPhone = OwnPhone {}
 }
 
 pub const AT_LAYOUT: u32 = 1
@@ -134,7 +194,9 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         if HAS_OTA && !h.started && h.far.box == 0 { h.ota_run_pick() }
         let env = h.read_env()
         if env.width <= 0.0 || h.started && env == h.env { return }
+        let keys = h.env.keyboard
         h.env = env
+        if HAS_GLIDE && h.started && keys != env.keyboard { h.tie_keys(keys) }
         h.layout.forget_all()
         h.resized = true
         w.word(if h.started { EV_ENV } else { EV_START })
@@ -146,7 +208,11 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
             h.send(move w, draw, on)
             h.ready()
             let late = Wire {}
+            if HAS_INSIDE { h.inside_first(mut late) }
             for text in std.mem.take(mut h.notes.early) { if !h.more_news(mut late, text) { h.outside_news(mut late, text) } }
+            if HAS_LATER { h.later_open(mut late) }
+            if HAS_ONLINE { h.net_open() }
+            if HAS_REFRESH { h.refresh_open(mut late) }
             h.send(move late, draw, on)
             return
         }
@@ -184,16 +250,19 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         let p = Kit.offset(o)
         let r = Kit.bounds(o)
         let long = Kit.content(o)
-        view_moved(mut w, if what == AT_SCROLL { E_SCROLL } else { E_SCROLL_BEGIN_DRAG }, slot_of(o), [p.x, p.y, r.c, r.d, long.y])
+        if HAS_FOLLOW && what == AT_SCROLL && slot_of(o) != NONE { h.follow_pages(slot_of(o)) }
+        view_moved(mut w, if what == AT_SCROLL { E_SCROLL } else { E_SCROLL_BEGIN_DRAG }, slot_of(o), [p.x, p.y, r.c, r.d, long.y, long.x])
     } else if what == AT_TYPE {
+        if !h.still_there(a) { return }
         view_says(mut w, slot_of(Obj { raw: a }), Kit.utf8(Obj { raw: Kit.text(Obj { raw: a }) }) ?? "")
     } else if what == AT_ENTER || what == AT_LEAVE || what == AT_SUBMIT {
+        if HAS_KEYS && what != AT_SUBMIT { h.keys_field(slot_of(Obj { raw: a }), what == AT_ENTER) }
+        if !h.still_there(a) { return }
         view_did(mut w, if what == AT_ENTER { E_FOCUS } else if what == AT_LEAVE { E_BLUR } else { E_SUBMIT_EDITING }, slot_of(Obj { raw: a }))
     } else if what == AT_PICK {
         let picked = Kit.big_number_of(Obj { raw: a })
         say_reply(mut w, (picked & 0xFFFF_FFFF).to_u32(), true, (picked >> 32).to_u32(), "")
     } else if what >= AT_REFRESH {
-        if HAS_KEEP && what == AT_SLEEP { h.keep_give(draw, on) }
         if HAS_OTA && what == AT_SLEEP { h.ota_run_lived() }
         if !h.phone_news(mut w, what, a) { return }
     } else if what == AT_DONE {
@@ -206,14 +275,22 @@ pub fn Host.event<S: std.Storable, Msg: std.Clone + std.Storable>(
             return
         }
         if j.token == 0 {
-            if HAS_PIC && j.serial == PIC_LOAD { h.pic_done(at) } else if j.result != 0 && j.slot < h.pieces.len() && h.pieces[j.slot].serial == j.serial { Kit.set_image(Obj { raw: h.pieces[j.slot].obj }, Obj { raw: j.result }) }
+            if HAS_PIC && j.serial == PIC_LOAD { h.pic_done(at) } else if HAS_PICTURE && j.slot < h.pieces.len() && h.pieces[j.slot].serial == j.serial { h.pic_shown_file(j.slot, j.result) } else if j.result != 0 && j.slot < h.pieces.len() && h.pieces[j.slot].serial == j.serial { Kit.set_image(Obj { raw: h.pieces[j.slot].obj }, Obj { raw: j.result }) }
             end_work(at)
+            // A picture may have told that it is there.
+            if !HAS_PICTURE || h.replies.words.is_empty() { return }
+            h.send(std.mem.replace(mut h.replies, Wire {}), draw, on)
             return
         }
         say_reply(mut w, j.token.to_u32(), j.status > 0, j.status.to_u32(), if j.result == 0 { "" } else { Kit.utf8(Obj { raw: j.result }) ?? "" })
         end_work(at)
     }
     h.send(move w, draw, on)
+    if what == AT_SLEEP {
+        // After the app heard of it, so that what it changed is kept too, and what it asked for may finish.
+        if HAS_KEEP { h.keep_give(draw, on) }
+        if h.jobs > 0 { h.begin_stay() }
+    }
     if what == AT_FRAME && !h.moving {
         h.last = 0.0
         Kit.set_paused(Obj { raw: h.link }, true)
@@ -229,7 +306,7 @@ priv fn Host.send<S: std.Storable, Msg: std.Clone + std.Storable>(
     while !w.words.is_empty() && turns < 8 {
         turns += 1
         let now = ((Kit.unix() + 978_307_200.0) * 1000.0).to_i64()
-        if HAS_OTA { h.ota_run_step(w, now, draw, on) } else { h.app.step(w.stamped(now, zone_word()).view_of(), draw, on) }
+        if HAS_OTA { h.ota_run_step(w, now, draw, on) } else { h.look_step(w.stamped(now, zone_word()).view_of(), draw, on) }
         h.replies.words.clear()
         h.apply()
         w = std.mem.replace(mut h.replies, Wire {})
@@ -241,8 +318,9 @@ priv fn Host.read_env<S, Msg>(h: Host<S, Msg>) -> Env needs { Kit } {
     let r = Kit.bounds(root)
     let safe = safe_edges(root)
     let window = Obj { raw: Kit.window(root) }
+    let tongue = if HAS_WORDS { tongue_now() } else { Tongue {} }
     let scale: f64 = if window.raw == 0 { 3.0 } else { Kit.scale(Obj { raw: Kit.screen(window) }) }
-    Env {
+    let e = Env {
         width: r.c.to_f32()
         height: r.d.to_f32()
         scale: scale.to_f32()
@@ -255,9 +333,14 @@ priv fn Host.read_env<S, Msg>(h: Host<S, Msg>) -> Env needs { Kit } {
         reduce_motion: Kit.less_motion()
         keyboard: h.keyboard
         full_day: full_day()
-        rtl: HAS_RTL && rtl_phone()
+        tongue
+        marks: if HAS_MONEY { money_marks() } else { Marks {} }
+        rtl: HAS_RTL && (if HAS_WORDS { tongue.from_right() } else { rtl_phone() })
         update: if HAS_OTA { h.far.number } else { 0 }
+        fold: if HAS_FOLD { fold_read(root) } else { Fold {} }
+        glass: HAS_BARS && Kit.class_if(c"UIGlassEffect") != 0
     }
+    if HAS_READER { sense_phone(e) } else { e }
 }
 
 /// The phone's own way to write an hour has an "a" in it where people say AM and PM.
@@ -293,15 +376,17 @@ priv fn Host.touch<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, what: u32, touches:
         let p = Kit.place(t, Obj { raw: h.root })
         let slot = slot_of(Obj { raw: Kit.touched(t) })
         if what == AT_TOUCH { h.hand = slot }
+        if HAS_POINTER && h.pen_touch(mut w, what, t, event, slot) { continue }
         // How many are down after this one. Those that come or go at the same time are told one by one.
         let down = if gone { all - std.num.min(all, i + 1) } else if what == AT_TOUCH { all - std.num.min(all, n - 1 - i) } else { all }
+        if LESS_VIEWS { h.flat.fingers = down.to_u32() }
         let event = if what == AT_TOUCH { E_TOUCH_START } else if what == AT_MOVE { E_TOUCH_MOVE } else if what == AT_LIFT { E_TOUCH_END } else { E_TOUCH_CANCEL }
         // A touch keeps its address for as long as the finger is down. A few bits of it are enough to tell fingers apart.
         view_moved(mut w, event, slot, [down.to_f64(), (t.raw >> 4 & 0xFFFF).to_f64(), p.x, p.y])
     }
 }
 
-priv fn Host.apply<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameKit, PersonKit, ShopKit, LiveKit, std.Unsafe } {
+pub fn Host.apply<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameKit, PersonKit, ShopKit, LiveKit, std.Unsafe } {
     let w = std.mem.take(mut h.app.out.words)
     if w.is_empty() { return }
     h.app.view.tree.by_slot(mut h.nodes)
@@ -311,17 +396,19 @@ priv fn Host.apply<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: Host<S
     while c.change(w) is .Some(change) {
         match move change {
             .Make { slot, view, kids } => {
-                h.make(slot, view)
+                if LESS_VIEWS && h.nodes[slot] != NONE && h.app.view.tree.is_flat(h.nodes[slot].to_u64()) { h.pieces[slot] = Piece { view, flat: true, changed: true } } else { h.make(slot, view) }
+                h.pieces[slot].born = h.come.turn
                 h.resized = true
-                h.adopt(slot, kids)
+                if LESS_VIEWS { h.flat.adopt(slot) } else { h.adopt(slot, kids) }
             }
             .Dress { slot, does, kids } => {
                 h.pieces[slot].changed = true
                 h.pieces[slot].does |= does
                 if does & CHANGE_REST != 0 { h.resized = true }
-                if kids is .Some(list) { h.adopt(slot, list) }
+                if kids is .Some(list) { if LESS_VIEWS { h.flat.adopt(slot) } else { h.adopt(slot, list) } }
             }
             .Root { slot } => {
+                if LESS_VIEWS && !drawn { h.flat_fit() }
                 if !drawn { h.dress_all() }
                 drawn = true
                 if h.pieces[slot].obj != 0 { Kit.add(Obj { raw: h.root }, Obj { raw: h.pieces[slot].obj }) }
@@ -333,9 +420,21 @@ priv fn Host.apply<S: std.Storable, Msg: std.Clone + std.Storable>(mut h: Host<S
             .Call { token, module, method, args } => h.call(token, module, method, args)
             .Back { on } => h.hear_back(on)
             .Measure { slot } => h.measure(slot)
-            .Cancel { token } => h.net_cancel(token)
+            .Cancel { token } => {
+                h.net_cancel(token)
+                if HAS_WORK { h.work_cancel(token) }
+            }
+            .Animate { ms, bouncy } => {
+                h.come.ms = ms
+                h.come.bouncy = bouncy
+            }
             .Pass => {}
         }
+    }
+    if HAS_ANIMATE {
+        h.come.ms = 0.0
+        h.come.turn += 1
+        h.come.held.clear()
     }
 }
 
@@ -364,8 +463,17 @@ pub fn Host.later<S, Msg>(h: Host<S, Msg>, token: u32, ms: f32) needs { Kit } {
 
 priv fn Host.measure<S, Msg>(mut h: Host<S, Msg>, slot: u32) needs { Kit } {
     let o = Obj { raw: h.pieces[slot.to_u64()].obj }
+    let part: Option<Frame> = .None
+    if LESS_VIEWS && h.pieces[slot.to_u64()].flat && h.nodes[slot.to_u64()] != NONE {
+        let (around, f) = h.flat_place(h.nodes[slot.to_u64()])
+        o = Obj { raw: around }
+        part = .Some(f)
+    }
     if o.raw == 0 { return }
-    let r = Kit.convert(o, Kit.bounds(o), Obj { raw: h.root })
+    let r = Kit.convert(o, match part {
+        .Some(f) => Four { a: f.x.to_f64(), b: f.y.to_f64(), c: f.w.to_f64(), d: f.h.to_f64() }
+        .None => Kit.bounds(o)
+    }, Obj { raw: h.root })
     h.replies.word(EV_RECT)
     h.replies.word(slot)
     h.replies.num(r.a.to_f32())
@@ -374,7 +482,7 @@ priv fn Host.measure<S, Msg>(mut h: Host<S, Msg>, slot: u32) needs { Kit } {
     h.replies.num(r.d.to_f32())
 }
 
-priv fn Host.make<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) needs { Kit, PickKit, FrameKit, PersonKit, ShopKit, LiveKit, std.Unsafe } {
+pub fn Host.make<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) needs { Kit, PickKit, FrameKit, PersonKit, ShopKit, LiveKit, std.Unsafe } {
     if is_more(view) {
         let o = h.more_make(slot, view)
         Kit.set_tag(o, slot.to_i64() + 1)
@@ -382,7 +490,13 @@ priv fn Host.make<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) needs { Kit
         return
     }
     let many = false
-    let class = if view == V_TEXT {
+    let links = HAS_FINDS && view == V_TEXT && h.nodes[slot] != NONE && h.app.view.tree.attr(h.nodes[slot], K_LINKED) != NONE
+    let marks = links || HAS_SELECT && view == V_TEXT && h.nodes[slot] != NONE && h.app.view.tree.nodes[h.nodes[slot].to_u64()].style.selectable
+    if REUSE && !marks && h.pool_take(slot, view) { return }
+    let class = if marks {
+        // A label knows no marking, so this is a text view that nobody can type in.
+        Kit.class(c"UITextView")
+    } else if view == V_TEXT {
         Kit.class(c"UILabel")
     } else if view == V_SCROLL {
         Kit.class(c"BoneScroll")
@@ -426,6 +540,18 @@ priv fn Host.make<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) needs { Kit
         Kit.set_delegate(o, root)
         Kit.set_adjust(o, 2)
     }
+    if marks {
+        Kit.set_editable(o, false)
+        // Without this it would not say how high its text is.
+        Kit.set_rolls(o, false)
+        Kit.set_insides(o, Four { a: 0.0, b: 0.0, c: 0.0, d: 0.0 })
+        Kit.set_letter_gap(Kit.letter_box(o), 0.0)
+        if links {
+            Kit.set_delegate(o, root)
+            // They look as the app says, and not blue.
+            Kit.set_link_look(o, Kit.nothing(Kit.class(c"NSMutableDictionary")))
+        }
+    }
     if view == V_INPUT && many { Kit.set_delegate(o, root) }
     if view == V_INPUT && !many {
         // Every change, coming, going, and the return key.
@@ -434,10 +560,10 @@ priv fn Host.make<S, Msg>(mut h: Host<S, Msg>, slot: u64, view: u32) needs { Kit
         Kit.on(o, root, Kit.sel(c"boneLeave:"), 1 << 18)
         Kit.on(o, root, Kit.sel(c"boneSubmit:"), 1 << 19)
     }
-    h.pieces[slot] = Piece { obj: o.raw, view, changed: true, many }
+    h.pieces[slot] = Piece { obj: o.raw, view, changed: true, many, marks }
 }
 
-priv fn Host.adopt<S, Msg>(mut h: Host<S, Msg>, slot: u64, kids: Vec<u64>) needs { Kit } {
+pub fn Host.adopt<S, Msg>(mut h: Host<S, Msg>, slot: u64, kids: Vec<u64>) needs { Kit } {
     let o = h.pieces[slot].obj
     for at in kids {
         let child = h.pieces[at].obj
@@ -453,9 +579,18 @@ priv fn Host.drop<S, Msg>(mut h: Host<S, Msg>, slot: u64) needs { Kit, PickKit, 
     let o = Obj { raw: h.pieces[slot].obj }
     let view = h.pieces[slot].view
     if o.raw != 0 && is_more(view) { h.more_drop(o, slot, view) }
+    if HAS_GIF && view == V_IMAGE { h.reel_end(slot) }
+    if HAS_BARS && view == V_VIEW { h.bar_drop(slot) }
+    if HAS_ANIMATE && o.raw != 0 && h.go(o, slot) {
+        h.pieces[slot] = Piece {}
+        Kit.release(o)
+        return
+    }
+    let was = h.pieces[slot]
     h.pieces[slot] = Piece {}
     if o.raw == 0 { return }
     Kit.leave(o)
+    if REUSE && h.pool_put(o, slot, was) { return }
     Kit.release(o)
 }
 
@@ -468,7 +603,7 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameK
     h.layout.pieces.clear()
     for i in 0..n {
         let slot = h.app.view.tree.nodes[i].slot.to_u64()
-        h.layout.pieces.push(h.pieces[slot].obj)
+        h.layout.pieces.push(if HAS_OWN { h.own_piece(slot) } else { h.pieces[slot].obj })
         if h.pieces[slot].changed {
             h.pieces[slot].changed = false
             if h.pieces[slot].obj != 0 { h.dress(i, slot) }
@@ -478,32 +613,51 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameK
     h.resized = false
     if resized { provide { PhoneRuler } { if HAS_RTL { h.layout.rtl_run(mut h.app.view.tree, h.env.width, h.env.height) } else { h.layout.run(h.app.view.tree, h.env.width, h.env.height) } } }
     if resized && h.app.view.learn(h.layout) { h.replies.word(EV_REDRAW) }
+    if HAS_SKETCH && resized { h.app.view.tree.sketch_sizes(h.layout, mut h.replies) }
     if HAS_OTA && resized && h.far.box != 0 { h.far.learn(h.app.view.tree, h.layout, mut h.replies) }
     for i in 0..n {
         let slot = h.app.view.tree.nodes[i].slot.to_u64()
         let o = Obj { raw: h.pieces[slot].obj }
-        let f = h.layout.frames[i]
+        let f = if LESS_VIEWS { h.flat_shift(i) } else { h.layout.frames[i] }
         if HAS_LOOKS && o.raw != 0 { h.paint_looks(o, i, slot, f) }
         if HAS_PIC && h.pieces[slot].view == V_IMAGE { h.pic_fit(i, slot, f) }
+        if HAS_PAINT && o.raw != 0 && (h.pieces[slot].stale || f != h.pieces[slot].frame) {
+            h.paint_fit(o, i, slot, f)
+            h.turn_view(o, i, f)
+        }
         if o.raw != 0 { h.draw_ink(i, slot, f) }
+        if HAS_ANIMATE && o.raw != 0 { h.come(o, i, slot) }
         if !resized { continue }
         if o.raw != 0 && f != h.pieces[slot].frame && h.pieces[slot].view != V_REFRESH {
+            // One that has another view around it since this change does not slide there.
+            let from: (u64, u64) = if HAS_ANIMATE && h.pieces[slot].frame.w >= 0.0 { h.slides_from(o, slot) } else { (0, 0) }
             h.pieces[slot].frame = f
             // The middle and the size, because a frame means nothing while a view is turned or scaled.
             let r = Kit.bounds(o)
             Kit.set_bounds(o, Four { a: r.a, b: r.b, c: f.w.to_f64(), d: f.h.to_f64() })
             Kit.set_center(o, Pair { x: (f.x + f.w / 2.0).to_f64(), y: (f.y + f.h / 2.0).to_f64() })
+            if HAS_ANIMATE { h.slides(o, from) }
             if h.pieces[slot].gradient != 0 { Kit.set_frame(Obj { raw: h.pieces[slot].gradient }, Four { a: 0.0, b: 0.0, c: f.w.to_f64(), d: f.h.to_f64() }) }
         }
         if h.pieces[slot].view == V_SCROLL && i + 1 < n {
             let inside = h.layout.frames[if h.app.view.tree.nodes[i + 1].view == V_REFRESH && i + 2 < n { i + 2 } else { i + 1 }]
             if inside != h.pieces[slot].content {
+                let was = h.pieces[slot].content.w
                 h.pieces[slot].content = inside
                 Kit.set_content(o, Pair { x: (inside.x + inside.w).to_f64(), y: (inside.y + inside.h).to_f64() })
+                if HAS_RTL && o.raw != 0 && h.app.view.tree.strip_turns(i) {
+                    let p = Kit.offset(o)
+                    Kit.set_offset(o, Pair { x: strip_stands(p.x.to_f32(), was, inside.w, f.w).to_f64(), y: p.y })
+                }
             }
         }
     }
+    if HAS_BARS { h.bars_settle() }
     h.speak_top()
+    if HAS_READER { h.reader_orders() }
+    if HAS_FOLLOW { h.follow_pages(NONE) }
+    if HAS_GLIDE { h.tie_again() }
+    if HAS_KEYS { h.keys_fit() }
     Kit.commit(still)
     h.turn_wheels()
 }
@@ -511,7 +665,7 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameK
 priv fn known(v: f32, other: f32) -> f64 { (if v == UNSET { other } else { v }).to_f64() }
 
 /// What an animation changes in every frame.
-priv fn place_moves(o: Obj, s: Style) needs { Kit } {
+pub fn place_moves(o: Obj, s: Style) needs { Kit } {
     Kit.set_alpha(o, known(s.opacity, 1.0))
     let turn = s.rotate.to_f64() * std.f64.PI / 180.0
     let size = s.scale.to_f64()
@@ -541,6 +695,7 @@ priv fn Host.dress_box<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, s: Style)
     } else {
         Kit.set_shadow_alpha(layer, 0.0)
     }
+    if HAS_BLUR { h.dress_glass(o, slot, s) }
 }
 
 priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit, PickKit, FrameKit, PersonKit, ShopKit, LiveKit, std.Unsafe } {
@@ -556,7 +711,10 @@ priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit, 
     let does = h.pieces[slot].does
     h.pieces[slot].does = 0
     if does & CHANGE_REST == 0 {
-        if does & CHANGE_MOVES != 0 { place_moves(o, s) }
+        if does & CHANGE_MOVES != 0 {
+            if HAS_GLIDE { h.glide_dress(o, i, slot) } else { place_moves(o, s) }
+            if HAS_PAINT { h.turn_view(o, i, h.pieces[slot].frame) }
+        }
         if does & CHANGE_PAINT != 0 {
             h.dress_box(o, slot, s)
             h.pieces[slot].stale = true
@@ -571,14 +729,17 @@ priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit, 
         return
     }
     h.layout.forget(slot)
+    if (REUSE || LESS_VIEWS) && h.pieces[slot].plain { h.pieces[slot].plain = h.app.view.tree.is_plain(i) }
     let layer = Kit.layer(o)
     h.pieces[slot].stale = true
     h.dress_box(o, slot, s)
-    place_moves(o, s)
+    if HAS_GLIDE { h.glide_dress(o, i, slot) } else { place_moves(o, s) }
     let node = i.to_u32()
     h.voice(o, i, view)
     h.dress_moves(o, i, slot)
+    if HAS_BARS && view == V_VIEW { h.bar_dress(o, i, slot) }
     if view == V_TEXT { h.dress_text(o, i, slot, s) }
+    if view == V_SLIDER || view == V_SWITCH || is_wheel(view) { Kit.set_enabled(o, !h.app.view.tree.attr_false(node, K_ENABLED)) }
     if view == V_SLIDER {
         let v = h.app.view.tree.attr_num(node, K_VALUE)
         if (Kit.value(o) - v).abs() > 0.0005 { Kit.set_value(o, v) }
@@ -601,6 +762,7 @@ priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit, 
     }
     if view == V_SCROLL {
         Kit.set_bounce(o, h.app.view.tree.attr_true(node, K_ALWAYS_BOUNCE_VERTICAL))
+        if HAS_PAGES { list_stops(h.app.view.tree, o, node) }
         Kit.show_bar_h(o, !h.app.view.tree.attr_false(node, K_SHOWS_HORIZONTAL_SCROLL_INDICATOR))
         Kit.show_bar_v(o, !h.app.view.tree.attr_false(node, K_SHOWS_VERTICAL_SCROLL_INDICATOR))
     }
@@ -613,7 +775,7 @@ priv fn Host.dress<S, Msg>(mut h: Host<S, Msg>, i: u64, slot: u64) needs { Kit, 
     if is_more(view) { h.more_dress(o, i, slot, view) }
 }
 
-priv fn Host.dress_field<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, i: u64, s: Style) needs { Kit } {
+priv fn Host.dress_field<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, i: u64, s: Style) needs { Kit, std.Unsafe } {
     let node = i.to_u32()
     let t = h.app.view.tree
     let many = h.pieces[slot].many
@@ -656,6 +818,9 @@ priv fn Host.dress_field<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, i: u64,
         _ => 0
     })
     Kit.set_correct(o, if t.attr_true(node, K_AUTO_CORRECT) { 2 } else { 1 })
+    if HAS_TYPING { h.typing_dress(o, i, slot) }
+    if HAS_FILL { fill_phone(o, t.attr_num(node, K_TEXT_CONTENT_TYPE).to_u32()) }
+    if HAS_CLEAR && !many { Kit.set_clear(o, if t.attr_true(node, K_CLEAR_BUTTON_MODE) { 1 } else { 0 }) }
     let tint = t.attr_bits(node, K_SELECTION_COLOR)
     if tint != 0 { Kit.set_tint(o, paint(Color { argb: tint })) }
     if h.pieces[slot].told == 0 {
@@ -668,7 +833,7 @@ priv fn Host.dress_field<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, i: u64,
             Kit.set_left_mode(o, 3)
             Kit.release(gap)
         }
-        if HAS_RTL && !many && s.text_align is .Right { rtl_field_gap(o, right) }
+        if HAS_RTL && !many && s.text_align is .Right && !t.attr_true(node, K_CLEAR_BUTTON_MODE) { rtl_field_gap(o, right) }
         Kit.set_text(o, words(t.attr_str(node, K_TEXT)))
         if t.attr_true(node, K_AUTO_FOCUS) { let _ = Kit.focus(o) }
     }
@@ -683,12 +848,13 @@ priv fn Host.dress_image<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, node: u
         _ => 2
     })
     let source = t.attr_str(node, K_SOURCE)
-    let told = std.hash.fnv1a(source)
+    let told = std.hash.fnv1a(source) ^ (if HAS_PICTURE { t.pic_sum(node) } else { 0 })
     if told == h.pieces[slot].told { return }
     let had = h.pieces[slot].told != 0
     h.pieces[slot].told = told
     h.serial += 1
     h.pieces[slot].serial = h.serial
+    if HAS_PICTURE { h.pic_fresh(o, slot, had) }
     if source.starts_with("[") {
         let texts = list_words(source)
         if HAS_PICK && texts.len() == 2 && texts[1].starts_with("file:") {
@@ -697,10 +863,10 @@ priv fn Host.dress_image<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, node: u
             return
         }
         // It loads when its size is known: see `pic_fit`.
-        if HAS_PIC && texts.len() == 2 { h.pic.pics.show(slot, h.serial, texts[1], had) }
+        if HAS_PIC && texts.len() == 2 { h.pic.pics.show(slot, h.serial, if HAS_PICTURE { pic_key(texts[1], t.attr_num(node, K_BLUR)) } else { texts[1].clone() }, had) }
     } else {
         let picture = Kit.image_named(Kit.class(c"UIImage"), words(source))
-        if picture != 0 { Kit.set_image(o, Obj { raw: picture }) }
+        if HAS_PICTURE { h.pic_asset(o, slot, node, picture) } else if picture != 0 { Kit.set_image(o, Obj { raw: picture }) }
     }
 }
 
@@ -739,7 +905,14 @@ priv fn Host.dress_letters<S, Msg>(mut h: Host<S, Msg>, o: Obj, s: Style) -> boo
 
 priv fn Host.dress_text<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64, s: Style) needs { Kit } {
     let slant = h.dress_letters(o, s)
-    Kit.set_lines(o, h.app.view.tree.attr_num(i.to_u32(), K_NUMBER_OF_LINES).to_i64())
+    let lines = h.app.view.tree.attr_num(i.to_u32(), K_NUMBER_OF_LINES).to_i64()
+    if (HAS_SELECT || HAS_FINDS) && h.pieces[slot].marks {
+        Kit.set_most_lines(Kit.letter_box(o), lines)
+        Kit.set_break(Kit.letter_box(o), if lines > 0 { 4 } else { 0 })
+    } else {
+        Kit.set_lines(o, lines)
+        if HAS_TYPING { h.shrink_dress(o, i) }
+    }
     if !h.dress_runs(o, i, slot, s, slant) { Kit.set_text(o, words(h.app.view.tree.words_in(i))) }
 }
 
@@ -752,28 +925,15 @@ pub fn Tree.words_in(t: Tree, i: u64) -> str {
     out
 }
 
-pub fn Tree.attr_bits(t: Tree, node: u32, key: u32) -> u32 {
-    let at = t.attr(node, key)
-    if at == NONE { 0 } else { t.attrs[at.to_u64()].bits }
-}
-
-pub fn Tree.attr_num(t: Tree, node: u32, key: u32) -> f32 { std.f32.from_bits(t.attr_bits(node, key)) }
-
-pub fn Tree.attr_false(t: Tree, node: u32, key: u32) -> bool {
-    let at = t.attr(node, key)
-    at != NONE && t.attrs[at.to_u64()].kind == T_FALSE
-}
-
-pub fn Tree.attr_true(t: Tree, node: u32, key: u32) -> bool {
-    let at = t.attr(node, key)
-    at != NONE && t.attrs[at.to_u64()].kind == T_TRUE
-}
-
 priv fn Host.command<S, Msg>(h: Host<S, Msg>, slot: u64, name: u32, args: str) needs { Kit } {
     let o = Obj { raw: h.pieces[slot].obj }
     let n = list_numbers(args)
     if o.raw == 0 { return }
-    if name == C_SCROLL_TO && n.len() == 3 { Kit.scroll_to(o, Pair { x: n[0], y: n[1] }, n[2] == 1.0) }
+    if name == C_SCROLL_TO && n.len() >= 3 {
+        list_go(o, n)
+        // iOS tells of a leap in the middle of it, while the app cannot listen.
+        if HAS_FOLLOW && n[2] != 1.0 { h.follow_pages(slot_of(o)) }
+    }
     if name == C_SET_VALUE && n.len() == 1 { Kit.slide_on(o, n[0] == 1.0, true) }
     if name == C_SET_NATIVE_REFRESHING && Kit.refreshing(o) { Kit.end_refresh(o) }
     if name == C_FOCUS { let _ = Kit.focus(o) }
@@ -782,12 +942,14 @@ priv fn Host.command<S, Msg>(h: Host<S, Msg>, slot: u64, name: u32, args: str) n
         let texts = list_words(args)
         if texts.len() == 1 { Kit.set_text(o, words(texts[0])) }
     }
+    if HAS_TYPING && name == C_MARK && n.len() == 2 { mark_phone(o, n[0], n[1]) }
 }
 
 /// What an app asks for by name. A call that expects an answer has a token.
 priv fn Host.call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: str, args: str) needs { Kit, PickKit, FrameKit, PersonKit, ShopKit, LiveKit, std.Unsafe } {
     let answer = ""
     let ok = true
+    let known = true
     if module == "haptics" {
         feel_kind(haptic_kind(args))
     } else if module == "sound" {
@@ -800,6 +962,8 @@ priv fn Host.call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: 
         ok = h.alarm_call(method, args)
     } else if module == "notify" {
         ok = h.note_call(method, args)
+    } else if HAS_WORDS && module == "words" {
+        ok = words_call(h.root, args)
     } else if module == "reader" {
         let texts = list_words(args)
         ok = texts.len() == 1
@@ -809,8 +973,14 @@ priv fn Host.call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: 
         h.begin_work(token, 0, 0, list_words(args))
         return
     } else if module == "alert" {
-        h.ask(token, list_words(args))
+        if HAS_MENU && method == "sheet" { h.sheet_ask(token, list_words(args)) } else { h.ask(token, list_words(args)) }
         return
+    } else if module == "statusbar" {
+        if HAS_STATUS { h.status_call(args) }
+    } else if module == "console" {
+        let texts = list_words(args)
+        ok = texts.len() == 1
+        if ok { log_phone(texts[0], false) }
     } else if module == "linking" || module == "share" || module == "clipboard" {
         let texts = list_words(args)
         ok = texts.len() == 1
@@ -829,14 +999,16 @@ priv fn Host.call<S, Msg>(mut h: Host<S, Msg>, token: u32, module: str, method: 
         let did = h.more_call(token, module, method, args)
         if did == .Later { return }
         // A part of the app that is not Blood may know it: see `ios/build.sh` in `tools/iphone.sh`.
-        ok = did == .Yes || did == .Unknown && (module == "statusbar" || addon_call(module, method, args))
+        ok = did == .Yes || did == .Unknown && addon_call(module, method, args)
+        known = ok || did != .Unknown
     }
+    if DEV && !ok && (token == 0 || !known) { log_phone(call_note(module, method, known), true) }
     if token == 0 { return }
     reply_later(mut h.replies, token, ok, answer)
 }
 
 /// The controller that is on top, so that a question can show above everything.
-priv fn Host.top<S, Msg>(h: Host<S, Msg>) -> Obj needs { Kit } {
+pub fn Host.top<S, Msg>(h: Host<S, Msg>) -> Obj needs { Kit } {
     let c = Obj { raw: Kit.root_of(Obj { raw: Kit.window(Obj { raw: h.root }) }) }
     let next = Obj { raw: Kit.presented(c) }
     while next.raw != 0 {

@@ -1,0 +1,41 @@
+{
+  "name": "bluetooth",
+  "version": "1.0.0",
+  "about": "Bluetooth low energy: searching, connecting, reading, writing, and hearing of changes.",
+  "license": "MIT",
+  "iphone": {
+    "min": "17.4",
+    "keys": { "NSBluetoothAlwaysUsageDescription": "What the person reads when iOS asks: for what the app connects to things nearby." },
+    "frameworks": ["CoreBluetooth"]
+  },
+  "android": {
+    "min": 28,
+    "permissions": {
+      "android.permission.BLUETOOTH_SCAN": { "why": "Searches for things nearby, from Android 12 on. The app promises not to work out from it where the person is.", "flags": "neverForLocation" },
+      "android.permission.BLUETOOTH_CONNECT": "Speaks with a thing that was found, from Android 12 on.",
+      "android.permission.BLUETOOTH": { "why": "The same before Android 12, where nobody is asked.", "until": 30 },
+      "android.permission.BLUETOOTH_ADMIN": { "why": "Searching before Android 12, where nobody is asked.", "until": 30 },
+      "android.permission.ACCESS_COARSE_LOCATION": { "why": "Android 12 and later do not need it. Android 11 wants it beside the exact place.", "until": 30 },
+      "android.permission.ACCESS_FINE_LOCATION": { "why": "Before Android 12 a search needs the permission for the place, because what is found could tell it.", "until": 30 }
+    },
+    "tellers": {
+      "Search": {
+        "above": "android/bluetooth/le/ScanCallback",
+        "methods": { "onScanResult": "(ILandroid/bluetooth/le/ScanResult;)V", "onScanFailed": "(I)V" }
+      },
+      "Line": {
+        "above": "android/bluetooth/BluetoothGattCallback",
+        "methods": {
+          "onConnectionStateChange": "(Landroid/bluetooth/BluetoothGatt;II)V",
+          "onMtuChanged": "(Landroid/bluetooth/BluetoothGatt;II)V",
+          "onServicesDiscovered": "(Landroid/bluetooth/BluetoothGatt;I)V",
+          "onCharacteristicRead": "(Landroid/bluetooth/BluetoothGatt;Landroid/bluetooth/BluetoothGattCharacteristic;I)V",
+          "onCharacteristicWrite": "(Landroid/bluetooth/BluetoothGatt;Landroid/bluetooth/BluetoothGattCharacteristic;I)V",
+          "onCharacteristicChanged": "(Landroid/bluetooth/BluetoothGatt;Landroid/bluetooth/BluetoothGattCharacteristic;)V",
+          "onDescriptorWrite": "(Landroid/bluetooth/BluetoothGatt;Landroid/bluetooth/BluetoothGattDescriptor;I)V"
+        }
+      },
+      "Switch": { "above": "android/content/BroadcastReceiver", "methods": { "onReceive": "(Landroid/content/Context;Landroid/content/Intent;)V" } }
+    }
+  }
+}

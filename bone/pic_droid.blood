@@ -10,8 +10,8 @@ priv const PIC_CLASS: std.ffi.CStr = c"android/graphics/BitmapFactory$$Options"
 priv const PIC_OPTIONS: Java = Java { at: 2100, on: c"android/graphics/BitmapFactory$$Options", name: c"<init>", sig: c"()V" }
 priv const PIC_DECODE: Java = Java { at: 2101, on: c"android/graphics/BitmapFactory", name: c"decodeByteArray", sig: c"([BIILandroid/graphics/BitmapFactory$$Options;)Landroid/graphics/Bitmap;" }
 priv const PIC_BYTES: Java = Java { at: 2102, on: c"android/graphics/Bitmap", name: c"getAllocationByteCount", sig: c"()I" }
-priv const PIC_W: Java = Java { at: 2103, on: c"android/graphics/Bitmap", name: c"getWidth", sig: c"()I" }
-priv const PIC_H: Java = Java { at: 2104, on: c"android/graphics/Bitmap", name: c"getHeight", sig: c"()I" }
+pub const PIC_W: Java = Java { at: 2103, on: c"android/graphics/Bitmap", name: c"getWidth", sig: c"()I" }
+pub const PIC_H: Java = Java { at: 2104, on: c"android/graphics/Bitmap", name: c"getHeight", sig: c"()I" }
 priv const PIC_DENSITY: Java = Java { at: 2105, on: c"android/graphics/Bitmap", name: c"setDensity", sig: c"(I)V" }
 priv const PIC_HEADER: Java = Java { at: 2111, on: c"java/net/URLConnection", name: c"getHeaderField", sig: c"(Ljava/lang/String;)Ljava/lang/String;" }
 priv const PIC_HOME: Java = Java { at: 2112, on: c"android/content/Context", name: c"getCacheDir", sig: c"()Ljava/io/File;" }
@@ -30,21 +30,27 @@ priv const PIC_WRITE: Java = Java { at: 2124, on: c"java/nio/file/Files", name: 
 priv const PIC_APP: Java = Java { at: 2125, on: c"android/content/Context", name: c"getApplicationContext", sig: c"()Landroid/content/Context;" }
 priv const PIC_HEAR: Java = Java { at: 2126, on: c"android/content/Context", name: c"registerComponentCallbacks", sig: c"(Landroid/content/ComponentCallbacks;)V" }
 
-priv fn Droid.pic_now(d: Droid) -> u64 needs { Vm, std.Unsafe } { d.still_long(CLOCK, [0]) / 1000 }
+pub fn Droid.pic_now(d: Droid) -> u64 needs { Vm, std.Unsafe } { d.still_long(CLOCK, [0]) / 1000 }
 
 /// After each layout, for every picture: now its size is known, or another one.
 pub fn DroidHost.pic_fit<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64, f: Frame) needs { Vm, std.Unsafe } {
     let box = pic_box(f.w, f.h, h.env.scale, h.app.view.tree.nodes[i].style.scale, h.app.view.tree.attr_bits(i.to_u32(), K_RESIZE_MODE))
     let serial = h.parts[slot].serial
+    if HAS_PICTURE && !h.pic.soft.is_empty() { h.pic_soften(i.to_u32(), slot, box) }
     if !h.pic.pics.sees(slot, serial, box) { return }
     let now = h.d.pic_now()
     let what = h.pic.pics.fit(slot, serial, box, now)
-    h.pic_do(what)
+    h.pic_do(what, false)
 }
 
-priv fn DroidHost.pic_do<S, Msg>(mut h: DroidHost<S, Msg>, what: PicDo) needs { Vm, std.Unsafe } {
+/// `fresh`: the picture was loaded just now.
+pub fn DroidHost.pic_do<S, Msg>(mut h: DroidHost<S, Msg>, what: PicDo, fresh: bool) needs { Vm, std.Unsafe } {
     let d = h.d
-    for s in what.set { if s.slot < h.parts.len() && h.parts[s.slot].serial == s.serial { d.run(h.parts[s.slot].obj, SET_BITMAP, [s.picture]) } }
+    for s in what.set {
+        if s.slot >= h.parts.len() || h.parts[s.slot].serial != s.serial { continue }
+        if !HAS_PICTURE { d.run(h.parts[s.slot].obj, SET_BITMAP, [s.picture]) } else if s.picture == 0 { h.pic_stand_in(s.slot, K_WAITING) } else { h.pic_shown(s.slot, s.picture, fresh) }
+    }
+    for s in what.lost { if s.slot < h.parts.len() && h.parts[s.slot].serial == s.serial { h.pic_lost(s.slot) } }
     // The views hold what they show themselves.
     for one in what.free { d.let_go(one) }
     if what.load == 0 { return }
@@ -54,10 +60,11 @@ priv fn DroidHost.pic_do<S, Msg>(mut h: DroidHost<S, Msg>, what: PicDo) needs { 
         d.run(d.obj(d.get(D_ACTIVITY), PIC_APP, [0]), PIC_HEAR, [d.listener(c"android/content/ComponentCallbacks2", AT_PIC_TIGHT, 0)])
     }
     let (address, box) = h.pic.pics.order(what.load)
-    let path = d.hold(d.words("${h.pic.home}/${pic_file(address)}"))
-    let at = Vm.room(11, 8)
-    std.ffi.MutPtr.from_raw<PicOrder>(at).write(PicOrder { id: what.load, w: box.w.to_u64(), h: box.h.to_u64(), fit: box.fit.to_u64(), path })
-    h.begin_job(0, at, PIC_LOAD, [address])
+    let (plain, blur) = if HAS_PICTURE { pic_plain(address) } else { (address, 0.0f32) }
+    let path = d.hold(d.words("${h.pic.home}/${pic_file(plain)}"))
+    let at = Vm.room(PIC_ORDER_WORDS, 8)
+    std.ffi.MutPtr.from_raw<PicOrder>(at).write(PicOrder { id: what.load, w: box.w.to_u64(), h: box.h.to_u64(), fit: box.fit.to_u64(), path, blur: (blur * h.env.scale).to_f64().to_bits() })
+    h.begin_job(0, at, PIC_LOAD, [plain])
 }
 
 /// A load came back. `at` is its job, whose picture `end_job` gives back unless it stays in memory.
@@ -72,7 +79,7 @@ pub fn DroidHost.pic_done<S, Msg>(mut h: DroidHost<S, Msg>, at: u64) needs { Vm,
         j.result = 0
         std.ffi.MutPtr.from_raw<Job>(at).write(j)
     }
-    h.pic_do(what)
+    h.pic_do(what, true)
     if h.pic.pics.look(order.wrote) { d.run(d.make(NEW_THREAD, [d.listener(c"java/lang/Runnable", AT_PIC_SWEEP, d.hold(d.words(h.pic.home)))]), THREAD_GO, [0]) }
 }
 
@@ -82,7 +89,7 @@ pub fn DroidHost.pic_event<S, Msg>(mut h: DroidHost<S, Msg>, what: u32, args: u6
     // 5: only a little less than usual.
     if word.starts_with("{") || word == "5" { return false }
     let todo = h.pic.pics.empty()
-    h.pic_do(todo)
+    h.pic_do(todo, false)
     false
 }
 
@@ -110,6 +117,7 @@ priv fn Droid.pic_decode(d: Droid, mut o: PicOrder, bytes: u64) -> u64 needs { V
     o.got_w = d.int(picture, PIC_W, [0]).to_u32().to_u64()
     o.got_h = d.int(picture, PIC_H, [0]).to_u32().to_u64()
     o.best = if best { 1 } else { 0 }
+    if HAS_PICTURE && o.blur != 0 { picture = d.pic_blurred(picture, pic_softness(o.got_w.to_u32(), o.got_h.to_u32(), o.box(), std.f64.from_bits(o.blur))) }
     o.bytes = d.int(picture, PIC_BYTES, [0]).to_u32().to_u64()
     d.hold(picture)
 }

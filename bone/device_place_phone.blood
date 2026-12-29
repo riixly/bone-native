@@ -1,0 +1,80 @@
+/// Addresses on the iPhone. See `device_place.blood`. Apple's library is linked only for apps with `BoneAddress`, so its classes are looked for by name.
+namespace bone
+
+pub extern service PlaceKit {
+    @objc("initWithLatitude:longitude:") fn place(o: Obj, lat: f64, lon: f64) -> Obj;
+    @objc("geocodeAddressString:completionHandler:") fn find(o: Obj, text: Obj, block: u64);
+    @objc("reverseGeocodeLocation:completionHandler:") fn at(o: Obj, place: Obj, block: u64);
+    @objc("location") fn spot(o: Obj) -> u64;
+    @objc("coordinate") fn coordinate(o: Obj) -> Pair;
+    @objc("thoroughfare") fn street(o: Obj) -> u64;
+    @objc("subThoroughfare") fn number(o: Obj) -> u64;
+    @objc("postalCode") fn postcode(o: Obj) -> u64;
+    @objc("locality") fn city(o: Obj) -> u64;
+    @objc("administrativeArea") fn state(o: Obj) -> u64;
+    @objc("country") fn country(o: Obj) -> u64;
+    @objc("ISOcountryCode") fn country_code(o: Obj) -> u64;
+    @objc("code") fn code(o: Obj) -> i64;
+    @c_symbol("bone_address_came") fn on_came() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+}
+
+priv fn address_text(o: u64) -> str needs { Kit } { if o == 0 { "" } else { Kit.utf8(Obj { raw: o }) ?? "" } }
+
+/// The answer, once for each question. The block carries a list of the one who asked and the app's name for it, which ends here.
+@c_fn("bone_address_came")
+pub fn address_came(block: u64, list: u64, error: u64) {
+    provide { std.Unsafe } { provide { Kit, PlaceKit } {
+        let held = Obj { raw: std.ffi.MutPtr.from_raw<u64>(block + 40).read() }
+        let id = Kit.utf8(Kit.item(held, 1)) ?? ""
+        // 8 is an address that nobody knows, and 9 one that is not whole.
+        let code = if error == 0 { 0 } else { PlaceKit.code(Obj { raw: error }) }
+        if error != 0 && code != 8 && code != 9 {
+            tell_page(address_says("failed", id))
+        } else {
+            let out: Vec<Address> = []
+            let n = if list == 0 { 0u64 } else { Kit.count(Obj { raw: list }) }
+            for i in 0..n {
+                let o = Kit.item(Obj { raw: list }, i)
+                let spot = PlaceKit.spot(o)
+                if spot == 0 { continue }
+                let at = PlaceKit.coordinate(Obj { raw: spot })
+                out.push(Address {
+                    lat: at.x, lon: at.y, street: address_text(PlaceKit.street(o)), number: address_text(PlaceKit.number(o)), postcode: address_text(PlaceKit.postcode(o))
+                    city: address_text(PlaceKit.city(o)), state: address_text(PlaceKit.state(o)), country: address_text(PlaceKit.country(o))
+                    country_code: address_text(PlaceKit.country_code(o))
+                })
+            }
+            tell_page(address_found(id, out))
+        }
+        Kit.release(held)
+    } }
+}
+
+/// `method` and `args` are texts of iOS. 1 when the question is on its way.
+pub fn address_go(method_at: u64, args_at: u64) -> u64 needs { Kit, PlaceKit, std.Unsafe } {
+    let t = list_words(Kit.utf8(Obj { raw: args_at }) ?? "")
+    if t.is_empty() { return 0 }
+    let class = Kit.class_if(c"CLGeocoder")
+    if class == 0 || !allow_key("BoneAddress") {
+        tell_page(address_says("missing", t[0]))
+        return 0
+    }
+    // One of its own for each question, because a second question would end the first.
+    let who = Kit.make(Obj { raw: class })
+    let held = Kit.hold(Kit.array(Kit.class(c"NSArray"), [who, words(t[0])], 2)).raw
+    let block = answer_block(page_now(), PlaceKit.on_came().raw(), (held & 0xFFFF_FFFF).to_u32(), held >> 32)
+    if (Kit.utf8(Obj { raw: method_at }) ?? "") == "at" && t.len() == 3 {
+        let place = PlaceKit.place(Kit.alloc(Kit.class(c"CLLocation")), address_number(t[1]), address_number(t[2]))
+        PlaceKit.at(who, place, block)
+        Kit.release(place)
+    } else {
+        PlaceKit.find(who, words(if t.len() > 1 { t[1].clone() } else { "" }), block)
+    }
+    Kit.drop_block(block)
+    Kit.release(who)
+    1
+}
+
+pub fn Host.address_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> Did needs { Kit } {
+    if Kit.device_door(DOOR_ADDRESS, words(method).raw, words(args).raw) != 0 { .Yes } else { .No }
+}

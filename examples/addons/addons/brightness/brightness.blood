@@ -1,0 +1,71 @@
+/// How bright the screen is, from 0 to 1. An add-on in Blood alone: it calls the iPhone through Objective-C messages and Android through Java's
+/// native interface, as Bone Native itself does, so an app with it needs no other compiler.
+///
+///     brightness.get          answers [0.5]
+///     brightness.set [0.8]    answers [0.8]. On Android only for this app, and an iPhone goes back when it is locked
+///     brightness.own          Android goes back to what the person has set. An iPhone has no such thing and says so
+namespace brightness
+
+/// What the add-on remembers. The app has one of it, for as long as it runs.
+pub struct Addon { was: f64 = -1.0 }
+
+/// What it calls on the iPhone. The names go into the list of foreign names by themselves.
+pub extern service Light {
+    @objc("brightness") fn level(screen: bone.Obj) -> f64;
+    @objc("setBrightness:") fn set_level(screen: bone.Obj, level: f64);
+}
+
+priv fn answer(level: f64) -> bone.AddonSaid { .Yes("[$level]") }
+
+/// The number of a question, held between 0 and 1.
+priv fn wanted(ask: bone.AddonAsk) -> Option<f64> {
+    let n = ask.numbers()
+    if n.len() != 1 { return .None }
+    .Some(if n[0] < 0.0 { 0.0 } else if n[0] > 1.0 { 1.0 } else { n[0] })
+}
+
+/// The iPhone, on the main thread.
+pub fn Addon.phone(mut it: Addon, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Kit, Light } {
+    // Both may be missing while the app is coming or going.
+    let page = bone.page_now()
+    let window = if page == 0 { 0 } else { bone.Kit.window(bone.obj(page)) }
+    let screen = if window == 0 { 0 } else { bone.Kit.screen(bone.obj(window)) }
+    if screen == 0 { return .No("The app is not on the screen.") }
+    let o = bone.obj(screen)
+    if ask.what == "get" { return answer(Light.level(o)) }
+    if ask.what == "set" {
+        let .Some(level) = wanted(ask) else { return .No("brightness.set wants a number from 0 to 1.") }
+        Light.set_level(o, level)
+        return answer(level)
+    }
+    if ask.what == "own" { return .No("An iPhone has one brightness for all apps.") }
+    .Unknown
+}
+
+/// Android, on the main thread. The window of an app has a brightness of its own, and a negative one means that of the phone.
+pub fn Addon.droid(mut it: Addon, a: bone.AddonDroid, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let window = d.obj(a.page(), bone.java(c"android/app/Activity", c"getWindow", c"()Landroid/view/Window;"), [])
+    if window == 0 { return .No("The app is not on the screen.") }
+    if ask.what == "get" { return answer(if it.was >= 0.0 { it.was } else { system_level(a) }) }
+    if ask.what != "set" && ask.what != "own" { return .Unknown }
+    let level = -1.0
+    if ask.what == "set" {
+        let .Some(n) = wanted(ask) else { return .No("brightness.set wants a number from 0 to 1.") }
+        level = n
+    }
+    let looks = d.obj(window, bone.java(c"android/view/Window", c"getAttributes", c"()Landroid/view/WindowManager$$LayoutParams;"), [])
+    if looks == 0 { return .No("Android did not say how the window looks.") }
+    d.set_float_field(looks, c"android/view/WindowManager$$LayoutParams", c"screenBrightness", level.to_f32())
+    d.run(window, bone.java(c"android/view/Window", c"setAttributes", c"(Landroid/view/WindowManager$$LayoutParams;)V"), [looks])
+    it.was = level
+    answer(if level < 0.0 { system_level(a) } else { level })
+}
+
+/// What the person has set, from 0 to 255. Some makers count further, so it is held at 1.
+priv fn system_level(a: bone.AddonDroid) -> f64 needs { bone.Vm, std.Unsafe } {
+    let d = a.d
+    let from = d.obj(a.page(), bone.java(c"android/content/Context", c"getContentResolver", c"()Landroid/content/ContentResolver;"), [])
+    let n = d.still_int(bone.java(c"android/provider/Settings$$System", c"getInt", c"(Landroid/content/ContentResolver;Ljava/lang/String;I)I"), [from, d.words("screen_brightness"), bone.ji(128)])
+    if n >= 255 { 1.0 } else if n < 0 { 0.0 } else { n.to_f64() / 255.0 }
+}

@@ -3,6 +3,8 @@ namespace bone
 
 pub extern service LivePhone {
     fn replace(class: Obj, sel: Sel, call: u64, types: std.ffi.CStr) -> u64 = "class_replaceMethod";
+    fn me() -> u32 = "mach_task_self";
+    fn about(task: u32, what: i32, @ptr mut out: [u64], @ptr mut count: [u32]) -> i32 = "task_info";
     @objc("subviews") fn below(o: Obj) -> Obj;
     @objc("copy") fn copy(o: Obj) -> Obj;
     @objc("monospacedSystemFontOfSize:weight:") fn code_font(class: Obj, size: f64, weight: f64) -> Obj;
@@ -11,18 +13,23 @@ pub extern service LivePhone {
 /// Listens, or on a real iPhone looks for a file, and calls the main thread. It runs as long as the app.
 @c_fn("bone_live_phone")
 pub fn live_phone(desk: u64) -> u64 {
-    provide { std.Unsafe } { provide { Kit, LiveDoor } {
+    provide { std.Unsafe } { provide { Kit, LiveDoor, LivePhone } {
         // This thread is earlier than the app: before it begins, iOS does not know the class that `page_now` asks.
         while Kit.class_if(c"BoneApp") == 0 { let _ = LiveDoor.rest(20_000) }
         while page_now() == 0 { let _ = LiveDoor.rest(50_000) }
         let door: i32 = if LIVE_PORT == 0 { -1 } else { live_listen(desk) }
         while true {
             if door < 0 {
-                if live_note(desk) { live_call(desk, 0) }
+                if live_note(desk) {
+                    live_put_word(desk, L_MEMORY, live_memory_phone())
+                    live_call(desk, 0)
+                    live_note_answer(desk)
+                }
                 continue
             }
             let s = live_guest(desk, door)
             if s < 0 { continue }
+            live_put_word(desk, L_MEMORY, live_memory_phone())
             if live_visit(desk, s) {
                 live_call(desk, 0)
                 live_answer(desk, s)
@@ -33,7 +40,14 @@ pub fn live_phone(desk: u64) -> u64 {
     0
 }
 
-/// Calls `boneLive:` on the main thread. `what` is 0 for a visit, 1 to play again, 2 for the message about the start.
+/// `phys_footprint` of `task_vm_info`: the memory that Xcode shows and that iOS goes by.
+priv fn live_memory_phone() -> u64 needs { LivePhone } {
+    let out: [u64; 48] = [0; 48]
+    let count: [u32; 1] = [38]
+    if LivePhone.about(LivePhone.me(), 22, mut out, mut count) == 0 { out[18] } else { 0 }
+}
+
+/// Calls `boneLive:` on the main thread. `what` is 0 for a visit, 1 to play again, 2 for the message about the start, 3 when the app has stopped.
 pub fn live_call(desk: u64, what: u64) needs { Kit } {
     let pool = Kit.pool()
     Kit.on_main(Obj { raw: page_now() }, Kit.sel(c"boneLive:"), Kit.big_number(Kit.class(c"NSNumber"), desk + what), false)
@@ -140,8 +154,12 @@ pub fn Host.live_wear<S: std.Storable + LiveWhole, Msg: std.Clone + std.Storable
     lost
 }
 
+/// The answer to a question of the inspector or the recorder.
+pub fn Host.look_answer<S: std.Storable + LiveWhole, Msg: std.Clone + std.Storable + LiveForm>(mut h: Host<S, Msg>, ask: str, memory: u64) -> str { h.app.look_answer(ask, h.layout.frames, h.far.box != 0, memory) }
+
 /// The new code has taken over: the views and the sound of the old one go.
 pub fn Host.live_leave<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameKit, PersonKit, ShopKit, LiveKit, std.Unsafe } {
+    if REUSE { h.pool_empty() }
     for slot in 0..h.pieces.len() {
         let o = Obj { raw: h.pieces[slot].obj }
         let view = h.pieces[slot].view

@@ -1,0 +1,452 @@
+/// The share extension: a sheet that asks, takes what is shared, and lays it into the folder that it has in common with the app. phone.blood reads it there.
+///
+///     receive/new/ID/          is being written. Nobody reads it, and what is left over there is deleted after an hour
+///     receive/in/ID/           is whole: parcel.json and the files 0, 1, 2 .. It gets here by one rename, so there is no half of it
+///
+/// ID is the time and a random number. The names that other apps give are only words in parcel.json and never a way to a file.
+/// What comes in may be anything, so kinds and sizes are looked at here and once more in the app.
+namespace receive_extension
+
+/// The same numbers stand in phone.blood.
+priv const MOST_FILES: u64 = 20
+priv const MOST_BYTES: u64 = 200_000_000
+priv const MOST_WORDS: u64 = 1_000_000
+priv const MOST_WAIT: u64 = 50
+priv const HOUR: i64 = 3600
+
+@derive(Copy, Eq)
+enum Stage { Asks, Loads, Saved, Failed, Ended }
+
+@derive(Copy, Eq)
+enum Kind {
+    /// iOS lays it down as a file of this kind.
+    Picture
+    Film
+    Data
+    /// There is only the address of a file.
+    Place
+    Link
+    Words
+}
+
+@derive(Copy)
+struct Thing { giver: u64, kind: Kind }
+
+struct Sheet {
+    stage: Stage = .Asks
+    things: Vec<Thing> = []
+    /// Which of them is being loaded: one after the other, so that little is in memory and the sum of the sizes is known.
+    at: u64 = 0
+    /// Something in it is of a kind that the app does not take.
+    part: bool = false
+    /// What the other app wrote beside it.
+    beside: str = ""
+    text: str = ""
+    link: str = ""
+    /// Name and size of each file.
+    files: Vec<str> = []
+    bytes: u64 = 0
+    /// .../receive/new/ID, and where it goes.
+    from: str = ""
+    to: str = ""
+    app: str = ""
+    label: u64 = 0
+    wheel: u64 = 0
+    save: u64 = 0
+    cancel: u64 = 0
+    close: u64 = 0
+}
+
+/// Runs before iOS begins the extension, see start.c. Info.plist names this class.
+@c_fn("receive_extension_open")
+pub fn open_class() {
+    provide { Ios } {
+        let c = Ios.new_class(Ios.class(c"UIViewController"), c"ReceiveSheet", 0)
+        let _ = Ios.add_method(c, Ios.sel(c"viewDidLoad"), Ios.on_load().raw(), c"v@:")
+        let _ = Ios.add_method(c, Ios.sel(c"receiveSave:"), Ios.on_save().raw(), c"v@:@")
+        let _ = Ios.add_method(c, Ios.sel(c"receiveClose:"), Ios.on_close().raw(), c"v@:@")
+        let _ = Ios.add_method(c, Ios.sel(c"receiveCame:"), Ios.on_came().raw(), c"v@:@")
+        Ios.end_class(c)
+    }
+}
+
+priv fn sheet_of(page: Obj) -> Option<Sheet> needs { Ios, std.Unsafe } {
+    let box = Ios.tied(page, Ios.sel(c"receiveBox"))
+    if box == 0 { .None } else { std.hot.try_box_take<Sheet>(box) }
+}
+
+priv fn put_back(page: Obj, move s: Sheet) needs { Ios, std.Unsafe } { std.hot.box_put<Sheet>(Ios.tied(page, Ios.sel(c"receiveBox")), move s) }
+
+/// Whether the app takes this: BoneReceive, which the build has copied from the app's Info.plist.
+priv fn takes(what: str) -> bool needs { Ios } {
+    let list = Ios.about(Ios.bundle(Ios.class(c"NSBundle")), words("BoneReceive"))
+    if list == 0 { return false }
+    for i in 0..Ios.count(Obj { raw: list }) { if text_of(Ios.item(Obj { raw: list }, i).raw) == what { return true } }
+    false
+}
+
+/// A sentence of Info.plist.
+priv fn say(what: str) -> Obj needs { Ios } {
+    let table = Ios.about(Ios.bundle(Ios.class(c"NSBundle")), words("ReceiveWords"))
+    let found = if table == 0 { 0 } else { Ios.value(Obj { raw: table }, words(what)) }
+    if found == 0 { words("") } else { Obj { raw: found } }
+}
+
+// ---------------------------------------------------------------- the sheet
+
+@c_fn("receive_extension_load")
+pub fn loaded(this: u64, cmd: u64) {
+    provide { std.Unsafe } { provide { Ios } {
+        let page = Obj { raw: this }
+        let who = Ios.memory(2, 8)
+        std.ffi.MutPtr.from_raw<u64>(who).write(this)
+        std.ffi.MutPtr.from_raw<u64>(who + 8).write(Ios.class(c"UIViewController").raw)
+        Ios.above(who, Ios.sel(c"viewDidLoad"))
+        Ios.give_back(who)
+        let s = Sheet {}
+        draw(mut s, page)
+        look(mut s, page)
+        if s.things.is_empty() && s.beside.len() == 0 { refuse(mut s, "cannot") } else { Ios.set_text(Obj { raw: s.label }, say(if s.part { "part" } else { "ask" })) }
+        // iOS makes a new page for each time somebody shares, and ends this program soon after.
+        Ios.tie(page, Ios.sel(c"receiveBox"), std.hot.box_new<Sheet>(move s), 0)
+    } }
+}
+
+/// Everything here is a child of the page's view, which holds it.
+priv fn draw(mut s: Sheet, page: Obj) needs { Ios, std.Unsafe } {
+    let view = Ios.view(page)
+    Ios.set_back(view, Ios.paper(Ios.class(c"UIColor")))
+    let column = Ios.make(Ios.class(c"UIStackView"))
+    Ios.set_axis(column, 1)
+    Ios.set_spacing(column, 16.0)
+    Ios.set_free(column, false)
+    Ios.add(view, column)
+    let label = Ios.make(Ios.class(c"UILabel"))
+    let style = Ios.symbol(-2, c"UIFontTextStyleTitle3")
+    if style != 0 { Ios.set_font(label, Ios.font(Ios.class(c"UIFont"), Obj { raw: std.ffi.MutPtr.from_raw<u64>(style).read() })) }
+    Ios.set_grows(label, true)
+    Ios.set_lines(label, 0)
+    Ios.set_align(label, 1)
+    Ios.stack(column, label)
+    s.label = label.raw
+    let wheel = Ios.wheel(Ios.alloc(Ios.class(c"UIActivityIndicatorView")), 100)
+    Ios.stack(column, wheel)
+    s.wheel = wheel.raw
+    s.save = button(column, page, "save", true, c"receiveSave:")
+    s.cancel = button(column, page, "cancel", false, c"receiveClose:")
+    s.close = button(column, page, "close", false, c"receiveClose:")
+    Ios.set_hidden(Obj { raw: s.close }, true)
+    Ios.set_active(Ios.tie_to(Ios.top(column), Ios.top(Ios.safe(view)), 40.0), true)
+    Ios.set_active(Ios.tie_to(Ios.leading(column), Ios.leading(Ios.column(view)), 0.0), true)
+    Ios.set_active(Ios.tie_to(Ios.trailing(column), Ios.trailing(Ios.column(view)), 0.0), true)
+    for o in [column, label, wheel] { Ios.release(o) }
+}
+
+priv fn button(column: Obj, page: Obj, what: str, first: bool, sel: std.ffi.CStr) -> u64 needs { Ios } {
+    let looks = Ios.class(c"UIButtonConfiguration")
+    let look = if first { Ios.filled(looks) } else { Ios.gray(looks) }
+    Ios.set_title(look, say(what))
+    let b = Ios.button(Ios.class(c"UIButton"), look, 0)
+    // 64: the finger is lifted on it.
+    Ios.on_press(b, page, Ios.sel(sel), 64)
+    Ios.stack(column, b)
+    b.raw
+}
+
+/// Shows a sentence, and a screen reader says it.
+priv fn show(s: Sheet, what: str, busy: bool) needs { Ios } {
+    Ios.set_text(Obj { raw: s.label }, say(what))
+    if busy { Ios.turn(Obj { raw: s.wheel }) } else { Ios.stop(Obj { raw: s.wheel }) }
+    Ios.set_hidden(Obj { raw: s.save }, true)
+    Ios.set_hidden(Obj { raw: s.cancel }, !busy)
+    Ios.set_hidden(Obj { raw: s.close }, busy)
+    Ios.announce(1008, say(what))
+}
+
+/// Nothing of it stays.
+priv fn refuse(mut s: Sheet, why: str) needs { Ios } {
+    if s.from.len() > 0 { delete(s.from) }
+    s.stage = .Failed
+    show(s, why, false)
+}
+
+/// Cancel, close, and some seconds after it was saved.
+@c_fn("receive_extension_close")
+pub fn closed(this: u64, cmd: u64, sender: u64) {
+    provide { std.Unsafe } { provide { Ios } {
+        let page = Obj { raw: this }
+        let saved = false
+        // Without the box something went wrong in here, and then the sheet can still be closed.
+        if sheet_of(page) is .Some(s) {
+            let was = s.stage
+            if was == .Loads { delete(s.from) }
+            s.stage = .Ended
+            put_back(page, move s)
+            if was == .Ended { return }
+            saved = was == .Saved
+        }
+        let context = Ios.context(page)
+        if context == 0 { return }
+        if saved {
+            let none = Ios.make(Ios.class(c"NSMutableArray"))
+            Ios.done(Obj { raw: context }, none, 0)
+            Ios.release(none)
+        } else {
+            // 3072: the person did not want to.
+            Ios.cancel(Obj { raw: context }, Ios.error(Ios.class(c"NSError"), words("NSCocoaErrorDomain"), 3072, 0))
+        }
+    } }
+}
+
+// ---------------------------------------------------------------- what there is
+
+priv fn look(mut s: Sheet, page: Obj) needs { Ios } {
+    let context = Ios.context(page)
+    let inputs = if context == 0 { 0 } else { Ios.inputs(Obj { raw: context }) }
+    if inputs == 0 { return }
+    let text = takes("text")
+    let link = takes("link")
+    let image = takes("image")
+    let file = takes("file")
+    for i in 0..Ios.count(Obj { raw: inputs }) {
+        let input = Ios.item(Obj { raw: inputs }, i)
+        let said = Ios.said(input)
+        if text && s.beside.len() == 0 && said != 0 {
+            let plain = Ios.plain(Obj { raw: said })
+            // 4 is UTF-8.
+            if plain != 0 && Ios.long(Obj { raw: plain }, 4) <= MOST_WORDS { s.beside = text_of(plain) }
+        }
+        let list = Ios.attachments(input)
+        if list == 0 { continue }
+        for k in 0..Ios.count(Obj { raw: list }) {
+            let giver = Ios.item(Obj { raw: list }, k)
+            // The items belong to the request, which lives as long as this page.
+            if s.things.len() < MOST_FILES && kind_of(giver, text, link, image, file) is .Some(kind) { s.things.push(Thing { giver: giver.raw, kind }) } else { s.part = true }
+        }
+    }
+}
+
+/// None when the app does not take it. A file from the Files app is a file, also when it could be read as a text.
+priv fn kind_of(giver: Obj, text: bool, link: bool, image: bool, file: bool) -> Option<Kind> needs { Ios } {
+    let place = Ios.conforms(giver, words("public.file-url"))
+    if Ios.conforms(giver, words("public.image")) && (image || file) { return .Some(.Picture) }
+    if !place && Ios.conforms(giver, words("public.url")) && (link || text) { return .Some(.Link) }
+    if !place && text && Ios.conforms(giver, words("public.text")) && Ios.can_give(giver, Ios.class(c"NSString")) { return .Some(.Words) }
+    if !file { return .None }
+    if Ios.conforms(giver, words("public.movie")) { return .Some(.Film) }
+    if data_kind(giver) is .Some(_) { return .Some(.Data) }
+    if place { .Some(.Place) } else { .None }
+}
+
+/// The first kind that is no address.
+priv fn data_kind(giver: Obj) -> Option<str> needs { Ios } {
+    let kinds = Ios.kinds(giver)
+    for i in 0..Ios.count(kinds) {
+        let kind = text_of(Ios.item(kinds, i).raw)
+        if kind.len() > 0 && kind != "public.file-url" && kind != "public.url" { return .Some(kind) }
+    }
+    .None
+}
+
+// ---------------------------------------------------------------- saving
+
+@c_fn("receive_extension_save")
+pub fn saves(this: u64, cmd: u64, sender: u64) {
+    provide { std.Unsafe } { provide { Ios } {
+        let page = Obj { raw: this }
+        let .Some(s) = sheet_of(page) else { return }
+        if s.stage == .Asks { begin(mut s, page) }
+        put_back(page, move s)
+    } }
+}
+
+priv fn begin(mut s: Sheet, page: Obj) needs { Ios, std.Unsafe } {
+    let (home, app) = home()
+    if home.len() == 0 {
+        refuse(mut s, "failed")
+        return
+    }
+    s.app = app
+    sweep("$home/new")
+    let _ = Ios.make_folder(files(), words("$home/in"), true, 0, 0)
+    let there = Ios.list(files(), words("$home/in"), 0)
+    if there != 0 && Ios.count(Obj { raw: there }) >= MOST_WAIT {
+        refuse(mut s, "waiting")
+        return
+    }
+    let id = "${Ios.now(0)}-${Ios.dice()}"
+    s.from = "$home/new/$id"
+    s.to = "$home/in/$id"
+    if !Ios.make_folder(files(), words(s.from), true, 0, 0) {
+        refuse(mut s, "failed")
+        return
+    }
+    s.stage = .Loads
+    show(s, "busy", true)
+    next(mut s, page)
+}
+
+/// What an earlier run could not finish, because somebody closed it or the phone needed the room.
+priv fn sweep(folder: str) needs { Ios } {
+    let list = Ios.list(files(), words(folder), 0)
+    if list == 0 { return }
+    let now = Ios.now(0)
+    for i in 0..Ios.count(Obj { raw: list }) {
+        let name = text_of(Ios.item(Obj { raw: list }, i).raw)
+        let end: u64 = 0
+        while end < name.len() && name.byte(end) != '-' { end += 1 }
+        let age = now - (std.num.parse_i64(name[0..end]) ?? 0)
+        // A clock that was set back must not keep it for ever.
+        if age > HOUR || age < -HOUR { delete("$folder/$name") }
+    }
+}
+
+/// Loads the next one, or ends.
+priv fn next(mut s: Sheet, page: Obj) needs { Ios, std.Unsafe } {
+    if s.at >= s.things.len() {
+        finish(mut s, page)
+        return
+    }
+    let t = s.things[s.at]
+    let giver = Obj { raw: t.giver }
+    // The block has the page and a text, both held: `came` lets go of the page, and the block of its text.
+    let note = Ios.hold(words("${MOST_BYTES - s.bytes} ${s.from}/${s.files.len() / 2}"))
+    let call = match t.kind {
+        .Link => Ios.on_link().raw()
+        .Words => Ios.on_words().raw()
+        _ => Ios.on_file().raw()
+    }
+    let block = block_of(call, Ios.hold(page).raw, note.raw)
+    match t.kind {
+        .Link => { let _ = Ios.load(giver, Ios.class(c"NSURL"), block) }
+        .Place => { let _ = Ios.load(giver, Ios.class(c"NSURL"), block) }
+        .Words => { let _ = Ios.load(giver, Ios.class(c"NSString"), block) }
+        .Picture => { let _ = Ios.load_file(giver, words("public.image"), block) }
+        .Film => { let _ = Ios.load_file(giver, words("public.movie"), block) }
+        .Data => { let _ = Ios.load_file(giver, words(data_kind(giver) ?? "public.data"), block) }
+    }
+    Ios.drop_block(block)
+}
+
+/// From the block, on any thread, to `came` on the main one.
+priv fn tell(block: u64, what: str) needs { Ios, std.Unsafe } {
+    Ios.on_main(Obj { raw: block_word(block, 32) }, Ios.sel(c"receiveCame:"), words(what), false)
+    Ios.release(Obj { raw: block_word(block, 40) })
+}
+
+@c_fn("receive_extension_words")
+pub fn words_came(block: u64, text: u64, error: u64) {
+    provide { std.Unsafe } { provide { Ios } {
+        let pool = Ios.pool()
+        tell(block, if text == 0 { "none" } else if Ios.long(Obj { raw: text }, 4) > MOST_WORDS { "large" } else { "text ${text_of(text)}" })
+        Ios.end_pool(pool)
+    } }
+}
+
+@c_fn("receive_extension_link")
+pub fn link_came(block: u64, url: u64, error: u64) {
+    provide { std.Unsafe } { provide { Ios } {
+        let pool = Ios.pool()
+        let text = if url == 0 { "" } else { text_of(Ios.address(Obj { raw: url })) }
+        tell(block, if text.len() == 0 { "none" } else if text.len() > MOST_WORDS { "large" } else { "link $text" })
+        Ios.end_pool(pool)
+    } }
+}
+
+/// iOS deletes its file when this ends, so it is copied here. A copy on the phone's own disk shares its bytes with the first one and needs no memory.
+@c_fn("receive_extension_file")
+pub fn file_came(block: u64, url: u64, error: u64) {
+    provide { std.Unsafe } { provide { Ios } {
+        let pool = Ios.pool()
+        let note = text_of(block_word(block, 40))
+        let cut: u64 = 0
+        while cut < note.len() && note.byte(cut) != ' ' { cut += 1 }
+        let room = std.num.parse_u64(note[0..cut]) ?? 0
+        tell(block, if url == 0 || cut >= note.len() { "none" } else { take(Obj { raw: url }, note[cut + 1..note.len()].clone(), room) })
+        Ios.end_pool(pool)
+    } }
+}
+
+priv fn take(url: Obj, to: str, room: u64) -> str needs { Ios } {
+    if !Ios.is_file(url) { return "none" }
+    let from = text_of(Ios.path(url))
+    // An address of our own shared folder can only be a trick of the other app.
+    if from.len() == 0 || from.contains("/Shared/AppGroup/") && (from.contains("/receive/in/") || from.contains("/receive/new/")) { return "none" }
+    let opened = Ios.reach(url)
+    let said = match plain_file(from) {
+        .None => "none"
+        .Some(n) => if n > room { "large" } else if Ios.copy(files(), words(from), words(to), 0) { "file" } else { "none" }
+    }
+    if opened { Ios.reach_no_more(url) }
+    if said != "file" { return said }
+    // What counts is the copy, because the first one could have changed meanwhile.
+    let .Some(bytes) = plain_file(to) else { return "none" }
+    if bytes > room { return "large" }
+    let at = from.len()
+    while at > 0 && from.byte(at - 1) != '/' { at -= 1 }
+    "file $bytes ${from[at..from.len()]}"
+}
+
+/// One of them is here.
+@c_fn("receive_extension_came")
+pub fn came(this: u64, cmd: u64, what: u64) {
+    provide { std.Unsafe } { provide { Ios } {
+        let page = Obj { raw: this }
+        let (word, rest) = first_word(text_of(what))
+        if sheet_of(page) is .Some(s) {
+            if s.stage == .Loads { took(mut s, page, word, rest) }
+            put_back(page, move s)
+        }
+        // iOS holds the page until this function ends.
+        Ios.release(page)
+    } }
+}
+
+priv fn first_word(s: str) -> (str, str) {
+    let i: u64 = 0
+    while i < s.len() && s.byte(i) != ' ' { i += 1 }
+    (s[0..i].clone(), if i < s.len() { s[i + 1..s.len()].clone() } else { "" })
+}
+
+priv fn took(mut s: Sheet, page: Obj, word: str, rest: str) needs { Ios, std.Unsafe } {
+    if word == "file" {
+        let (bytes, name) = first_word(rest)
+        s.bytes += std.num.parse_u64(bytes) ?? 0
+        s.files.push(name)
+        s.files.push(bytes)
+    } else if word == "link" && s.link.len() == 0 && takes("link") && (rest.starts_with("https://") || rest.starts_with("http://")) {
+        s.link = rest.clone()
+    } else if (word == "link" || word == "text") && takes("text") {
+        // A second link, or one that leads into some app, is only words.
+        if s.text.len() + rest.len() > MOST_WORDS {
+            refuse(mut s, "large")
+            return
+        }
+        if s.text.len() > 0 { s.text.push("\n") }
+        s.text.push(rest)
+    } else {
+        refuse(mut s, if word == "large" { "large" } else if word == "none" { "failed" } else { "cannot" })
+        return
+    }
+    s.at += 1
+    next(mut s, page)
+}
+
+priv fn finish(mut s: Sheet, page: Obj) needs { Ios, std.Unsafe } {
+    if s.text.len() == 0 && s.beside != s.link { s.text = s.beside.clone() }
+    let list = Ios.make(Ios.class(c"NSMutableArray"))
+    // The first is the form of this list.
+    for one in ["1", s.text.clone(), s.link.clone()] { Ios.push(list, words(one)) }
+    for one in s.files { Ios.push(list, words(one)) }
+    let data = Ios.json(Ios.class(c"NSJSONSerialization"), list, 0, 0)
+    Ios.release(list)
+    if data == 0 || !Ios.write(Obj { raw: data }, words("${s.from}/parcel.json"), true) || !Ios.rename(files(), words(s.from), words(s.to), 0) {
+        refuse(mut s, "failed")
+        return
+    }
+    s.stage = .Saved
+    show(s, "saved", false)
+    // For an app that is open beside the other one. Otherwise it looks when it opens.
+    provide { std.mem.Arena } { let _ = Ios.tell_phone(std.ffi.CStr.from_str("${s.app}.receive") catch { std.Malformed { .. } => c"" }) }
+    Ios.later(page, Ios.sel(c"receiveClose:"), 0, 2.5)
+}

@@ -33,12 +33,23 @@ fn live_start(mut h: bone.Host<app.State, app.Msg>) needs { bone.Kit, std.Unsafe
     bone.live_set_text(desk, bone.L_CALM, bone.live_lost(lost))
 }
 
+/// The app has stopped. It stays on the screen with the reason above it, and takes the next code.
+fn live_ended(page: u64, why: str) -> bool needs { bone.Kit, std.Unsafe } {
+    let desk = bone.live_desk_now()
+    if desk == 0 || page == 0 || bone.page_now() != page { return false }
+    bone.live_set_text(desk, bone.L_ENDED, bone.live_ended_text(why))
+    bone.live_call(desk, 3)
+    true
+}
+
 /// After each event the app is written down, so that new code can go on even when the old one stopped in the middle.
 fn live_after(mut h: bone.Host<app.State, app.Msg>, what: u32) needs { bone.Kit, std.Unsafe } {
+    h.look_done()
     let desk = bone.live_desk_now()
     if desk == 0 || what == bone.AT_FRAME || what == bone.AT_SCROLL || what == bone.AT_MOVE { return }
     // Only now there is a window that can show it.
     if bone.live_word(desk, bone.L_CALM) != 0 && bone.page_now() != 0 { bone.live_call(desk, 2) }
+    if h.live_inside() { return }
     let text = h.live_text()
     if text == bone.live_read(bone.live_word(desk, bone.L_PACK)) { return }
     bone.live_set_text(desk, bone.L_PACK, text)
@@ -48,7 +59,7 @@ fn live_after(mut h: bone.Host<app.State, app.Msg>, what: u32) needs { bone.Kit,
 /// `boneLive:` on the page, on the main thread. The last bits of the number say what it is about.
 @c_fn("bone_live_main")
 pub fn live_main(this: u64, cmd: u64, note: u64) {
-    provide { std.Unsafe } { provide { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, bone.LivePhone, Calls, LiveCalls } {
+    provide { std.Unsafe } { provide { bone.Kit, bone.PickKit, bone.FrameKit, bone.PersonKit, bone.ShopKit, bone.LiveKit, bone.LivePhone, bone.LiveDoor, Calls, LiveCalls } {
         let number = bone.Kit.big_number_of(bone.Obj.at(note))
         let desk = number & ~7
         let what = number & 7
@@ -65,12 +76,38 @@ pub fn live_main(this: u64, cmd: u64, note: u64) {
             bone.live_put_word(desk, bone.L_CALM, 0)
             return
         }
+        if what == 3 {
+            if bone.live_word(desk, bone.L_ENDED) != 0 { bone.live_cover(desk, bone.live_read(bone.live_word(desk, bone.L_ENDED)), false) }
+            return
+        }
         if bone.live_word(desk, bone.L_STAGE) != 1 { return }
         let kind = bone.live_word(desk, bone.L_KIND)
         if kind == bone.LIVE_TEXT {
             bone.live_cover(desk, bone.live_read(bone.live_word(desk, bone.L_TEXT)), false)
         } else if kind == bone.LIVE_FINE {
             bone.live_uncover(desk)
+        } else if kind == bone.LIVE_ASK || kind == bone.LIVE_MODULE {
+            let text = bone.live_read(bone.live_word(desk, bone.L_TEXT))
+            let answer = "no: the app is busy."
+            // A module runs in the installed app, so one that has stopped begins once more.
+            if kind == bone.LIVE_MODULE && bone.live_word(desk, bone.L_ENDED) != 0 {
+                bone.live_wipe()
+                live_host(this, desk)
+                tell(this, bone.AT_LAYOUT, 0, 0)
+            }
+            if std.hot.try_box_take<App>(bone.owner(this)) is .Some(it) {
+                if kind == bone.LIVE_ASK {
+                    answer = it.host.look_answer(text, bone.live_word(desk, bone.L_MEMORY))
+                } else if !bone.HAS_OTA {
+                    answer = "no: this app was built without the interpreter."
+                } else {
+                    while it.host.far.fresh.len() < bone.OTA_FRESH { it.host.far.fresh.push(app.State {}) }
+                    answer = it.host.live_module(text, app.draw, app.on)
+                    if answer == "ok" { bone.live_uncover(desk) }
+                }
+                std.hot.box_put<App>(bone.owner(this), move it)
+            }
+            bone.live_set_text(desk, bone.L_REPLY, answer)
         } else if !live_swap(this, desk) {
             return
         }
@@ -128,6 +165,21 @@ fn live_wire() needs { bone.Kit, bone.LivePhone, Calls, LiveCalls } {
     bone.live_replace(c"BoneBox", box_methods())
 }
 
+/// A new app behind the page, with what the last one was. Returns what could not be kept.
+fn live_host(root: u64, desk: u64) -> Vec<str> needs { bone.Kit, Calls, std.Unsafe } {
+    bone.waits_clear()
+    let shared = bone.Kit.memory(1, bone.SHARED_BYTES)
+    bone.share_sound(shared, std.hot.box_new_shared<Maker>(Maker { sound: app.Sound.new() }))
+    bone.live_sound(shared, bone.live_word(desk, bone.L_SHARED))
+    let host = bone.Host.new<app.State, app.Msg>(app.State {}, root, shared, Calls.sound().raw(), Calls.answer().raw(), Calls.on_expire().raw(), Calls.on_answered().raw())
+    let lost = host.live_wear(bone.live_read(bone.live_word(desk, bone.L_PACK)), true, bone.live_word(desk, bone.L_KIND) == bone.LIVE_FRESH)
+    bone.set_owner(root, std.hot.box_new<App>(App { host: move host }))
+    let ended = bone.live_word(desk, bone.L_ENDED)
+    bone.live_put_word(desk, bone.L_ENDED, 0)
+    if ended != 0 { bone.Kit.give_back(ended) }
+    lost
+}
+
 /// The old code calls this in the new library, on the main thread. 1 when the app runs here now; 0, also after a fault of Blood, when not.
 @export("bone_live_take")
 pub fn live_take(desk: u64) -> u64 {
@@ -135,13 +187,9 @@ pub fn live_take(desk: u64) -> u64 {
         let root = bone.page_now()
         if root == 0 { return 0 }
         live_wire()
-        let shared = bone.Kit.memory(1, bone.SHARED_BYTES)
-        bone.share_sound(shared, std.hot.box_new_shared<Maker>(Maker { sound: app.Sound.new() }))
-        bone.live_sound(shared, bone.live_word(desk, bone.L_SHARED))
-        let host = bone.Host.new<app.State, app.Msg>(app.State {}, root, shared, Calls.sound().raw(), Calls.answer().raw(), Calls.on_expire().raw(), Calls.on_answered().raw())
-        let lost = host.live_wear(bone.live_read(bone.live_word(desk, bone.L_PACK)), true, bone.live_word(desk, bone.L_KIND) == bone.LIVE_FRESH)
-        bone.set_owner(root, std.hot.box_new<App>(App { host: move host }))
-        tell(root, bone.AT_LAYOUT, 0, 0)
+        let lost = live_host(root, desk)
+        // Without the guard: when this code stops at once, the old one goes on.
+        let _ = heard(root, bone.AT_LAYOUT, 0, 0)
         let text = bone.live_lost(lost)
         bone.live_set_text(desk, bone.L_REPLY, text)
         if lost.is_empty() { bone.live_uncover(desk) } else { bone.live_cover(desk, text, true) }

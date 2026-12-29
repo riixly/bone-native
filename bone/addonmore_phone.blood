@@ -1,0 +1,25 @@
+/// Add-ons on the iPhone that wait for something while the app is closed, such as a place that is entered. iOS then begins the process of the app without
+/// a page, and whoever waited must say so again at once. So `Addon.phone_start()` of an add-on runs at each beginning, before there is any page. It has no
+/// state, and `addon_say` reaches nobody yet: what it learns there it writes down, for the app to ask later.
+namespace bone
+
+/// `call` is the function in entry/addons.blood. An object of our own hears from iOS when the app has begun. It stays for good.
+pub fn addons_at_start(call: u64) needs { Kit } {
+    let c = Kit.new_class(Kit.class(c"NSObject"), c"BoneAddonStart", 0)
+    let _ = Kit.add_method(c, Kit.sel(c"boneStart:"), call, c"v@:@")
+    Kit.end_class(c)
+    let from = Kit.center(Kit.class(c"NSNotificationCenter"))
+    Kit.listen(from, Kit.make(c), Kit.sel(c"boneStart:"), words("UIApplicationDidFinishLaunchingNotification"), 0)
+}
+
+/// One object of a class that an add-on makes for a delegate, the same for as long as the app runs, because iOS does not hold it. 0 before `addon_keep`.
+pub fn addon_kept(name: std.ffi.CStr) -> u64 needs { Kit } { Kit.tied(Kit.class(c"BoneApp"), Kit.sel(name)) }
+
+pub fn addon_keep(name: std.ffi.CStr, o: Obj) needs { Kit } { Kit.tie(Kit.class(c"BoneApp"), Kit.sel(name), o.raw, 1) }
+
+/// Begins a class for a delegate. `addon_method` gives it its functions, and `addon_class_done` ends it.
+pub fn addon_class(name: std.ffi.CStr, promise: std.ffi.CStr) -> Obj needs { Kit } {
+    let c = Kit.new_class(Kit.class(c"NSObject"), name, 0)
+    adopt(c, promise)
+    c
+}

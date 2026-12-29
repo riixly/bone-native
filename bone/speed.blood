@@ -1,0 +1,15 @@
+/// What keeps an app quick and light, each part behind a constant of its own. With `false` the compiler leaves a part out, so that it can be measured with and
+/// without. None of them changes what an app shows.
+///
+/// Three are off since 29 December 2026: on an Android emulator, with 30 and 300 rows that change, an update took no less time with them and mostly a little
+/// more, and they made the smallest app 8 KB larger. Scrolling was not measured. `KEEP_DRAWN` does nothing until an app calls `keep_drawn`.
+namespace bone
+
+/// Views that a list or a page gives up are used again for others of the same kind: see `reuse.blood`.
+pub const REUSE: bool = false
+/// `View.keep_drawn` takes over what was drawn before. Without it the code inside runs each time.
+pub const KEEP_DRAWN: bool = true
+/// Boxes that only arrange others get no view of the phone: see `flat.blood`.
+pub const LESS_VIEWS: bool = false
+/// A finger on the screen goes before rows that are only made ready: see `Runtime.list_yields`.
+pub const TOUCH_FIRST: bool = false

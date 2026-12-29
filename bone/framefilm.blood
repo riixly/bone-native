@@ -31,8 +31,10 @@ pub fn DroidHost.film_dress<S, Msg>(mut h: DroidHost<S, Msg>, slot: u32, node: u
             h.frame.ticks = true
             d.later(AT_FILM_TICK, 0, 500)
         }
+        if HAS_CUES { h.film_more(k) }
         return
     }
+    if HAS_CUES { h.film_more(k) }
     let player = h.frame.films[k].player
     if player == 0 { return }
     let ready = h.frame.films[k].ready
@@ -117,7 +119,8 @@ priv fn film_end(d: Droid, mut f: DroidFilm) needs { Vm, std.Unsafe } {
         d.run(f.control, CONTROL_HIDE, [0])
         d.let_go(f.control)
     }
-    if f.full { film_small(d, mut f) }
+    if f.full { film_back(d, mut f) }
+    if HAS_CUES { film_more_over(d, mut f) }
     if f.player != 0 {
         d.run(f.player, PLAYER_END, [0])
         d.let_go(f.player)
@@ -192,6 +195,8 @@ pub fn DroidHost.film_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
         for k in 0..h.frame.films.len() {
             d.frame()
             h.film_place(mut w, k)
+            if HAS_CUES { h.film_cue(k) }
+            if HAS_SMALL { h.film_small_look(mut w, k) }
             d.end_frame()
         }
         h.frame.ticks = !h.frame.films.is_empty()
@@ -224,6 +229,7 @@ pub fn DroidHost.film_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
     } else if what == AT_FILM_READY {
         frame_poke(about, 0, player)
         h.frame.films[k].ready = true
+        if HAS_CUES { h.film_more(k) }
         d.run(player, PLAYER_LOOPS, [jb(h.frame.films[k].loops)])
         film_loud(d, player, h.frame.films[k].quiet)
         view_says(mut w, slot, "ready ${std.num.max(d.int(player, PLAYER_LONG, [0]), 0).to_f64() / 1000.0}")
@@ -262,7 +268,7 @@ pub fn DroidHost.film_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what:
     } else if what == AT_FILM_TAP {
         h.film_controls(k)
     } else if what == AT_FILM_CLOSE && h.frame.films[k].full {
-        film_small(d, mut h.frame.films[k])
+        film_back(d, mut h.frame.films[k])
         h.film_bars()
         view_says(mut w, slot, "full 0")
     }
@@ -376,7 +382,7 @@ pub fn DroidHost.film_whole<S, Msg>(mut h: DroidHost<S, Msg>, k: u64, on: bool) 
     let slot = h.frame.films[k].slot
     let note = h.frame.films[k].note
     if !on {
-        film_small(d, mut h.frame.films[k])
+        film_back(d, mut h.frame.films[k])
         h.film_bars()
         view_says(mut h.replies, slot, "full 0")
         return
@@ -415,7 +421,7 @@ pub fn DroidHost.film_whole<S, Msg>(mut h: DroidHost<S, Msg>, k: u64, on: bool) 
     view_says(mut h.replies, slot, "full 1")
 }
 
-priv fn film_small(d: Droid, mut f: DroidFilm) needs { Vm, std.Unsafe } {
+priv fn film_back(d: Droid, mut f: DroidFilm) needs { Vm, std.Unsafe } {
     if f.control != 0 { d.run(f.control, CONTROL_HIDE, [0]) }
     d.run(d.obj(f.film, PARENT, [0]), REMOVE, [f.film])
     d.run(f.film, REMOVE, [f.close])
@@ -456,3 +462,6 @@ pub fn DroidHost.frame_sleeps<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, asl
         if h.frame.maps[k].person { if asleep { map_lose(d, mut h.frame.maps[k]) } else { h.map_seek(mut w, k, false) } }
     }
 }
+
+/// Where a film is, in seconds.
+pub fn film_now(d: Droid, player: u64) -> f64 needs { Vm, std.Unsafe } { d.int(player, PLAYER_NOW, [0]).to_f64() / 1000.0 }

@@ -1,0 +1,33 @@
+/// The iPhone's log, for `Cmds.log` and for the reason why an app stopped. Read it in Xcode or in the app Console of a Mac, or for a simulator with
+///
+///     xcrun simctl spawn booted log stream --predicate 'subsystem == "bone"'
+///
+/// This is what Apple's own `os_log` becomes when it is compiled: a form, and beside it a few bytes that say what fills it. `NSLog` would be simpler, but since
+/// iOS 26 everything that it writes shows as "<private>".
+namespace bone
+
+/// The system cuts a text after about a thousand bytes, so a longer one takes several lines, and a very long one ends.
+priv const LOG_LINE: u64 = 900
+priv const LOG_MOST: u64 = 18_000
+
+/// `bad`: a fault, which is kept on the phone for some days.
+pub fn log_phone(text: str, bad: bool) needs { Kit } {
+    let log = Kit.log_open(c"bone", c"app")
+    let form = c"%{public}s"
+    // The form is looked for in the program that has it. That may be new code of `bone dev`.
+    let image: [u64; 4] = [0, 0, 0, 0]
+    if log == 0 || Kit.log_whose(form.as_ptr(), mut image) == 0 { return }
+    let from: u64 = 0
+    let all = std.num.min(text.len(), LOG_MOST)
+    loop {
+        let end = std.num.min(from + LOG_LINE, all)
+        // Not in the middle of a letter.
+        while end > from && end < text.len() && text.byte(end) & 0xC0 == 0x80 { end -= 1 }
+        // One text, 8 bytes long, that everybody may read. Then its address.
+        let line = words(text[from..end])
+        let at = Kit.log_text(line)
+        if at != 0 { Kit.log_put(image[1], log, if bad { 16 } else { 0 }, form, [0x0822_0102 | at << 32, at >> 32], 12) }
+        if end >= all || end <= from { return }
+        from = end
+    }
+}

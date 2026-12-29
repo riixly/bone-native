@@ -1,0 +1,20 @@
+/// Random bytes on Android, from Java's SecureRandom, which takes them from the system.
+namespace bone
+
+pub fn DroidHost.hash_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
+    let d = h.d
+    let t = list_words(args)
+    let n = hash_wants(method, t)
+    let dice: Vec<u8> = []
+    let from = d.make(SOCK_DICE, [0])
+    let a = if n == 0 || from == 0 { 0 } else { d.new_bytes(n) }
+    if a != 0 {
+        let fault: u64 = 0
+        let _ = d.attempt(from, SOCK_THROW, JAVA_NOTHING, [a], mut fault)
+        // Zeros that nobody has thrown must not become a key.
+        if fault == 0 { dice = d.read_bytes(a, n) }
+    }
+    let .Some(text) = hash_answer(method, t, dice) else { return .No }
+    say_news(mut h.replies, text)
+    .Yes
+}

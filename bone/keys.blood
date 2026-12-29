@@ -1,0 +1,112 @@
+/// Keyboards with real keys: shortcuts, and moving from view to view. See `keys_phone.blood` and `keys_droid.blood`.
+namespace bone
+
+/// How the iPhone shows which view the keys are on.
+@derive(Copy, Eq)
+pub struct KeyMark {
+    pub color: Color = Color { argb: 0xFF00_7AFF }
+    pub width: f32 = 3.0
+}
+
+/// One shortcut of this drawing.
+pub struct KeyWish { keys: str, title: str, msg: u32 }
+
+/// The person pressed the keys of a shortcut: their name.
+pub const EV_KEY: u32 = 52
+
+/// Sends a message when these keys are pressed: `"cmd+s"`, `"shift+cmd+z"`, `"escape"`. Call it anywhere in `draw`, as long as the keys mean something. When two
+/// say the same keys, the one that was drawn later wins, so a sheet can have its own.
+///
+/// Known are `cmd`, `ctrl`, `alt` and `shift`, then a letter, a digit, one of `, . / - = [ ] ;` or `enter`, `escape`, `tab`, `space`, `delete`, `up`, `down`,
+/// `left`, `right` and `f1` to `f12`. Android has no Command key: there `cmd` is Ctrl. While the person types in a field only keys with `cmd`, `ctrl` or
+/// `alt` count. The iPad shows the titles while Command is held down.
+pub fn View.shortcut<Msg>(mut v: View<Msg>, keys: str, title: str, move msg: Msg) {
+    let msg = v.keep(move msg)
+    let name = key_name(keys, v.env.platform is .Android)
+    v.redraws()
+    v.shortcuts.push(KeyWish { keys: move name, title: title.clone(), msg })
+}
+
+/// On the iPhone and the iPad: Tab and the arrows go from one thing that can be pressed to the next, Return and the space bar press it, and `mark` is drawn
+/// around it. Android does all of this in every app by itself and has a mark of its own, so there it changes nothing.
+pub fn View.key_moves<Msg>(mut v: View<Msg>, mark: KeyMark) {
+    v.key_mark = .Some(mark)
+    v.redraws()
+}
+
+/// The keys in one order and in small letters, so that both sides mean the same.
+pub fn key_name(keys: str, android: bool) -> str {
+    let (cmd, ctrl, alt, shift) = (false, false, false, false)
+    let last = ""
+    for part in std.text.split(keys, "+") {
+        let one = part.trim().lower()
+        if one == "cmd" { cmd = true } else if one == "ctrl" { if android { cmd = true } else { ctrl = true } } else if one == "alt" { alt = true } else if one == "shift" { shift = true } else { last = one.clone() }
+    }
+    "${if cmd { "cmd+" } else { "" }}${if ctrl { "ctrl+" } else { "" }}${if alt { "alt+" } else { "" }}${if shift { "shift+" } else { "" }}$last"
+}
+
+/// After each drawing: the phone hears which keys mean something, when they are others than before.
+pub fn Runtime.sync_keys<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
+    let out = std.bytes.Bytes.new()
+    out.push_str("[")
+    quote(mut out, if r.view.key_mark is .Some(m) { "${m.color.argb} ${m.width}" } else { "" })
+    for w in r.view.shortcuts {
+        out.push_str(",")
+        quote(mut out, w.keys)
+        out.push_str(",")
+        quote(mut out, w.title)
+    }
+    out.push_str("]")
+    let text = out.into_str_lossy()
+    if text == r.keys_told { return }
+    r.keys_told = text.clone()
+    r.out.word(OP_CALL)
+    r.out.word(0)
+    r.out.str("keys")
+    r.out.str("set")
+    r.out.str(text)
+}
+
+/// The phone heard keys.
+pub fn Runtime.key_pressed<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>, keys: str, on: fn(mut S, move Msg, mut Cmds<Msg>) -> ()) {
+    let i = r.view.shortcuts.len()
+    while i > 0 {
+        i -= 1
+        if r.view.shortcuts[i].keys != keys { continue }
+        r.dispatch(r.view.msgs[r.view.shortcuts[i].msg.to_u64()].clone(), on)
+        return
+    }
+}
+
+pub fn say_key(mut w: Wire, keys: str) {
+    w.word(EV_KEY)
+    w.str(keys)
+}
+
+/// What the phones remember. `list` has the keys and titles in turn.
+pub struct KeyDesk {
+    list: Vec<str> = []
+    mark: Option<KeyMark> = .None
+    /// The view that the keys are on, and the layer around it.
+    at: Id = Id {}
+    ring: u64 = 0
+    /// Somebody types in a field.
+    typing: bool = false
+    /// The page that hears unknown keys on Android.
+    root: u64 = 0
+}
+
+pub fn KeyDesk.take(mut k: KeyDesk, args: str) {
+    let all = list_words(args)
+    k.mark = .None
+    k.list.clear()
+    if all.is_empty() { return }
+    let look = std.text.split(all[0], " ")
+    if look.len() == 2 { k.mark = .Some(KeyMark { color: Color { argb: std.num.parse_u32(look[0]) ?? 0 }, width: (std.num.parse_f64(look[1]) ?? 3.0).to_f32() }) }
+    for i in 1..all.len() { k.list.push(all[i].clone()) }
+}
+
+pub fn KeyDesk.knows(k: KeyDesk, keys: str) -> bool {
+    for i in 0..k.list.len() / 2 { if k.list[i * 2] == keys { return true } }
+    false
+}

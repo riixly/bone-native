@@ -1,0 +1,122 @@
+/// What a page asks of the whole screen while it is on top: no status bar, or one direction of the phone.
+namespace bone
+
+/// How the phone may be held.
+@derive(Copy, Eq)
+pub enum Direction {
+    /// As the person holds it, and as the app's Info.plist allows.
+    Free
+    Portrait
+    /// Either way around.
+    Landscape
+}
+
+@derive(Copy, Eq)
+pub struct PageHold { bare: bool = false, direction: Direction = .Free }
+
+/// Hides the time and the signs at the top while this page is on top, such as for a photo or a game. Called outside of any page it is for the whole app.
+pub fn View.hide_status_bar<Msg>(mut v: View<Msg>) { v.hold.bare = true }
+
+/// Keeps the phone in one direction while this page is on top, and turns the page there. Called outside of any page it is for the whole app.
+///
+/// Info.plist must allow that direction. An iPad and large Android screens do not listen: there the person decides.
+pub fn View.lock_direction<Msg>(mut v: View<Msg>, way: Direction) { v.hold.direction = way }
+
+/// Tells the phone when it is not as before. After the page was laid out anew Android may have a new window, so it is told again.
+pub fn Runtime.sync_hold<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
+    let want = r.view.hold
+    if r.view.top_hold is .Some(top) { want = top }
+    let plain = PageHold {}
+    let told = r.hold_told
+    r.hold_told = true
+    if want == r.hold && (told || want == plain) { return }
+    r.hold = want
+    let way: u32 = match want.direction {
+        .Free => 0
+        .Portrait => 1
+        .Landscape => 2
+    }
+    r.out.word(OP_CALL)
+    r.out.word(0)
+    r.out.str("hold")
+    r.out.str("set")
+    r.out.str("[${want.bare},$way]")
+}
+
+// The iPhone asks the controller of the page. Ours looks at a number that hangs on the class `BoneApp`: 1 for no status bar, 2 for upright, 4 for sideways, 8 for
+// light signs in the status bar and 16 for dark ones.
+
+/// The controller of the page, one that can answer.
+pub fn hold_controller() -> Obj needs { Kit } {
+    let known = Kit.class_if(c"BonePage")
+    if known != 0 { return Kit.make(Obj { raw: known }) }
+    let class = Kit.new_class(Kit.class(c"UIViewController"), c"BonePage", 0)
+    if HAS_HOLD {
+        let _ = Kit.add_method(class, Kit.sel(c"prefersStatusBarHidden"), Kit.hold_on_bare().raw(), c"B@:")
+        let _ = Kit.add_method(class, Kit.sel(c"supportedInterfaceOrientations"), Kit.hold_on_ways().raw(), c"Q@:")
+    }
+    if HAS_STATUS { let _ = Kit.add_method(class, Kit.sel(c"preferredStatusBarStyle"), Kit.hold_on_style().raw(), c"q@:") }
+    Kit.end_class(class)
+    Kit.make(class)
+}
+
+priv fn hold_bits() -> u64 needs { Kit } { Kit.tied(Kit.class(c"BoneApp"), Kit.sel(c"boneHold")) }
+
+@c_fn("bone_hold_bare")
+pub fn hold_bare(this: u64, cmd: u64) -> u64 { provide { Kit } { hold_bits() & 1 } }
+
+/// 0 as the phone's theme has it, 1 light, 3 dark.
+@c_fn("bone_hold_style")
+pub fn hold_style(this: u64, cmd: u64) -> u64 {
+    provide { Kit } {
+        let bits = hold_bits()
+        if bits & 8 != 0 { 1 } else if bits & 16 != 0 { 3 } else { 0 }
+    }
+}
+
+/// `View.status_bar`, on the iPhone.
+pub fn Host.status_call<S, Msg>(h: Host<S, Msg>, args: str) needs { Kit } {
+    let bits = hold_bits() & 7 | (if args == "[\"light\"]" { 8u64 } else if args == "[\"dark\"]" { 16u64 } else { 0u64 })
+    if bits == hold_bits() { return }
+    Kit.tie(Kit.class(c"BoneApp"), Kit.sel(c"boneHold"), bits, 0)
+    let window = Kit.window(Obj { raw: h.root })
+    let page = if window == 0 { 0 } else { Kit.root_of(Obj { raw: window }) }
+    if page != 0 { Kit.hold_bar_again(Obj { raw: page }) }
+}
+
+@c_fn("bone_hold_ways")
+pub fn hold_ways(this: u64, cmd: u64) -> u64 {
+    provide { Kit } {
+        let bits = hold_bits()
+        // Each direction is a bit: upright 2, upside down 4, on its two sides 8 and 16. Left alone, an iPhone allows all but upside down.
+        if bits & 2 != 0 { return 2 }
+        if bits & 4 != 0 { return 24 }
+        if Kit.idiom(Kit.hold_device(Kit.class(c"UIDevice"))) == 1 { 30 } else { 26 }
+    }
+}
+
+pub fn Host.hold_call<S, Msg>(h: Host<S, Msg>, args: str) -> Did needs { Kit } {
+    let n = list_numbers(args)
+    if n.len() != 2 { return .No }
+    let bits = (if n[0] == 1.0 { 1u64 } else { 0u64 }) | (if n[1] == 1.0 { 2u64 } else if n[1] == 2.0 { 4u64 } else { 0u64 })
+    Kit.tie(Kit.class(c"BoneApp"), Kit.sel(c"boneHold"), bits | hold_bits() & 24, 0)
+    let window = Kit.window(Obj { raw: h.root })
+    let page = if window == 0 { 0 } else { Kit.root_of(Obj { raw: window }) }
+    // Without a window yet, iOS asks when there is one.
+    if page == 0 { return .Yes }
+    Kit.hold_bar_again(Obj { raw: page })
+    Kit.hold_ways_again(Obj { raw: page })
+    .Yes
+}
+
+priv const HOLD_WAY: Java = Java { at: 2385, on: c"android/app/Activity", name: c"setRequestedOrientation", sig: c"(I)V" }
+
+pub fn DroidHost.hold_call<S, Msg>(h: DroidHost<S, Msg>, args: str) -> Did needs { Vm, std.Unsafe } {
+    let n = list_numbers(args)
+    if n.len() != 2 { return .No }
+    let d = h.d
+    // 6 is sideways either way around, -1 leaves it to the person.
+    d.run(d.get(D_ACTIVITY), HOLD_WAY, [ji(if n[1] == 1.0 { 1 } else if n[1] == 2.0 { 6 } else { -1 })])
+    d.bars_bare(n[0] == 1.0, h.env.dark)
+    .Yes
+}

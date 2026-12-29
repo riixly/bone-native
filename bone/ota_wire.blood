@@ -7,7 +7,7 @@
 namespace bone
 
 /// Counts up whenever something in this file changes its form.
-pub const OTA_FORM: u32 = 1
+pub const OTA_FORM: u32 = 2
 
 /// What the app wants of the module, the first word of each call.
 pub const OTA_HELLO: u32 = 1
@@ -16,7 +16,7 @@ pub const OTA_KEEP: u32 = 3
 
 /// Among the orders: here come those that make the tree.
 pub const OP_TREE: u32 = 200
-/// Only in a module: the phone has laid out the rows of a `View.feed`, and these are their heights.
+/// Only in a module: the phone has laid out a list, and this is its size and, for a `View.feed`, how tall its rows are.
 pub const EV_LEARN: u32 = 42
 
 /// More than that is a mistake.
@@ -238,7 +238,9 @@ pub fn OtaReader.attrs(mut r: OtaReader, w: Vec<u32>, mut t: Tree) {
         seen += 1
         let head = r.word(w)
         let (key, kind) = (head & 0xFFFF, head >> 16)
-        if key >= NAME_COUNT || kind > T_BRUSH { r.bad = true }
+        let long = value_words(kind, if r.at < w.len() { w[r.at] } else { 0 })
+        if key >= NAME_COUNT || long == NONE || r.at + long.to_u64() > r.end { r.bad = true }
+        let end = r.at + long.to_u64()
         if kind == T_STR || kind == T_JSON || kind == T_ASSET {
             let from = t.text.len()
             r.text(w, mut t.text)
@@ -259,6 +261,7 @@ pub fn OtaReader.attrs(mut r: OtaReader, w: Vec<u32>, mut t: Tree) {
         } else {
             r.bad = true
         }
+        if r.at != end { r.bad = true }
     }
 }
 

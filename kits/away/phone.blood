@@ -1,0 +1,193 @@
+/// Areas and rough movement on the iPhone. iOS keeps watching without the app, and begins its process when something happens, mostly without a page. So everything
+/// here works without the state of a page, from what is written down: `Addon.phone_start` makes the listener again at each beginning.
+namespace away
+
+pub extern service Places {
+    @objc("authorizationStatus") fn allowed(o: bone.Obj) -> i32;
+    @objc("requestWhenInUseAuthorization") fn ask_open(o: bone.Obj);
+    @objc("requestAlwaysAuthorization") fn ask_always(o: bone.Obj);
+    @objc("isMonitoringAvailableForClass:") fn can_watch(class: bone.Obj, what: bone.Obj) -> bool;
+    @objc("significantLocationChangeMonitoringAvailable") fn can_move(class: bone.Obj) -> bool;
+    @objc("startMonitoringSignificantLocationChanges") fn moves(o: bone.Obj);
+    @objc("stopMonitoringSignificantLocationChanges") fn no_moves(o: bone.Obj);
+    @objc("initWithCenter:radius:identifier:") fn area(o: bone.Obj, move at: bone.Pair, metres: f64, id: bone.Obj) -> bone.Obj;
+    @objc("startMonitoringForRegion:") fn watch(o: bone.Obj, area: bone.Obj);
+    @objc("stopMonitoringForRegion:") fn leave(o: bone.Obj, area: bone.Obj);
+    @objc("monitoredRegions") fn watched(o: bone.Obj) -> bone.Obj;
+    @objc("requestStateForRegion:") fn ask_inside(o: bone.Obj, area: bone.Obj);
+    @objc("maximumRegionMonitoringDistance") fn widest(o: bone.Obj) -> f64;
+    @objc("allObjects") fn all(o: bone.Obj) -> bone.Obj;
+    @objc("identifier") fn id(o: bone.Obj) -> bone.Obj;
+    @objc("lastObject") fn last(o: bone.Obj) -> u64;
+    @objc("coordinate") fn spot(o: bone.Obj) -> bone.Pair;
+    @objc("horizontalAccuracy") fn exact(o: bone.Obj) -> f64;
+    @objc("timestamp") fn when(o: bone.Obj) -> bone.Obj;
+    @objc("localizedDescription") fn why(o: bone.Obj) -> u64;
+    /// 0 is in front.
+    @objc("applicationState") fn front(app: bone.Obj) -> i64;
+
+    @c_symbol("away_state") fn on_state() -> std.ffi.CFn<fn(u64, u64, u64, i64, u64) -> ()>;
+    @c_symbol("away_moved") fn on_moved() -> std.ffi.CFn<fn(u64, u64, u64, u64) -> ()>;
+    @c_symbol("away_may") fn on_may() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("away_trouble") fn on_trouble() -> std.ffi.CFn<fn(u64, u64, u64, u64, u64) -> ()>;
+}
+
+pub struct Addon {
+    // Android's.
+    asked: bool = false
+    asked_always: bool = false
+    asking: bool = false
+}
+
+priv const AREAS: str = "areas"
+priv const INSIDE: str = "inside"
+priv const MOVES: str = "moves"
+priv const LIST: str = "list"
+
+priv fn kept(name: str) -> str needs { bone.Kit } { bone.addon_text(bone.Kit.load(bone.Kit.defaults(bone.Kit.class(c"NSUserDefaults")), bone.words("bone.addon.away.$name"))) }
+
+priv fn keep(name: str, text: str) needs { bone.Kit } { bone.Kit.save(bone.Kit.defaults(bone.Kit.class(c"NSUserDefaults")), bone.words(text), bone.words("bone.addon.away.$name")) }
+
+/// iOS has begun the app, perhaps because of an area. It tells what it was as soon as somebody listens.
+pub fn Addon.phone_start() needs { bone.Kit, Places } {
+    if read_areas(kept(AREAS)).is_empty() && kept(MOVES) != "1" { return }
+    let m = manager()
+    if m != 0 && kept(MOVES) == "1" { Places.moves(bone.obj(m)) }
+}
+
+/// The one `CLLocationManager`, with its listener. 0 when CoreLocation is not in the app.
+priv fn manager() -> u64 needs { bone.Kit, Places } {
+    let old = bone.addon_kept(c"boneAwayManager")
+    if old != 0 { return old }
+    if bone.Kit.class_if(c"CLLocationManager") == 0 { return 0 }
+    let c = bone.addon_class(c"BoneAway", c"CLLocationManagerDelegate")
+    // Called at each crossing, and as the answer to `requestStateForRegion:`. So the two callbacks for crossings are not needed.
+    let _ = bone.Kit.add_method(c, bone.Kit.sel(c"locationManager:didDetermineState:forRegion:"), Places.on_state().raw(), c"v@:@q@")
+    let _ = bone.Kit.add_method(c, bone.Kit.sel(c"locationManager:didUpdateLocations:"), Places.on_moved().raw(), c"v@:@@")
+    let _ = bone.Kit.add_method(c, bone.Kit.sel(c"locationManagerDidChangeAuthorization:"), Places.on_may().raw(), c"v@:@")
+    let _ = bone.Kit.add_method(c, bone.Kit.sel(c"locationManager:monitoringDidFailForRegion:withError:"), Places.on_trouble().raw(), c"v@:@@@")
+    bone.Kit.end_class(c)
+    let ear = bone.Kit.make(c)
+    bone.addon_keep(c"boneAwayEar", ear)
+    let m = bone.Kit.make(bone.Kit.class(c"CLLocationManager"))
+    bone.addon_keep(c"boneAwayManager", m)
+    bone.Kit.set_delegate(m, ear)
+    m.address()
+}
+
+priv fn may_now(m: u64) -> bone.AddonMay needs { bone.Kit, Places } {
+    if m == 0 || !bone.addon_key("NSLocationWhenInUseUsageDescription") || !bone.addon_key("NSLocationAlwaysAndWhenInUseUsageDescription") { return .Missing }
+    match Places.allowed(bone.obj(m)) {
+        0 => .Ask
+        3 => .Yes
+        4 => .Partly
+        _ => .No
+    }
+}
+
+pub fn Addon.phone(mut it: Addon, ask: bone.AddonAsk) -> bone.AddonSaid needs { bone.Kit, Places } {
+    if ask.what == "missed" {
+        let list = list_text(kept(LIST))
+        keep(LIST, "")
+        return .Yes(list)
+    }
+    let m = manager()
+    let may = may_now(m)
+    if may == .Missing { return .No("NSLocationWhenInUseUsageDescription and NSLocationAlwaysAndWhenInUseUsageDescription must be in your Info.plist.") }
+    if ask.what == "look" { return .Yes(word_text(may.word())) }
+    if ask.what == "ask" {
+        // The answer comes to `away_may`. iOS asks each of the two only once, and later says nothing.
+        if may == .Ask { Places.ask_open(bone.obj(m)) } else if may == .Partly { Places.ask_always(bone.obj(m)) }
+        return .Yes(word_text(may.word()))
+    }
+    if ask.what == "moves" {
+        let i = bone.addon_in(ask.args)
+        let on = i.yes()
+        if !on {
+            keep(MOVES, "")
+            Places.no_moves(bone.obj(m))
+            return .Yes(ask.args.clone())
+        }
+        if may != .Yes && may != .Partly { return .No("The person has not allowed the place.") }
+        if !Places.can_move(bone.Kit.class(c"CLLocationManager")) { return .No("This device does not tell of movement.") }
+        keep(MOVES, "1")
+        Places.moves(bone.obj(m))
+        return .Yes(ask.args.clone())
+    }
+    if ask.what != "watch" { return .Unknown }
+    let areas = read_areas(ask.args)
+    let wrong = areas_wrong(areas)
+    if wrong.len() > 0 { return .No(wrong) }
+    if !areas.is_empty() {
+        if may != .Yes && may != .Partly { return .No("The person has not allowed the place.") }
+        if !Places.can_watch(bone.Kit.class(c"CLLocationManager"), bone.Kit.class(c"CLCircularRegion")) { return .No("This device cannot watch areas.") }
+    }
+    let old = Places.all(Places.watched(bone.obj(m)))
+    for n in 0..bone.Kit.count(old) { Places.leave(bone.obj(m), bone.Kit.item(old, n)) }
+    keep(INSIDE, same_inside(kept(AREAS), areas, kept(INSIDE)))
+    keep(AREAS, ask.args)
+    for a in areas {
+        let widest = Places.widest(bone.obj(m))
+        let metres = if widest > 0.0 && a.metres > widest { widest } else { a.metres }
+        let area = Places.area(bone.Kit.alloc(bone.Kit.class(c"CLCircularRegion")), bone.Pair { x: a.lat, y: a.lon }, metres, bone.words(a.id))
+        Places.watch(bone.obj(m), area)
+        Places.ask_inside(bone.obj(m), area)
+        bone.Kit.release(area)
+    }
+    .Yes(count_text(areas.len()))
+}
+
+/// Tells the app when it is there, or writes it down for later.
+priv fn tell(e: Event) needs { bone.Kit } {
+    let text = event_text(e)
+    if bone.page_now() != 0 { bone.addon_say("away.happened", text) } else { keep(LIST, list_with(kept(LIST), text)) }
+}
+
+@c_fn("away_state")
+pub fn hear_state(this: u64, cmd: u64, m: u64, state: i64, area: u64) {
+    provide { std.Unsafe } { provide { bone.Kit, Places } {
+        // 1 inside, 2 outside, 0 not known yet.
+        if state != 1 && state != 2 { return }
+        let id = bone.addon_text(Places.id(bone.obj(area)).address())
+        for a in read_areas(kept(AREAS)) {
+            if a.id != id { continue }
+            let .Some(now) = crossed(kept(INSIDE), id, state == 1) else { return }
+            keep(INSIDE, now)
+            tell(Event { what: if state == 1 { .Entered } else { .Left }, id: id.clone(), lat: a.lat, lon: a.lon, metres: a.metres, at: (bone.Kit.pic_time(bone.Kit.date(bone.Kit.class(c"NSDate"))) * 1000.0).to_i64() })
+            let words = if state == 1 { a.entered.clone() } else { a.left.clone() }
+            if words.len() > 0 && Places.front(bone.Kit.phone(bone.Kit.class(c"UIApplication"))) != 0 { notify(id, words) }
+            return
+        }
+    } }
+}
+
+/// Without the person's yes iOS shows nothing.
+priv fn notify(id: str, text: str) needs { bone.Kit } {
+    if bone.Kit.class_if(c"UNUserNotificationCenter") == 0 { return }
+    let what = bone.Kit.make(bone.Kit.class(c"UNMutableNotificationContent"))
+    bone.Kit.set_note_text(what, bone.words(text))
+    bone.Kit.set_note_sound(what, bone.Kit.default_sound(bone.Kit.class(c"UNNotificationSound")))
+    bone.Kit.add_note(bone.Kit.notes(bone.Kit.class(c"UNUserNotificationCenter")), bone.Kit.note(bone.Kit.class(c"UNNotificationRequest"), bone.words("away.$id"), what, 0), 0)
+    bone.Kit.release(what)
+}
+
+@c_fn("away_moved")
+pub fn hear_moved(this: u64, cmd: u64, m: u64, places: u64) {
+    provide { std.Unsafe } { provide { bone.Kit, Places } {
+        let place = Places.last(bone.obj(places))
+        if place == 0 || kept(MOVES) != "1" { return }
+        let at = Places.spot(bone.obj(place))
+        tell(Event { what: .Moved, lat: at.x, lon: at.y, metres: Places.exact(bone.obj(place)), at: (bone.Kit.pic_time(Places.when(bone.obj(place))) * 1000.0).to_i64() })
+    } }
+}
+
+@c_fn("away_may")
+pub fn hear_may(this: u64, cmd: u64, m: u64) { provide { std.Unsafe } { provide { bone.Kit, Places } { bone.addon_say("away.may", word_text(may_now(m).word())) } } }
+
+@c_fn("away_trouble")
+pub fn hear_trouble(this: u64, cmd: u64, m: u64, area: u64, error: u64) {
+    provide { std.Unsafe } { provide { bone.Kit, Places } {
+        let why = if error == 0 { "" } else { bone.addon_text(Places.why(bone.obj(error))) }
+        bone.addon_say("away.trouble", word_text("iOS does not watch an area: $why"))
+    } }
+}

@@ -31,6 +31,7 @@ priv const DRAW_PATH: Java = Java { at: 418, on: c"android/graphics/Canvas", nam
 priv const SAVE_LAYER: Java = Java { at: 419, on: c"android/graphics/Canvas", name: c"saveLayerAlpha", sig: c"(FFFFI)I" }
 priv const RESTORE: Java = Java { at: 420, on: c"android/graphics/Canvas", name: c"restore", sig: c"()V" }
 priv const NEW_RICH: Java = Java { at: 421, on: c"android/text/SpannableStringBuilder", name: c"<init>", sig: c"(Ljava/lang/CharSequence;)V" }
+priv const RICH_LONG: Java = Java { at: 2689, on: c"android/text/SpannableStringBuilder", name: c"length", sig: c"()I" }
 priv const SET_SPAN: Java = Java { at: 422, on: c"android/text/SpannableStringBuilder", name: c"setSpan", sig: c"(Ljava/lang/Object;III)V" }
 priv const SPAN_COLOR: Java = Java { at: 423, on: c"android/text/style/ForegroundColorSpan", name: c"<init>", sig: c"(I)V" }
 priv const SPAN_BACK: Java = Java { at: 424, on: c"android/text/style/BackgroundColorSpan", name: c"<init>", sig: c"(I)V" }
@@ -50,12 +51,14 @@ pub fn DroidHost.draw_ink<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64, f
     if p.obj == 0 || !p.stale && f == p.frame { return }
     h.parts[slot].stale = false
     let s = h.app.view.tree.nodes[i].style
+    if HAS_SHADE && (p.shade != 0 || h.app.view.tree.attr(i.to_u32(), K_SHADE) != NONE) { h.shade_draw(i, slot, f) }
     let svg = is_svg(p.view)
-    if !svg && !s.has_edges() && !p.inked { return }
+    let sketched = HAS_SKETCH && h.app.view.tree.attr(i.to_u32(), K_SKETCH) != NONE
+    if !svg && !s.has_edges() && !p.inked && !sketched { return }
     let shapes = if svg { h.app.view.tree.ink(i.to_u32(), f.w, f.h) } else if s.has_edges() { s.edges(f.w, f.h) } else { [] }
-    h.parts[slot].inked = !shapes.is_empty()
+    h.parts[slot].inked = !shapes.is_empty() || sketched
     let d = h.d
-    if shapes.is_empty() {
+    if shapes.is_empty() && !sketched || f.w <= 0.0 || f.h <= 0.0 {
         d.run(p.obj, SET_FRONT, [0])
         return
     }
@@ -63,6 +66,7 @@ pub fn DroidHost.draw_ink<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64, f
     let k = h.env.scale
     let picture = d.make(NEW_PICTURE, [0])
     let canvas = d.obj(picture, PICTURE_BEGIN, [ji(px(f.w, k)), ji(px(f.h, k))])
+    if HAS_SKETCH && sketched { h.sketch_draw(canvas, i) }
     let brush = d.make(NEW_PAINT, [1])
     for shape in shapes { d.draw_shape(canvas, brush, shape, k, f) }
     d.run(picture, PICTURE_END, [0])
@@ -70,18 +74,28 @@ pub fn DroidHost.draw_ink<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64, f
     d.end_frame()
 }
 
-priv fn Droid.draw_shape(d: Droid, canvas: u64, brush: u64, s: InkShape, k: f32, f: Frame) needs { Vm, std.Unsafe } {
-    d.frame()
+/// Shapes as a picture that is `size` points wide and high, for places that want one.
+pub fn Droid.small_picture(d: Droid, shapes: Vec<InkShape>, size: f32, k: f32) -> u64 needs { Vm, std.Unsafe } {
+    let picture = d.make(NEW_PICTURE, [0])
+    let canvas = d.obj(picture, PICTURE_BEGIN, [ji(px(size, k)), ji(px(size, k))])
+    let brush = d.make(NEW_PAINT, [1])
+    for shape in shapes { d.draw_shape(canvas, brush, shape, k, Frame { w: size, h: size }) }
+    d.run(picture, PICTURE_END, [0])
+    d.make(NEW_PICTURE_VIEW, [picture])
+}
+
+/// A shape as Android's own path, `k` times as large.
+pub fn Droid.path_of(d: Droid, t: Trace, k: f32) -> u64 needs { Vm, std.Unsafe } {
     let path = d.make(NEW_PATH, [0])
     let at: u64 = 0
-    for step in s.path.steps {
+    for step in t.steps {
         let n: u64 = match step {
             .Close => 0
             .Curve => 6
             _ => 2
         }
         let v: [u64; 6] = [0; 6]
-        for j in 0..n { v[j] = jf(s.path.at[at + j].to_f32() * k) }
+        for j in 0..n { v[j] = jf(t.at[at + j].to_f32() * k) }
         at += n
         d.run(path, match step {
             .Move => PATH_MOVE
@@ -90,6 +104,12 @@ priv fn Droid.draw_shape(d: Droid, canvas: u64, brush: u64, s: InkShape, k: f32,
             .Close => PATH_CLOSE
         }, v)
     }
+    path
+}
+
+priv fn Droid.draw_shape(d: Droid, canvas: u64, brush: u64, s: InkShape, k: f32, f: Frame) needs { Vm, std.Unsafe } {
+    d.frame()
+    let path = d.path_of(s.path, k)
     if s.evenodd { d.run(path, PATH_FILL, [d.constant(c"android/graphics/Path$$FillType", c"EVEN_ODD", c"Landroid/graphics/Path$$FillType;")]) }
     let filled = s.fill.argb >> 24 != 0
     let lined = s.stroke.argb >> 24 != 0 && s.width > 0.0
@@ -200,12 +220,14 @@ pub fn DroidHost.rich_words<S, Msg>(h: DroidHost<S, Msg>, i: u64, s: Style) -> u
     let t = h.app.view.tree
     let all = d.words(t.words_in(i))
     let brush = if HAS_LOOKS && t.looks(i).0 { h.parts[t.nodes[i].slot.to_u64()].brush } else { 0 }
-    if s.line_height == UNSET && s.line is .None && brush == 0 && !t.is_mixed(i) { return all }
+    let tongue = if HAS_READER { t.language_of(i) } else { "" }
+    if tongue.len() == 0 && s.line_height == UNSET && s.line is .None && brush == 0 && !t.is_mixed(i) { return all }
     let rich = d.make(NEW_RICH, [all])
     let end: u64 = 0
     for r in t.runs(i) {
         let v = r.style
         end = r.from + r.len
+        if HAS_FINDS && r.link != NONE { d.span(rich, d.link_span(t.nodes[i].slot, r.link), r.from, end) }
         // The brush draws these letters, and their lines.
         let drawn = brush != 0 && v.has_look()
         if drawn { d.span(rich, d.make(SPAN_COLOR, [0]), r.from, end) } else if v.color != s.color { d.span(rich, d.make(SPAN_COLOR, [v.color.argb.to_u64()]), r.from, end) }
@@ -215,8 +237,19 @@ pub fn DroidHost.rich_words<S, Msg>(h: DroidHost<S, Msg>, i: u64, s: Style) -> u
         if v.line is .Under && !drawn { d.span(rich, d.make(SPAN_UNDER, [0]), r.from, end) }
         if v.line is .Through && !drawn { d.span(rich, d.make(SPAN_THROUGH, [0]), r.from, end) }
     }
+    if tongue.len() > 0 && end > 0 { d.span(rich, d.tongue_span(tongue), 0, end) }
     if brush != 0 && end > 0 { d.span(rich, brush, 0, end) }
     if s.line_height != UNSET && end > 0 { d.span(rich, d.line_span(px(s.line_height, h.env.scale)), 0, end) }
+    rich
+}
+
+/// A text that says which language it is written in.
+pub fn Droid.in_tongue(d: Droid, text: str, code: str) -> u64 needs { Vm, std.Unsafe } {
+    let all = d.words(text)
+    let rich = d.make(NEW_RICH, [all])
+    if rich == 0 { return all }
+    // Java counts as it does itself.
+    d.span(rich, d.tongue_span(code), 0, d.int(rich, RICH_LONG, [0]).to_u32().to_u64())
     rich
 }
 

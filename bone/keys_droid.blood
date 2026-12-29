@@ -1,0 +1,84 @@
+/// Real keys on Android, see `keys.blood`. Tab, the arrows and Enter work there without us, because everything with a press can be focused.
+/// The page hears the keys that no view had a use for.
+namespace bone
+
+pub const AT_KEYED: u32 = 4501
+
+/// The keys that mean something, each between two spaces. A word of our own, see the board: 32 and an unused number of a method.
+priv const D_KEYS_OURS: u64 = 32 + 2990
+
+priv const KEY_HEAR: Java = Java { at: 2871, on: c"android/view/View", name: c"addOnUnhandledKeyEventListener", sig: c"(Landroid/view/View$$OnUnhandledKeyEventListener;)V" }
+priv const KEY_CODE: Java = Java { at: 2872, on: c"android/view/KeyEvent", name: c"getKeyCode", sig: c"()I" }
+priv const KEY_WITH: Java = Java { at: 2873, on: c"android/view/KeyEvent", name: c"getMetaState", sig: c"()I" }
+priv const KEY_AGAIN: Java = Java { at: 2874, on: c"android/view/KeyEvent", name: c"getRepeatCount", sig: c"()I" }
+
+priv fn key_code_name(code: i32) -> str {
+    if code >= 29 && code <= 54 { return "abcdefghijklmnopqrstuvwxyz"[(code - 29).to_u64()..(code - 28).to_u64()] }
+    if code >= 7 && code <= 16 { return "${code - 7}" }
+    if code >= 131 && code <= 142 { return "f${code - 130}" }
+    match code {
+        19 => "up"
+        20 => "down"
+        21 => "left"
+        22 => "right"
+        55 => ","
+        56 => "."
+        61 => "tab"
+        62 => "space"
+        66 => "enter"
+        67 => "delete"
+        69 => "-"
+        70 => "="
+        71 => "["
+        72 => "]"
+        74 => ";"
+        76 => "/"
+        111 => "escape"
+        160 => "enter"
+        _ => ""
+    }
+}
+
+priv fn Droid.key_of(d: Droid, e: u64) -> str needs { Vm, std.Unsafe } {
+    let name = key_code_name(d.int(e, KEY_CODE, [0]))
+    if name.len() == 0 { return "" }
+    let with = d.int(e, KEY_WITH, [0])
+    "${if with & 0x1000 != 0 { "cmd+" } else { "" }}${if with & 2 != 0 { "alt+" } else { "" }}${if with & 1 != 0 { "shift+" } else { "" }}$name"
+}
+
+pub fn DroidHost.keys_call<S, Msg>(mut h: DroidHost<S, Msg>, args: str) -> Did needs { Vm, std.Unsafe } {
+    let d = h.d
+    h.keys.take(args)
+    let text = " "
+    for i in 0..h.keys.list.len() / 2 { text.push("${h.keys.list[i * 2]} ") }
+    let old = d.get(D_KEYS_OURS)
+    d.set(D_KEYS_OURS, d.hold(d.words(text)))
+    if old != 0 { d.let_go(old) }
+    h.keys_look()
+    .Yes
+}
+
+/// A window may be new, and then nobody listens on its page yet.
+pub fn DroidHost.keys_look<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let root = h.d.get(D_ROOT)
+    if h.keys.list.is_empty() || root == 0 || h.keys.root == root { return }
+    h.keys.root = root
+    h.d.run(root, KEY_HEAR, [h.d.listener(c"android/view/View$$OnUnhandledKeyEventListener", AT_KEYED, 0)])
+}
+
+/// Android wants to know at once whether the keys were ours. Otherwise Escape would be the way back.
+pub fn Droid.keys_answer(d: Droid, args: u64) -> bool needs { Vm, std.Unsafe } {
+    let name = d.key_of(d.item(args, 1))
+    let known = d.get(D_KEYS_OURS)
+    name.len() > 0 && known != 0 && d.str(known).contains(" $name ")
+}
+
+pub fn DroidHost.keys_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, args: u64) -> bool needs { Vm, std.Unsafe } {
+    let d = h.d
+    let e = d.item(args, 1)
+    if d.int(e, KEY_ACTION, [0]) != 0 || d.int(e, KEY_AGAIN, [0]) != 0 { return false }
+    let name = d.key_of(e)
+    if !h.keys.knows(name) { return false }
+    say_key(mut w, name)
+    true
+}

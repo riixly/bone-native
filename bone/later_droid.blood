@@ -1,0 +1,548 @@
+/// Transfers without the app on Android. `bone.Later` in tools/classes.blood does them: from Android 14 on as a job that the person began ("user-initiated
+/// data transfer"), before that as a service in front, both with the notification that Android wants. When there is no internet, or no Wi-Fi for one that
+/// waits for it, a job of Android's waits instead, and then nothing of this app runs.
+///
+/// Android may start the process only for this, without a page. So the work has a memory of its own, `D_...` below, and what it must know is in files: beside
+/// those of `later.blood` there are
+///
+///     ask/ID      what to do, as `later_ask` reads it
+///     half/KEY    the first half of a file, and in KEY.tag by what its server knows that it is still the same one
+///
+/// One is done after the other. News of this part are 3700 to 3799, together with `refresh_droid.blood` and `online_droid.blood`. Its Java methods have the
+/// places 3609 to 3659.
+namespace bone
+
+/// For the app: one has ended, and how far one is.
+priv const AT_LATER_LOOK: u32 = 3700
+priv const AT_LATER_SAID: u32 = 3701
+/// For the work: it begins (a thread of the pool), it is over, and a stopper is not needed any more (the main thread).
+priv const AT_LATER_WORK: u32 = 3790
+priv const AT_LATER_OVER: u32 = 3791
+priv const AT_LATER_FREE: u32 = 3792
+
+/// In the memory of the work. The places are those of methods that nobody has.
+priv const D_LATER_RUNS: u64 = FOUND + 3980
+/// The service, whether it is in front, and the job with its number.
+priv const D_LATER_ME: u64 = FOUND + 3981
+priv const D_LATER_FRONT: u64 = FOUND + 3982
+priv const D_LATER_JOB: u64 = FOUND + 3983
+priv const D_LATER_NUMBER: u64 = FOUND + 3984
+/// What ends the one that runs now, and its ID.
+priv const D_LATER_STOP: u64 = FOUND + 3985
+priv const D_LATER_ID: u64 = FOUND + 3986
+/// Android wants the whole work to stop. 1: Android starts it again by itself. 2: the person has stopped it. 3: we must ask for it again.
+priv const D_LATER_HALT: u64 = FOUND + 3987
+/// The title that the notification has now.
+priv const D_LATER_TITLE: u64 = FOUND + 3988
+
+priv const LATER_NOTICE: i32 = 7301
+/// Two numbers in turn: planning a job with the number of one that runs would stop that.
+priv const LATER_JOB: i32 = 7301
+
+priv const LATER_HOME: Java = Java { at: 3609, on: c"android/content/Context", name: c"getNoBackupFilesDir", sig: c"()Ljava/io/File;" }
+priv const LATER_NOTE: Java = Java { at: 3610, on: c"java/lang/System", name: c"getProperty", sig: c"(Ljava/lang/String;)Ljava/lang/String;" }
+priv const LATER_SET_NOTE: Java = Java { at: 3611, on: c"java/lang/System", name: c"setProperty", sig: c"(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" }
+priv const LATER_NEW_PLAN: Java = Java { at: 3612, on: c"android/app/job/JobInfo$$Builder", name: c"<init>", sig: c"(ILandroid/content/ComponentName;)V" }
+priv const LATER_BY_PERSON: Java = Java { at: 3613, on: c"android/app/job/JobInfo$$Builder", name: c"setUserInitiated", sig: c"(Z)Landroid/app/job/JobInfo$$Builder;" }
+priv const LATER_NET: Java = Java { at: 3614, on: c"android/app/job/JobInfo$$Builder", name: c"setRequiredNetworkType", sig: c"(I)Landroid/app/job/JobInfo$$Builder;" }
+priv const LATER_PLANNED: Java = Java { at: 3615, on: c"android/app/job/JobInfo$$Builder", name: c"build", sig: c"()Landroid/app/job/JobInfo;" }
+priv const LATER_PLAN: Java = Java { at: 3616, on: c"android/app/job/JobScheduler", name: c"schedule", sig: c"(Landroid/app/job/JobInfo;)I" }
+priv const LATER_CLASS: Java = Java { at: 3617, on: c"android/content/ComponentName", name: c"<init>", sig: c"(Landroid/content/Context;Ljava/lang/String;)V" }
+priv const LATER_NUMBER: Java = Java { at: 3618, on: c"android/app/job/JobParameters", name: c"getJobId", sig: c"()I" }
+priv const LATER_WHY: Java = Java { at: 3619, on: c"android/app/job/JobParameters", name: c"getStopReason", sig: c"()I" }
+priv const LATER_IS_PERSONS: Java = Java { at: 3620, on: c"android/app/job/JobParameters", name: c"isUserInitiatedJob", sig: c"()Z" }
+priv const LATER_DONE: Java = Java { at: 3621, on: c"android/app/job/JobService", name: c"jobFinished", sig: c"(Landroid/app/job/JobParameters;Z)V" }
+priv const LATER_SHOWS: Java = Java { at: 3622, on: c"android/app/job/JobService", name: c"setNotification", sig: c"(Landroid/app/job/JobParameters;ILandroid/app/Notification;I)V" }
+priv const LATER_NOW: Java = Java { at: 3623, on: c"android/net/ConnectivityManager", name: c"getActiveNetwork", sig: c"()Landroid/net/Network;" }
+priv const LATER_PAID: Java = Java { at: 3624, on: c"android/net/ConnectivityManager", name: c"isActiveNetworkMetered", sig: c"()Z" }
+priv const LATER_BAR: Java = Java { at: 3625, on: c"android/app/Notification$$Builder", name: c"setProgress", sig: c"(IIZ)Landroid/app/Notification$$Builder;" }
+priv const LATER_ONCE: Java = Java { at: 3626, on: c"android/app/Notification$$Builder", name: c"setOnlyAlertOnce", sig: c"(Z)Landroid/app/Notification$$Builder;" }
+priv const LATER_REST: Java = Java { at: 3627, on: c"java/lang/Thread", name: c"sleep", sig: c"(J)V" }
+priv const LATER_START_PAGE: Java = Java { at: 3629, on: c"android/content/pm/PackageManager", name: c"getLaunchIntentForPackage", sig: c"(Ljava/lang/String;)Landroid/content/Intent;" }
+priv const LATER_ALL: Java = Java { at: 3630, on: c"java/nio/file/Files", name: c"readAllBytes", sig: c"(Ljava/nio/file/Path;)[B" }
+
+/// `what`: run, ended, ask or half.
+pub fn Droid.later_at(d: Droid, what: str, name: str) -> str needs { Vm, std.Unsafe } { "${d.str(d.obj(d.get(D_ACTIVITY), LATER_HOME, [0]))}/bone_later/$what/$name" }
+
+/// A small text in a file, or "".
+pub fn Droid.later_read(d: Droid, path: str) -> str needs { Vm, std.Unsafe } {
+    if d.files_look(path) is .None { return "" }
+    let fault: u64 = 0
+    let data = d.still_attempt(LATER_ALL, JAVA_STILL_OBJECT, [d.files_path(path)], mut fault)
+    if data == 0 { "" } else { std.bytes.Bytes.from_vec(d.read_bytes(data, d.count_bytes(data))).into_str_lossy() }
+}
+
+/// Under another name first, so it is whole or not there.
+pub fn Droid.later_write(d: Droid, path: str, text: str) -> bool needs { Vm, std.Unsafe } {
+    d.files_make_folder(files_above(path))
+    let out = d.make(FILES_OUT, [d.words("$path.new"), 0])
+    if out == 0 { return false }
+    let fault: u64 = 0
+    let _ = d.attempt(out, OUT_WRITE, JAVA_NOTHING, [d.bytes(files_given("t", text))], mut fault)
+    let _ = d.attempt(out, OUT_CLOSE, JAVA_NOTHING, [0], mut fault)
+    fault == 0 && d.files_move("$path.new", path, mut fault)
+}
+
+/// The IDs in one of the folders, the oldest first.
+priv fn Droid.later_ids(d: Droid, what: str) -> Vec<u64> needs { Vm, std.Unsafe } {
+    let out: Vec<u64> = []
+    for name in d.files_names(d.later_at(what, "")) {
+        let id = pick_number(name)
+        // Not one that is only half written.
+        if id != 0 && "$id" == name { out.push(id) }
+    }
+    out.sort()
+    out
+}
+
+/// True when it was there.
+priv fn Droid.later_drop(d: Droid, what: str, id: u64) -> bool needs { Vm, std.Unsafe } { d.yes(d.files_at(d.later_at(what, "$id")), FILES_DROP, [0]) }
+
+/// Writes down that it has ended, and lets the page look, if there is one. Nothing when the app has stopped it.
+priv fn Droid.later_ends(d: Droid, id: u64, text: str) needs { Vm, std.Unsafe } {
+    if !(d.files_look(d.later_at("run", "$id")) is .None) {
+        let _ = d.later_write(d.later_at("ended", "$id"), text)
+        let _ = d.later_drop("run", id)
+    }
+    let _ = d.later_drop("ask", id)
+    let app = app_of(d.env)
+    if app != 0 { Droid { env: d.env, at: app }.later(AT_LATER_LOOK, 0, 0) }
+}
+
+// ---------------------------------------------------------------- when it runs
+
+/// Whether there is internet, and whether it costs something.
+priv fn Droid.later_net(d: Droid) -> (bool, bool) needs { Vm, std.Unsafe } {
+    let net = d.system("connectivity")
+    (d.obj(net, LATER_NOW, [0]) != 0, d.yes(net, LATER_PAID, [0]))
+}
+
+/// The memory of the work in this process, or 0. It stands in a note of Java's, which all of the process can read.
+priv fn Droid.later_desk(d: Droid) -> u64 needs { Vm, std.Unsafe } { pick_number(d.str(d.still(LATER_NOTE, [d.words("bone.later")]))) }
+
+/// Sees to it that somebody does what is in `ask`. Main thread, from the app or after the last work.
+priv fn Droid.later_kick(d: Droid) needs { Vm, std.Unsafe } {
+    let desk = d.later_desk()
+    let last: u64 = 0
+    if desk != 0 {
+        let work = Droid { env: d.env, at: desk }
+        // It looks for more when it has done one.
+        if work.get(D_LATER_RUNS) != 0 { return }
+        last = work.get(D_LATER_NUMBER)
+    }
+    let any = false
+    let free = false
+    for id in d.later_ids("ask") {
+        any = true
+        if !later_ask(d.later_read(d.later_at("ask", "$id"))).wifi { free = true }
+    }
+    if !any { return }
+    let ctx = d.whole()
+    let (online, paid) = d.later_net()
+    if d.get(D_SDK) < 34 && online && (free || !paid) {
+        let to = d.obj(d.make(NEW_INTENT, [d.words("bone.later")]), INTENT_TO, [ctx, d.words("bone.Later")])
+        let fault: u64 = 0
+        let began = d.attempt(ctx, START_FRONT, JAVA_OBJECT, [to], mut fault)
+        // Android forbids it to an app that is out of sight. A job may still run then, for a few minutes each time.
+        if fault == 0 && began != 0 { return }
+    }
+    let number = if last == LATER_JOB.to_u32().to_u64() { LATER_JOB + 1 } else { LATER_JOB }
+    let plans = d.system("jobscheduler")
+    // From Android 14 on, one that the person began, which runs as long as it takes. That is allowed only while the app is in front.
+    for by_person in [true, false] {
+        if by_person && d.get(D_SDK) < 34 { continue }
+        let b = d.make(LATER_NEW_PLAN, [ji(number), d.make(LATER_CLASS, [ctx, d.words("bone.Later")])])
+        // 1: any network. 2: one that costs nothing.
+        let _ = d.obj(b, LATER_NET, [ji(if free { 1 } else { 2 })])
+        if by_person { let _ = d.obj(b, LATER_BY_PERSON, [1]) }
+        let plan = d.obj(b, LATER_PLANNED, [0])
+        let fault: u64 = 0
+        if plan != 0 && d.attempt(plans, LATER_PLAN, JAVA_INT, [plan], mut fault) & 0xFFFF_FFFF == 1 && fault == 0 { return }
+    }
+}
+
+/// The memory of the work, made for the first one. `heard` is the function behind `bone.Bone`. 0 when the app has not all it needs.
+priv fn later_begin_desk(env: u64, me: u64, heard: u64) -> u64 needs { Vm, std.Unsafe } {
+    let d = Droid { env, at: Vm.room(D_WORDS, 8) }
+    d.set(D_ENV, env)
+    d.set(D_ACTIVITY, me)
+    let old = d.later_desk()
+    if old != 0 {
+        Vm.give_back(d.at)
+        return old
+    }
+    d.set(D_ACTIVITY, d.hold(d.whole()))
+    d.set(D_SDK, d.later_version())
+    if HAS_COOKIES { d.cookies_on() }
+    if !d.learn_ears(heard) { return 0 }
+    let _ = d.still(LATER_SET_NOTE, [d.words("bone.later"), d.words("${d.at}")])
+    d.at
+}
+
+priv fn Droid.later_version(d: Droid) -> u64 needs { Vm, std.Unsafe } { std.num.parse_u64(d.str(d.constant(c"android/os/Build$$VERSION", c"SDK", c"Ljava/lang/String;"))) ?? 28 }
+
+/// Android has started the service. `job` is what it gave, or 0 for the service in front. The answer: whether the job goes on after this call.
+pub fn later_started(env: u64, me: u64, job: u64, heard: u64) -> bool needs { Vm, std.Unsafe } {
+    if !HAS_LATER && !HAS_REFRESH { return false }
+    let at = later_begin_desk(env, me, heard)
+    if at == 0 { return false }
+    let d = Droid { env, at }
+    d.frame()
+    if HAS_REFRESH && job != 0 && d.int(job, LATER_NUMBER, [0]) == REFRESH_JOB {
+        d.refresh_starts(me, job)
+        d.end_frame()
+        return true
+    }
+    let out = HAS_LATER && d.later_starts(me, job)
+    d.end_frame()
+    out
+}
+
+priv fn Droid.later_starts(d: Droid, me: u64, job: u64) -> bool needs { Vm, std.Unsafe } {
+    let runs = d.get(D_LATER_RUNS) != 0
+    if job == 0 {
+        let fault: u64 = 0
+        // Android ends the app when this is missing.
+        let _ = d.attempt(me, IN_FRONT, JAVA_NOTHING, [ji(LATER_NOTICE), d.later_notice(0, 0)], mut fault)
+        if fault != 0 {
+            // Started again by Android while the app is out of sight: the rest is for a job.
+            d.run(me, STOP_SELF, [0])
+            if !runs { d.later_kick() }
+            return false
+        }
+        d.set(D_LATER_FRONT, 1)
+        // Android keeps the phone awake for a job, but not for a service.
+        if d.get(D_LATER_AWAKE) == 0 { d.set(D_LATER_AWAKE, d.hold(d.obj(d.system("power"), NEW_AWAKE, [ji(1), d.words("bone:later")]))) }
+        d.run(d.get(D_LATER_AWAKE), AWAKE_ONCE, [0])
+        d.run(d.get(D_LATER_AWAKE), AWAKE, [0])
+    } else {
+        if runs {
+            // Android starts it again before the old work has ended: then that one asks for the next.
+            if d.get(D_LATER_HALT) == 1 { d.set(D_LATER_HALT, 3) }
+            return false
+        }
+        d.set(D_LATER_NUMBER, d.int(job, LATER_NUMBER, [0]).to_u32().to_u64())
+        d.set(D_LATER_JOB, d.hold(job))
+        // 1: it goes when the job ends.
+        let seen = d.get(D_SDK) >= 34 && d.yes(job, LATER_IS_PERSONS, [0])
+        if seen { d.run(me, LATER_SHOWS, [job, ji(LATER_NOTICE), d.later_notice(0, 0), ji(1)]) }
+        d.set(D_LATER_SEEN, jb(seen))
+    }
+    if d.get(D_LATER_ME) == 0 { d.set(D_LATER_ME, d.hold(me)) }
+    if runs { return true }
+    d.set(D_LATER_HALT, 0)
+    d.set(D_LATER_RUNS, 1)
+    d.net_do(AT_LATER_WORK, 0)
+    true
+}
+
+/// Android wants the job to stop: the internet is gone, its time is over, or the person said so. The answer: whether it shall come again.
+pub fn later_stopped(env: u64, job: u64) -> bool needs { Vm, std.Unsafe } {
+    if !HAS_LATER && !HAS_REFRESH { return false }
+    let at = Droid { env, at: app_of(env) }.at
+    let desk = later_desk_of(env, at)
+    if desk == 0 { return false }
+    let d = Droid { env, at: desk }
+    d.frame()
+    if HAS_REFRESH && d.int(job, LATER_NUMBER, [0]) == REFRESH_JOB {
+        d.refresh_stops()
+        d.end_frame()
+        // It comes again by itself.
+        return false
+    }
+    let again = false
+    if d.get(D_LATER_JOB) != 0 && d.int(job, LATER_NUMBER, [0]).to_u32().to_u64() == d.get(D_LATER_NUMBER) {
+        // 13: the person stopped it. 1 is from us.
+        let why = if d.get(D_SDK) >= 31 { d.int(job, LATER_WHY, [0]) } else { 0 }
+        again = why != 13 && why != 1
+        d.set(D_LATER_HALT, if again { 1 } else { 2 })
+        d.let_go(d.get(D_LATER_JOB))
+        d.set(D_LATER_JOB, 0)
+        if d.get(D_LATER_STOP) != 0 { d.net_stop(d.get(D_LATER_STOP)) }
+    }
+    d.end_frame()
+    again
+}
+
+/// The same as `Droid.later_desk` for a call from Android, which has no memory at hand. Methods without a number need none.
+priv fn later_desk_of(env: u64, at: u64) -> u64 needs { Vm, std.Unsafe } {
+    let own = if at == 0 { Vm.room(D_WORDS, 8) } else { at }
+    let out = Droid { env, at: own }.later_desk()
+    if at == 0 { Vm.give_back(own) }
+    out
+}
+
+/// The work is over, on the main thread.
+priv fn Droid.later_over(d: Droid) needs { Vm, std.Unsafe } {
+    if HAS_COOKIES { d.cookies_save() }
+    let halt = d.get(D_LATER_HALT)
+    let me = d.get(D_LATER_ME)
+    d.set(D_LATER_RUNS, 0)
+    d.set(D_LATER_ME, 0)
+    if d.get(D_LATER_FRONT) != 0 {
+        d.set(D_LATER_FRONT, 0)
+        d.run(d.get(D_LATER_AWAKE), ASLEEP, [0])
+        // 1: with its notification.
+        d.run(me, NOT_IN_FRONT, [ji(1)])
+        d.run(me, STOP_SELF, [0])
+    }
+    if d.get(D_LATER_JOB) != 0 {
+        d.run(me, LATER_DONE, [d.get(D_LATER_JOB), 0])
+        d.let_go(d.get(D_LATER_JOB))
+        d.set(D_LATER_JOB, 0)
+    }
+    d.let_go(me)
+    // After a halt Android starts the job again by itself. Otherwise something may wait for the internet, or came in the last moment.
+    if halt != 1 { d.later_kick() }
+}
+
+// ---------------------------------------------------------------- the work, on a thread of the pool
+
+/// What `more_work` hears for this part. `d` has the memory of the work.
+priv fn Droid.later_work(d: Droid, kind: u32, about: u64) needs { Vm, std.Unsafe } {
+    d.frame()
+    if kind == AT_LATER_FREE {
+        d.let_go(about)
+    } else if kind == AT_LATER_OVER {
+        d.later_over()
+    } else if kind == AT_LATER_WORK {
+        while d.later_next() {}
+        d.later_main(AT_LATER_OVER, 0)
+    }
+    d.end_frame()
+}
+
+/// The same on the main thread, one turn later.
+pub fn Droid.later_main(d: Droid, kind: u32, about: u64) needs { Vm, std.Unsafe } { d.run(d.obj(d.get(D_ACTIVITY), MAIN_THREAD, [0]), NET_POOL_DO, [d.listener(c"java/lang/Runnable", kind, about)]) }
+
+/// Does the oldest one that may go now. False when there is none.
+priv fn Droid.later_next(d: Droid) -> bool needs { Vm, std.Unsafe } {
+    d.frame()
+    let went = false
+    let (online, paid) = d.later_net()
+    for id in d.later_ids("ask") {
+        if went || !online || d.get(D_LATER_HALT) != 0 { break }
+        let args = d.later_read(d.later_at("ask", "$id"))
+        let a = later_ask(args)
+        if d.files_look(d.later_at("run", "$id")) is .None {
+            let _ = d.later_drop("ask", id)
+            continue
+        }
+        if a.wifi && paid { continue }
+        went = d.later_one(id, a)
+    }
+    d.end_frame()
+    // The person stopped all of it.
+    if d.get(D_LATER_HALT) == 2 {
+        for id in d.later_ids("ask") { d.later_ends(id, transfer_failed(d.later_read(d.later_at("run", "$id")), "broken")) }
+    }
+    went
+}
+
+/// One, with as many tries as make sense. False when it waits for something, and nothing else can go either.
+priv fn Droid.later_one(d: Droid, id: u64, a: LaterAsk) -> bool needs { Vm, std.Unsafe } {
+    let now = d.still_long(CLOCK, [0])
+    let ask = transfer_ask(a.inner, "bone-${std.hash.fnv1a("$now $id")}-${std.hash.fnv1a("$id $now later")}")
+    if ask.name.len() == 0 && ask.url.len() == 0 {
+        d.later_ends(id, transfer_failed("", "address"))
+        return true
+    }
+    let title = d.get(D_LATER_TITLE)
+    d.set(D_LATER_TITLE, d.hold(d.words(a.title)))
+    d.let_go(title)
+    d.later_show(0, 0)
+    // Only what may be asked twice goes on with a half, and is sent again when nobody knows whether it arrived.
+    let half = if ask.method == "GET" && ask.into.len() > 0 && !ask.has_body { d.later_at("half", later_key(ask)) } else { "" }
+    if half.len() > 0 { d.files_make_folder(files_above(half)) }
+    let until = if ask.timeout > 0.0 { id + (std.num.min(ask.timeout, 31_536_000.0) * 1000.0).to_u64() } else { 0 }
+    let count = TransferCount { serial: id, name: ask.name.clone(), is_later: true, until }
+    let tries: u32 = 0
+    let best: i64 = 0
+    loop {
+        d.frame()
+        count.sent = 0
+        count.of = 0
+        count.got = 0
+        count.whole = 0
+        let stop = d.net_stopper()
+        d.set(D_LATER_ID, id)
+        d.set(D_LATER_STOP, stop)
+        // The app or Android may have said stop just before.
+        let gone = d.files_look(d.later_at("run", "$id")) is .None
+        let text = if gone || d.get(D_LATER_HALT) != 0 { "" } else { d.transfer_do(ask, TransferWork { serial: id, args: "", stop, half: half.clone() }, mut count) }
+        d.set(D_LATER_STOP, 0)
+        d.set(D_LATER_ID, 0)
+        d.later_main(AT_LATER_FREE, stop)
+        d.end_frame()
+        let late = until > 0 && d.still_long(CLOCK, [0]) > until
+        let why: Option<NetWhy> = if read_transfer(text) is .Some(.Failed { why, .. }) { .Some(why) } else { .None }
+        if d.files_look(d.later_at("run", "$id")) is .None {
+            let _ = d.later_drop("ask", id)
+            return true
+        }
+        // A halt breaks it off, and that is no fault of its own.
+        if d.get(D_LATER_HALT) != 0 && (text.len() == 0 || why is .Some(_)) { return false }
+        let .Some(it) = why else {
+            d.later_ends(id, text)
+            return true
+        }
+        if late {
+            d.later_ends(id, transfer_failed(ask.name, "timeout"))
+            return true
+        }
+        if count.got > best {
+            best = count.got
+            tries = 0
+        }
+        tries += 1
+        let twice = ask.method == "GET" || ask.method == "HEAD" || ask.method == "PUT" || count.of > 0 && count.sent < count.of
+        // What the phone could not reach has not gone out.
+        if !later_may_help(it) || tries > 8 || !(twice || it == .Offline || it == .NoHost || it == .Refused) {
+            d.later_ends(id, text)
+            return true
+        }
+        // Without internet Android waits for it, and costs nothing meanwhile.
+        if !d.later_net().0 { return false }
+        d.still_run(LATER_REST, [(net_pause(tries, d.later_dice()) * 1000.0).to_u64()])
+    }
+}
+
+/// From 0 to 1.
+priv fn Droid.later_dice(d: Droid) -> f64 needs { Vm, std.Unsafe } { (d.still_long(CLOCK, [0]) * 48_271 % 2_147_483_647).to_f64() / 2_147_483_647.0 }
+
+/// How far it is, at most ten times a second.
+pub fn Droid.later_step(d: Droid, c: TransferCount) needs { Vm, std.Unsafe } {
+    d.frame()
+    if c.until > 0 && d.still_long(CLOCK, [0]) > c.until { d.net_stop(d.get(D_LATER_STOP)) }
+    let app = app_of(d.env)
+    if app != 0 {
+        let said = TransferSaid { serial: c.serial, text: transfer_moves(c.name, c.sent, c.of, c.got, c.whole), is_end: false }
+        Droid { env: d.env, at: app }.later(AT_LATER_SAID, std.hot.box_new_shared<TransferSaid>(move said), 0)
+    }
+    let (at, of) = if c.got > 0 { (c.got, c.whole) } else { (c.sent, c.of) }
+    d.later_show(at, of)
+    d.end_frame()
+}
+
+/// The notification with its bar. Android drops some when they come too often, so only a new hundredth makes a new one.
+priv fn Droid.later_show(d: Droid, at: i64, of: i64) needs { Vm, std.Unsafe } {
+    let part = if of > 0 { 1 + (at * 100 / of).to_u64() } else { 0 }
+    let mark = d.get(D_LATER_ID) << 8 | part
+    if part > 0 && d.get(D_LATER_MARK) == mark { return }
+    d.set(D_LATER_MARK, mark)
+    // A job that nobody sees has none.
+    if d.get(D_LATER_FRONT) == 0 && d.get(D_LATER_SEEN) == 0 { return }
+    d.run(d.system("notification"), NOTIFY, [ji(LATER_NOTICE), d.later_notice(at, of)])
+}
+
+/// What it said last, whether the job shows one, and what keeps the phone awake for the service.
+priv const D_LATER_MARK: u64 = FOUND + 3989
+priv const D_LATER_SEEN: u64 = FOUND + 3990
+priv const D_LATER_AWAKE: u64 = FOUND + 3991
+
+priv fn Droid.later_notice(d: Droid, at: i64, of: i64) -> u64 needs { Vm, std.Unsafe } {
+    let ctx = d.whole()
+    let pages = d.obj(ctx, PACKAGES, [0])
+    let label = d.obj(pages, APP_LABEL, [d.obj(ctx, APP_ABOUT, [0])])
+    // 2: without a sound. Android keeps the one that is there.
+    d.run(d.system("notification"), ADD_CHANNEL, [d.make(NEW_CHANNEL, [d.words("bone.transfers"), label, ji(2)])])
+    let n = d.make(NEW_NOTICE, [ctx, d.words("bone.transfers")])
+    // Android's own signs for loading and sending.
+    let title = d.str(d.get(D_LATER_TITLE))
+    let _ = d.obj(n, NOTICE_ICON, [ji(0x0108_0081)])
+    let _ = d.obj(n, NOTICE_TITLE, [if title.len() > 0 { d.words(title) } else { label }])
+    let _ = d.obj(n, NOTICE_TIME, [0])
+    let _ = d.obj(n, NOTICE_STAYS, [1])
+    let _ = d.obj(n, LATER_ONCE, [1])
+    let _ = d.obj(n, LATER_BAR, [ji(100), ji(if of > 0 { std.num.min(at * 100 / of, 100).to_i32() } else { 0 }), jb(of <= 0)])
+    let page = d.obj(pages, LATER_START_PAGE, [d.obj(ctx, PACKAGE, [0])])
+    if page != 0 { let _ = d.obj(n, NOTICE_OPENS, [d.still(PENDING_PAGE, [ctx, 0, page, ji(0x0C00_0000)])]) }
+    d.obj(n, NOTICE_DONE, [0])
+}
+
+// ---------------------------------------------------------------- the app's side, on the main thread
+
+/// `Cmds.transfer` with `background`.
+pub fn DroidHost.later_begin<S, Msg>(mut h: DroidHost<S, Msg>, args: str, name: str) -> Did needs { Vm, std.Unsafe } {
+    let d = h.d
+    let id = h.later.fresh(d.still_long(CLOCK, [0]))
+    // `run` first: what is only in `ask` was stopped.
+    if !d.later_write(d.later_at("run", "$id"), name) || !d.later_write(d.later_at("ask", "$id"), args) {
+        let _ = d.later_drop("run", id)
+        say_news(mut h.replies, transfer_no_file(name, .Full))
+        return .Yes
+    }
+    h.later.runs.push(LaterRun { id, name: name.clone() })
+    d.later_kick()
+    .Yes
+}
+
+/// True when there was one with this name.
+pub fn DroidHost.later_stop<S, Msg>(mut h: DroidHost<S, Msg>, name: str) -> bool needs { Vm, std.Unsafe } {
+    let d = h.d
+    let ids = h.later.leave(name)
+    let desk = if ids.is_empty() { 0 } else { d.later_desk() }
+    for id in ids {
+        for what in ["run", "ask", "ended"] { let _ = d.later_drop(what, id) }
+        if desk == 0 { continue }
+        let work = Droid { env: d.env, at: desk }
+        // Its thread gives the stopper back only on this thread, so it is still there.
+        let stop = work.get(D_LATER_STOP)
+        if stop != 0 && work.get(D_LATER_ID) == id { d.net_stop(stop) }
+    }
+    !ids.is_empty()
+}
+
+/// Tells the app each end that is written down, and takes it away.
+priv fn DroidHost.later_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs { Vm, std.Unsafe } {
+    let d = h.d
+    for id in d.later_ids("ended") {
+        let text = d.later_read(d.later_at("ended", "$id"))
+        // Only who takes it away may tell it.
+        if !d.later_drop("ended", id) { continue }
+        for what in ["run", "ask"] { let _ = d.later_drop(what, id) }
+        if h.later.over(id) && text.len() > 0 { say_news(mut w, text) }
+    }
+}
+
+/// The first page is there. Ends that nobody has heard yet are told, and those that still run are found again.
+pub fn DroidHost.later_open<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs { Vm, std.Unsafe } {
+    if h.later.opened { return }
+    h.later.opened = true
+    let d = h.d
+    h.later_look(mut w)
+    for id in d.later_ids("run") {
+        let called = d.later_read(d.later_at("run", "$id"))
+        h.later.last = std.num.max(h.later.last, id)
+        if d.files_look(d.later_at("ask", "$id")) is .None {
+            // It broke off between two steps.
+            let _ = d.later_drop("run", id)
+            say_news(mut w, transfer_failed(called, "broken"))
+            continue
+        }
+        h.later.runs.push(LaterRun { id, name: called.clone() })
+        say_news(mut w, transfer_moves(called, 0, 0, 0, 0))
+    }
+    // Nobody may ever ask for some of the halves again.
+    if h.later.runs.is_empty() && d.files_names(d.later_at("half", "")).len() > 40 { let _ = d.files_drop(d.later_at("half", "")) }
+    // A forced stop, or a phone that was switched off, took away whoever did them.
+    if !h.later.runs.is_empty() { d.later_kick() }
+}
+
+/// What `more_event` hears for the parts with news from 3700 to 3799. True when the app must hear of it.
+pub fn DroidHost.background_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, about: u64, args: u64) -> bool needs { Vm, std.Unsafe } {
+    if HAS_LATER && what == AT_LATER_LOOK { h.later_look(mut w) }
+    if HAS_LATER && what == AT_LATER_SAID {
+        let said = std.hot.box_into_inner<TransferSaid>(about)
+        if h.later.has(said.serial) { say_news(mut w, said.text) }
+    }
+    if HAS_ONLINE { h.net_heard(mut w, what, args) }
+    if HAS_REFRESH && what == AT_REFRESH_LOOK { h.refresh_look(mut w) }
+    !w.words.is_empty()
+}
+
+/// What `more_work` hears for them.
+pub fn Droid.background_work(d: Droid, kind: u32, about: u64, args: u64) needs { Vm, std.Unsafe } {
+    if (HAS_LATER || HAS_REFRESH) && kind >= AT_LATER_WORK && kind <= AT_LATER_FREE { d.later_work(kind, about) }
+    if HAS_REFRESH && (kind == AT_REFRESH_WORK || kind == AT_REFRESH_OVER) { d.refresh_work(kind, about) }
+}

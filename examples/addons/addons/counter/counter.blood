@@ -1,0 +1,95 @@
+/// The phone's own control for counting, as a view for `v.own_view`. An add-on in Blood alone.
+///
+///     counter.stepper [3,0,10]    the number, the least and the most. It tells the app [4]
+namespace counter
+
+/// What the add-on remembers. The app has one of it, for as long as it runs.
+pub struct Addon {}
+
+/// What it calls on the iPhone. The names go into the list of foreign names by themselves.
+pub extern service Stepper {
+    @objc("setValue:") fn set_value(o: bone.Obj, v: f64);
+    @objc("value") fn value(o: bone.Obj) -> f64;
+    @objc("setMinimumValue:") fn set_least(o: bone.Obj, v: f64);
+    @objc("setMaximumValue:") fn set_most(o: bone.Obj, v: f64);
+    @c_symbol("counter_changed") fn on_change() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+}
+
+/// The iPhone, on the main thread. For `Make` the new view, which bone then holds; 0 for a name that it does not know.
+pub fn Addon.phone_view(mut it: Addon, ask: bone.OwnAsk) -> u64 needs { bone.Kit, Stepper } {
+    if ask.what != "stepper" { return 0 }
+    match ask.step {
+        .Make => {
+            let o = bone.Kit.make(bone.Kit.class(c"UIStepper"))
+            // The number of the view, so that `changed` knows which one it is.
+            bone.Kit.set_tag(o, ask.id.to_i64())
+            bone.Kit.on(o, ear(), bone.Kit.sel(c"counterChanged:"), 4096)
+            fill(o, ask)
+            o.address()
+        }
+        .Update => {
+            fill(bone.obj(ask.view), ask)
+            0
+        }
+        // iOS takes everything with the view.
+        .Drop => 0
+    }
+}
+
+priv fn fill(o: bone.Obj, ask: bone.OwnAsk) needs { bone.Kit, Stepper } {
+    let n = ask.numbers()
+    if n.len() != 3 { return }
+    Stepper.set_least(o, n[1])
+    Stepper.set_most(o, n[2])
+    if Stepper.value(o) != n[0] { Stepper.set_value(o, n[0]) }
+}
+
+/// UIKit tells an object of a class. This class has one method and is its own object: a class can be told things too, when the method belongs to the class
+/// of the class.
+priv fn ear() -> bone.Obj needs { bone.Kit, Stepper } {
+    let there = bone.Kit.class_if(c"CounterEar")
+    if there != 0 { return bone.obj(there) }
+    let class = bone.Kit.new_class(bone.Kit.class(c"NSObject"), c"CounterEar", 0)
+    let _ = bone.Kit.add_method(bone.Kit.class_of(class), bone.Kit.sel(c"counterChanged:"), Stepper.on_change().raw(), c"v@:@")
+    bone.Kit.end_class(class)
+    class
+}
+
+@c_fn("counter_changed")
+pub fn changed(this: u64, cmd: u64, sender: u64) { provide { bone.Kit, Stepper } { bone.own_say(bone.Kit.tag(bone.obj(sender)).to_u32(), "[${Stepper.value(bone.obj(sender))}]") } }
+
+/// Android, on the main thread.
+pub fn Addon.droid_view(mut it: Addon, a: bone.AddonDroid, ask: bone.OwnAsk) -> u64 needs { bone.Vm, std.Unsafe } {
+    if ask.what != "stepper" { return 0 }
+    let d = a.d
+    match ask.step {
+        .Make => {
+            let o = d.make(bone.java(c"android/widget/NumberPicker", c"<init>", c"(Landroid/content/Context;)V"), [a.look()])
+            if o == 0 { return 0 }
+            set(a, o, ask)
+            // Every call of it comes to `droid_heard` with the number of the view.
+            d.run(o, bone.java(c"android/widget/NumberPicker", c"setOnValueChangedListener", c"(Landroid/widget/NumberPicker$$OnValueChangeListener;)V"), [a.listener(c"android/widget/NumberPicker$$OnValueChangeListener", ask.id)])
+            o
+        }
+        .Update => {
+            set(a, ask.view, ask)
+            0
+        }
+        .Drop => 0
+    }
+}
+
+priv fn set(a: bone.AddonDroid, o: u64, ask: bone.OwnAsk) needs { bone.Vm, std.Unsafe } {
+    let n = ask.numbers()
+    if n.len() != 3 { return }
+    let d = a.d
+    d.run(o, bone.java(c"android/widget/NumberPicker", c"setMinValue", c"(I)V"), [bone.ji(n[1].to_i32())])
+    d.run(o, bone.java(c"android/widget/NumberPicker", c"setMaxValue", c"(I)V"), [bone.ji(n[2].to_i32())])
+    if d.int(o, bone.java(c"android/widget/NumberPicker", c"getValue", c"()I"), [0]) != n[0].to_i32() { d.run(o, bone.java(c"android/widget/NumberPicker", c"setValue", c"(I)V"), [bone.ji(n[0].to_i32())]) }
+}
+
+/// The view, the old number and the new one.
+pub fn Addon.droid_heard(mut it: Addon, a: bone.AddonDroid, heard: bone.AddonHeard) -> u64 needs { bone.Vm, std.Unsafe } {
+    if heard.name == "onValueChange" { a.own_say(heard.what, "[${a.d.int(a.d.item(heard.args, 2), bone.java(c"java/lang/Integer", c"intValue", c"()I"), [0])}]") }
+    0
+}

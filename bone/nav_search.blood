@@ -1,0 +1,50 @@
+/// A field for searching in the header of a page, below its title.
+namespace bone
+
+pub struct Search {
+    pub placeholder: str = "Search"
+    /// What a screen reader says for the field, or "" for the same as the placeholder.
+    pub label: str = ""
+    pub autofocus: bool = false
+}
+
+pub struct SearchPart { key: str, value: str, look: Search }
+
+/// How much higher the header is with it.
+pub const SEARCH_HIGH: f32 = 56.0
+
+/// Puts a search field into the header of this page. Call it directly inside `screen`, not in a box in it. Every key sends the whole text, and the cross
+/// sends "". A page without a header, and a sheet, have no place for it.
+///
+///     v.screen("songs", bone.Screen { title: "Songs" }) { mut v =>
+///         v.header_search("find", s.find, bone.Search {}) { move t => .Find(move t) }
+pub fn View.header_search<Msg>(mut v: View<Msg>, key: str, value: str, look: Search, send: |move str| -> Msg) {
+    // Behind the phone's own header the list leaves room for it.
+    if HAS_BARS && v.parts.search is .None && v.parts.cover != NONE { v.parts.high += SEARCH_HIGH }
+    // The header is drawn after the page, so here is only noted what belongs in it. What was typed is asked for here too.
+    if v.probing(v.id(key), P_TEXT) { v.reply = .Some(send(v.probe.text.clone())) }
+    v.parts.search = .Some(SearchPart { key: key.clone(), value: value.clone(), look: Search { placeholder: look.placeholder.clone(), label: look.label.clone(), autofocus: look.autofocus } })
+}
+
+/// Whether the question is about something typed into the header of the page `id`. Then the page must answer, though the field is not in it.
+pub fn View.asks_header<Msg>(v: View<Msg>, id: Id) -> bool {
+    if v.probe.kind != P_TEXT || v.reply is .Some(_) { return false }
+    let header = id.child("~header")
+    for t in v.probe.trail { if t == header { return true } }
+    false
+}
+
+pub fn View.search_row<Msg>(mut v: View<Msg>, p: SearchPart) {
+    let c = v.colors()
+    let _ = v.wrap("~search", V_VIEW, Style { height: SEARCH_HIGH, padding_left: 16.0 + v.env.left, padding_right: 16.0 + v.env.right, padding_top: 2.0, padding_bottom: 10.0 })
+    let _ = v.wrap("~search-box", V_VIEW, Style { flex: 1.0, dir: .Row, align: .Center, gap: 8.0, padding_x: 12.0, radius: v.corner(.Medium), background: c.fill })
+    v.icon("~search-icon", ICON_SEARCH, 20.0, c.soft)
+    let i = v.field_drawn(p.key, p.value, Field {
+        placeholder: p.look.placeholder.clone(), placeholder_color: c.soft, keyboard: .Search, return_key: .Search, capitalize: .None, autocorrect: false
+        autofocus: p.look.autofocus, clear_button: true
+    }, Style { flex: 1.0, height: TOUCH, color: c.ink, font_size: 17.0, font: v.suit.font })
+    // Both phones read the placeholder by themselves.
+    if p.look.label.len() > 0 { v.name_field(i, p.look.label) }
+    v.close()
+    v.close()
+}

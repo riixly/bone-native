@@ -384,6 +384,7 @@ priv fn Runtime.grip_take<S: std.Storable, Msg: std.Clone + std.Storable>(
     r.grip_tell(TELL_OURS)
     if w.wants & M_ASIDE != 0 { r.aside_begins(w) }
     if w.wants & M_SORT != 0 { r.sort_begins(w) }
+    if w.wants & M_SHEET != 0 { r.sheet_begins(w.id) }
     r.grip_says(.Begin, draw, on)
 }
 
@@ -393,6 +394,8 @@ priv fn Runtime.grip_goes<S: std.Storable, Msg: std.Clone + std.Storable>(
 ) {
     if r.grip.mine.wants & M_ASIDE != 0 { r.aside_moves(r.grip.x - r.grip.base_x) }
     if r.grip.mine.wants & M_SORT != 0 { r.sort_moves() }
+    if r.grip.mine.wants & M_SHEET != 0 { r.sheet_moves(r.grip.x - r.grip.base_x, r.grip.y - r.grip.base_y) }
+    if HAS_GLIDE && r.grip.mine.wants & M_TIED != 0 { r.tie_tell(r.grip.mine.slot, r.grip.x - r.grip.base_x, r.grip.y - r.grip.base_y, false) }
     r.grip_says(.Move, draw, on)
 }
 
@@ -401,6 +404,10 @@ priv fn Runtime.grip_says<S: std.Storable, Msg: std.Clone + std.Storable>(
     mut r: Runtime<S, Msg>, stage: Stage, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
 ) {
     let w = r.grip.mine
+    if HAS_ZOOM && w.wants & M_ZOOM != 0 {
+        let (x, y): (f32, f32) = if stage is .End { r.grip.speed(r.now) } else { (0.0, 0.0) }
+        r.zoom_drag(stage, x, y)
+    }
     if w.wants & M_DRAG == 0 { return }
     let at = r.view.tree.find(w.id)
     if at == NONE { return }
@@ -473,6 +480,11 @@ priv fn Runtime.grip_ends<S: std.Storable, Msg: std.Clone + std.Storable>(
         r.sort_moves()
         r.sort_ends(true, draw, on)
     }
+    if w.wants & M_SHEET != 0 {
+        r.sheet_moves(r.grip.x - r.grip.base_x, r.grip.y - r.grip.base_y)
+        r.sheet_ends(w, speed_x, speed_y, draw, on)
+    }
+    if HAS_GLIDE && w.wants & M_TIED != 0 { r.tie_tell(w.slot, 0.0, 0.0, true) }
     r.grip_says(.End, draw, on)
     if w.wants & (M_LEFT | M_RIGHT | M_UP | M_FALL) != 0 { r.swiped(w, speed_x, speed_y, draw, on) }
 }
@@ -509,6 +521,8 @@ pub fn Runtime.grip_cancel<S: std.Storable, Msg: std.Clone + std.Storable>(
     if r.grip.stage == GRIP_DRAGS {
         if r.grip.mine.wants & M_ASIDE != 0 { r.aside_ends(0.0, on) }
         if r.grip.mine.wants & M_SORT != 0 { r.sort_ends(false, draw, on) }
+        if r.grip.mine.wants & M_SHEET != 0 { r.sheet_ends(r.grip.mine, 0.0, 0.0, draw, on) }
+        if HAS_GLIDE && r.grip.mine.wants & M_TIED != 0 { r.tie_tell(r.grip.mine.slot, 0.0, 0.0, true) }
         r.grip_says(.Cancel, draw, on)
     }
     if r.grip.stage == GRIP_PINCHES { r.pinch_says(.Cancel, draw, on) }
@@ -586,6 +600,7 @@ priv fn Runtime.pinch_says<S: std.Storable, Msg: std.Clone + std.Storable>(
     mut r: Runtime<S, Msg>, stage: Stage, draw: fn(S, mut View<Msg>) -> (), on: fn(mut S, move Msg, mut Cmds<Msg>) -> (),
 ) {
     let w = r.grip.mine
+    if HAS_ZOOM && w.wants & M_ZOOM != 0 { r.zoom_pinch(stage) }
     let at = r.view.tree.find(w.id)
     if at == NONE { return }
     let pinch = Pinch {

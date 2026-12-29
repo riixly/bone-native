@@ -1,0 +1,17 @@
+/// The words of the app in all its languages, see words.blood. Written by tools/names.py from the folder `words`.
+namespace bone
+
+pub const HAS_WORDS: bool = false
+pub const WORD_TAGS: [str; 1] = [""]
+pub const WORD_NAMES: [str; 1] = [
+    ""
+]
+pub const WORD_PLACES: [u32; 2] = [
+    0, 0
+]
+
+pub fn word_book(at: u64) -> view str {
+    match at {
+        _ => ""
+    }
+}

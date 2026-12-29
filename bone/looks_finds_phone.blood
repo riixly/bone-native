@@ -1,0 +1,19 @@
+/// Links in a text on the iPhone: see `looks_finds.blood`. A label has no links, so such a text is a text view that nobody can type in, as one that can
+/// be marked. The page is its delegate.
+namespace bone
+
+pub fn finds_open(root: Obj) needs { Kit } { let _ = Kit.add_method(root, Kit.sel(c"textView:shouldInteractWithURL:inRange:interaction:"), Kit.finds_on_press().raw(), c"B@:@@{_NSRange=QQ}q") }
+
+/// iOS asks whether it shall open a link. It never does: the app decides. 0 is a press, everything else a finger that rests on it.
+@c_fn("bone_finds_press")
+pub fn finds_press(this: u64, cmd: u64, text: u64, url: u64, from: u64, long: u64, how: i64) -> u64 {
+    provide { Kit } {
+        let tag = Kit.tag(Obj { raw: text })
+        let link = Kit.link_text(Obj { raw: url })
+        if how == 0 && tag > 0 && link != 0 { tell_page("\u{1}look link ${tag - 1},${Kit.utf8(Obj { raw: link }) ?? ""}") }
+        0
+    }
+}
+
+/// The address that stands for the link with this number: "bone:3".
+pub fn link_mark(n: u32) -> Obj needs { Kit } { Kit.link_url(Kit.class(c"NSURL"), words("bone:$n")) }

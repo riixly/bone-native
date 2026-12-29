@@ -1,0 +1,119 @@
+/// Screenshots and hidden pages on the iPhone. See `device_screen.blood`. All of it runs on the main thread.
+///
+/// Our listener is an object of our class `BoneScreens`, which the app's class holds. What it has to remember hangs on it as numbers: whether the app wants
+/// news, whether the page is hidden, whether the app is out of sight, and the cover.
+namespace bone
+
+pub extern service ScreenKit {
+    @objc("isCaptured") fn recorded(o: Obj) -> bool;
+    @objc("bringSubviewToFront:") fn raise(o: Obj, view: Obj);
+    @objc("setAutoresizingMask:") fn set_grows(o: Obj, how: u64);
+    @objc("systemBackgroundColor") fn paper(class: Obj) -> Obj;
+    @c_symbol("bone_screen_taken") fn on_taken() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_screen_recorded") fn on_recorded() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_screen_leaves") fn on_leaves() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+    @c_symbol("bone_screen_back") fn on_back() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>;
+}
+
+@c_fn("bone_screen_taken")
+pub fn screen_taken(this: u64, cmd: u64, note: u64) {
+    provide { std.Unsafe } { provide { Kit } { if Kit.tied(Obj { raw: this }, Kit.sel(c"boneWatch")) != 0 { tell_page("screen taken") } } }
+}
+
+@c_fn("bone_screen_recorded")
+pub fn screen_recorded(this: u64, cmd: u64, note: u64) {
+    provide { std.Unsafe } { provide { Kit, ScreenKit } {
+        let ear = Obj { raw: this }
+        if Kit.tied(ear, Kit.sel(c"boneWatch")) != 0 { tell_page(if screen_is_recorded() { "screen recorded" } else { "screen free" }) }
+        screen_cover(ear)
+    } }
+}
+
+/// Before iOS takes the picture for the app switcher.
+@c_fn("bone_screen_leaves")
+pub fn screen_leaves(this: u64, cmd: u64, note: u64) {
+    provide { std.Unsafe } { provide { Kit, ScreenKit } {
+        Kit.tie(Obj { raw: this }, Kit.sel(c"boneAway"), 1, 0)
+        screen_cover(Obj { raw: this })
+    } }
+}
+
+@c_fn("bone_screen_back")
+pub fn screen_back(this: u64, cmd: u64, note: u64) {
+    provide { std.Unsafe } { provide { Kit, ScreenKit } {
+        Kit.tie(Obj { raw: this }, Kit.sel(c"boneAway"), 0, 0)
+        screen_cover(Obj { raw: this })
+    } }
+}
+
+priv fn screen_window() -> u64 needs { Kit } {
+    let page = page_now()
+    if page == 0 { 0 } else { Kit.window(Obj { raw: page }) }
+}
+
+priv fn screen_is_recorded() -> bool needs { Kit, ScreenKit } {
+    let window = screen_window()
+    let screen = if window == 0 { 0 } else { Kit.screen(Obj { raw: window }) }
+    screen != 0 && ScreenKit.recorded(Obj { raw: screen })
+}
+
+/// Puts the cover on or takes it away, as it should be now.
+priv fn screen_cover(ear: Obj) needs { Kit, ScreenKit } {
+    let wants = Kit.tied(ear, Kit.sel(c"boneHides")) != 0 && (Kit.tied(ear, Kit.sel(c"boneAway")) != 0 || screen_is_recorded())
+    let there = Kit.tied(ear, Kit.sel(c"boneCover"))
+    let window = screen_window()
+    if !wants || window == 0 {
+        if there != 0 { Kit.leave(Obj { raw: there }) }
+        Kit.tie(ear, Kit.sel(c"boneCover"), 0, 1)
+        return
+    }
+    let w = Obj { raw: window }
+    if there != 0 {
+        // A sheet may have opened above it.
+        ScreenKit.raise(w, Obj { raw: there })
+        return
+    }
+    let cover = Kit.make(Kit.class(c"UIView"))
+    Kit.set_frame(cover, Kit.bounds(w))
+    // It stays as wide and as high as the window.
+    ScreenKit.set_grows(cover, 18)
+    Kit.set_back(cover, ScreenKit.paper(Kit.class(c"UIColor")))
+    Kit.add(w, cover)
+    Kit.tie(ear, Kit.sel(c"boneCover"), cover.raw, 1)
+    Kit.release(cover)
+}
+
+priv fn screen_ear() -> Obj needs { Kit, ScreenKit } {
+    let home = Kit.class(c"BoneApp")
+    let there = Kit.tied(home, Kit.sel(c"boneScreens"))
+    if there != 0 { return Obj { raw: there } }
+    let c = Kit.new_class(Kit.class(c"NSObject"), c"BoneScreens", 0)
+    let _ = Kit.add_method(c, Kit.sel(c"taken:"), ScreenKit.on_taken().raw(), c"v@:@")
+    let _ = Kit.add_method(c, Kit.sel(c"recorded:"), ScreenKit.on_recorded().raw(), c"v@:@")
+    let _ = Kit.add_method(c, Kit.sel(c"leaves:"), ScreenKit.on_leaves().raw(), c"v@:@")
+    let _ = Kit.add_method(c, Kit.sel(c"back:"), ScreenKit.on_back().raw(), c"v@:@")
+    Kit.end_class(c)
+    let made = Kit.make(c)
+    Kit.tie(home, Kit.sel(c"boneScreens"), made.raw, 1)
+    Kit.release(made)
+    let from = Kit.center(Kit.class(c"NSNotificationCenter"))
+    Kit.listen(from, made, Kit.sel(c"taken:"), words("UIApplicationUserDidTakeScreenshotNotification"), 0)
+    Kit.listen(from, made, Kit.sel(c"recorded:"), words("UIScreenCapturedDidChangeNotification"), 0)
+    Kit.listen(from, made, Kit.sel(c"leaves:"), words("UIApplicationWillResignActiveNotification"), 0)
+    Kit.listen(from, made, Kit.sel(c"back:"), words("UIApplicationDidBecomeActiveNotification"), 0)
+    made
+}
+
+/// `hide` says which of the two it is, `on` 0 or 1.
+pub fn screen_go(hide: u64, on: u64) -> u64 needs { Kit, ScreenKit } {
+    let ear = screen_ear()
+    Kit.tie(ear, if hide != 0 { Kit.sel(c"boneHides") } else { Kit.sel(c"boneWatch") }, on, 0)
+    if hide != 0 { screen_cover(ear) } else if on != 0 && screen_is_recorded() { tell_page("screen recorded") }
+    1
+}
+
+pub fn Host.screens_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -> Did needs { Kit } {
+    if method != "hide" && method != "watch" { return .No }
+    let _ = Kit.device_door(DOOR_SCREEN, if method == "hide" { 1 } else { 0 }, if list_numbers(args) == [1.0] { 1 } else { 0 })
+    .Yes
+}

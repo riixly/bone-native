@@ -1,0 +1,253 @@
+/// Pictures with looks on the iPhone: see `picture.blood`.
+namespace bone
+
+/// The view of this slot has another source, or none any more.
+pub fn Host.pic_fresh<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, had: bool) needs { Kit, std.Unsafe } {
+    if HAS_GIF { h.reel_end(slot) }
+    // One that showed something keeps it until it is known whether the next one is there already.
+    if !had { h.pic_stand_in(o, slot, K_WAITING) }
+}
+
+/// Shows the stand-in under the name `key`, or nothing.
+pub fn Host.pic_stand_in<S, Msg>(h: Host<S, Msg>, o: Obj, slot: u64, key: u32) needs { Kit } {
+    let node = h.nodes[slot]
+    let name = if node == NONE { "" } else { h.app.view.tree.attr_str(node, key) }
+    let picture = if name.len() == 0 { 0 } else { Kit.image_named(Kit.class(c"UIImage"), words(name)) }
+    Kit.pic_none(o, picture)
+}
+
+pub fn Host.pic_shown<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, plain: u64, fresh: bool) needs { Kit, std.Unsafe } {
+    let node = h.nodes[slot]
+    if node == NONE { return }
+    let picture = if HAS_FILTER { pic_filtered(Obj { raw: plain }, h.app.view.tree.filter_of(node)).raw } else { plain }
+    let tint = h.app.view.tree.attr_bits(node, K_TINT_COLOR)
+    let ms = h.app.view.tree.attr_num(node, K_FADE)
+    if fresh && ms > 0.0 {
+        // From whatever shows now, also from a stand-in.
+        let fade = Kit.make(Kit.class(c"CATransition"))
+        Kit.set_long(fade, ms.to_f64() / 1000.0)
+        Kit.add_motion(Kit.layer(o), fade, words("boneFade"))
+        Kit.release(fade)
+    }
+    if tint != 0 {
+        Kit.set_tint(o, paint(Color { argb: tint }))
+        // Only its shape counts.
+        Kit.set_image(o, Kit.pic_as(Obj { raw: picture }, 2))
+    } else {
+        Kit.set_image(o, Obj { raw: picture })
+    }
+    h.pic_tells(slot, true)
+    if HAS_GIF && h.app.view.tree.attr_true(node, K_MOVING) && h.app.view.tree.attr_num(node, K_BLUR) == 0.0 && h.app.view.tree.attr(node, K_FILTER) == NONE { h.reel_begin(o, slot, node) }
+}
+
+/// A picture from a file came back from its thread, 0 when it could not be read.
+pub fn Host.pic_shown_file<S, Msg>(mut h: Host<S, Msg>, slot: u64, picture: u64) needs { Kit, std.Unsafe } {
+    if picture == 0 { h.pic_lost(slot) } else if h.pieces[slot].obj != 0 { h.pic_shown(Obj { raw: h.pieces[slot].obj }, slot, picture, true) }
+}
+
+pub fn Host.pic_lost<S, Msg>(mut h: Host<S, Msg>, slot: u64) needs { Kit } {
+    let o = Obj { raw: h.pieces[slot].obj }
+    if o.raw == 0 { return }
+    h.pic_stand_in(o, slot, K_FAILED)
+    h.pic_tells(slot, false)
+}
+
+priv fn Host.pic_tells<S, Msg>(mut h: Host<S, Msg>, slot: u64, ok: bool) {
+    let node = h.nodes[slot]
+    if node == NONE || !h.app.view.tree.attr_true(node, K_TELLS) || !h.pic.tells(slot, h.pieces[slot].serial) { return }
+    view_counts(mut h.replies, slot.to_u32(), if ok { 1.0 } else { 0.0 })
+}
+
+/// A picture of the app itself, 0 when there is none of this name.
+pub fn Host.pic_asset<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, node: u32, picture: u64) needs { Kit, std.Unsafe } {
+    if picture == 0 {
+        h.pic_lost(slot)
+    } else if h.app.view.tree.attr_num(node, K_BLUR) > 0.0 {
+        // How much depends on its size on the screen.
+        h.pic.soft.push(slot)
+    } else {
+        h.pic_shown(o, slot, picture, false)
+    }
+}
+
+pub fn Host.pic_soften<S, Msg>(mut h: Host<S, Msg>, node: u32, slot: u64, box: PicBox) needs { Kit, std.Unsafe } {
+    if box.w == 0 || !h.pic.soft.contains(slot) { return }
+    h.pic.soft.retain { s => s != slot }
+    let picture = Kit.image_named(Kit.class(c"UIImage"), words(h.app.view.tree.attr_str(node, K_SOURCE)))
+    if picture == 0 { return }
+    let size = Kit.image_size(Obj { raw: picture })
+    let k = Kit.scale(Obj { raw: picture })
+    let blur = (h.app.view.tree.attr_num(node, K_BLUR) * h.env.scale).to_f64()
+    let soft = pic_blurred(Obj { raw: picture }, pic_softness((size.x * k).to_u32(), (size.y * k).to_u32(), box, blur))
+    h.pic_shown(Obj { raw: h.pieces[slot].obj }, slot, soft.raw, false)
+}
+
+/// The picture, `by` dots softer. On any thread.
+pub fn pic_blurred(o: Obj, by: f64) -> Obj needs { Kit } {
+    let core = Kit.pic_core(o)
+    if core == 0 || by < 0.5 { return o }
+    let sharp = Kit.pic_raw(Kit.class(c"CIImage"), core)
+    // Its edges go on outwards, or they would fade into nothing.
+    let soft = Kit.pic_soft(Kit.pic_endless(sharp), by)
+    let done = Kit.pic_develop(Kit.pic_lab(Kit.class(c"CIContext")), soft, Kit.pic_extent(sharp))
+    if done == 0 { return o }
+    let out = Kit.pic_of_core(Kit.class(c"UIImage"), done, Kit.scale(o), Kit.pic_way(o))
+    Kit.pic_core_end(done)
+    out
+}
+
+pub fn Host.pic_call<S, Msg>(mut h: Host<S, Msg>, token: u32, args: str) -> Did needs { Kit, std.Unsafe } {
+    let (address, w, tall) = read_ahead(args)
+    h.pic_ahead(address, w, tall, S_COVER)
+    // Nobody waits for an answer, and one would only draw the page again.
+    if token == 0 { .Yes } else { .Later }
+}
+
+/// Loads a picture that will be shown soon at this size in points. `mode` is `S_COVER` or another of these names.
+pub fn Host.pic_ahead<S, Msg>(mut h: Host<S, Msg>, address: str, w: f32, tall: f32, mode: u32) needs { Kit, std.Unsafe } {
+    if !HAS_PIC || !address.starts_with("http") { return }
+    let what = h.pic.pics.ahead(address, pic_box(w, tall, h.env.scale, 1.0, mode), pic_now())
+    h.pic_do(what, false)
+}
+
+// Moving GIFs. iOS decodes one picture after the other and hands each to a block of ours on the main thread. It must not touch the app, so what it
+// needs lies in memory of its own. Exactly one of two keeps a GIF going: the block while it plays, or a moment to look again while nobody can see it.
+// Whichever comes next gives everything back when the view is gone.
+
+priv const REEL_FREE: u64 = 0
+priv const REEL_LIVES: u64 = 1
+priv const REEL_ENDS: u64 = 2
+
+/// The view and the address of the file are held.
+@repr(C) @derive(Copy)
+priv struct Reel { view: u64, url: u64, frame: u64, state: u64, block: u64 }
+
+priv fn reel_at(at: u64) -> Reel needs { std.Unsafe } { std.ffi.MutPtr.from_raw<Reel>(at).read() }
+
+priv fn reel_put(at: u64, r: Reel) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<Reel>(at).write(r) }
+
+priv fn Host.reel_begin<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, node: u32) needs { Kit, std.Unsafe } {
+    h.reel_end(slot)
+    let from = h.app.view.tree.pic_from(node)
+    let path = if from.starts_with("asset:") {
+        Kit.path_with(Kit.pic_bundle(Kit.bundle(Kit.class(c"NSBundle"))), words(from[6..from.len()]))
+    } else if HAS_PICK && from.starts_with("file:") {
+        words(pick_path(from))
+    } else {
+        // Its file is there, unless the server forbids to keep it. Then it stays still.
+        Kit.path_with(pic_folder(), words(pic_file(from)))
+    }
+    let at: u64 = 0
+    for one in h.pic.reels { if one.0 == NO_REEL_SLOT && reel_at(one.1).state == REEL_FREE { at = one.1 } }
+    if at == 0 {
+        at = Kit.memory(5, 8)
+        // A block that lives forever, as in `net_phone.blood`: iOS may still look at it after its last call, so it is used again and not given back.
+        let b = Kit.memory(8, 8)
+        let word = [Kit.symbol(-2, c"_NSConcreteGlobalBlock"), 1u64 << 28, Kit.reel_on_frame().raw(), b + 48, at, 0, 0, 48]
+        for i in 0u64..8u64 { std.ffi.MutPtr.from_raw<u64>(b + i * 8).write(word[i]) }
+        reel_put(at, Reel { view: 0, url: 0, frame: 0, state: REEL_FREE, block: b })
+    } else {
+        h.pic.reels.retain { r => r.1 != at }
+    }
+    h.pic.reels.push((slot, at))
+    reel_put(at, Reel { view: Kit.hold(o).raw, url: Kit.hold(Kit.file_url(Kit.class(c"NSURL"), path)).raw, frame: 0, state: REEL_LIVES, block: reel_at(at).block })
+    // A moment later, because the view may not have its place yet.
+    reel_rest(at, 0.05)
+}
+
+/// Stands for no view.
+priv const NO_REEL_SLOT: u64 = 0xFFFF_FFFF
+
+/// The view shows something else, or goes.
+pub fn Host.reel_end<S, Msg>(mut h: Host<S, Msg>, slot: u64) needs { std.Unsafe } {
+    for i in 0..h.pic.reels.len() {
+        let (mine, at) = h.pic.reels[i]
+        if mine != slot { continue }
+        let r = reel_at(at)
+        if r.state == REEL_LIVES { reel_put(at, Reel { state: REEL_ENDS, ..r }) }
+        h.pic.reels[i] = (NO_REEL_SLOT, at)
+    }
+}
+
+/// Looks again after so many seconds.
+priv fn reel_rest(at: u64, seconds: f64) needs { Kit } {
+    let who = Kit.make(Kit.class(c"BonePic"))
+    Kit.net_later(who, Kit.sel(c"picReel:"), Kit.big_number(Kit.class(c"NSNumber"), at), seconds)
+    // iOS holds it until then.
+    Kit.release(who)
+}
+
+priv fn reel_free(at: u64) needs { Kit, std.Unsafe } {
+    let r = reel_at(at)
+    Kit.release(Obj { raw: r.view })
+    Kit.release(Obj { raw: r.url })
+    reel_put(at, Reel { view: 0, url: 0, frame: 0, state: REEL_FREE, block: r.block })
+}
+
+/// A name that iOS keeps, such as that of a setting or of a piece of news. Nothing when this iOS does not have it.
+pub fn setting_name(name: std.ffi.CStr) -> Obj needs { Kit, std.Unsafe } {
+    let at = Kit.symbol(-2, name)
+    if at == 0 { NIL } else { Obj { raw: std.ffi.MutPtr.from_raw<u64>(at).read() } }
+}
+
+priv fn reel_play(at: u64) needs { Kit, std.Unsafe } {
+    let r = reel_at(at)
+    let how = Kit.nothing(Kit.class(c"NSMutableDictionary"))
+    let (first, often, always) = (setting_name(c"kCGImageAnimationStartIndex"), setting_name(c"kCGImageAnimationLoopCount"), setting_name(c"kCFNumberPositiveInfinity"))
+    if first.raw != 0 { Kit.save(how, Kit.big_number(Kit.class(c"NSNumber"), r.frame), first) }
+    if often.raw != 0 && always.raw != 0 { Kit.save(how, always, often) }
+    // Anything that does not move, or is not there.
+    if Kit.reel_play(Obj { raw: r.url }, how, r.block) != 0 { reel_free(at) }
+}
+
+/// Whether somebody can see it, and wants it to move.
+priv fn reel_seen(view: u64) -> bool needs { Kit } {
+    let o = Obj { raw: view }
+    let window = Kit.window(o)
+    if window == 0 || Kit.less_motion() { return false }
+    let at = view
+    let scroll = Kit.class(c"UIScrollView")
+    while at != 0 {
+        let above = Obj { raw: at }
+        if Kit.is_hidden(above) { return false }
+        if at == window || Kit.is_a(above, scroll) {
+            let r = Kit.convert(o, Kit.bounds(o), above)
+            let b = Kit.bounds(above)
+            if r.a >= b.a + b.c || r.b >= b.b + b.d || r.a + r.c <= b.a || r.b + r.d <= b.b { return false }
+        }
+        at = Kit.above(above)
+    }
+    true
+}
+
+/// The next picture of a GIF, on the main thread. One byte behind `stop` ends it.
+@c_fn("bone_reel_frame")
+pub fn reel_frames(block: u64, index: u64, image: u64, stop: u64) {
+    if !HAS_GIF { return }
+    provide { std.Unsafe } { provide { Kit } {
+        let pool = Kit.pool()
+        let at = std.ffi.MutPtr.from_raw<u64>(block + 32).read()
+        let r = reel_at(at)
+        if r.state == REEL_LIVES && reel_seen(r.view) {
+            Kit.set_image(Obj { raw: r.view }, Kit.pic_of_core(Kit.class(c"UIImage"), image, 1.0, 0))
+        } else {
+            std.ffi.MutPtr.from_raw<u8>(stop).write(1)
+            if r.state == REEL_LIVES {
+                reel_put(at, Reel { frame: index, ..r })
+                reel_rest(at, 0.4)
+            } else if r.state == REEL_ENDS { reel_free(at) }
+        }
+        Kit.end_pool(pool)
+    } }
+}
+
+@c_fn("bone_reel_look")
+pub fn reel_looks(this: u64, cmd: u64, note: u64) {
+    // Without GIFs the app has not the library that plays them.
+    if !HAS_GIF { return }
+    provide { std.Unsafe } { provide { Kit } {
+        let at = Kit.big_number_of(Obj { raw: note })
+        let r = reel_at(at)
+        if r.state == REEL_ENDS { reel_free(at) } else if r.state == REEL_LIVES { if reel_seen(r.view) { reel_play(at) } else { reel_rest(at, 0.4) } }
+    } }
+}

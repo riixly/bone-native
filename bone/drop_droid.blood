@@ -1,0 +1,175 @@
+/// Things from other apps and for them on Android, see `drop.blood`. Files are copied on a thread of its own.
+namespace bone
+
+pub const AT_DROPPED: u32 = 4507
+pub const AT_DROP_DONE: u32 = 4508
+/// On a thread, see `for_thread`.
+pub const AT_DROP_COPY: u32 = 4590
+
+priv const DROP_WORDS: Java = Java { at: 2919, on: c"android/content/Intent", name: c"getCharSequenceExtra", sig: c"(Ljava/lang/String;)Ljava/lang/CharSequence;" }
+priv const DROP_HEAR: Java = Java { at: 2920, on: c"android/view/View", name: c"setOnDragListener", sig: c"(Landroid/view/View$$OnDragListener;)V" }
+priv const DROP_ACT: Java = Java { at: 2921, on: c"android/view/DragEvent", name: c"getAction", sig: c"()I" }
+priv const DROP_CLIP: Java = Java { at: 2922, on: c"android/view/DragEvent", name: c"getClipData", sig: c"()Landroid/content/ClipData;" }
+priv const DROP_MAY: Java = Java { at: 2923, on: c"android/app/Activity", name: c"requestDragAndDropPermissions", sig: c"(Landroid/view/DragEvent;)Landroid/view/DragAndDropPermissions;" }
+priv const DROP_TEXT: Java = Java { at: 2924, on: c"android/content/ClipData$$Item", name: c"getText", sig: c"()Ljava/lang/CharSequence;" }
+priv const DROP_GO: Java = Java { at: 2925, on: c"android/view/View", name: c"startDragAndDrop", sig: c"(Landroid/content/ClipData;Landroid/view/View$$DragShadowBuilder;Ljava/lang/Object;I)Z" }
+priv const DROP_LOOK: Java = Java { at: 2926, on: c"android/view/View$$DragShadowBuilder", name: c"<init>", sig: c"(Landroid/view/View;)V" }
+priv const DROP_FILE: Java = Java { at: 2927, on: c"android/content/ClipData", name: c"newUri", sig: c"(Landroid/content/ContentResolver;Ljava/lang/CharSequence;Landroid/net/Uri;)Landroid/content/ClipData;" }
+priv const DROP_SAY: Java = Java { at: 2928, on: c"java/lang/Object", name: c"toString", sig: c"()Ljava/lang/String;" }
+
+/// Files of one gift: at most so many.
+priv const DROP_MOST: u64 = 50
+
+/// Work for `AT_DROP_COPY`. `list` has the addresses, `head` the beginning of the news and `result` all of them. All are held.
+@repr(C) @derive(Copy)
+priv struct DropCopy { count: u64, list: u64, head: u64, result: u64 }
+
+/// Tells the app what came, after its files are copied.
+priv fn DroidHost.drop_take<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, head: str, uris: Vec<u64>) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let good: Vec<u64> = []
+    for uri in uris {
+        // Only what another app hands over. An address of a file, or of our own store, would make us read our own secrets for somebody.
+        let text = d.str(d.obj(uri, DROP_SAY, [0]))
+        if text.starts_with("content://") && !text.starts_with("content://${d.package()}.") && good.len() < DROP_MOST { good.push(uri) }
+    }
+    if good.is_empty() {
+        say_came(mut w, "$head]")
+        return
+    }
+    let at = Vm.room(4, 8)
+    std.ffi.MutPtr.from_raw<DropCopy>(at).write(DropCopy { count: good.len(), list: d.hold(d.list(c"java/lang/Object", good)), head: d.hold(d.words(head)), result: 0 })
+    pick_thread(d, AT_DROP_COPY, at)
+}
+
+/// On its own thread.
+pub fn Droid.drop_work(d: Droid, kind: u32, at: u64) needs { Vm, std.Unsafe } {
+    if kind != AT_DROP_COPY { return }
+    let j = std.ffi.MutPtr.from_raw<DropCopy>(at).read()
+    let all = d.str(j.head)
+    for i in 0..j.count {
+        d.frame()
+        let file = pick_fetch(d, d.item(j.list, i), i, true)
+        d.end_frame()
+        if file.len() > 0 { all.push(",$file") }
+    }
+    j.result = d.hold(d.words("$all]"))
+    std.ffi.MutPtr.from_raw<DropCopy>(at).write(j)
+    d.later(AT_DROP_DONE, at, 0)
+}
+
+/// Another app shares something with this one.
+pub fn DroidHost.shared_intent<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, intent: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    if intent == 0 { return }
+    let act = d.str(d.obj(intent, LINK_WHAT, [0]))
+    if act != "android.intent.action.SEND" && act != "android.intent.action.SEND_MULTIPLE" { return }
+    let mark = d.words("bone.told")
+    if d.yes(intent, LINK_TOLD, [mark]) { return }
+    let _ = d.obj(intent, INTENT_EXTRA, [mark, mark])
+    let said = d.obj(intent, DROP_WORDS, [d.words("android.intent.extra.TEXT")])
+    let text = if said == 0 { "" } else { d.str(d.obj(said, DROP_SAY, [0])) }
+    let uris: Vec<u64> = []
+    // Android itself puts the files into the clip as well.
+    let clip = d.obj(intent, PICK_CLIP, [0])
+    if clip != 0 {
+        for i in 0..d.int(clip, PICK_CLIP_COUNT, [0]) {
+            let uri = d.obj(d.obj(clip, PICK_CLIP_AT, [ji(i)]), PICK_CLIP_URI, [0])
+            if uri != 0 { uris.push(uri) }
+        }
+    }
+    h.drop_take(mut w, "shared [${shared_words(text, "")}", uris)
+}
+
+/// With `dress_moves`: a view hears of drops from now on.
+pub fn DroidHost.drop_dress<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u64) needs { Vm, std.Unsafe } {
+    let on = h.app.view.tree.attr_true(i.to_u32(), K_DROPS)
+    if on == h.parts[slot].drops { return }
+    h.parts[slot].drops = on
+    h.d.run(o, DROP_HEAR, [if on { h.d.listener(c"android/view/View$$OnDragListener", AT_DROPPED, slot) } else { 0 }])
+}
+
+pub fn DroidHost.drop_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, about: u64, args: u64) -> bool needs { Vm, std.Unsafe } {
+    let d = h.d
+    if what == AT_DROP_DONE {
+        let j = std.ffi.MutPtr.from_raw<DropCopy>(about).read()
+        say_came(mut w, d.str(j.result))
+        for o in [j.list, j.head, j.result] { d.let_go(o) }
+        Vm.give_back(about)
+        return true
+    }
+    let node = h.app.view.tree.find_slot(about.to_u32())
+    if node == NONE { return false }
+    let id = h.app.view.tree.nodes[node.to_u64()].id.bits
+    let e = d.item(args, 1)
+    let act = d.int(e, DROP_ACT, [0])
+    if act == 5 || act == 6 {
+        say_came(mut w, "over $id ${if act == 5 { 1u32 } else { 0u32 }}")
+        return true
+    }
+    if act != 3 { return false }
+    say_came(mut w, "over $id 0")
+    // Without it the files of another app stay shut.
+    let _ = d.obj(d.get(D_ACTIVITY), DROP_MAY, [e])
+    let clip = d.obj(e, DROP_CLIP, [0])
+    let text = ""
+    let uris: Vec<u64> = []
+    if clip != 0 {
+        for i in 0..d.int(clip, PICK_CLIP_COUNT, [0]) {
+            let item = d.obj(clip, PICK_CLIP_AT, [ji(i)])
+            let said = d.obj(item, DROP_TEXT, [0])
+            if said != 0 {
+                if text.len() > 0 { text.push("\n") }
+                text.push(d.str(d.obj(said, DROP_SAY, [0])))
+            }
+            let uri = d.obj(item, PICK_CLIP_URI, [0])
+            if uri != 0 { uris.push(uri) }
+        }
+    }
+    let link = ""
+    // A browser drags a link as an address.
+    if uris.len() == 1 {
+        let one = d.str(d.obj(uris[0], DROP_SAY, [0]))
+        if one.starts_with("http") { link = move one }
+    }
+    h.drop_take(mut w, "drop $id [${shared_words(text, link)}", uris)
+    true
+}
+
+/// The person held a view with `drags`.
+pub fn DroidHost.drop_call<S, Msg>(mut h: DroidHost<S, Msg>, args: str) -> Did needs { Vm, std.Unsafe } {
+    let d = h.d
+    let n = list_numbers(args)
+    if n.len() != 1 || n[0] < 0.0 { return .No }
+    let node = h.app.view.tree.find_slot(n[0].to_u32())
+    if node == NONE || h.app.view.tree.attr(node, K_DRAG_OUT) == NONE { return .No }
+    let o = h.parts[n[0].to_u64()].obj
+    let t = list_words(h.app.view.tree.attr_str(node, K_DRAG_OUT))
+    if o == 0 || t.len() != 4 { return .No }
+    let clip: u64 = 0
+    if HAS_SHARE && t[2].len() > 0 {
+        let name = d.drop_lay(t[2], if t[3].len() > 0 { t[3].clone() } else { t[2].clone() })
+        if name.len() > 0 {
+            let uri = d.still(URI, [d.words("content://${d.package()}.share/${d.str(d.still(FILES_ENCODE, [d.words(name)]))}")])
+            clip = d.still(DROP_FILE, [d.obj(d.get(D_ACTIVITY), PICK_STORE, [0]), d.words(name), uri])
+        }
+    }
+    if clip == 0 {
+        let text = if t[1].len() > 0 { t[1].clone() } else { t[0].clone() }
+        if text.len() == 0 { return .No }
+        clip = d.still(CLIP, [d.words(""), d.words(text)])
+    }
+    // 256: also to other apps. 1: which may read the file.
+    if d.yes(o, DROP_GO, [clip, d.make(DROP_LOOK, [o]), 0, ji(256 | 1)]) { .Yes } else { .No }
+}
+
+/// Copies a file to where `bone.Share` reads. The name that it has there, or nothing.
+priv fn Droid.drop_lay(d: Droid, file: str, called: str) -> str needs { Vm, std.Unsafe } {
+    let .Some(place) = files_place(file, false) else { return "" }
+    let folder = d.files_folder(.Shares)
+    let _ = d.files_drop(folder)
+    d.files_make_folder(folder)
+    let name = pick_tidy(called, false)
+    let fault: u64 = 0
+    if d.files_copy("${d.files_folder(place.0)}/${place.1}", "$folder/$name", mut fault) { name } else { "" }
+}

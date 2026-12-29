@@ -1,0 +1,49 @@
+/// The cursor on the iPhone: see `looks_typing.blood`.
+namespace bone
+
+/// The class of the page hears of the cursor in both kinds of fields.
+pub fn typing_open(root: Obj) needs { Kit } {
+    for name in [c"textFieldDidChangeSelection:", c"textViewDidChangeSelection:"] { let _ = Kit.add_method(root, Kit.sel(name), Kit.typing_on_mark().raw(), c"v@:@") }
+}
+
+/// The page hears it a moment later, because it may be the page itself that moved the cursor.
+@c_fn("bone_typing_mark")
+pub fn typing_marks(this: u64, cmd: u64, field: u64) {
+    provide { Kit } {
+        let o = Obj { raw: field }
+        let tag = Kit.tag(o)
+        let range = Kit.marked(o)
+        if tag <= 0 || range == 0 { return }
+        let first = Kit.text_begin(o)
+        let (from, to) = (Kit.text_way(o, first, Kit.range_begin(Obj { raw: range })), Kit.text_way(o, first, Kit.range_end(Obj { raw: range })))
+        tell_page("\u{1}look marked ${tag - 1},$from,$to")
+    }
+}
+
+/// With `dress_field`. A field of many lines has the page for its delegate anyway.
+pub fn Host.typing_dress<S, Msg>(h: Host<S, Msg>, o: Obj, i: u64, slot: u64) needs { Kit } {
+    if !h.pieces[slot].many && h.app.view.tree.attr_true(i.to_u32(), K_MARKS) { Kit.set_delegate(o, Obj { raw: h.root }) }
+}
+
+/// Of all these news only the last one counts, and only of a field that asked for them.
+pub fn Host.typing_news<S, Msg>(h: Host<S, Msg>, mut w: Wire, text: str) {
+    let n = list_numbers(text)
+    if n.len() != 3 { return }
+    let node = h.app.view.tree.find_slot(n[0].to_u32())
+    if node != NONE && h.app.view.tree.attr_true(node, K_MARKS) { marked_news(mut w, n[0].to_u32(), n[1].to_u32(), n[2].to_u32()) }
+}
+
+pub fn mark_phone(o: Obj, from: f64, to: f64) needs { Kit } {
+    let first = Kit.text_begin(o)
+    let (a, b) = (Kit.text_at(o, first, from.to_i64()), Kit.text_at(o, first, to.to_i64()))
+    if a == 0 || b == 0 { return }
+    let range = Kit.text_range(o, Obj { raw: a }, Obj { raw: b })
+    if range != 0 { Kit.set_marked(o, Obj { raw: range }) }
+}
+
+/// With `dress_text`: one line that shrinks.
+pub fn Host.shrink_dress<S, Msg>(h: Host<S, Msg>, o: Obj, i: u64) needs { Kit } {
+    let least = h.app.view.tree.attr_num(i.to_u32(), K_SHRINKS)
+    Kit.set_shrinks(o, least > 0.0)
+    if least > 0.0 { Kit.set_shrink_least(o, least.to_f64()) }
+}

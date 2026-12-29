@@ -1,0 +1,459 @@
+/// Sound files on Android, with a MediaPlayer, and a SoundPool for the short ones. The service, the lock screen, the audio focus and the headphones are those of
+/// `droidnight.blood`: as long as `leads` is true, what comes there is meant for the player. News of this part are 3800 to 3809, its Java methods have the
+/// places 3670 to 3699, and those of films are used as well.
+namespace bone
+
+priv const AT_PLAYER_READY: u32 = 3800
+priv const AT_PLAYER_OVER: u32 = 3801
+priv const AT_PLAYER_BROKE: u32 = 3802
+priv const AT_PLAYER_CLOCK: u32 = 3803
+priv const AT_SHORT_READY: u32 = 3804
+/// The buttons of the lock screen and of a headset, from `bone.Buttons` in tools/classes.blood.
+pub const AT_PLAYER_KEYS: u32 = 3805
+
+priv const PLAY_AS: Java = Java { at: 3670, on: c"android/media/MediaPlayer", name: c"setAudioAttributes", sig: c"(Landroid/media/AudioAttributes;)V" }
+priv const PLAY_SPEED: Java = Java { at: 3671, on: c"android/media/MediaPlayer", name: c"setPlaybackParams", sig: c"(Landroid/media/PlaybackParams;)V" }
+priv const NEW_SPEED: Java = Java { at: 3672, on: c"android/media/PlaybackParams", name: c"<init>", sig: c"()V" }
+priv const SPEED_IS: Java = Java { at: 3673, on: c"android/media/PlaybackParams", name: c"setSpeed", sig: c"(F)Landroid/media/PlaybackParams;" }
+priv const WORDS_LONG: Java = Java { at: 3674, on: c"android/media/MediaMetadata$$Builder", name: c"putLong", sig: c"(Ljava/lang/String;J)Landroid/media/MediaMetadata$$Builder;" }
+priv const WORDS_ART: Java = Java { at: 3675, on: c"android/media/MediaMetadata$$Builder", name: c"putBitmap", sig: c"(Ljava/lang/String;Landroid/graphics/Bitmap;)Landroid/media/MediaMetadata$$Builder;" }
+priv const ART_FILE: Java = Java { at: 3676, on: c"android/graphics/BitmapFactory", name: c"decodeFile", sig: c"(Ljava/lang/String;)Landroid/graphics/Bitmap;" }
+priv const ART_STREAM: Java = Java { at: 3677, on: c"android/graphics/BitmapFactory", name: c"decodeStream", sig: c"(Ljava/io/InputStream;)Landroid/graphics/Bitmap;" }
+priv const ART_OPEN: Java = Java { at: 3678, on: c"android/content/res/AssetManager", name: c"open", sig: c"(Ljava/lang/String;)Ljava/io/InputStream;" }
+priv const NEW_POOL: Java = Java { at: 3679, on: c"android/media/SoundPool$$Builder", name: c"<init>", sig: c"()V" }
+priv const POOL_MANY: Java = Java { at: 3680, on: c"android/media/SoundPool$$Builder", name: c"setMaxStreams", sig: c"(I)Landroid/media/SoundPool$$Builder;" }
+priv const POOL_AS: Java = Java { at: 3681, on: c"android/media/SoundPool$$Builder", name: c"setAudioAttributes", sig: c"(Landroid/media/AudioAttributes;)Landroid/media/SoundPool$$Builder;" }
+priv const POOL_DONE: Java = Java { at: 3682, on: c"android/media/SoundPool$$Builder", name: c"build", sig: c"()Landroid/media/SoundPool;" }
+priv const POOL_ASSET: Java = Java { at: 3683, on: c"android/media/SoundPool", name: c"load", sig: c"(Landroid/content/res/AssetFileDescriptor;I)I" }
+priv const POOL_FILE: Java = Java { at: 3684, on: c"android/media/SoundPool", name: c"load", sig: c"(Ljava/lang/String;I)I" }
+priv const POOL_READY: Java = Java { at: 3685, on: c"android/media/SoundPool", name: c"setOnLoadCompleteListener", sig: c"(Landroid/media/SoundPool$$OnLoadCompleteListener;)V" }
+priv const POOL_PLAY: Java = Java { at: 3686, on: c"android/media/SoundPool", name: c"play", sig: c"(IFFIIF)I" }
+priv const PLAY_LONG_NUMBER: Java = Java { at: 3687, on: c"java/lang/Number", name: c"longValue", sig: c"()J" }
+priv const POOL_DROP: Java = Java { at: 3688, on: c"android/media/SoundPool", name: c"unload", sig: c"(I)Z" }
+
+/// The file of a link in the app's folder, or "" when there is none.
+priv fn Droid.player_file(d: Droid, link: str) -> str needs { Vm, std.Unsafe } {
+    let .Some(place) = files_place(link, false) else { return "" }
+    let path = "${d.files_folder(place.0)}/${place.1}"
+    if d.files_look(path) is .Some(it) { if it.1 { "" } else { path } } else { "" }
+}
+
+/// `kind`: 2 is music, 4 a sound of an app.
+priv fn Droid.player_as(d: Droid, kind: i32) -> u64 needs { Vm, std.Unsafe } { d.obj(d.obj(d.obj(d.make(NEW_USE, [0]), USE_FOR, [ji(1)]), USE_KIND, [ji(kind)]), USE_DONE, [0]) }
+
+pub fn DroidHost.player_call<S, Msg>(mut h: DroidHost<S, Msg>, method: str, args: str) -> Did needs { Vm, std.Unsafe } {
+    let d = h.d
+    if method == "short" { return h.player_short(list_words(args)) }
+    if method == "list" {
+        let wanted = h.player.wants
+        if !h.player.take(args) {
+            h.player.wants = wanted
+            return .No
+        }
+        h.player_lead()
+        h.player_load()
+        return .Yes
+    }
+    let t = list_words(args)
+    if t.len() != 2 || h.player.list.is_empty() { return .No }
+    let n = play_number(t[1])
+    match t[0] {
+        "go" => h.player_go()
+        "pause" => h.player_pause(false)
+        "next" => { if h.player.step(false) { h.player_load() } else { return .No } }
+        "back" => h.player_previous()
+        "to" => {
+            h.player.at = std.num.min(n.to_u64(), h.player.list.len() - 1)
+            h.player.from = 0.0
+            h.player_load()
+        }
+        "seek" => h.player_seek(n)
+        "loud" => {
+            h.player.loud = play_between(n, 0.0, 1.0)
+            d.run(h.player.player, PLAYER_LOUD, [jf(h.player.loud.to_f32()), jf(h.player.loud.to_f32())])
+        }
+        "speed" => {
+            h.player.speed = play_between(n, 0.5, 2.0)
+            // Android would begin to play.
+            if h.player.wants && h.player.ready { h.player_pace() }
+            h.night_show()
+        }
+        "again" => {
+            h.player.again = play_again(t[1])
+            if h.player.ready { d.run(h.player.player, PLAYER_LOOPS, [jb(h.player.again == .One)]) }
+        }
+        _ => h.player_end()
+    }
+    .Yes
+}
+
+priv fn DroidHost.player_pace<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let _ = frame_try(d, h.player.player, PLAY_SPEED, [d.obj(d.make(NEW_SPEED, [0]), SPEED_IS, [jf(h.player.speed.to_f32())])])
+}
+
+/// The speaker and the lock screen are for the player now.
+priv fn DroidHost.player_lead<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    if h.player.leads { return }
+    if h.sound.playing {
+        // It fades out, and its stream is closed half a second later: see `player_night`.
+        h.sound.playing = false
+        h.sound.want(0.0)
+        h.d.later(AT_TIMER, QUIET.to_u64(), 500)
+        say_sound(mut h.replies, false)
+    }
+    h.night.held = false
+    h.player.leads = true
+    h.player.title = h.night.title.clone()
+    h.player.line = h.night.line.clone()
+}
+
+/// The app's own sound begins.
+pub fn DroidHost.player_yield<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    if !h.player.leads { return }
+    h.player_pause(false)
+    h.player.leads = false
+    h.night.title = h.player.title.clone()
+    h.night.line = h.player.line.clone()
+}
+
+/// Gives back what plays.
+priv fn DroidHost.player_drop<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    if h.player.player == 0 { return }
+    h.d.run(h.player.player, PLAYER_END, [0])
+    h.d.let_go(h.player.player)
+    h.player.player = 0
+    h.player.ready = false
+}
+
+/// Makes the file at `at` ready, and plays it when it should.
+priv fn DroidHost.player_load<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let d = h.d
+    h.night_open()
+    h.player_drop()
+    h.player.turn += 1
+    h.player.failed = false
+    h.player.told = false
+    let t = h.player.list[h.player.at]
+    h.night.title = t.title.clone()
+    h.night.line = t.artist.clone()
+    if t.picture != h.player.art_of {
+        d.let_go(h.player.art)
+        h.player.art = d.hold(d.player_art(t.picture))
+        h.player.art_of = t.picture.clone()
+    }
+    let o = d.hold(d.make(NEW_PLAYER, [0]))
+    h.player.player = o
+    d.run(o, PLAY_AS, [d.player_as(2)])
+    d.run(o, ON_READY, [d.listener(c"android/media/MediaPlayer$$OnPreparedListener", AT_PLAYER_READY, h.player.turn)])
+    d.run(o, ON_END, [d.listener(c"android/media/MediaPlayer$$OnCompletionListener", AT_PLAYER_OVER, h.player.turn)])
+    d.run(o, ON_BROKE, [d.listener(c"android/media/MediaPlayer$$OnErrorListener", AT_PLAYER_BROKE, h.player.turn)])
+    let ok = false
+    if t.link.starts_with("asset:") {
+        let file = d.obj(d.obj(d.get(D_ACTIVITY), ASSETS, [0]), OPEN_ASSET, [d.words(t.link[6..t.link.len()])])
+        ok = file != 0 && frame_try(d, o, PLAYER_ASSET, [file])
+        d.run(file, CLOSE_ASSET, [0])
+    } else if net_host(t.link).len() > 0 {
+        ok = frame_try(d, o, PLAYER_FROM, [h.night.ctx, d.still(URI, [d.words(t.link)])])
+    } else {
+        let path = d.player_file(t.link)
+        ok = path.len() > 0 && frame_try(d, o, PLAYER_FILE, [d.words(path)])
+    }
+    if !ok || !frame_try(d, o, PLAYER_PREPARE, [0]) {
+        h.player_fails(.NoFile)
+        return
+    }
+    if h.player.wants { h.player_go() } else { h.night_show() }
+}
+
+priv fn DroidHost.player_fails<S, Msg>(mut h: DroidHost<S, Msg>, why: PlayerWhy) needs { Vm, std.Unsafe } {
+    h.player_drop()
+    h.player_pause(false)
+    h.player.failed = true
+    h.player.told = false
+    h.player.tells = player_failed(h.player.at, why)
+    h.player_soon(0)
+}
+
+priv fn DroidHost.player_go<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    let d = h.d
+    h.player_lead()
+    h.player.wants = true
+    h.player.held = false
+    h.player.asleep = false
+    if h.player.failed || h.player.player == 0 {
+        h.player_load()
+        return
+    }
+    let got = h.night_focus()
+    if got != 1 {
+        // 2: somebody is on the phone, and Android calls back when they are done.
+        h.player.wants = false
+        h.player.held = got == 2
+        h.night_show()
+        h.player_soon(0)
+        return
+    }
+    d.run(h.night.awake, AWAKE, [0])
+    if h.player.ready {
+        d.run(h.player.player, PLAYER_START, [0])
+        if h.player.speed != 1.0 { h.player_pace() }
+    }
+    h.night_show()
+    if HAS_AUDIO { h.night_front() }
+    h.player_soon(50)
+}
+
+/// `held`: only for now, so the service stays, because Android would not let it start again from behind.
+priv fn DroidHost.player_pause<S, Msg>(mut h: DroidHost<S, Msg>, held: bool) needs { Vm, std.Unsafe } {
+    let d = h.d
+    h.player.wants = false
+    h.player.held = held
+    h.player.asleep = false
+    if h.player.ready { d.run(h.player.player, PLAYER_PAUSE, [0]) }
+    d.run(h.night.awake, ASLEEP, [0])
+    if !held { h.night_let_go() }
+    h.night_show()
+    if !held && h.night.service != 0 { h.night_leave() }
+    h.player_soon(0)
+}
+
+priv fn DroidHost.player_at<S, Msg>(h: DroidHost<S, Msg>) -> (f64, f64) needs { Vm, std.Unsafe } {
+    if !h.player.ready { return (0.0, 0.0) }
+    (h.d.int(h.player.player, PLAYER_NOW, [0]).to_f64() / 1000.0, std.num.max(h.d.int(h.player.player, PLAYER_LONG, [0]), 0).to_f64() / 1000.0)
+}
+
+priv fn DroidHost.player_previous<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } { if h.player_at().0 < 3.0 && h.player.step(true) { h.player_load() } else { h.player_seek(0.0) } }
+
+priv fn DroidHost.player_seek<S, Msg>(mut h: DroidHost<S, Msg>, seconds: f64) needs { Vm, std.Unsafe } {
+    if !h.player.ready {
+        h.player.from = std.num.max(seconds, 0.0)
+        return
+    }
+    // 3: exactly there.
+    h.d.run(h.player.player, PLAYER_SEEK, [(std.num.max(seconds, 0.0) * 1000.0).to_u64(), ji(3)])
+    h.night_show()
+    h.player_soon(100)
+}
+
+priv fn DroidHost.player_end<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    h.player_yield()
+    h.player_drop()
+    h.player.list.clear()
+    h.player.told = false
+    h.night_show()
+}
+
+/// Looks after so many milliseconds. Only the newest clock counts, so there is never more than one.
+priv fn DroidHost.player_soon<S, Msg>(mut h: DroidHost<S, Msg>, ms: i64) needs { Vm, std.Unsafe } {
+    h.player.clock += 1
+    h.d.later(AT_PLAYER_CLOCK, h.player.clock, ms)
+}
+
+/// What `more_event` hears for this part. True when the app must hear of it.
+pub fn DroidHost.player_event<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, about: u64, args: u64) -> bool needs { Vm, std.Unsafe } {
+    let d = h.d
+    if what == AT_PLAYER_CLOCK {
+        if about == h.player.clock { h.player_look(mut w) }
+    } else if what == AT_SHORT_READY {
+        h.player_short_ready(d.int(d.item(args, 1), NUMBER, [0]), d.int(d.item(args, 2), NUMBER, [0]) == 0)
+    } else if what == AT_PLAYER_KEYS {
+        h.player_key(d.told(args), args)
+    } else if about != h.player.turn || h.player.player == 0 {
+        // Of a file that is gone.
+        return false
+    } else if what == AT_PLAYER_READY {
+        h.player.ready = true
+        let o = h.player.player
+        d.run(o, PLAYER_LOUD, [jf(h.player.loud.to_f32()), jf(h.player.loud.to_f32())])
+        d.run(o, PLAYER_LOOPS, [jb(h.player.again == .One)])
+        if h.player.from > 0.0 { d.run(o, PLAYER_SEEK, [(h.player.from * 1000.0).to_u64(), ji(3)]) }
+        if h.player.wants {
+            d.run(o, PLAYER_START, [0])
+            if h.player.speed != 1.0 { h.player_pace() }
+        }
+        h.night_show()
+        h.player_soon(50)
+    } else if what == AT_PLAYER_OVER {
+        // After an error Android says this too.
+        if h.player.failed || !h.player.ready { return false }
+        if h.player.step(false) {
+            h.player_load()
+        } else {
+            h.player.told = false
+            h.player_pause(false)
+            say_news(mut w, "player ended")
+        }
+    } else if what == AT_PLAYER_BROKE {
+        let more = d.int(d.item(args, 2), NUMBER, [0])
+        // -1004: it cannot be read. -110: it takes too long.
+        h.player_fails(if more == -1004 || more == -110 { .Unreachable } else { h.player.guess() })
+    }
+    !w.words.is_empty()
+}
+
+/// All that the app hears of playing and resting is found here.
+priv fn DroidHost.player_look<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire) needs { Vm, std.Unsafe } {
+    if h.player.tells.len() > 0 { say_news(mut w, std.mem.replace(mut h.player.tells, "")) }
+    if h.player.ready {
+        let plays = h.d.yes(h.player.player, PLAYER_PLAYS, [0])
+        let (now, long) = h.player_at()
+        if plays && !h.player.told {
+            h.player.told = true
+            say_news(mut w, player_says("playing", h.player.at, now, long))
+        } else if !plays && h.player.told && !h.player.wants {
+            h.player.told = false
+            say_news(mut w, player_says("paused", h.player.at, now, long))
+        } else if plays {
+            say_news(mut w, player_says("moves", h.player.at, now, long))
+        }
+    }
+    if h.player.wants { h.player_soon(500) }
+}
+
+/// A button of the lock screen or of a headset, whoever has the speaker.
+priv fn DroidHost.player_key<S, Msg>(mut h: DroidHost<S, Msg>, name: str, args: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    if name == "onPlay" { d.later(AT_PLAY, 0, 0) }
+    if name == "onPause" || name == "onStop" { d.later(AT_PAUSE, 0, 0) }
+    if !h.player.leads { return }
+    if name == "onSkipToNext" && h.player.step(false) { h.player_load() }
+    if name == "onSkipToPrevious" { h.player_previous() }
+    if name == "onSeekTo" { h.player_seek(d.long(d.item(args, 1), PLAY_LONG_NUMBER, [0]).to_f64() / 1000.0) }
+}
+
+/// News of the phone about the speaker, the service and the notification. For the numbers see `droidnight.blood`. True when they were for the player.
+pub fn DroidHost.player_night<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, what: u32, about: u64, args: u64) -> bool needs { Audio, Vm, std.Unsafe } {
+    if !h.player.leads { return false }
+    let d = h.d
+    if what == AT_SERVICE {
+        h.night.asked = false
+        d.let_go(h.night.service)
+        h.night.service = d.hold(args)
+        // Android ends the app when this is missing, also if the sound has stopped in the meantime.
+        d.run(args, IN_FRONT, [ji(NOTICE), h.notice()])
+        if !h.player.wants && !h.player.held { h.night_leave() }
+    } else if what == AT_TIMER {
+        // The app's own sound has faded out.
+        if about & 0xFFFF_FFFF == QUIET.to_u64() { h.sound.close_droid() }
+    } else if what == AT_PLAY {
+        if !h.player.list.is_empty() { h.player_go() }
+    } else if what == AT_PAUSE {
+        h.player_pause(false)
+    } else if what == AT_NEWS {
+        let action = d.str(d.obj(args, INTENT_WHAT, [0]))
+        if action == NEWS_PLAY {
+            h.player_go()
+        } else if action == NEWS_NEXT {
+            if h.player.step(false) { h.player_load() }
+        } else if action == NEWS_BACK {
+            h.player_previous()
+        } else {
+            // Without the headphones it would come out of the speaker.
+            h.player_pause(false)
+        }
+    } else if what == AT_HUSH || what == AT_CALL {
+        let to = d.int(d.item(args, 0), NUMBER, [0])
+        if what == AT_CALL && !h.night.beside { return true }
+        // The focus says 1 it is ours again, -1 it is gone, -2 for now. A call says 0 when it is over.
+        let change = if what == AT_HUSH { to } else if to == 0 { 1 } else { -2 }
+        if change == 1 && h.player.held { h.player_go() }
+        if change == -1 { h.player_pause(false) }
+        if change == -2 && h.player.wants { h.player_pause(true) }
+    }
+    true
+}
+
+/// The app goes out of sight, or is back.
+pub fn DroidHost.player_sleeps<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+    if HAS_AUDIO || !h.player.leads || !h.player.wants { return }
+    h.player_pause(false)
+    h.player.asleep = true
+}
+
+pub fn DroidHost.player_wakes<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } { if h.player.leads && h.player.asleep { h.player_go() } }
+
+/// For `night_show`: how long it is, and its picture.
+pub fn DroidHost.player_words<S, Msg>(h: DroidHost<S, Msg>, words: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let long = h.player_at().1
+    if long > 0.0 { let _ = d.obj(words, WORDS_LONG, [d.words("android.media.metadata.DURATION"), (long * 1000.0).to_u64()]) }
+    if h.player.art != 0 { let _ = d.obj(words, WORDS_ART, [d.words("android.media.metadata.ALBUM_ART"), h.player.art]) }
+}
+
+/// For `night_show`: whether it plays, where it is, and what the buttons can do. 256 is another place, 32 the next one, 16 the one before.
+pub fn DroidHost.player_place<S, Msg>(h: DroidHost<S, Msg>, state: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let (now, long) = h.player_at()
+    let _ = d.obj(state, STATE_IS, [ji(if h.player.wants { 3 } else { 2 }), (now * 1000.0).to_u64(), jf(h.player.speed.to_f32())])
+    let _ = d.obj(state, STATE_CAN, [519 | (if long > 0.0 { 256u64 } else { 0u64 }) | (if h.player.list.len() > 1 { 48u64 } else { 0u64 })])
+}
+
+priv fn Droid.player_art(d: Droid, link: str) -> u64 needs { Vm, std.Unsafe } {
+    if link.len() == 0 { return 0 }
+    if link.starts_with("asset:") {
+        let from = d.obj(d.obj(d.get(D_ACTIVITY), ASSETS, [0]), ART_OPEN, [d.words(link[6..link.len()])])
+        let out = if from == 0 { 0 } else { d.still(ART_STREAM, [from]) }
+        d.run(from, NET_IN_END, [0])
+        return out
+    }
+    let path = d.player_file(link)
+    if path.len() == 0 { 0 } else { d.still(ART_FILE, [d.words(path)]) }
+}
+
+// ---------------------------------------------------------------- short sounds
+
+/// `t` is the link, how loud and how fast. Here `player` is the number that the pool gave.
+priv fn DroidHost.player_short<S, Msg>(mut h: DroidHost<S, Msg>, t: Vec<str>) -> Did needs { Vm, std.Unsafe } {
+    if t.len() != 3 { return .No }
+    let d = h.d
+    let loud = play_between(play_number(t[1]), 0.0, 1.0)
+    let speed = play_between(play_number(t[2]), 0.5, 2.0)
+    for i in 0..h.player.shorts.len() {
+        if h.player.shorts[i].link != t[0] { continue }
+        h.player.shorts[i].loud = loud
+        h.player.shorts[i].speed = speed
+        if h.player.shorts[i].ready { h.player_short_play(i) } else { h.player.shorts[i].waits += 1 }
+        return .Yes
+    }
+    if h.player.pool == 0 {
+        let b = d.obj(d.obj(d.make(NEW_POOL, [0]), POOL_MANY, [ji(SHORTS_AT_ONCE.to_i32())]), POOL_AS, [d.player_as(4)])
+        h.player.pool = d.hold(d.obj(b, POOL_DONE, [0]))
+        d.run(h.player.pool, POOL_READY, [d.listener(c"android/media/SoundPool$$OnLoadCompleteListener", AT_SHORT_READY, 0)])
+    }
+    let number: i32 = 0
+    if t[0].starts_with("asset:") {
+        let file = d.obj(d.obj(d.get(D_ACTIVITY), ASSETS, [0]), OPEN_ASSET, [d.words(t[0][6..t[0].len()])])
+        if file != 0 { number = d.int(h.player.pool, POOL_ASSET, [file, ji(1)]) }
+        d.run(file, CLOSE_ASSET, [0])
+    } else {
+        let path = d.player_file(t[0])
+        if path.len() > 0 { number = d.int(h.player.pool, POOL_FILE, [d.words(path), ji(1)]) }
+    }
+    if number <= 0 { return .No }
+    // Some are kept for the next time, the oldest goes first.
+    if h.player.shorts.len() >= 24 {
+        let old = h.player.shorts[0].player
+        let _ = d.yes(h.player.pool, POOL_DROP, [old])
+        h.player.shorts.retain { s => s.player != old }
+    }
+    h.player.shorts.push(PlayShort { link: t[0].clone(), player: number.to_u32().to_u64(), waits: 1, loud, speed })
+    .Yes
+}
+
+priv fn DroidHost.player_short_play<S, Msg>(h: DroidHost<S, Msg>, i: u64) needs { Vm, std.Unsafe } {
+    let loud = jf(h.player.shorts[i].loud.to_f32())
+    let _ = h.d.int(h.player.pool, POOL_PLAY, [h.player.shorts[i].player, loud, loud, ji(1), 0, jf(h.player.shorts[i].speed.to_f32())])
+}
+
+/// It has been read. Whoever asked for it several times meanwhile hears it once.
+priv fn DroidHost.player_short_ready<S, Msg>(mut h: DroidHost<S, Msg>, number: i32, ok: bool) needs { Vm, std.Unsafe } {
+    let me = number.to_u32().to_u64()
+    for i in 0..h.player.shorts.len() {
+        if h.player.shorts[i].player != me { continue }
+        h.player.shorts[i].ready = ok
+        if ok && h.player.shorts[i].waits > 0 { h.player_short_play(i) }
+        h.player.shorts[i].waits = 0
+    }
+    if !ok { h.player.shorts.retain { s => s.player != me } }
+}

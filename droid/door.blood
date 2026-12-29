@@ -3,13 +3,16 @@
 namespace droid
 
 @export("ANativeActivity_onCreate")
-pub fn start(activity: u64, saved: u64, size: u64) { provide { std.Unsafe } { provide { bone.Vm, Calls } { begin_page(activity, saved, size) } } }
+pub fn start(activity: u64, saved: u64, size: u64) { provide { std.Unsafe } { provide { bone.Vm, bone.Audio, Calls } { begin_page(activity, saved, size) } } }
 
 /// True when newer code than this runs the app. Then this must not touch it.
 fn live_newer(d: bone.Droid) -> bool needs { std.Unsafe } { false }
 
 /// True when newer code shows the app in its new page.
 fn live_again(d: bone.Droid) -> bool needs { bone.Vm, std.Unsafe } { false }
+
+/// True when `bone dev` shows why the app has stopped, so that it need not end.
+fn live_ended(d: bone.Droid, why: str) -> bool needs { bone.Vm, std.Unsafe } { false }
 
 fn live_after(mut h: bone.DroidHost<app.State, app.Msg>, what: u32) needs { bone.Vm, std.Unsafe } { }
 

@@ -1,0 +1,22 @@
+/// Which widget of the app's widgets.json has which place. tools/addon_more.py writes one line for each.
+namespace widgets
+
+pub const HOW_MANY: i32 = 0
+    // each of widgets.json
+    + 1
+    // end of each
+
+/// Its place, from 0 on, or -1 when the list has no such id.
+pub fn place_of(id: str) -> i32 {
+    // each of widgets.json
+    if id == "__id__" { return __N__ }
+    // end of each
+    -1
+}
+
+pub fn id_of(place: i32) -> str {
+    // each of widgets.json
+    if place == __N__ { return "__id__" }
+    // end of each
+    ""
+}

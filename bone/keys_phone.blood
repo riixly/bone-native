@@ -1,0 +1,261 @@
+/// Real keys on the iPhone and the iPad, see `keys.blood`. iOS asks the page for its `keyCommands`; they hang on it, so that the answer needs no app.
+namespace bone
+
+priv const KEY_SHIFT: u64 = 1 << 17
+priv const KEY_CTRL: u64 = 1 << 18
+priv const KEY_ALT: u64 = 1 << 19
+priv const KEY_CMD: u64 = 1 << 20
+priv const KEY_WALKS: [str; 8] = ["tab", "shift+tab", "up", "down", "left", "right", "enter", "space"]
+
+/// The class of the page gets three more methods.
+pub fn keys_open(root: Obj) needs { Kit } {
+    let _ = Kit.add_method(root, Kit.sel(c"keyCommands"), Kit.key_on_list().raw(), c"@@:")
+    let _ = Kit.add_method(root, Kit.sel(c"canBecomeFirstResponder"), Kit.key_on_may().raw(), c"B@:")
+    let _ = Kit.add_method(root, Kit.sel(c"boneKey:"), Kit.key_on_press().raw(), c"v@:@")
+}
+
+@c_fn("bone_key_may")
+pub fn key_may(this: u64, cmd: u64) -> u64 { 1 }
+
+/// While somebody types, only keys that are no letters of the text.
+@c_fn("bone_key_list")
+pub fn key_list(this: u64, cmd: u64) -> u64 {
+    if !HAS_KEYS { return 0 }
+    provide { Kit } { Kit.tied(Obj { raw: this }, Kit.sel(if Kit.key_is_first(Obj { raw: this }) { c"boneKeysAll" } else { c"boneKeysFew" })) }
+}
+
+@c_fn("bone_key_press")
+pub fn key_press(this: u64, cmd: u64, command: u64) {
+    if !HAS_KEYS { return }
+    provide { Kit } {
+        let name = Kit.key_note(Obj { raw: command })
+        if name != 0 { tell_page("\u{1}keys ${Kit.utf8(Obj { raw: name }) ?? ""}") }
+    }
+}
+
+/// How iOS names a key that is no letter.
+priv fn key_input(name: str) -> Obj needs { Kit, std.Unsafe } {
+    let symbol = match name {
+        "up" => c"UIKeyInputUpArrow"
+        "down" => c"UIKeyInputDownArrow"
+        "left" => c"UIKeyInputLeftArrow"
+        "right" => c"UIKeyInputRightArrow"
+        "escape" => c"UIKeyInputEscape"
+        _ => c""
+    }
+    if name == "up" || name == "down" || name == "left" || name == "right" || name == "escape" {
+        let at = Kit.symbol(-2, symbol)
+        if at != 0 { return Obj { raw: std.ffi.MutPtr.from_raw<u64>(at).read() } }
+    }
+    if name.len() > 1 && name.byte(0) == 'f' { return words("UIKeyInputF${name[1..name.len()]}") }
+    words(match name {
+        "tab" => "\t"
+        "enter" => "\r"
+        "space" => " "
+        "delete" => "\u{8}"
+        _ => name.clone()
+    })
+}
+
+priv fn key_command(name: str, title: str) -> Obj needs { Kit, std.Unsafe } {
+    let parts = std.text.split(name, "+")
+    let with: u64 = 0
+    for p in parts {
+        with |= match p {
+            "cmd" => KEY_CMD
+            "ctrl" => KEY_CTRL
+            "alt" => KEY_ALT
+            "shift" => KEY_SHIFT
+            _ => 0
+        }
+    }
+    let last = parts[parts.len() - 1].clone()
+    let c = Kit.key_command(Kit.class(c"UIKeyCommand"), words(title), 0, Kit.sel(c"boneKey:"), key_input(last), with, words(name))
+    if title.len() > 0 { Kit.key_title(c, words(title)) }
+    // iOS would keep Tab and the arrows for itself.
+    Kit.key_first(c, true)
+    c
+}
+
+/// The app has other shortcuts now.
+pub fn Host.keys_call<S, Msg>(mut h: Host<S, Msg>, args: str) -> Did needs { Kit, std.Unsafe } {
+    h.keys.take(args)
+    let all: Vec<Obj> = []
+    let few: Vec<Obj> = []
+    for i in 0..h.keys.list.len() / 2 {
+        let name = h.keys.list[i * 2]
+        let c = key_command(name, h.keys.list[i * 2 + 1])
+        all.push(c)
+        if name.contains("cmd+") || name.contains("ctrl+") || name.contains("alt+") { few.push(c) }
+    }
+    if h.keys.mark is .Some(_) {
+        for name in KEY_WALKS {
+            if h.keys.knows(name) { continue }
+            let c = key_command(name, "")
+            all.push(c)
+            if name == "tab" || name == "shift+tab" { few.push(c) }
+        }
+    } else {
+        h.key_ring(NONE)
+    }
+    let root = Obj { raw: h.root }
+    let class = Kit.class(c"NSArray")
+    Kit.tie(root, Kit.sel(c"boneKeysAll"), Kit.array(class, all, all.len()).raw, 1)
+    Kit.tie(root, Kit.sel(c"boneKeysFew"), Kit.array(class, few, few.len()).raw, 1)
+    if !h.keys.typing { let _ = Kit.focus(root) }
+    .Yes
+}
+
+/// A field got or lost the keyboard. A moment later the page takes the keys, unless another field has them.
+pub fn Host.keys_field<S, Msg>(mut h: Host<S, Msg>, slot: u32, got: bool) needs { Kit } {
+    h.keys.typing = got
+    if !got {
+        tell_page("\u{1}keys rest")
+        return
+    }
+    let node = h.app.view.tree.find_slot(slot)
+    if node != NONE { h.keys.at = h.app.view.tree.nodes[node.to_u64()].id }
+    h.key_ring(NONE)
+}
+
+pub fn Host.keys_news<S, Msg>(mut h: Host<S, Msg>, mut w: Wire, name: str) needs { Kit, std.Unsafe } {
+    if name == "rest" {
+        if !h.keys.typing { let _ = Kit.focus(Obj { raw: h.root }) }
+        return
+    }
+    if h.keys.knows(name) {
+        say_key(mut w, name)
+        return
+    }
+    if h.keys.mark is .None { return }
+    if name != "enter" && name != "space" {
+        h.key_walk(name)
+        return
+    }
+    let node = h.app.view.tree.find(h.keys.at)
+    if node == NONE || h.keys.ring == 0 { return }
+    let slot = h.app.view.tree.nodes[node.to_u64()].slot
+    let flags = h.app.view.tree.nodes[node.to_u64()].flags
+    if flags & F_SWITCH != 0 {
+        let o = Obj { raw: h.pieces[slot.to_u64()].obj }
+        view_counts(mut w, slot, if Kit.is_on(o) { 0.0 } else { 1.0 })
+    } else {
+        press_news(mut w, slot)
+    }
+}
+
+/// Everything that keys can reach on the page on top, in the order of the page, with its place.
+priv fn Host.key_stops<S, Msg>(h: Host<S, Msg>) -> Vec<(u32, Four)> needs { Kit } {
+    let t = h.app.view.tree
+    let (top, _) = t.top_page()
+    let out: Vec<(u32, Four)> = []
+    for i in 0..t.nodes.len() {
+        let n = t.nodes[i]
+        let slot = n.slot.to_u64()
+        if n.flags & (F_PRESS | F_FIELD | F_SWITCH) == 0 || n.flags & F_OFF != 0 || slot >= h.pieces.len() || h.pieces[slot].obj == 0 { continue }
+        let (at, seen, inside) = (i.to_u32(), true, top == NONE)
+        while at != NONE {
+            let up = t.nodes[at.to_u64()]
+            if at == top { inside = true }
+            if up.flags & F_ASLEEP != 0 || h.pieces[up.slot.to_u64()].hidden { seen = false }
+            at = up.parent
+        }
+        if !seen || !inside { continue }
+        let o = Obj { raw: h.pieces[slot].obj }
+        let r = Kit.convert(o, Kit.bounds(o), Obj { raw: h.root })
+        if r.c > 0.0 && r.d > 0.0 { out.push((i.to_u32(), r)) }
+    }
+    out
+}
+
+/// Tab goes on in the order of the page, an arrow to the nearest in its direction.
+priv fn Host.key_walk<S, Msg>(mut h: Host<S, Msg>, way: str) needs { Kit } {
+    let stops = h.key_stops()
+    if stops.is_empty() { return }
+    let here = h.app.view.tree.find(h.keys.at)
+    let now: Option<u64> = .None
+    for i in 0..stops.len() { if stops[i].0 == here && here != NONE { now = .Some(i) } }
+    let count = stops.len()
+    let next: u64 = 0
+    if now is .Some(at) {
+        if way == "tab" {
+            next = (at + 1) % count
+        } else if way == "shift+tab" {
+            next = (at + count - 1) % count
+        } else {
+            let a = stops[at].1
+            let best = 1.0e9f64
+            next = at
+            for i in 0..count {
+                if i == at { continue }
+                let b = stops[i].1
+                let dx = b.a + b.c / 2.0 - a.a - a.c / 2.0
+                let dy = b.b + b.d / 2.0 - a.b - a.d / 2.0
+                let (along, aside) = match way {
+                    "up" => (0.0 - dy, dx.abs())
+                    "down" => (dy, dx.abs())
+                    "left" => (0.0 - dx, dy.abs())
+                    _ => (dx, dy.abs())
+                }
+                if along < 1.0 { continue }
+                let far = along + aside * 2.0
+                if far < best {
+                    best = far
+                    next = i
+                }
+            }
+        }
+    } else if way == "shift+tab" {
+        next = count - 1
+    }
+    let node = stops[next].0
+    h.keys.at = h.app.view.tree.nodes[node.to_u64()].id
+    let o = Obj { raw: h.pieces[h.app.view.tree.nodes[node.to_u64()].slot.to_u64()].obj }
+    // It comes into sight in every page that scrolls around it.
+    let up = Kit.above(o)
+    let scroll = Kit.class(c"BoneScroll").raw
+    while up != 0 && up != h.root {
+        let around = Obj { raw: up }
+        if Kit.class_of(around).raw == scroll {
+            let b = Kit.bounds(o)
+            Kit.key_show(around, Kit.convert(o, Four { a: b.a - 12.0, b: b.b - 12.0, c: b.c + 24.0, d: b.d + 24.0 }, around), true)
+        }
+        up = Kit.above(around)
+    }
+    if h.app.view.tree.nodes[node.to_u64()].flags & F_FIELD != 0 {
+        let _ = Kit.focus(o)
+        return
+    }
+    if h.keys.typing { let _ = Kit.focus(Obj { raw: h.root }) }
+    h.key_ring(node)
+}
+
+/// Puts the mark around a node, or takes it away.
+priv fn Host.key_ring<S, Msg>(mut h: Host<S, Msg>, node: u32) needs { Kit } {
+    if h.keys.ring != 0 {
+        let old = Obj { raw: h.keys.ring }
+        Kit.leave_layer(old)
+        Kit.release(old)
+        h.keys.ring = 0
+    }
+    let .Some(mark) = h.keys.mark else { return }
+    if node == NONE { return }
+    let n = h.app.view.tree.nodes[node.to_u64()]
+    let o = Obj { raw: h.pieces[n.slot.to_u64()].obj }
+    if o.raw == 0 { return }
+    let ring = Kit.make(Kit.class(c"CALayer"))
+    Kit.set_border(ring, mark.width.to_f64())
+    Kit.set_border_color(ring, Kit.core(paint(mark.color)))
+    n.style.round(ring)
+    let b = Kit.bounds(o)
+    Kit.set_frame(ring, Four { a: 0.0, b: 0.0, c: b.c, d: b.d })
+    put_setting(ring, "zPosition", Kit.real(Kit.class(c"NSNumber"), 1000.0))
+    Kit.insert_layer(Kit.layer(o), ring, 0)
+    // This hold is ours, so that it can be taken away after its view went.
+    h.keys.ring = ring.raw
+}
+
+/// After each layout: the mark has the size of its view, and goes with it.
+pub fn Host.keys_fit<S, Msg>(mut h: Host<S, Msg>) needs { Kit } {
+    if h.keys.ring != 0 { h.key_ring(h.app.view.tree.find(h.keys.at)) }
+}

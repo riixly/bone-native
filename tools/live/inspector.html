@@ -1,0 +1,97 @@
+<!doctype html>
+<!-- The inspector of `bone dev`, see tools/look_in.py. It belongs to the tool and is part of no app. -->
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Bone Native inspector</title>
+<style>
+:root{color-scheme:light dark;--line:#8883;--mark:#2f7de1;--soft:#8881}
+*{box-sizing:border-box}
+body{margin:0;font:13px/1.45 system-ui,sans-serif;display:grid;grid-template:auto 1fr/minmax(260px,1.2fr) minmax(200px,.9fr) minmax(300px,1.3fr);height:100vh}
+header{grid-column:1/-1;display:flex;gap:14px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header b{font-size:14px}
+main,aside,section{overflow:auto;padding:8px 12px;min-width:0}
+main,aside{border-right:1px solid var(--line)}
+h2{font-size:12px;margin:14px 0 4px;font-weight:600}h2:first-child{margin-top:0}
+pre{margin:0;white-space:pre-wrap;word-break:break-word;font:12px/1.45 ui-monospace,Consolas,monospace}
+.view{display:block;width:100%;text-align:left;border:0;background:none;color:inherit;font:12px/1.5 ui-monospace,Consolas,monospace;padding:0 4px;white-space:nowrap;border-radius:3px;cursor:pointer}
+.view:hover{background:var(--soft)}.view[aria-current=true]{background:var(--mark);color:#fff}
+.view i{opacity:.65;font-style:normal}
+#screen{position:relative;border:1px solid var(--line);margin-bottom:10px;overflow:hidden}
+#screen div{position:absolute;border:1px solid #8885}#screen div.on{border:2px solid var(--mark);z-index:1}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+td,th{text-align:left;padding:1px 8px 1px 0;vertical-align:top;font-weight:400}th{opacity:.65}
+td{word-break:break-word}
+button.do,select{font:inherit}
+@media(max-width:800px){body{display:block;height:auto}main,aside{border:0}}
+</style>
+<header><b id="app"></b><select id="place" aria-label="Phone"></select><span id="sum" role="status"></span><button class="do" id="record">Record</button><label><input type="checkbox" id="typed"> with what is typed</label></header>
+<main aria-label="Views"><h2>Views</h2><div id="tree"></div></main>
+<aside><div id="screen" aria-hidden="true"></div><h2>Chosen view</h2><pre id="one">Choose a view on the left.</pre></aside>
+<section><h2>State</h2><pre id="state"></pre>
+<h2>Drawings, in milliseconds</h2><table id="turns"></table>
+<h2>Messages</h2><table id="msgs"></table>
+<h2>What the phone was asked for</h2><table id="calls"></table></section>
+<script>
+"use strict";
+const at = id => document.getElementById(id);
+let slot = 4294967295, seen = "", recording = false;
+const time = ms => new Date(ms).toLocaleTimeString();
+const make = (kind, text, parent) => { const e = document.createElement(kind); if (text !== undefined) e.textContent = text; if (parent) parent.append(e); return e; };
+function table(id, head, rows) {
+  const t = at(id); t.replaceChildren();
+  const h = make("tr", undefined, t); for (const w of head) make("th", w, h);
+  for (const row of rows) { const r = make("tr", undefined, t); for (const w of row) make("td", w, r); }
+}
+function places(it) {
+  // A box says where a view is within the one around it.
+  const out = [];
+  it.views.forEach((v, i) => { const up = v.parent < 0 ? { x: 0, y: 0, deep: -1 } : out[v.parent]; out[i] = { x: up.x + v.box[0], y: up.y + v.box[1], deep: up.deep + 1 }; });
+  return out;
+}
+function show(d) {
+  at("app").textContent = d.app;
+  recording = d.recording; at("record").textContent = recording ? "End the recording" : "Record";
+  const list = d.places.join("\n");
+  if (list !== seen) { seen = list; const old = at("place").value; at("place").replaceChildren(); d.places.forEach((p, i) => { make("option", p, at("place")).value = i; }); at("place").value = old || 0; }
+  const it = d.it;
+  if (!it) { at("sum").textContent = "The app does not answer. Is it on the screen?"; return; }
+  at("sum").textContent = `${it.views.length} views, ${it.count} drawings` + (it.memory ? `, ${(it.memory / 1048576).toFixed(1)} MB` : "") + (it.inside ? ". The new code runs as a module and keeps its state to itself." : "");
+  const where = places(it), tree = at("tree"), top = tree.parentElement.scrollTop, focus = document.activeElement && document.activeElement.dataset.slot;
+  tree.replaceChildren();
+  const wide = at("screen").clientWidth, k = wide / (it.width || 1), screen = at("screen");
+  screen.style.height = it.height * k + "px"; screen.replaceChildren();
+  let chosen = null;
+  it.views.forEach((v, i) => {
+    const b = make("button", undefined, tree), last = v.path.split("/").pop();
+    b.className = "view"; b.dataset.slot = v.slot; b.style.paddingLeft = 4 + where[i].deep * 12 + "px"; b.setAttribute("aria-current", v.slot === slot);
+    b.append(last || "the page"); make("i", `  ${v.kind}  ${Math.round(v.box[2])} x ${Math.round(v.box[3])}` + (v.words ? `  "${v.words.slice(0, 40)}"` : ""), b);
+    b.onclick = () => { slot = v.slot; look(); };
+    const box = make("div", undefined, screen);
+    Object.assign(box.style, { left: where[i].x * k + "px", top: where[i].y * k + "px", width: v.box[2] * k + "px", height: v.box[3] * k + "px" });
+    if (v.slot === slot) { chosen = { v, p: where[i] }; box.className = "on"; }
+  });
+  tree.parentElement.scrollTop = top;
+  if (focus) { const f = tree.querySelector(`[data-slot="${focus}"]`); if (f) f.focus({ preventScroll: true }); }
+  if (chosen) {
+    const { v, p } = chosen, lines = [`in a test: ${v.path || "the page"}`, `kind: ${v.kind}`, `at ${p.x.toFixed(1)}, ${p.y.toFixed(1)}   ${v.box[2].toFixed(1)} x ${v.box[3].toFixed(1)}`];
+    if (v.words) lines.push(`words: ${v.words}`); if (v.label) lines.push(`a screen reader says: ${v.label}`);
+    for (const [n, x] of Object.entries(it.style || {})) lines.push(`${n}: ${typeof x === "string" ? x : JSON.stringify(x)}`);
+    at("one").textContent = lines.join("\n");
+  }
+  at("state").textContent = JSON.stringify(it.state, null, 1) + (it.lost.length ? `\ncannot be written down: ${it.lost.join(", ")}` : "");
+  const f = x => x.toFixed(2);
+  table("turns", ["when", "after", "draw", "compare", "views", "all", "how many"], it.turns.slice(-15).reverse().map(t => [time(t.at), t.why, f(t.draw), f(t.compare), f(t.change), f(t.whole), t.views]));
+  table("msgs", ["when", "message"], it.msgs.slice(-40).reverse().map(m => [time(m.at), m.text]));
+  table("calls", ["when", "what", "answer"], it.calls.slice(-40).reverse().map(c => [time(c.at), `${c.module} ${c.method} ${c.text}`, c.waits ? "waits" : c.ms < 0 ? "" : `${c.ok ? "ok" : "failed"} ${c.status || ""}  ${c.ms.toFixed(0)} ms  ${c.long} bytes`]));
+}
+let turn = 0, timer = 0;
+async function look() {
+  const mine = ++turn; clearTimeout(timer);
+  try { const d = await (await fetch(`look/${at("place").value || 0}/${slot}`)).json(); if (mine === turn) show(d); }
+  catch { if (mine === turn) at("sum").textContent = "bone dev has ended."; }
+  // Only while somebody looks.
+  if (mine === turn && !document.hidden) timer = setTimeout(look, 1000);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) look(); });
+at("place").onchange = look;
+at("record").onclick = async () => { await fetch(!recording && at("typed").checked ? "record-typed" : "record", { method: "POST", headers: { "X-Bone": "1" } }); look(); };
+look();
+</script></html>

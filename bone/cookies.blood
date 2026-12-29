@@ -1,0 +1,110 @@
+/// Cookies: seeing, setting and clearing those that requests carry. What an app writes, the same for both phones.
+///
+///     cmds.cookies_look("https://example.com/")
+///     v.on_cookies({ move c => .Cookies(c) })
+///
+/// The iPhone keeps cookies of requests for every app. Android does so only for an app that uses one of the calls here: `cmds.cookies_keep()` is the one that does
+/// nothing else. They go with `fetch`, pictures, transfers and WebSockets. Web pages in the app (`v.web`) have cookies of their own.
+namespace bone
+
+pub struct Cookie {
+    pub name: str
+    /// Letters, numbers and signs of plain ASCII, without `;`, `,` and quotes. Turn anything else into base64 first.
+    pub value: str
+    /// "example.com" is for all servers below it too. Without one only for the server of the address.
+    pub domain: str = ""
+    pub path: str = "/"
+    /// When it ends, in milliseconds since 1970. 0: it goes when the app ends.
+    pub until: i64 = 0
+    /// Only over https.
+    pub secure: bool = true
+    /// The server has asked that scripts of web pages do not see it.
+    pub hidden: bool = false
+}
+
+/// The cookies that a request to `url` would carry.
+pub struct Cookies { pub url: str, pub list: Vec<Cookie> }
+
+pub fn Cookies.get(c: Cookies, name: str) -> Option<str> {
+    for one in c.list { if one.name == name { return .Some(one.value.clone()) } }
+    .None
+}
+
+/// Requests keep cookies from the start of the app on. Where it stands does not matter: an app that has it in its code keeps them.
+pub fn Cmds.cookies_keep<Msg>(mut c: Cmds<Msg>) { c.call("cookies", "keep", "[]") }
+
+/// Asks for those of an address. The answer comes to `View.on_cookies`.
+pub fn Cmds.cookies_look<Msg>(mut c: Cmds<Msg>, url: str) {
+    let args = off_list([url.clone()])
+    c.call("cookies", "look", args)
+}
+
+/// Sets one, as if the server of `url` had done it. Nothing happens when the server would not be allowed to, or a sign in it is wrong.
+pub fn Cmds.cookie_set<Msg>(mut c: Cmds<Msg>, url: str, k: Cookie) {
+    let args = off_list([url.clone(), k.name.clone(), k.value.clone(), k.domain.clone(), k.path.clone(), "${k.until}", if k.secure { "1" } else { "0" }, if k.hidden { "1" } else { "0" }])
+    c.call("cookies", "set", args)
+}
+
+/// Clears those of an address, or only the one with a name. Without an address all of them, such as when the person signs out.
+pub fn Cmds.cookies_clear<Msg>(mut c: Cmds<Msg>, url: str = "", name: str = "") {
+    let args = off_list([url.clone(), name.clone()])
+    c.call("cookies", "clear", args)
+}
+
+/// Hears the answer to `cookies_look`, from `draw`.
+pub fn View.on_cookies<Msg>(mut v: View<Msg>, send: |move Cookies| -> Msg) {
+    if v.probe.kind != P_NEWS || !(v.reply is .None) { return }
+    if read_cookies(v.probe.text) is .Some(c) { v.reply = .Some(send(move c)) }
+}
+
+/// The same from `View.on_news`: None for all other news.
+pub fn read_cookies(news: str) -> Option<Cookies> {
+    if !news.starts_with("cookies [") { return .None }
+    let t = list_words(news)
+    if t.is_empty() { return .None }
+    let out = Cookies { url: t[0].clone(), list: [] }
+    let i: u64 = 1
+    while i + 6 < t.len() {
+        out.list.push(cookie_from(t[i..i + 7]))
+        i += 7
+    }
+    .Some(out)
+}
+
+priv fn cookies_say(url: str, list: Vec<Cookie>) -> str {
+    let w: Vec<str> = [url.clone()]
+    for k in list { for s in cookie_words(k) { w.push(s.clone()) } }
+    "cookies ${off_list(w)}"
+}
+
+/// Seven words: also how Android's part writes them into its file.
+priv fn cookie_words(k: Cookie) -> Vec<str> { [k.name.clone(), k.value.clone(), k.domain.clone(), k.path.clone(), "${k.until}", if k.secure { "1" } else { "0" }, if k.hidden { "1" } else { "0" }] }
+
+priv fn cookie_from(t: [str]) -> Cookie { Cookie { name: t[0].clone(), value: t[1].clone(), domain: t[2].clone(), path: t[3].clone(), until: std.num.parse_i64(t[4]) ?? 0, secure: t[5] == "1", hidden: t[6] == "1" } }
+
+/// The line with which a server would set it, for the phone's own reader. None when a sign in it would make another cookie of it, or another line.
+priv fn cookie_line(k: Cookie, now: i64) -> Option<str> {
+    if k.name.len() == 0 || k.name.starts_with("$") { return .None }
+    for i in 0..k.name.len() {
+        let c = k.name.byte(i)
+        if c == '=' || c == ' ' || !cookie_sign(c) { return .None }
+    }
+    for text in [k.value.clone(), k.domain.clone(), k.path.clone()] { for i in 0..text.len() { if !cookie_sign(text.byte(i)) { return .None } } }
+    let out = "${k.name}=${k.value}; Path=${if k.path.starts_with("/") { k.path.clone() } else { "/" }}"
+    if k.domain.len() > 0 { out.push("; Domain=${k.domain}") }
+    if k.until != 0 { out.push("; Max-Age=${std.num.max((k.until - now) / 1000, 0)}") }
+    if k.secure { out.push("; Secure") }
+    if k.hidden { out.push("; HttpOnly") }
+    .Some(out)
+}
+
+priv fn cookie_sign(c: u8) -> bool { c >= 32 && c < 127 && c != ';' && c != ',' && c != '"' }
+
+/// Whether a cookie of this path goes with a request for that one.
+priv fn cookie_fits(asked: str, path: str) -> bool {
+    if path.len() == 0 || path == "/" || asked == path { return true }
+    asked.starts_with(path) && (path.ends_with("/") || asked.byte(path.len()) == '/')
+}
+
+/// In a test: the phone answers `cookies_look`.
+pub fn Test.cookies<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, url: str, list: Vec<Cookie>) { t.news(cookies_say(url, list)) }

@@ -113,6 +113,9 @@ priv const ASLEEP: Java = Java { at: 667, on: c"android/os/PowerManager$$WakeLoc
 priv const BECOMES_NOISY: str = "android.media.AUDIO_BECOMING_NOISY"
 priv const NEWS_PLAY: str = "bone.play"
 priv const NEWS_PAUSE: str = "bone.pause"
+/// Only for the player of `player_droid.blood`.
+priv const NEWS_NEXT: str = "bone.next"
+priv const NEWS_BACK: str = "bone.back"
 priv const NOTICE: i32 = 1
 
 /// What the app asks for: `Cmds.play` and its sisters.
@@ -204,6 +207,7 @@ pub fn DroidHost.night_event<S, Msg>(mut h: DroidHost<S, Msg>, what: u32, about:
 
 /// Plays, and is full after `seconds`, or after the usual moment. False when it cannot, or not yet.
 priv fn DroidHost.night_play<S, Msg>(mut h: DroidHost<S, Msg>, seconds: f32) -> bool needs { Audio, Vm, std.Unsafe } {
+    if HAS_PLAYER { h.player_yield() }
     h.night_open()
     h.night.held = false
     let got = h.night_focus()
@@ -221,11 +225,16 @@ priv fn DroidHost.night_play<S, Msg>(mut h: DroidHost<S, Msg>, seconds: f32) -> 
         return false
     }
     h.night_show()
+    h.night_front()
+    ok
+}
+
+/// Asks for the service, unless it is there.
+pub fn DroidHost.night_front<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
     if h.night.service == 0 && !h.night.asked {
         let to = h.d.obj(h.d.make(NEW_INTENT, [h.d.words("bone.night")]), INTENT_TO, [h.night.ctx, h.d.words("bone.Night")])
         h.night.asked = h.d.obj(h.night.ctx, START_FRONT, [to]) != 0
     }
-    ok
 }
 
 /// Fades out. `held`: only for now, so the service stays, because Android would not let it start again from behind.
@@ -288,7 +297,7 @@ pub fn DroidHost.night_wake<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Vm,
 }
 
 /// The service ends. Its notification stays, and can be wiped away.
-priv fn DroidHost.night_leave<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+pub fn DroidHost.night_leave<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
     let it = h.night.service
     h.night.service = 0
     h.d.run(it, NOT_IN_FRONT, [ji(2)])
@@ -298,7 +307,7 @@ priv fn DroidHost.night_leave<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.
 
 /// Asks for the speaker: 1 it is ours, 2 it will be, 0 it will not. Beside other apps there is nothing to ask, but then a call must
 /// be heard of in another way, which Android has since version 12.
-priv fn DroidHost.night_focus<S, Msg>(mut h: DroidHost<S, Msg>) -> i32 needs { Vm, std.Unsafe } {
+pub fn DroidHost.night_focus<S, Msg>(mut h: DroidHost<S, Msg>) -> i32 needs { Vm, std.Unsafe } {
     let d = h.d
     let audio = h.service(c"audio")
     if !h.night.beside { return d.int(audio, FOCUS_ASK, [h.night.ask]) }
@@ -309,21 +318,21 @@ priv fn DroidHost.night_focus<S, Msg>(mut h: DroidHost<S, Msg>) -> i32 needs { V
     1
 }
 
-priv fn DroidHost.night_let_go<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+pub fn DroidHost.night_let_go<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
     if h.night.ask != 0 { let _ = h.d.int(h.service(c"audio"), FOCUS_BACK, [h.night.ask]) }
 }
 
-priv fn DroidHost.service<S, Msg>(h: DroidHost<S, Msg>, name: std.ffi.CStr) -> u64 needs { Vm, std.Unsafe } { h.d.obj(h.night.ctx, SERVICE, [h.d.plain(name)]) }
+pub fn DroidHost.service<S, Msg>(h: DroidHost<S, Msg>, name: std.ffi.CStr) -> u64 needs { Vm, std.Unsafe } { h.d.obj(h.night.ctx, SERVICE, [h.d.plain(name)]) }
 
 /// Everything that is needed only once, when the first sound plays.
-priv fn DroidHost.night_open<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+pub fn DroidHost.night_open<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
     if h.night.session != 0 { return }
     let d = h.d
     let ctx = d.hold(d.obj(d.get(D_ACTIVITY), APP_CONTEXT, [0]))
     h.night.ctx = ctx
     let session = d.hold(d.make(NEW_SESSION, [ctx, d.words("bone")]))
     h.night.session = session
-    d.run(session, SESSION_KEYS, [d.ear(d.get(D_KEYS), AT_PLAY, 0), d.get(D_HANDLER)])
+    d.run(session, SESSION_KEYS, [if HAS_PLAYER { d.teller("bone.Buttons", AT_PLAYER_KEYS, 0) } else { d.ear(d.get(D_KEYS), AT_PLAY, 0) }, d.get(D_HANDLER)])
     d.run(session, SESSION_OPENS, [h.night_page()])
     d.run(session, SESSION_ON, [1])
     let channel = d.make(NEW_CHANNEL, [d.words("sound"), d.words("Sound"), ji(2)])
@@ -340,8 +349,10 @@ priv fn DroidHost.night_open<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.U
     h.night.ask = d.hold(d.obj(ask, ASK_DONE, [0]))
     h.night.awake = d.hold(d.obj(h.service(c"power"), NEW_AWAKE, [ji(1), d.words("bone:sound")]))
     d.run(h.night.awake, AWAKE_ONCE, [0])
+    if HAS_INSIDE { h.inside_holds() }
     let filter = d.make(NEW_FILTER, [0])
     for action in [BECOMES_NOISY, NEWS_PLAY, NEWS_PAUSE] { d.run(filter, FILTER_ADD, [d.words(action)]) }
+    if HAS_PLAYER { for action in [NEWS_NEXT, NEWS_BACK] { d.run(filter, FILTER_ADD, [d.words(action)]) } }
     // 4: not for other apps.
     let _ = d.obj(ctx, HEAR_NEWS, [d.ear(d.get(D_NEWS), AT_NEWS, 0), filter, ji(if d.get(D_SDK) >= 33 { 4 } else { 0 })])
 }
@@ -364,26 +375,28 @@ priv fn DroidHost.night_title<S, Msg>(h: DroidHost<S, Msg>) -> u64 needs { Vm, s
 }
 
 /// Tells the lock screen, the headset and the notification what plays.
-priv fn DroidHost.night_show<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
+pub fn DroidHost.night_show<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe } {
     if h.night.session == 0 { return }
     let d = h.d
     d.frame()
     let words = d.make(NEW_WORDS, [0])
     let _ = d.obj(words, WORDS_PUT, [d.words("android.media.metadata.TITLE"), h.night_title()])
     let _ = d.obj(words, WORDS_PUT, [d.words("android.media.metadata.ARTIST"), d.words(h.night.line)])
+    if HAS_PLAYER && h.player.leads { h.player_words(words) }
     d.run(h.night.session, SESSION_WORDS, [d.obj(words, WORDS_DONE, [0])])
     let state = d.make(NEW_STATE, [0])
     // Playing or paused, at no known place. It can play, pause, both with one button, and stop.
     let _ = d.obj(state, STATE_IS, [ji(if h.sound.playing { 3 } else { 2 }), 0xFFFF_FFFF_FFFF_FFFF, jf(1.0)])
     let _ = d.obj(state, STATE_CAN, [519])
+    if HAS_PLAYER && h.player.leads { h.player_place(state) }
     d.run(h.night.session, SESSION_STATE, [d.obj(state, STATE_DONE, [0])])
     if h.night.service != 0 { d.run(h.service(c"notification"), NOTIFY, [ji(NOTICE), h.notice()]) }
     d.end_frame()
 }
 
-priv fn DroidHost.notice<S, Msg>(h: DroidHost<S, Msg>) -> u64 needs { Vm, std.Unsafe } {
+pub fn DroidHost.notice<S, Msg>(h: DroidHost<S, Msg>) -> u64 needs { Vm, std.Unsafe } {
     let d = h.d
-    let plays = h.sound.playing
+    let plays = if HAS_PLAYER && h.player.leads { h.player.wants } else { h.sound.playing }
     let n = d.make(NEW_NOTICE, [h.night.ctx, d.words("sound")])
     // Android's own signs for play and pause.
     let _ = d.obj(n, NOTICE_ICON, [ji(0x0108_0024)])
@@ -393,31 +406,27 @@ priv fn DroidHost.notice<S, Msg>(h: DroidHost<S, Msg>) -> u64 needs { Vm, std.Un
     let _ = d.obj(n, NOTICE_SEEN, [ji(1)])
     let _ = d.obj(n, NOTICE_TIME, [0])
     let _ = d.obj(n, NOTICE_STAYS, [jb(plays)])
-    let press = d.obj(d.make(NEW_INTENT, [d.words(if plays { NEWS_PAUSE } else { NEWS_PLAY })]), INTENT_IN, [d.obj(h.night.ctx, PACKAGE, [0])])
-    let _ = d.obj(n, NOTICE_BUTTON, [
-        ji(if plays { 0x0108_0023 } else { 0x0108_0024 }), d.words(if plays { "Pause" } else { "Play" }), d.still(PENDING_NEWS, [h.night.ctx, 0, press, ji(0x0C00_0000)])
-    ])
+    let several = HAS_PLAYER && h.player.leads && h.player.list.len() > 1
+    if several { h.night_button(n, 0x0108_0025, "Back", NEWS_BACK) }
+    h.night_button(n, if plays { 0x0108_0023 } else { 0x0108_0024 }, if plays { "Pause" } else { "Play" }, if plays { NEWS_PAUSE } else { NEWS_PLAY })
+    if several { h.night_button(n, 0x0108_0022, "Next", NEWS_NEXT) }
     let look = d.make(NEW_MEDIA, [0])
     let _ = d.obj(look, MEDIA_SESSION, [d.obj(h.night.session, SESSION_TOKEN, [0])])
-    let _ = d.obj(look, MEDIA_SMALL, [d.ints([0])])
+    let _ = d.obj(look, MEDIA_SMALL, [if several { d.ints([0, 1, 2]) } else { d.ints([0]) }])
     let _ = d.obj(n, NOTICE_STYLE, [look])
     d.obj(n, NOTICE_DONE, [0])
 }
 
+/// A button of the notification, with one of Android's own signs. `action` comes back as news.
+priv fn DroidHost.night_button<S, Msg>(h: DroidHost<S, Msg>, n: u64, sign: i32, name: str, action: str) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let press = d.obj(d.make(NEW_INTENT, [d.words(action)]), INTENT_IN, [d.obj(h.night.ctx, PACKAGE, [0])])
+    let _ = d.obj(n, NOTICE_BUTTON, [ji(sign), d.words(name), d.still(PENDING_NEWS, [h.night.ctx, 0, press, ji(0x0C00_0000)])])
+}
+
 /// Android tells that a stream ended, on a thread that Java does not know yet. The main thread builds a new one a moment later, so
 /// that the news of pulled out headphones comes first.
-pub fn broken(at: u64) needs { Vm, std.Unsafe } {
-    let vm = Droid { env: 0, at }.get(D_VM)
-    let table = std.ffi.MutPtr.from_raw<u64>(vm).read()
-    let env: u64 = 0
-    let known = Vm.join(std.ffi.MutPtr.from_raw<u64>(table + 48).read(), vm, mut env, 0x10006) == 0
-    if !known && Vm.join(std.ffi.MutPtr.from_raw<u64>(table + 32).read(), vm, mut env, 0) != 0 { return }
-    let d = Droid { env, at }
-    d.frame()
-    d.later(AT_BROKEN, 0, 300)
-    d.end_frame()
-    if !known { let _ = Vm.word0(std.ffi.MutPtr.from_raw<u64>(table + 40).read(), vm) }
-}
+pub fn broken(at: u64) needs { Vm, std.Unsafe } { post_from_outside(at, AT_BROKEN, 0, 300) }
 
 /// Android shows the app in a new page, though its process never ended: it was closed while the sound played, or the language
 /// changed. All views are made again, and the app goes on as it was.
@@ -427,6 +436,8 @@ pub fn DroidHost.again<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe 
     h.fresh = true
     h.env = Env {}
     h.pull = Tug {}
+    // They belong to the page that is gone.
+    if REUSE { h.pool_empty() }
     for slot in 0..h.parts.len() {
         let old = h.parts[slot]
         d.let_go(old.obj)
@@ -439,10 +450,14 @@ pub fn DroidHost.again<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, std.Unsafe 
     let places = Vec.filled<i32>(n, 0i32)
     for i in 0..n {
         let slot = h.app.view.tree.nodes[i].slot.to_u64()
+        if LESS_VIEWS && h.app.view.tree.is_flat(i) {
+            h.parts[slot] = Part { view: V_VIEW, flat: true, changed: true }
+            continue
+        }
         h.make(slot, h.app.view.tree.nodes[i].view)
         let o = h.parts[slot].obj
         if o == 0 { continue }
-        let up = h.app.view.tree.nodes[i].parent
+        let up = if LESS_VIEWS { h.flat_around(i) } else { h.app.view.tree.nodes[i].parent }
         if up == NONE {
             h.put(d.get(D_ROOT), o, 0)
             continue

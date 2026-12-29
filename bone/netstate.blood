@@ -1,0 +1,66 @@
+/// Whether there is internet, and whether it costs something: what an app writes, the same for both phones.
+///
+///     v.on_net({ n => .Net(n) })
+///
+/// The app hears it once after its start and then whenever it changes. It needs `BoneOnline` in its Info.plist, which adds no question to the person.
+///
+/// It says that a network is there which reaches the internet. Whether your server answers only a request can tell, so ask it anyway and look at `NetWhy`.
+namespace bone
+
+@derive(Copy, Eq)
+pub enum NetWay {
+    None
+    Wifi
+    /// The network of a phone company.
+    Mobile
+    /// A cable, or anything else.
+    Other
+}
+
+@derive(Copy, Eq)
+pub struct NetState {
+    pub way: NetWay = .None
+    /// It costs money or has a limit: mobile data, and the hotspot of another phone. Wait with large downloads, or ask.
+    pub paid: bool = false
+    /// The person has asked the phone to save data.
+    pub saving: bool = false
+}
+
+/// Whether there is internet at all.
+pub fn NetState.online(n: NetState) -> bool { n.way != .None }
+
+/// Hears of the internet, from `draw`.
+pub fn View.on_net<Msg>(mut v: View<Msg>, send: |NetState| -> Msg) {
+    if v.probe.kind != P_NEWS || !(v.reply is .None) { return }
+    if read_net(v.probe.text) is .Some(n) { v.reply = .Some(send(n)) }
+}
+
+/// Asks to hear it once more.
+pub fn Cmds.net_look<Msg>(mut c: Cmds<Msg>) { c.call("online", "look", "[]") }
+
+pub fn NetWay.word(w: NetWay) -> str {
+    match w {
+        .None => "none"
+        .Wifi => "wifi"
+        .Mobile => "mobile"
+        .Other => "other"
+    }
+}
+
+priv fn net_says(n: NetState) -> str {
+    "online ${n.way.word()} ${if n.paid { "1" } else { "0" }} ${if n.saving { "1" } else { "0" }}"
+}
+
+/// The same from `View.on_news`: None for all other news.
+pub fn read_net(news: str) -> Option<NetState> {
+    let t = std.text.split(news, " ")
+    if t.len() != 4 || t[0] != "online" { return .None }
+    for way in [NetWay.None, NetWay.Wifi, NetWay.Mobile, NetWay.Other] { if way.word() == t[1] { return .Some(NetState { way, paid: t[2] == "1", saving: t[3] == "1" }) } }
+    .None
+}
+
+/// What the phone's part remembers: who tells it, and what the app was told last.
+pub struct NetEye { watch: u64 = 0, last: str = "" }
+
+/// In a test: the internet comes, goes or changes.
+pub fn Test.net<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, n: NetState) { t.news(net_says(n)) }

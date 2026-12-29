@@ -1,0 +1,76 @@
+/// Work that must not hold up the screen, one piece after the other: what the files and the database share, and what both phones share of it. Each has
+/// a line of its own, so a long copy does not hold up a question to the database. The app hears the answers in the order it asked. How a phone gets
+/// off its main thread is in `off_phone.blood` and `off_droid.blood`.
+namespace bone
+
+pub const OFF_FILES: u32 = 1
+pub const OFF_DB: u32 = 2
+pub const OFF_PHOTO: u32 = 3
+
+/// One piece of work, on its way to the other thread. `shelf` is what stays there between two pieces, such as the open databases.
+pub struct OffJob { pub part: u32, pub serial: u64, pub shelf: u64, pub method: str, pub args: str }
+
+/// What came of it, on its way back.
+pub struct OffSaid { pub part: u32, pub serial: u64, pub text: str }
+
+/// One line, as the main thread knows it.
+pub struct Off {
+    pub queue: u64 = 0
+    pub shelf: u64 = 0
+    asked: u64 = 0
+    told: u64 = 0
+    early: Vec<OffSaid> = []
+}
+
+/// The next piece of work gets this number.
+pub fn Off.next(mut o: Off) -> u64 {
+    o.asked += 1
+    o.asked
+}
+
+/// An answer is here. Gives all that the app may hear now: a phone may bring two of them in the wrong order when the app was busy.
+pub fn Off.comes(mut o: Off, move said: OffSaid) -> Vec<str> {
+    let out: Vec<str> = []
+    o.early.push(move said)
+    let found = true
+    while found {
+        found = false
+        for i in 0..o.early.len() {
+            if o.early[i].serial != o.told + 1 { continue }
+            out.push(std.mem.take(mut o.early[i].text))
+            o.told += 1
+            found = true
+            break
+        }
+        let told = o.told
+        o.early.retain { e => e.serial > told }
+    }
+    out
+}
+
+/// Takes the oldest call of this part that waits, in a test. It fails when the app has asked for nothing.
+pub fn Test.oldest<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>, module: str) -> Call {
+    let at = t.screen.calls.len()
+    for i in 0..t.screen.calls.len() { if at == t.screen.calls.len() && t.screen.calls[i].module == module { at = i } }
+    assert at < t.screen.calls.len()
+    let c = Call { token: t.screen.calls[at].token, module: module.clone(), method: t.screen.calls[at].method.clone(), args: t.screen.calls[at].args.clone() }
+    let _ = t.screen.calls.remove(at) catch { _ => Call { token: 0, module: "", method: "", args: "" } }
+    c
+}
+
+/// Bytes as letters, for the texts that travel between the app and the phone.
+priv fn off_letters(bytes: [u8]) -> str { std.enc.base64_str(bytes, .Standard) }
+
+priv fn off_bytes(letters: str) -> Vec<u8> { std.enc.base64_decode_vec(letters, .Standard) catch { std.Malformed { .. } => [] } }
+
+/// Texts as a list: `["a","b"]`.
+priv fn off_list(words: Vec<str>) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_byte('[')
+    for i in 0..words.len() {
+        if i > 0 { out.push_byte(',') }
+        quote(mut out, words[i])
+    }
+    out.push_byte(']')
+    out.into_str_lossy()
+}

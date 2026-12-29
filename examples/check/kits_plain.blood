@@ -1,0 +1,13 @@
+/// The kits in Blood alone: contacts, calendar, motion, speech, bluetooth, nfc, away, health.
+/// Without them there is nothing to try. `tools/check_phone.sh` puts the kits into a copy of this app and `kits_plain.txt` in the place of this file.
+namespace app
+
+pub enum PlainNews { None }
+
+fn plain_steps() -> Vec<Step> { [Step { name: "kits.plain" }] }
+
+fn plain_begin(mut s: State, name: str, mut c: bone.Cmds<Msg>) { if name == "kits.plain" { s.skip("the app was built without them") } }
+
+fn plain_listen(mut v: bone.View<Msg>) {}
+
+fn plain_heard(mut s: State, move n: PlainNews, mut c: bone.Cmds<Msg>) {}

@@ -1,0 +1,308 @@
+/// Drawing only what changed. The app names a part of a page and a value that says all that the part shows. While that value is the same, the views of the
+/// drawing before are taken over and the code of the part is not run:
+///
+///     for mail in s.mails {
+///         v.col(mail.id, ROW) { mut v =>
+///             v.keep_drawn("row", (mail.id, mail.read, s.dark)) { mut v => mail_row(mail, mut v) }
+///         }
+///     }
+///
+/// The value is anything with `std.Hash`: a number, a text, several of them in brackets, or a struct with `@derive(Hash)`. **Everything that the code of the part
+/// uses must be in it**, also what its messages carry and `v.time()`. What is forgotten shows old. A test finds that, for a state it comes through: after each
+/// step it draws once more with all the code, and fails when something differs.
+///
+/// What the code gets from the page itself need not be in the value. When the size of the screen, light and dark, the language, the theme, the direction, or a
+/// finger or the keyboard in this part are others, the code runs. And it runs each time in a part that holds something with a state of its own: something that
+/// moves, a field, a page or list that scrolls, another page, tabs, a menu, a row that can be swiped, dates and money written by the phone, or what sets
+/// something for the whole page. So such a part is always right, it only saves nothing.
+///
+/// It draws no view of its own: the views inside stand where they would without it.
+namespace bone
+
+/// This view was taken over as it is, so its letters and its direction are settled already.
+pub const F_KEPT: u32 = 1 << 19
+
+/// Whether the app has such parts at all.
+pub const KEEPS: bool = KEEP_DRAWN && HAS_KEPT
+
+/// Added to the number of the drawing inside a part, so that afterwards everything can be found that the part has used. Parts inside parts add it again.
+priv const KEEP_TURN: u32 = 1 << 24
+
+/// One such part in a drawing.
+priv struct KeptPart {
+    id: Id
+    parent: Id
+    sum: u64
+    /// Its views and its tasks, by their places.
+    from: u64
+    to: u64
+    first: u64
+    last: u64
+    env: Env
+    around: u64
+    /// Its code runs each time.
+    live: bool = false
+    springs: Vec<Id> = []
+}
+
+/// The parts of one drawing, and where a finger and the keyboard were in it.
+pub struct KeptAll { parts: Vec<KeptPart> = [], pressed: Id = Id {}, focus: Id = Id {}, suit: Theme = Theme {}, suited: bool = false }
+
+/// The drawing before, lent for the time of the next one.
+pub struct KeptBefore<Msg> { tree: Tree, msgs: Vec<Msg> = [], tasks: Vec<Task> = [], all: KeptAll = KeptAll {}, hint: u64 = 0 }
+
+pub fn View.keep_drawn<Msg: std.Clone, K: std.Hash>(mut v: View<Msg>, key: str, value: K, body: |mut View<Msg>| -> ()) {
+    // News and answers look for their message in the code itself.
+    if !KEEPS || v.probe.kind != P_NONE {
+        body(mut v)
+        return
+    }
+    let id = v.id(key)
+    let sum = value.hash()
+    let around = v.kept_around()
+    if v.takes_over(id, sum, around) { return }
+    let (from, first) = (v.tree.nodes.len(), v.tasks.len())
+    let up = v.parent().to_u64()
+    let marks = v.kept_marks(up)
+    let look = v.tree.nodes[up].style
+    let (turn, moving, unkept) = (v.turn, v.moving, v.unkept)
+    v.moving = false
+    v.unkept = false
+    v.turn = turn + KEEP_TURN
+    body(mut v)
+    let inner = v.turn
+    v.turn = turn
+    let springs: Vec<Id> = []
+    let touched = v.kept_touched(inner, mut springs)
+    let live = touched || v.moving || v.unkept || marks != v.kept_marks(up) || look != v.tree.nodes[up].style
+    for i in from..v.tree.nodes.len() { if v.tree.nodes[i].flags & (F_FIELD | F_SCROLL | F_LIST | F_SCREEN | F_TABS) != 0 { live = true } }
+    v.moving = v.moving || moving
+    // Around it there may be another part, which can not be kept either.
+    v.unkept = v.unkept || unkept || live && !v.moving
+    let parent = v.parent_id()
+    v.keeps.parts.push(KeptPart { id, parent, sum, from, to: v.tree.nodes.len(), first, last: v.tasks.len(), env: v.env, around, live, springs: move springs })
+}
+
+/// Inside `keep_drawn`: this part is drawn each time after all, such as while something in it counts by the clock. For whoever adds a list to `View` that a
+/// drawing fills, too: what is in such a list would be missing in a part that is taken over.
+pub fn View.redraws<Msg>(mut v: View<Msg>) { v.unkept = true }
+
+/// What is taken from the views around: whether they are off, their direction, and how large letters may be.
+priv fn View.kept_around<Msg>(v: View<Msg>) -> u64 {
+    let i = v.parent()
+    let out: u64 = (if v.tree.is_off(i) { 1u64 } else { 0u64 }) | (if HAS_RTL && v.is_rtl() { 2u64 } else { 0u64 }) | (if v.beside { 4u64 } else { 0u64 })
+    if HAS_TYPING {
+        while i != NONE {
+            out = std.hash.mix64(out ^ v.tree.attr_bits(i, K_LETTER_MOST).to_u64())
+            i = v.tree.nodes[i.to_u64()].parent
+        }
+    }
+    out
+}
+
+/// Counts what a part may leave behind besides its views and tasks: any of it means that its code must run each time.
+priv fn View.kept_marks<Msg>(v: View<Msg>, up: u64) -> [u64; 8] {
+    let n = v.tree.nodes[up]
+    let bar = match v.top_bar {
+        .None => 0u64
+        .Some(_) => 1u64
+    }
+    let hold = match v.top_hold {
+        .None => 0u64
+        .Some(_) => 2u64
+    }
+    let own = match v.bar {
+        .Auto => 0u64
+        .Light => 4u64
+        .Dark => 8u64
+    }
+    let search = match v.parts.search {
+        .None => 0u64
+        .Some(_) => 16u64
+    }
+    let bits = bar | hold | own | search | (if v.hold.bare { 32u64 } else { 0u64 }) | (if v.hidden { 64u64 } else { 0u64 }) | (if v.slides { 128u64 } else { 0u64 }) | (if v.suited { 256u64 } else { 0u64 })
+    [
+        n.last_attr.to_u64() << 32 | n.flags.to_u64()
+        n.press.to_u64() << 32 | n.long_press.to_u64()
+        n.signal.to_u64() << 32 | n.wants.to_u64()
+        v.swipes.len() + v.doubles.len() + v.menus.len() + v.hears.len() + v.parts.buttons.len()
+        v.parts.left.to_u64() << 32 | v.parts.right.to_u64()
+        v.sound_on.to_u64() << 32 | v.sight_on.to_u64()
+        v.just.to_u64() << 32 | v.under_bar.to_u64()
+        bits
+    ]
+}
+
+/// Gives all that the part has used the number of the drawing around it. True when something with a state of its own is among it, other than springs, whose names go
+/// into `springs`.
+priv fn View.kept_touched<Msg>(mut v: View<Msg>, inner: u32, mut springs: Vec<Id>) -> bool {
+    let turn = v.turn
+    let any = false
+    for i in 0..v.springs.len() {
+        if v.springs[i].turn != inner { continue }
+        v.springs[i].turn = turn
+        springs.push(v.springs[i].id)
+    }
+    if HAS_SKETCH {
+        for i in 0..v.sketched.len() {
+            if v.sketched[i].turn != inner { continue }
+            v.sketched[i].turn = turn
+            springs.push(v.sketched[i].id)
+        }
+    }
+    for i in 0..v.scrolls.len() {
+        if v.scrolls[i].turn != inner { continue }
+        v.scrolls[i].turn = turn
+        any = true
+    }
+    for i in 0..v.asides.len() {
+        if v.asides[i].turn != inner { continue }
+        v.asides[i].turn = turn
+        any = true
+    }
+    for i in 0..v.sorts.len() {
+        if v.sorts[i].turn != inner { continue }
+        v.sorts[i].turn = turn
+        any = true
+    }
+    for i in 0..v.sheets.len() {
+        if v.sheets[i].turn != inner { continue }
+        v.sheets[i].turn = turn
+        any = true
+    }
+    for i in 0..v.tabbed.len() {
+        if v.tabbed[i].turn != inner { continue }
+        v.tabbed[i].turn = turn
+        any = true
+    }
+    if HAS_ZOOM {
+        for i in 0..v.zooms.len() {
+            if v.zooms[i].turn != inner { continue }
+            v.zooms[i].turn = turn
+            any = true
+        }
+    }
+    if HAS_MONEY {
+        for i in 0..v.said.texts.len() {
+            if v.said.texts[i].turn != inner { continue }
+            v.said.texts[i].turn = turn
+            any = true
+        }
+        any = any || !v.said.wishes.is_empty()
+    }
+    any
+}
+
+/// Whether a view is in this part of the drawing before, or around it.
+priv fn KeptBefore.holds<Msg>(b: KeptBefore<Msg>, k: KeptPart, id: Id) -> bool {
+    let none = Id {}
+    if id == none { return false }
+    for i in k.from..k.to { if b.tree.nodes[i].id == id { return true } }
+    k.from > 0 && k.from < b.tree.nodes.len() && b.tree.inside(b.tree.nodes[k.from].parent, id)
+}
+
+/// Takes the views of the drawing before, when nothing about them can have changed.
+priv fn View.takes_over<Msg: std.Clone>(mut v: View<Msg>, id: Id, sum: u64, around: u64) -> bool {
+    let n = v.before.all.parts.len()
+    // They mostly come in the same order again.
+    let at = n
+    for k in 0..n {
+        let i = (v.before.hint + k) % n
+        if v.before.all.parts[i].id == id {
+            at = i
+            break
+        }
+    }
+    if at == n { return false }
+    v.before.hint = at + 1
+    let k = v.before.all.parts[at]
+    if k.live || k.sum != sum || k.around != around || k.parent != v.parent_id() || k.env != v.env { return false }
+    if HAS_THEME && (v.before.all.suited != v.suited || v.suited && v.before.all.suit != v.suit) { return false }
+    if v.before.all.pressed != v.pressed && (v.before.holds(k, v.pressed) || v.before.holds(k, v.before.all.pressed)) { return false }
+    if v.before.all.focus != v.focus && (v.before.holds(k, v.focus) || v.before.holds(k, v.before.all.focus)) { return false }
+    let base = v.tree.nodes.len()
+    let up = v.parent()
+    let (from, to, first, last) = (k.from, k.to, k.first, k.last)
+    for i in from..to { v.take_node(i, from, base, up) }
+    let tasks = v.tasks.len()
+    for i in first..last {
+        let old = v.before.tasks[i].parent.to_u64()
+        let parent = if old < from { up } else { (old - from + base).to_u32() }
+        let msg = v.take_msg(v.before.tasks[i].msg)
+        v.tasks.push(Task {
+            id: v.before.tasks[i].id, parent, sig: v.before.tasks[i].sig, kind: v.before.tasks[i].kind, msg, ms: v.before.tasks[i].ms
+            module: v.before.tasks[i].module.clone(), method: v.before.tasks[i].method.clone(), args: v.before.tasks[i].args.clone()
+        })
+    }
+    let springs = v.before.all.parts[at].springs.clone()
+    let turn = v.turn
+    for s in springs { for i in 0..v.springs.len() { if v.springs[i].id == s { v.springs[i].turn = turn } } }
+    if HAS_SKETCH { for s in springs { for i in 0..v.sketched.len() { if v.sketched[i].id == s { v.sketched[i].turn = turn } } } }
+    // It is there for the next drawing too.
+    let parent = v.parent_id()
+    v.keeps.parts.push(KeptPart { id, parent, sum, from: base, to: v.tree.nodes.len(), first: tasks, last: v.tasks.len(), env: v.env, around, springs: move springs })
+    true
+}
+
+/// The same message under its number in this drawing. The highest numbers stand for something else than messages.
+priv fn View.take_msg<Msg: std.Clone>(mut v: View<Msg>, old: u32) -> u32 {
+    if old.to_u64() >= v.before.msgs.len() { return old }
+    let msg = v.before.msgs[old.to_u64()].clone()
+    v.keep(move msg)
+}
+
+priv fn View.take_node<Msg: std.Clone>(mut v: View<Msg>, i: u64, from: u64, base: u64, up: u32) {
+    let press = v.take_msg(v.before.tree.nodes[i].press)
+    let long_press = v.take_msg(v.before.tree.nodes[i].long_press)
+    let signal = v.take_msg(v.before.tree.nodes[i].signal)
+    let old = v.before.tree.nodes[i].parent.to_u64()
+    let parent = if old < from { up } else { (old - from + base).to_u32() }
+    let end = (v.before.tree.nodes[i].end.to_u64() - from + base).to_u32()
+    let flags = v.before.tree.nodes[i].flags | F_KEPT
+    let node = v.tree.nodes.len().to_u32()
+    v.tree.nodes.push(Node { parent, end, slot: NONE, attrs: NONE, last_attr: NONE, press, long_press, signal, flags, ..v.before.tree.nodes[i] })
+    v.tree.look_again(v.before.tree, i)
+    let at = v.before.tree.nodes[i].attrs
+    while at != NONE {
+        let a = at.to_u64()
+        let len = v.before.tree.attrs[a].len
+        let start = v.before.tree.attrs[a].from.to_u64()
+        let to = if len > 0 { v.tree.text.len().to_u32() } else { 0 }
+        if len > 0 { v.tree.text.push_bytes(v.before.tree.text.view_range(start, start + len.to_u64())) }
+        v.link(node, Attr { key: v.before.tree.attrs[a].key, kind: v.before.tree.attrs[a].kind, bits: v.before.tree.attrs[a].bits, from: to, len })
+        at = v.before.tree.attrs[a].next
+    }
+}
+
+/// Lends the last drawing to the one that begins, and takes it back after it.
+pub fn Runtime.kept_lend<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
+    r.spare.keeps.parts.clear()
+    r.spare.unkept = false
+    std.mem.swap(mut r.view.tree, mut r.spare.before.tree)
+    std.mem.swap(mut r.view.msgs, mut r.spare.before.msgs)
+    std.mem.swap(mut r.view.tasks, mut r.spare.before.tasks)
+    std.mem.swap(mut r.view.keeps, mut r.spare.before.all)
+    r.spare.before.hint = 0
+}
+
+pub fn Runtime.kept_back<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: Runtime<S, Msg>) {
+    std.mem.swap(mut r.view.tree, mut r.spare.before.tree)
+    std.mem.swap(mut r.view.msgs, mut r.spare.before.msgs)
+    std.mem.swap(mut r.view.tasks, mut r.spare.before.tasks)
+    std.mem.swap(mut r.view.keeps, mut r.spare.before.all)
+    r.spare.keeps.pressed = r.spare.pressed
+    r.spare.keeps.focus = r.spare.focus
+    r.spare.keeps.suit = r.spare.suit
+    r.spare.keeps.suited = r.spare.suited
+}
+
+/// In a test: draws once more with all the code. True when that shows something else, because a value of `keep_drawn` left something out.
+pub fn Test.forgotten<S: std.Storable, Msg: std.Clone + std.Storable>(mut t: Test<S, Msg>) -> bool {
+    if !KEEPS || t.app.view.keeps.parts.is_empty() || t.app.view.moving { return false }
+    t.app.view.keeps.parts.clear()
+    let was = t.screen.commits
+    let w = Wire {}
+    w.word(EV_REDRAW)
+    t.step(w)
+    t.screen.commits != was
+}
