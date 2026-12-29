@@ -32,7 +32,7 @@ jobs:
               time.sleep(2)
           print(text())
           page = re.search(r"on this computer: (\S+)", text())[1]
-          def look(): return json.load(urllib.request.urlopen(page + "look/0/0", timeout=20))
+          def look(): return json.load(urllib.request.urlopen(page + "look/0/0", timeout=20))["it"] or {}
           def press(): urllib.request.urlopen(urllib.request.Request(page + "record", method="POST", headers={"X-Bone": "1"}, data=b""), timeout=20).read()
           time.sleep(4)
           print("PAGE", urllib.request.urlopen(page, timeout=20).status)
