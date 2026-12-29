@@ -236,7 +236,7 @@ fn last_begin(mut s: State, name: str, mut c: bone.Cmds<Msg>) {
         }
         // Planned anew: one that was loaded a moment ago is not loaded again so soon.
         c.refresh_stop("news")
-        c.refresh_every("news", bone.Refresh { url: "$SERVER/hello", into: "net/news.txt", hours: 1.0 })
+        c.refresh_every("news", bone.Refresh { url: "$SERVER/closed", into: "net/news.txt", hours: 1.0 })
         c.after(2000.0, .Turn(true))
         return
     }

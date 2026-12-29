@@ -54,6 +54,8 @@ pub fn crash_open_droid(env: u64, at: u64) {
         crash_listen([0x0800_0004, ours, 0, 0], 32, 7)
         let old = d.still(CRASH_OLD, [0])
         d.still_run(CRASH_SET, [d.listener(c"java/lang/Thread$$UncaughtExceptionHandler", AT_CRASH_JAVA, if old == 0 { 0 } else { d.hold(old) })])
+        // There is no page yet, and so nothing that could bring news later.
+        d.begin_later()
         if news.len() > 0 { d.later(AT_CRASH_SAID, std.hot.box_new_shared<str>(move news), 0) }
         d.end_frame()
     } }

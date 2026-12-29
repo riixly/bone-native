@@ -193,7 +193,7 @@ fn data_seen(mut s: State, move list: Vec<str>) {
         s.same("app.storage", list[0], "a \"quoted\" word,\nand \u{fc}ber")
         s.finish()
     } else if name == "last.away" {
-        s.ends(list[0] == "news hello \u{fc}ber", "the app's function `away` left \"${list[0]}\"")
+        s.ends(list[0] == "news hello closed", "the app's function `away` left \"${list[0]}\"")
     } else if name == "words.chosen" {
         s.same("words.choose", list[0], "de")
         s.same("words.say", list[1], "Guten Tag")

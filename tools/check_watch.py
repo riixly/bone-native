@@ -65,6 +65,8 @@ class Android:
             line = line.decode("utf-8", "replace").rstrip()
             self.raw = self.raw[-3000:] + [line]
             # I/bone    ( 1234): check ok files.write
+            if re.match(r"^[EF]/(bone|DEBUG|AndroidRuntime)", line):
+                (self.out / "faults.txt").open("a", encoding="utf-8").write(line + "\n")
             if found := re.match(r"^I/[^(]*\(\s*\d+\): check (.*)$", line):
                 self.lines.append(found[1])
 
@@ -154,6 +156,7 @@ class Android:
             self.start()
         elif what == "closed":
             self.end_softly()
+            self.here.closed = True
             self.shell(f"cmd jobscheduler run -f {APP_ID} 7303")
             time.sleep(12)
             self.end_softly()
@@ -408,6 +411,7 @@ def main():
     out.mkdir(parents=True)
     phone = (Iphone if kind == "ios" else Android)(app, out)
     with server.start(out, PORT, phone.can, screen=phone.screen) as here:
+        phone.here = here
         threading.Thread(target=here.serve_forever, daemon=True).start()
         try:
             phone.install()

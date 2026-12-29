@@ -194,6 +194,9 @@ pub fn DroidHost.new<S: std.Storable, Msg: std.Clone + std.Storable>(move state:
     DroidHost<S, Msg> { app: Runtime.new<S, Msg>(move state), d, sound: Sounder { shared, call }, broken, far: OtaRun<S> {} }
 }
 
+/// What `later` needs. One for good, because timers of the app wait in it.
+pub fn Droid.begin_later(d: Droid) needs { Vm, std.Unsafe } { if d.get(D_HANDLER) == 0 { d.set(D_HANDLER, d.hold(d.make(NEW_HANDLER, [d.still(MAIN_LOOPER, [0])]))) } }
+
 /// Builds the empty page and asks Android for news about its size.
 pub fn Droid.open(d: Droid) needs { Vm, std.Unsafe } {
     let me = d.get(D_ACTIVITY)
@@ -203,8 +206,7 @@ pub fn Droid.open(d: Droid) needs { Vm, std.Unsafe } {
     d.run(window, TAKE_INPUT, [0])
     d.run(window, WINDOW_FORMAT, [ji(-3)])
     d.read_scale()
-    // One for good, because timers of the app wait in it.
-    if d.get(D_HANDLER) == 0 { d.set(D_HANDLER, d.hold(d.make(NEW_HANDLER, [d.still(MAIN_LOOPER, [0])]))) }
+    d.begin_later()
     let root = d.hold(d.make(NEW_BOX, [me]))
     d.set(D_ROOT, root)
     d.run(root, ON_LAYOUT, [d.listener(c"android/view/View$$OnLayoutChangeListener", AT_LAID, 0)])

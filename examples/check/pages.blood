@@ -181,7 +181,7 @@ fn box(mut v: bone.View<Msg>, key: str, color: bone.Color, s: bone.Style) { v.sp
 
 fn say(mut v: bone.View<Msg>, key: str, text: str) { v.text(key, text, bone.Style { font_size: 17.0, color: INK }) }
 
-fn stripes(mut v: bone.View<Msg>) { v.row("stripes", bone.Style { position: .Absolute, left: 0.0, right: 0.0, top: 0.0, bottom: 0.0 }) { mut v => for i in 0..24u32 { v.space("$i", bone.Style { flex: 1.0, background: if i % 2 == 0 { BLUE } else { bone.WHITE } }) } } }
+fn stripes(mut v: bone.View<Msg>) { v.row("stripes", bone.Style { align: .Stretch, position: .Absolute, left: 0.0, right: 0.0, top: 0.0, bottom: 0.0 }) { mut v => for i in 0..24u32 { v.space("$i", bone.Style { flex: 1.0, background: if i % 2 == 0 { BLUE } else { bone.WHITE } }) } } }
 
 fn one_page(s: State, name: str, mut v: bone.View<Msg>) {
     if name == "text" {

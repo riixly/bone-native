@@ -57,6 +57,9 @@ class Answers(http.server.BaseHTTPRequestHandler):
             with (self.server.folder / "screens.txt").open("a", encoding="utf-8") as kept:
                 kept.write(seen + "\n\n")
             self.give(seen)
+        elif at.path == "/closed":
+            # Android loads as soon as a refresh is planned. This one is there only once the script has closed the app.
+            self.give("hello closed") if self.server.closed else self.give("not yet", 503)
         elif at.path == "/hello":
             self.give("hello \u00fcber")
         elif at.path == "/redirect":
@@ -162,6 +165,7 @@ class Server(http.server.ThreadingHTTPServer):
 def start(folder, port=8399, can="", loud=False, screen=None):
     server = Server(("127.0.0.1", port), Answers)
     server.folder, server.can, server.loud, server.screen = pathlib.Path(folder), can, loud, screen
+    server.closed = False
     server.folder.mkdir(parents=True, exist_ok=True)
     return server
 
