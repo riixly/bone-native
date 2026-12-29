@@ -302,7 +302,8 @@ class Iphone:
         elif what == "choose":
             self.tap_word("First")
         elif what == "back":
-            self.finger("swipe", "0", "400", "320", "400", "--duration", "0.6")
+            # The arrow in the header. idb cannot swipe from the edge: not even a bare UIScreenEdgePanGestureRecognizer hears it.
+            self.finger("tap", "24", "86")
         elif what == "link":
             self.sim("openurl", "booted", words)
             # iOS asks first, in a question that no tool can read. Where its button stands on an iPhone 17.
