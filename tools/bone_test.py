@@ -38,6 +38,12 @@ class Bone(unittest.TestCase):
             words = ["../../other", "-k"]
             self.assertEqual(bone.take_app(words), other)
             self.assertEqual(words, ["-k"])
+            words = ["--no-open", "../../other"]
+            self.assertEqual(bone.take_app(words), other)
+            self.assertEqual(words, ["--no-open"])
+            words = ["-k", "../../other"]
+            self.assertEqual(bone.take_app(words), mine)
+            self.assertEqual(words, ["-k", "../../other"])
             with self.assertRaises(SystemExit):
                 bone.take_app(["../nothing"])
         with inside(self.at), self.assertRaises(SystemExit):
