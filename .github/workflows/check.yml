@@ -1,62 +1,6 @@
 name: check
 on: { workflow_dispatch: {} }
 jobs:
-  linux:
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v5
-      - run: bash tools/get-blood.sh
-      - name: A screen for another app
-        if: always()
-        run: |
-          export ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
-          bin/bone library android examples/hello; unzip -l build/library/BoneScreen.aar
-          mkdir -p host/app/src/main/java/host host/app/libs; cp build/library/BoneScreen.aar host/app/libs; cd host
-          cat > settings.gradle.kts <<'E'
-          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
-          include(":app")
-          E
-          cat > app/build.gradle.kts <<'E'
-          plugins { id("com.android.application") version "8.13.0"; id("org.jetbrains.kotlin.android") version "2.2.20" }
-          android { namespace = "host"; compileSdk = 36
-            defaultConfig { applicationId = "host.check"; minSdk = 28; targetSdk = 35; versionCode = 1; versionName = "1" }
-            compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 } }
-          kotlin { jvmToolchain(17) }
-          dependencies { implementation(files("libs/BoneScreen.aar")) }
-          E
-          echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application android:label="Host" android:theme="@android:style/Theme.DeviceDefault.Light"><activity android:name="host.Main" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity></application></manifest>' > app/src/main/AndroidManifest.xml
-          printf 'package host\nclass Main : android.app.Activity() {\n  override fun onCreate(b: android.os.Bundle?) { super.onCreate(b); window.decorView.postDelayed({ bone.Screen.open(this, "order 12") { text -> android.util.Log.i("host", text) } }, 1500) }\n}\n' > app/src/main/java/host/Main.kt
-          cd .. && mkdir wrap && cd wrap && touch settings.gradle && JAVA_HOME=$JAVA_HOME_17_X64 gradle --no-daemon -q wrapper --gradle-version 8.14.3 && cp -r gradlew gradle ../host && cd ../host
-          JAVA_HOME=$JAVA_HOME_17_X64 ./gradlew --no-daemon -q assembleDebug; ls -l app/build/outputs/apk/debug
-          echo "RESULT aar ok"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: linux, path: "host/app/build/outputs/apk/debug/*.apk", if-no-files-found: ignore }
-
-  screen:
-    needs: linux
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/download-artifact@v4
-        with: { name: linux, path: apk }
-      - run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
-          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
-          sdk=$ANDROID_HOME; tools=$(ls -d $sdk/cmdline-tools/*/bin | tail -1); image="system-images;android-35;google_apis;x86_64"
-          yes | $tools/sdkmanager --install emulator platform-tools "$image" > /dev/null || true
-          export ANDROID_AVD_HOME=$HOME/avd; mkdir -p "$ANDROID_AVD_HOME"; echo no | $tools/avdmanager create avd -n check -k "$image" -d pixel_7
-          (setsid nohup $sdk/emulator/emulator -avd check -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -memory 4096 > emulator.txt 2>&1 < /dev/null &)
-          adb=$sdk/platform-tools/adb
-          timeout 600 $adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'; sleep 25
-          $adb install $(find apk -name "*.apk" | head -1); $adb logcat -c; $adb shell am start -W -n host.check/host.Main; sleep 14
-          mkdir shots; $adb exec-out screencap -p > shots/screen.png; $adb shell dumpsys activity activities | grep -E "topResumed|ResumedActivity" ; $adb logcat -d | grep -E " (E|F|I) (bone|host|AndroidRuntime|DEBUG)" | tail -30
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: screen-android, path: shots }
-
   mac:
     runs-on: macos-latest
     timeout-minutes: 40
@@ -66,7 +10,7 @@ jobs:
       - name: A screen for another app
         if: always()
         run: |
-          bin/bone build ios examples/words; bin/bone library ios examples/hello; find build/library -maxdepth 3
+          bin/bone library ios examples/hello; find build/library -maxdepth 3
           mkdir -p Host.app shots
           cat > host.swift <<'E'
           import UIKit
@@ -86,8 +30,7 @@ jobs:
           xcrun -sdk iphonesimulator swiftc -parse-as-library -target arm64-apple-ios17.4-simulator -I "$head" host.swift "$lib" -framework UIKit -framework AVFAudio -framework MediaPlayer -framework AudioToolbox -framework QuartzCore -framework CoreText -framework CoreGraphics -o Host.app/Host
           plutil -create xml1 Host.app/Info.plist; for kv in CFBundleExecutable=Host CFBundleIdentifier=host.check CFBundleName=Host CFBundlePackageType=APPL CFBundleShortVersionString=1 CFBundleVersion=1 MinimumOSVersion=17.4; do plutil -insert ${kv%%=*} -string "${kv#*=}" Host.app/Info.plist; done; plutil -insert UILaunchScreen -dictionary Host.app/Info.plist
           [ ! -d build/library/assets ] || cp -R build/library/assets Host.app/
-          id=$(xcrun simctl create host "iPhone 17"); xcrun simctl boot $id; xcrun simctl bootstatus $id -b | tail -1; xcrun simctl install $id Host.app; xcrun simctl launch $id host.check; sleep 12; xcrun simctl io $id screenshot shots/host.png
-          xcrun simctl install $id build/sim/Words.app; xcrun simctl launch $id "$(plutil -extract CFBundleIdentifier raw build/sim/Words.app/Info.plist)"; sleep 1; xcrun simctl io $id screenshot shots/start.png; sleep 4; xcrun simctl io $id screenshot shots/words.png; xcrun simctl terminate $id host.check || true; xcrun simctl launch $id com.apple.springboard || true
+          id=$(xcrun simctl create host "iPhone 17"); xcrun simctl boot $id; xcrun simctl bootstatus $id -b | tail -1; xcrun simctl install $id Host.app; (xcrun simctl launch --console-pty $id host.check > shots/said.txt 2>&1 &); sleep 14; xcrun simctl io $id screenshot shots/host.png; cat shots/said.txt | head -40; xcrun simctl spawn $id log show --last 2m --style compact --predicate 'process == "Host"' 2>/dev/null | grep -iE 'bone|fault|error|exception|stopped|trap' | tail -30 | cut -c1-400; sleep 8; cp ~/Library/Logs/DiagnosticReports/Host* shots/ 2>/dev/null || true; ls shots
           echo "RESULT xcframework ok"
       - uses: actions/upload-artifact@v4
         if: always()
