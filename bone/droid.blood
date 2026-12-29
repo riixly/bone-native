@@ -917,7 +917,6 @@ priv fn DroidHost.dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) nee
 
 priv fn Droid.full_day(d: Droid) -> bool needs { Vm, std.Unsafe } { d.still_yes(FULL_DAY, [d.get(D_ACTIVITY)]) }
 
-/// Hours, minutes, and the half of the day for those who use it.
 /// Android draws its own controls for a dark page unless told otherwise. What counts is the page that they stand on, not whether the phone is dark.
 pub fn DroidHost.control_context<S, Msg>(h: DroidHost<S, Msg>, slot: u64) -> u64 needs { Vm, std.Unsafe } {
     let me = h.d.get(D_ACTIVITY)
@@ -936,7 +935,8 @@ priv fn DroidHost.switch_ink<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, s
     if on.argb == 0 { return }
     // The state "checked", and all others.
     let states = d.list(c"[I", [d.ints([16842912]), d.ints([])])
-    let off: u32 = if dark { 0xFF5F_6368 } else { 0xFF9A_A0A6 }
+    // Android draws the groove with about a fifth of this, so it has to be strong.
+    let off: u32 = if dark { 0xFFFF_FFFF } else { 0xFF20_2124 }
     d.run(o, SWITCH_TINT, [d.make(MORE_COLORS, [states, d.ints([on.argb.to_i32(), off.to_i32()])])])
 }
 
@@ -951,6 +951,7 @@ priv fn DroidHost.wheel_ink<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64)
     for part in 0..d.int(o, COUNT, [0]) { d.run(d.obj(o, CHILD_AT, [ji(part)]), WHEEL_INK, [ink.to_u64()]) }
 }
 
+/// Hours, minutes, and the half of the day for those who use it.
 priv fn Droid.fill_wheel(d: Droid, me: u64, o: u64, slot: u64, full: bool) needs { Vm, std.Unsafe } {
     d.run(o, ROW_GRAVITY, [ji(17)])
     // Without this a tap on a number opens the keyboard.
