@@ -1,17 +1,32 @@
 /// The words of the app in all its languages, see words.blood. Written by tools/names.py from the folder `words`.
 namespace bone
 
-pub const HAS_WORDS: bool = false
-pub const WORD_TAGS: [str; 1] = [""]
-pub const WORD_NAMES: [str; 1] = [
-    ""
+pub const HAS_WORDS: bool = true
+pub const WORD_TAGS: [str; 3] = ["en", "ar", "de"]
+pub const WORD_NAMES: [str; 12] = [
+    "hello"
+    "hello_ar"
+    "hello_de"
+    "hello_en"
+    "language"
+    "name"
+    "things.few"
+    "things.many"
+    "things.one"
+    "things.other"
+    "things.two"
+    "things.zero"
 ]
-pub const WORD_PLACES: [u32; 2] = [
-    0, 0
+pub const WORD_PLACES: [u32; 39] = [
+    0, 8, 23, 32, 40, 47, 63, 63, 63, 72, 82, 82, 82, 0, 15, 30, 39, 47, 61, 75
+    89, 103, 118, 128, 138, 153, 0, 9, 24, 33, 41, 48, 64, 64, 64, 72, 81, 81, 81
 ]
 
 pub fn word_book(at: u64) -> view str {
     match at {
+        0 => "Good dayيوم سعيدGuten TagGood dayEnglishMy name is {who}{n} thing{n} things"
+        1 => "يوم سعيديوم سعيدGuten TagGood dayالعربيةاسمي {who}{n} أشياء{n} شيئًاشيء واحد{n} شيءشيئانلا أشياء"
+        2 => "Guten Tagيوم سعيدGuten TagGood dayDeutschIch heiße {who}{n} Ding{n} Dinge"
         _ => ""
     }
 }

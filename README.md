@@ -140,9 +140,10 @@ Seen in the iPhone simulator and in the Android emulator; a real iPhone has run 
 | An app in several languages, with plurals and a choice that is remembered | built, but only compiled so far | add-on |
 | Released apps in the stores | App Store: one, [Dozewave](https://apps.apple.com/us/app/dozewave/id6852057073). Google Play: not yet | yes |
 
-## Built, not tried yet
+## New, tried only by a test app
 
-These are in the code and compile for both phones, up to the last step, which needs Apple's and Google's tools. Nobody has seen them run yet, not even in a simulator. [The guide](docs/guide/README.md) shows how each is used, and what one of the phones lacks.
+These are new. A test app (`examples/check`) went through most of them on one Android emulator and one iPhone simulator. Most worked, some did not: among others crash reports at the next start, `on_leave` on the iPhone, and shared texts and
+`press_area` on Android. No person has used them yet, and none ran on a real phone. [The guide](docs/guide/README.md) shows how each is used, and what one of the phones lacks.
 
 - **Lists:** rows that keep their views when others go or move, chats, grids, headings that stay, swiped pages, zooming, headers that shrink.
 - **Pages and parts:** menus, a theme, checkboxes, choices, drop-downs, short messages, cards, forms, tables, 95 icons, a drawer, two pages side by side, sheets of any height, a search field in the header.
@@ -154,7 +155,7 @@ These are in the code and compile for both phones, up to the last step, which ne
   Bone Player, which runs an app without installing it, and an app as one screen of an app in Swift or Kotlin.
 - **Bars and movement:** the iPhone's own bars and tabs with glass from iOS 26 on, pictures that fly from page to page, movements that the phone does alone, phones that fold.
 - **Drawing and input:** a canvas, small shaders, keyboard shortcuts, mouse and pencil, dragging from app to app, the menu on the app's icon, films in a small window with subtitles, maps with areas and joined pins.
-- **Less work for the phone:** views used again, parts of a page that are not drawn anew, heavy work beside the screen. Not measured yet.
+- **Less work for the phone:** parts of a page that are not drawn anew, heavy work beside the screen. Not measured yet.
 
 **Kits** are add-ons that we make ourselves, for what only some apps need: [contacts, calendar, motion, speech, widgets, Bluetooth, NFC, health, places while the app is closed, Siri, proof that an app is genuine, and on the iPhone what other apps share](kits/README.md). Same state: only compiled.
 The kits for widgets and Siri have a small part in Swift, because Apple offers those to Swift alone.

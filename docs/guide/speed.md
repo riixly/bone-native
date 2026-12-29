@@ -54,10 +54,7 @@ While the value in the middle is the same, what was drawn before is taken over a
 - A part with something that moves, a field, a list or a page that scrolls, tabs or a menu runs each time. It is right, but saves nothing.
 - `v.redraws()` inside a part makes it run each time.
 
-## What happens by itself
+## Three more, switched off
 
-- Rows that leave the screen give their views to those that come.
-- A box that only arranges others, without a color, a border or a press, needs no view of the phone.
-- A list makes the rows around the screen a few at a time, and waits while a finger is down.
-
-Each has a constant in `bone/speed.blood`, to measure an app with and without it.
+Views that are used again, boxes without a view and lists that wait for a finger are in the code, each with a constant in `bone/speed.blood`. They are off: where we measured,
+updates took no less time with them. Scrolling was not measured, so an app with very long lists may try them.

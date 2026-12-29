@@ -89,8 +89,8 @@ Drawing the whole page after each message is simple, and it would be slow for la
 |---|---|---|
 | Long lists | only the rows near the screen are drawn at all | `list.blood`, `list_rows.blood`, `grid.blood` |
 | Parts that are kept | `v.keep_drawn(key, value)`: while the value is the same, the app's code for this part is not run, and its views are taken over | `kept.blood` |
-| Boxes without a look | a box that only arranges others gets no view of the phone | `flat.blood` |
-| Views used again | what a list gives up waits, at most 40 of each kind, and becomes the next row. Only plain boxes and texts. An attribute that `reuse.blood` does not know keeps a view out, so a new one is safe by itself | `reuse.blood`, `reuse_phone.blood`, `reuse_droid.blood` |
+| Boxes without a look (off, see `speed.blood`) | a box that only arranges others gets no view of the phone | `flat.blood` |
+| Views used again (off, see `speed.blood`) | what a list gives up waits, at most 40 of each kind, and becomes the next row. Only plain boxes and texts. An attribute that `reuse.blood` does not know keeps a view out, so a new one is safe by itself | `reuse.blood`, `reuse_phone.blood`, `reuse_droid.blood` |
 | Movements | `v.glide` and its like: the phone moves the view alone, and the app draws nothing meanwhile | `glide.blood` |
 
 `speed.blood` has a constant for each of the general ones, so that it can be measured with and without.

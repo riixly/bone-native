@@ -94,8 +94,6 @@ None of this has run on a phone, a simulator or an emulator yet. It is only comp
 - **Code while the app is closed:** a function `away` in the app may run after `cmds.refresh_every` has loaded a file, and save something or show a notification.
 - **Heavy work beside the page:** a function `work` in the app, asked with `v.work` or `cmds.work`. It can be stopped, and a fault in it does not end the app.
 - **Parts that are drawn only when they change:** `v.keep_drawn` takes over what was drawn before while a value is the same.
-- **Fewer views of the phone:** rows of a list use the views of those that left, and boxes that only arrange others get none.
-- **Lists give way to a finger:** the rows around the screen are made a few at a time, and not while a finger is down.
 - **WebSockets:** they send and hear bytes, and `again: true` opens a broken line again by itself, with growing pauses that have some chance in them.
 - **Cookies:** `cmds.cookies_look`, `cookie_set` and `cookies_clear`. With one of them Android keeps cookies too, also after the app was closed.
 - **Only the keys of your server:** `BonePins` in `Info.plist` lets the app trust only certain public keys. It wants a spare key, and the guide says what can go wrong.
