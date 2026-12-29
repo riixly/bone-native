@@ -1,0 +1,31 @@
+namespace app
+
+@derive(Copy)
+pub struct State { page: u64 = 0, keys: u32 = 0 }
+
+@derive(Copy, Eq)
+pub enum Msg { Keys, Page(u64) }
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) {
+    match move msg {
+        .Keys => {
+            s.keys += 1
+            cmds.log("OURS keys ${s.keys}")
+        }
+        .Page(i) => {
+            s.page = i
+            cmds.log("OURS page $i")
+        }
+    }
+}
+
+pub fn draw(s: State, mut v: bone.View<Msg>) {
+    v.shortcut("cmd+s", "Save", .Keys)
+    v.pages("pages", 2, s.page, bone.Style { flex: 1.0 }, { i => .Page(i) }) { mut v, i =>
+        v.col("p", bone.Style { flex: 1.0, background: if i == 0 { bone.rgb(0xCCCCCC) } else { bone.rgb(0x3366EE) } }) { mut v => }
+    }
+}
+
+pub struct Sound {}
+pub fn Sound.new() -> Sound { Sound {} }
+pub fn Sound.step(mut s: Sound, knobs: [f32; 64]) -> (f32, f32) { (0.0, 0.0) }

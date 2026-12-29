@@ -1,50 +1,104 @@
 name: check
 on: { workflow_dispatch: {} }
 jobs:
-  edge:
-    runs-on: macos-latest
-    timeout-minutes: 40
+  often:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
-      - name: The swipe back, in an app of Apple
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - run: bash tools/get-blood.sh
+      - name: Three apps
         run: |
-          curl -fsSL -o idb.tar.gz https://github.com/facebook/idb/releases/download/v1.7.8/idb-companion.macos-arm64.tar.gz
-          echo "44369a2df0b62e3a1764de61bd09280999c7e9b27ea8f20bff1ea3a9db0302a2  idb.tar.gz" | shasum -a 256 -c -
-          mkdir -p "$RUNNER_TEMP/idb"; tar xzf idb.tar.gz -C "$RUNNER_TEMP/idb"; rm idb.tar.gz
-          companion=$(dirname "$(find "$RUNNER_TEMP/idb" -type f -name idb_companion | head -1)"); echo "$companion" >> "$GITHUB_PATH"; export PATH="$companion:$PATH"
-          brew install uv; uv tool install --python 3.12 fb-idb==1.7.7
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          export PATH="$HOME/.local/bin:$PATH"; mkdir -p out
-          id=$(xcrun simctl create edge "iPhone 17"); xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b | tail -1; sleep 30
-          pic() { xcrun simctl io $id screenshot out/$1.png > /dev/null 2>&1; }
-          set +e
-          mkdir -p Edge.app
-          cat > edge.swift <<'E'
-          import UIKit
-          @main class App: UIResponder, UIApplicationDelegate {
-            var window: UIWindow?
-            func application(_ a: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-              let root = UIViewController(); root.view.backgroundColor = .orange
-              let g = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(edge(_:))); g.edges = .left; root.view.addGestureRecognizer(g)
-              let p = UIPanGestureRecognizer(target: self, action: #selector(pan(_:))); p.cancelsTouchesInView = false; p.delegate = both; root.view.addGestureRecognizer(p)
-              window = UIWindow(frame: UIScreen.main.bounds); window!.rootViewController = root; window!.makeKeyAndVisible(); say("ready"); return true
-            }
-            let both = Both()
-            func say(_ t: String) { FileHandle.standardError.write((t + "\n").data(using: .utf8)!) }
-            @objc func edge(_ g: UIScreenEdgePanGestureRecognizer) { say("EDGE state \(g.state.rawValue) x \(g.translation(in: g.view).x)") }
-            @objc func pan(_ g: UIPanGestureRecognizer) { if g.state != .changed { say("PAN state \(g.state.rawValue) at \(g.location(in: g.view).x)") } }
-          }
-          class Both: NSObject, UIGestureRecognizerDelegate { func gestureRecognizer(_ a: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith b: UIGestureRecognizer) -> Bool { true } }
+          export ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}; mkdir -p out
+          bin/bone build android --abis arm64-v8a examples/flaky; cp build/android/Hello.apk out/new.apk
+          git checkout -q f6cdfbd -- bone/list_droid.blood bone/droid.blood; rm -f bone/strip_tests.blood
+          bin/bone build android --abis arm64-v8a examples/flaky; cp build/android/Hello.apk out/old.apk
+          git checkout -q HEAD -- bone
+          mkdir -p host/app/src/main/java/host; cd host
+          cat > settings.gradle.kts <<'E'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include(":app")
           E
-          xcrun -sdk iphonesimulator swiftc -parse-as-library -target arm64-apple-ios17.4-simulator edge.swift -framework UIKit -o Edge.app/Edge
-          plutil -create xml1 Edge.app/Info.plist; for kv in CFBundleExecutable=Edge CFBundleIdentifier=edge.check CFBundleName=Edge CFBundlePackageType=APPL CFBundleShortVersionString=1 CFBundleVersion=1 MinimumOSVersion=17.4; do plutil -insert ${kv%%=*} -string "${kv#*=}" Edge.app/Info.plist; done; plutil -insert UILaunchScreen -dictionary Edge.app/Info.plist
-          xcrun simctl install $id Edge.app; sleep 20
-          (xcrun simctl launch --console-pty $id edge.check > out/edge.txt 2>&1 &)
-          for w in $(seq 24); do grep -q ready out/edge.txt && break; sleep 5; done; sleep 6; pic edge
-          for kind in "0 400 320 400 --duration 0.6" "1 400 320 400 --duration 0.3" "0 400 380 400 --duration 1.0 --delta 4" "2 400 320 400 --duration 0.6 --delta 2" "150 400 350 400 --duration 0.6"; do
-            echo "--- $kind" >> out/edge.txt; idb ui swipe $kind --udid $id; sleep 3
-          done
-          cat out/edge.txt | head -150
-          echo "RESULT done"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: edge, path: out }
+          cat > app/build.gradle.kts <<'E'
+          plugins { id("com.android.application") version "8.13.0"; id("org.jetbrains.kotlin.android") version "2.2.20" }
+          android { namespace = "host"; compileSdk = 36
+            defaultConfig { applicationId = "host.check"; minSdk = 28; targetSdk = 35; versionCode = 1; versionName = "1" }
+            compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 } }
+          kotlin { jvmToolchain(17) }
+          E
+          echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application android:label="Host" android:theme="@android:style/Theme.DeviceDefault.Light"><activity android:name="host.Main" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity></application></manifest>' > app/src/main/AndroidManifest.xml
+          cat > app/src/main/java/host/Main.kt <<'E'
+          package host
+          class Main : android.app.Activity() {
+            override fun onCreate(b: android.os.Bundle?) { super.onCreate(b); setContentView(android.view.View(this)) }
+            override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean { if (e.action == 0) android.util.Log.i("host", "KOTLIN key ${e.keyCode} meta ${e.metaState}"); return super.dispatchKeyEvent(e) }
+          }
+          E
+          cd .. && mkdir wrap && cd wrap && touch settings.gradle && JAVA_HOME=$JAVA_HOME_17_X64 gradle --no-daemon -q wrapper --gradle-version 8.14.3 && cp -r gradlew gradle ../host && cd ../host
+          JAVA_HOME=$JAVA_HOME_17_X64 ./gradlew --no-daemon -q assembleDebug; cp app/build/outputs/apk/debug/*.apk ../out/kotlin.apk
+      - name: An emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          sdk=$ANDROID_HOME; tools=$(ls -d $sdk/cmdline-tools/*/bin | tail -1); image="system-images;android-35;google_apis;x86_64"
+          yes | $tools/sdkmanager --install emulator platform-tools "$image" > /dev/null || true
+          export ANDROID_AVD_HOME=$HOME/avd; mkdir -p "$ANDROID_AVD_HOME"; echo no | $tools/avdmanager create avd -n check -k "$image" -d pixel_7
+          echo "$sdk/platform-tools" >> "$GITHUB_PATH"
+          (setsid nohup $sdk/emulator/emulator -avd check -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -memory 4096 > emulator.txt 2>&1 < /dev/null &)
+          timeout 600 $sdk/platform-tools/adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'; sleep 40
+      - name: Often
+        run: |
+          cat > often.py <<'E'
+          import re, subprocess, time
+          def adb(*w): return subprocess.run(["adb", *w], capture_output=True, text=True, errors="replace").stdout
+          def log(): return [l for l in adb("logcat", "-d").splitlines() if "OURS" in l or "KOTLIN" in l]
+          def begin(apk, id_, main):
+              print(adb("install", "-r", f"out/{apk}.apk").strip()); adb("logcat", "-c"); adb("shell", "am", "start", "-W", "-n", f"{id_}/{main}"); time.sleep(8)
+          def pages(n, ms):
+              page, missed = 0, 0
+              for _ in range(n):
+                  seen = len(log())
+                  a, b = ("790", "160") if page == 0 else ("160", "790")
+                  adb("shell", "input", "swipe", a, "900", b, "900", str(ms)); time.sleep(1.6)
+                  new = [l for l in log()[seen:] if "page" in l]
+                  if new: page = int(new[-1].split()[-1])
+                  else: missed += 1
+              return missed
+          def short(n):
+              page, missed = 0, 0
+              m = [l for l in log() if "page" in l]
+              page = int(m[-1].split()[-1]) if m else 0
+              for _ in range(n):
+                  seen = len(log())
+                  a, b = ("700", "400") if page == 0 else ("400", "700")
+                  adb("shell", "input", "swipe", a, "900", b, "900", "120"); time.sleep(1.6)
+                  new = [l for l in log()[seen:] if "page" in l]
+                  if new: page = int(new[-1].split()[-1])
+                  else: missed += 1
+              return missed
+          def keys(n, sign):
+              missed = []
+              for i in range(n):
+                  seen = len([l for l in log() if re.search(sign, l)])
+                  adb("shell", "input", "keycombination", "CTRL_LEFT", "S"); time.sleep(1.2)
+                  if len([l for l in log() if re.search(sign, l)]) == seen: missed.append(i)
+              return missed
+          def busy(on):
+              if on: subprocess.Popen(["adb", "shell", "for i in 1 2 3 4 5 6; do (while true; do :; done) & done; sleep 1000"])
+              else: adb("shell", "pkill -f 'while true'"); adb("shell", "pkill -9 -f 'sleep 1000'")
+              time.sleep(3)
+          for load in (False, True):
+              if load: busy(True)
+              for apk in ("old", "new"):
+                  begin(apk, "app.tuandev.bonehello", adb("shell", "true") or "android.app.NativeActivity" if False else MAIN)
+                  p0 = short(40)
+                  print("RESULT", apk, "load" if load else "calm", "short swipes missed", p0, "of 40;", "keys missed", keys(40, "OURS keys"), "of 40", flush=True)
+              begin("kotlin", "host.check", "host.Main")
+              print("RESULT kotlin", "load" if load else "calm", "keys missed", keys(40, "KOTLIN key 47"), "of 40", flush=True)
+              print("\n".join(log()[-4:]))
+          adb("shell", "true")
+          E
+          main=$($(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/aapt2 dump badging out/new.apk | sed -n "s/launchable-activity: name='\([^']*\)'.*/\1/p"); echo "$main"
+          sed -i "s|adb(\"shell\", \"true\") or \"android.app.NativeActivity\" if False else MAIN|\"$main\"|" often.py; python3 often.py
