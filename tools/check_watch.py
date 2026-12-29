@@ -53,6 +53,8 @@ class Android:
         run("adb", "reverse", f"tcp:{PORT}", f"tcp:{PORT}")
         self.place("48.8584", "2.2945")
         self.shell("settings put secure location_mode 3; input keyevent WAKEUP; wm dismiss-keyguard")
+        # Android looks at areas every half an hour, which nobody can wait for.
+        self.shell("settings put global location_background_throttle_proximity_alert_interval_ms 1000")
         run("adb", "logcat", "-c")
         self.log = subprocess.Popen(["adb", "logcat", "-v", "brief"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         self.lines, self.raw = [], []
@@ -187,6 +189,7 @@ class Android:
         self.does("light", "")
         self.does("small", "")
         self.shell("settings put system user_rotation 0; settings put system accelerometer_rotation 1")
+        self.shell("settings delete global location_background_throttle_proximity_alert_interval_ms")
         self.shell("rm -f /sdcard/check*.mp4 /data/local/tmp/check.xml")
         run("adb", "uninstall", APP_ID)
         run("adb", "reverse", "--remove", f"tcp:{PORT}")
@@ -201,6 +204,8 @@ class Iphone:
     def __init__(self, app, out):
         self.app, self.out, self.filming, self.seen = app, out, None, 0
         self.idb = shutil.which("idb")
+        on = re.search(r"\(([0-9A-F-]{36})\) \(Booted\)", run("xcrun", "simctl", "list", "devices", "booted"))
+        self.which = ["--udid", on[1]] if on else []
         if self.idb:
             self.can += " tap double hold swipe type"
 
@@ -250,7 +255,9 @@ class Iphone:
         self.sim("location", "booted", "set", f"{lat},{lon}")
 
     def finger(self, *words):
-        run(self.idb, "ui", *words)
+        said = run(self.idb, "ui", *words, *self.which)
+        if said.strip():
+            (self.out / "idb.txt").open("a").write(said + "\n")
 
     def does(self, what, words):
         w = words.split()
@@ -258,7 +265,7 @@ class Iphone:
             self.finger("tap", *w)
         elif what == "double":
             # Each start of idb takes a while, so both at once.
-            both = [subprocess.Popen([self.idb, "ui", "tap", *w]) for _ in range(2)]
+            both = [subprocess.Popen([self.idb, "ui", "tap", *w, *self.which]) for _ in range(2)]
             for one in both:
                 one.wait(20)
         elif what == "hold":

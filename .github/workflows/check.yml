@@ -4,6 +4,8 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      phones: { description: "Also run the app that checks itself on an emulator and a simulator", type: boolean, default: false }
 permissions:
   contents: read
 concurrency:
@@ -68,7 +70,7 @@ jobs:
           for app in alarm tour parts looks reach talk pictures words list; do bash tools/iphone.sh sim examples/$app; done
           for app in tour parts; do bash tools/iphone.sh phone examples/$app; done
 
-  # The app that checks itself, with all kits. Only built here: tools/check_phone.sh runs it on a phone.
+  # The app that checks itself, with all kits. Built, and with `phones` also run: gh workflow run check.yml -f phones=true
   check-app:
     if: github.event_name == 'workflow_dispatch'
     strategy:
@@ -78,13 +80,37 @@ jobs:
           - { phone: android, on: ubuntu-latest }
           - { phone: ios, on: macos-latest }
     runs-on: ${{ matrix.on }}
-    timeout-minutes: 40
+    timeout-minutes: 75
+    env:
+      BONE_CHECK_ONLY: ${{ !inputs.phones && 'build' || '' }}
     steps:
       - uses: actions/checkout@v5
       - run: bash tools/get-blood.sh
+      - name: An emulator
+        if: inputs.phones && matrix.phone == 'android'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          sdk=$ANDROID_HOME; tools=$(ls -d $sdk/cmdline-tools/*/bin | tail -1); image="system-images;android-35;google_apis;x86_64"
+          yes | $tools/sdkmanager --install emulator platform-tools "$image" > /dev/null
+          echo no | $tools/avdmanager create avd -n check -k "$image" -d pixel_7
+          echo "$sdk/platform-tools" >> "$GITHUB_PATH"
+          (setsid nohup $sdk/emulator/emulator -avd check -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -memory 4096 > emulator.txt 2>&1 < /dev/null &)
+          timeout 600 $sdk/platform-tools/adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done; getprop ro.build.version.release' || { tail -30 emulator.txt; exit 1; }
+          sleep 20
+      - name: A simulator, and what touches it
+        if: inputs.phones && matrix.phone == 'ios'
+        run: |
+          brew tap facebook/fb && brew install idb-companion uv ffmpeg || true
+          uv tool install --python 3.12 fb-idb || true
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          id=$(xcrun simctl create check "iPhone 17"); xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b | tail -2
+          xcrun simctl list devices booted; "$HOME/.local/bin/idb" describe --udid "$id" || true
+          sleep 20
       - run: |
           export ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
-          BONE_CHECK_ONLY=build bash tools/check_phone.sh ${{ matrix.phone }} | tee said.txt
+          set -o pipefail
+          bash tools/check_phone.sh ${{ matrix.phone }} | tee said.txt
           ! grep -q '^wrong' said.txt
       - uses: actions/upload-artifact@v4
         if: always()

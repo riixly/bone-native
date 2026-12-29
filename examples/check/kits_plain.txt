@@ -47,6 +47,8 @@ fn plain_begin(mut s: State, name: str, mut c: bone.Cmds<Msg>) {
     if name == "nfc.look" { nfc.look(mut c) }
     if name == "health.look" { health.look(mut c) }
     if name == "away.look" { away.look(mut c) }
+    // One kilometre from the area, well before it is watched: from far away a phone looks for its place only now and then.
+    if name == "bluetooth.look" && s.able("place") { s.line("asks: place 37.3450 -122.0090") }
     if name == "away.watch" {
         if s.able("place") { away.watch(mut c, [away.Area { id: "park", lat: 37.3349, lon: -122.0090, metres: 400.0 }]) } else { s.skip("nobody can move this phone") }
     }

@@ -192,7 +192,10 @@ fn last_begin(mut s: State, name: str, mut c: bone.Cmds<Msg>) {
             s.skip("nobody can load something while the app is closed")
             return
         }
-        let _ = s.asks("closed", "")
+        // Planned anew: one that was loaded a moment ago is not loaded again so soon.
+        c.refresh_stop("news")
+        c.refresh_every("news", bone.Refresh { url: "$SERVER/hello", into: "net/news.txt", hours: 1.0 })
+        c.after(2000.0, .Turn(true))
         return
     }
     if name == "last.crash" {
@@ -225,6 +228,10 @@ fn last_go(mut s: State, name: str, mut c: bone.Cmds<Msg>) {
         // On purpose: a place behind the end of a list. The app ends, and the next start has to know why.
         let few: Vec<u32> = [1]
         s.n = few[s.steps.len()].to_u64()
+        return
+    }
+    if name == "last.closed" {
+        let _ = s.asks("closed", "")
         return
     }
     if name != "last.away" { let _ = s.asks("again", "") }
