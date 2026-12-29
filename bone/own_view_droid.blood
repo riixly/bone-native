@@ -53,7 +53,10 @@ pub fn DroidHost.own_dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) 
         if h.own.list[at].view != 0 { let _ = Vm.own_door(d.env, d.at, d.words(own_question(.Update, id, name, args)), h.own.list[at].view) }
     } else {
         h.own_end(at)
+        let look = h.control_context(slot)
+        d.set(D_OWN_LOOK, if look == d.get(D_ACTIVITY) { 0 } else { look })
         let view = d.hold(Vm.own_door(d.env, d.at, d.words(own_question(.Make, id, name, args)), 0))
+        d.set(D_OWN_LOOK, 0)
         h.own.list[at].view = view
         if view == 0 { view_says(mut h.replies, slot.to_u32(), "f${own_missing(name)}") } else {
             // As large as its box.

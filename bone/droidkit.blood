@@ -78,6 +78,7 @@ pub const ON_SEEK: Java = Java { at: 87, on: c"android/widget/SeekBar", name: c"
 pub const ONE_COLOR: Java = Java { at: 88, on: c"android/content/res/ColorStateList", name: c"valueOf", sig: c"(I)Landroid/content/res/ColorStateList;" }
 pub const IS_ON: Java = Java { at: 89, on: c"android/widget/CompoundButton", name: c"isChecked", sig: c"()Z" }
 pub const SET_ON: Java = Java { at: 90, on: c"android/widget/CompoundButton", name: c"setChecked", sig: c"(Z)V" }
+pub const MORE_COLORS: Java = Java { at: 1067, on: c"android/content/res/ColorStateList", name: c"<init>", sig: c"([[I[I)V" }
 pub const SWITCH_TINT: Java = Java { at: 91, on: c"android/widget/Switch", name: c"setTrackTintList", sig: c"(Landroid/content/res/ColorStateList;)V" }
 pub const ACTION: Java = Java { at: 92, on: c"android/view/MotionEvent", name: c"getActionMasked", sig: c"()I" }
 pub const ACTION_INDEX: Java = Java { at: 93, on: c"android/view/MotionEvent", name: c"getActionIndex", sig: c"()I" }

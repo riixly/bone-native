@@ -64,7 +64,7 @@ pub fn Addon.droid_view(mut it: Addon, a: bone.AddonDroid, ask: bone.OwnAsk) -> 
     let d = a.d
     match ask.step {
         .Make => {
-            let o = d.make(bone.java(c"android/widget/NumberPicker", c"<init>", c"(Landroid/content/Context;)V"), [a.page()])
+            let o = d.make(bone.java(c"android/widget/NumberPicker", c"<init>", c"(Landroid/content/Context;)V"), [a.look()])
             if o == 0 { return 0 }
             set(a, o, ask)
             // Every call of it comes to `droid_heard` with the number of the view.

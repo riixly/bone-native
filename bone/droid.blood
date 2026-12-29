@@ -893,7 +893,7 @@ priv fn DroidHost.dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) nee
         let on = h.app.view.tree.attr_true(node, K_ON)
         if d.yes(o, IS_ON, [0]) != on { d.run(o, SET_ON, [jb(on)]) }
         let track = h.app.view.tree.attr_bits(node, K_TRACK_TINT_COLOR)
-        if track != 0 { d.run(o, SWITCH_TINT, [d.still(ONE_COLOR, [track.to_u64()])]) }
+        if track != 0 { d.run(o, SWITCH_TINT, [d.still(ONE_COLOR, [track.to_u64()])]) } else if h.parts[slot].ink == 0 { h.switch_ink(o, i, slot) }
         let thumb = h.app.view.tree.attr_bits(node, K_THUMB_TINT_COLOR)
         if thumb != 0 { d.run(o, SWITCH_THUMB, [d.still(ONE_COLOR, [thumb.to_u64()])]) }
     }
@@ -919,11 +919,25 @@ priv fn Droid.full_day(d: Droid) -> bool needs { Vm, std.Unsafe } { d.still_yes(
 
 /// Hours, minutes, and the half of the day for those who use it.
 /// Android draws its own controls for a dark page unless told otherwise. What counts is the page that they stand on, not whether the phone is dark.
-priv fn DroidHost.control_context<S, Msg>(h: DroidHost<S, Msg>, slot: u64) -> u64 needs { Vm, std.Unsafe } {
+pub fn DroidHost.control_context<S, Msg>(h: DroidHost<S, Msg>, slot: u64) -> u64 needs { Vm, std.Unsafe } {
     let me = h.d.get(D_ACTIVITY)
     if h.app.view.tree.on_dark(h.nodes[slot], h.env.dark) { return me }
     let style = pick_style(h.d, c"Theme_DeviceDefault_Light")
     if style == 0 { me } else { h.d.make(DATE_THEME, [me, ji(style)]) }
+}
+
+/// Android's own switch is almost white on white while it is off. So its groove is grey then, and has the phone's own color while it is on.
+priv fn DroidHost.switch_ink<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, slot: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    h.parts[slot].ink = 1
+    if d.get(D_SDK) < 31 { return }
+    let dark = h.app.view.tree.on_dark(i.to_u32(), h.env.dark)
+    let on = d.color_named(d.obj(d.get(D_ACTIVITY), CONTEXT_RES, [0]), if dark { "system_accent1_200" } else { "system_accent1_600" })
+    if on.argb == 0 { return }
+    // The state "checked", and all others.
+    let states = d.list(c"[I", [d.ints([16842912]), d.ints([])])
+    let off: u32 = if dark { 0xFF5F_6368 } else { 0xFF9A_A0A6 }
+    d.run(o, SWITCH_TINT, [d.make(MORE_COLORS, [states, d.ints([on.argb.to_i32(), off.to_i32()])])])
 }
 
 /// The numbers of a wheel can be read on the page as it is now, or have the color of the style.

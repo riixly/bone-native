@@ -94,6 +94,8 @@ pub const D_VM: u64 = 4042
 pub const D_ROLES: u64 = 4043  // 21 words
 /// The threads that fetch things from the internet.
 pub const D_POOL: u64 = 4080
+/// While an add-on makes a view: the context that fits its page. See `AddonDroid.look`.
+pub const D_OWN_LOOK: u64 = 4104
 /// From here on the classes that are kept, each at the number of its method.
 pub const D_HOMES: u64 = 4112
 /// 1 while a screen inside another app is open, see `inside_droid.blood`.
