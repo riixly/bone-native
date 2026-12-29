@@ -95,7 +95,10 @@ class Android:
 
     def screen(self):
         self.shell("uiautomator dump --compressed /data/local/tmp/check.xml")   # without it also what a screen reader leaves out
-        return self.shell("cat /data/local/tmp/check.xml")
+        seen = self.shell("cat /data/local/tmp/check.xml")
+        # Once more with all windows: a menu that floats over a marked text is one of its own.
+        self.shell("uiautomator dump --windows --compressed /data/local/tmp/check.xml")
+        return seen + self.shell("cat /data/local/tmp/check.xml")
 
     def place(self, lat, lon):
         run("adb", "emu", "geo", "fix", lon, lat)
@@ -145,7 +148,7 @@ class Android:
             self.shell(f"cmd uimode night {'yes' if what == 'dark' else 'no'}")
         elif what in ("contrast", "plain"):
             on = what == "contrast"
-            self.shell(f"settings put secure high_text_contrast_enabled {int(on)}; settings put secure font_weight_adjustment {300 if on else 0}")
+            self.shell(f"settings put secure contrast_level {1.0 if on else 0.0}; settings put secure font_weight_adjustment {300 if on else 0}")
         elif what in ("large", "small"):
             self.shell(f"settings put system font_scale {'1.3' if what == 'large' else '1.0'}")
         elif what in ("turn", "upright"):
