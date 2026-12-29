@@ -1,0 +1,8 @@
+Package {
+    name: "ota"
+    version: "0.1.0"
+    ffi: Ffi {
+        symbols: ["bone_ota_door"]
+        common: Link { c_sources: ["none.c"], c_flags: ["-O2"] }
+    }
+}

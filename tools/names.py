@@ -301,11 +301,13 @@ if wrong:
 engine = parts() and not inside
 if engine:
     subprocess.run([sys.executable, root / "tools/ota/fetch.py"], check=True)
-more = '        Dep { name: "ota", source: .Path { path: "../ota" }, allow_ffi: true }\n' if engine else ""
+# A development build has the door all the same, with nothing behind it: see tools/ota/none.
+engine_at = "ota" if engine else "tools/ota/none" if os.environ.get("BONE_DEVELOPS") == "1" and not inside else ""
+more = f'        Dep {{ name: "ota", source: .Path {{ path: "../{engine_at}" }}, allow_ffi: true }}\n' if engine_at else ""
 more += "" if inside else addons.deps(extras, "../")
 write("bone/package.blood", 
     'Package {\n    name: "bone"\n    version: "' + VERSION + '"\n' + ffi("bone") + "}\n")
-first = ('"ota", ' if engine else "") + "".join(f'"build/addons/{a.name}", ' for a in extras if a.code)
+first = (f'"{engine_at}", ' if engine_at else "") + "".join(f'"build/addons/{a.name}", ' for a in extras if a.code)
 write("workspace.blood", f'Workspace {{ members: ["bone", {first}"entry", "droid", "{app}"] }}\n')
 # One front door for each phone.
 for door in ("entry", "droid"):
