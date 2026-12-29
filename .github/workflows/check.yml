@@ -47,7 +47,8 @@ jobs:
           E
           echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application android:label="Host" android:theme="@android:style/Theme.DeviceDefault.Light"><activity android:name="host.Main" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity></application></manifest>' > app/src/main/AndroidManifest.xml
           printf 'package host\nclass Main : android.app.Activity() {\n  override fun onCreate(b: android.os.Bundle?) { super.onCreate(b); window.decorView.postDelayed({ bone.Screen.open(this, "order 12") { text -> android.util.Log.i("host", text) } }, 1500) }\n}\n' > app/src/main/java/host/Main.kt
-          gradle --no-daemon -q assembleDebug; ls -l app/build/outputs/apk/debug
+          cd .. && mkdir wrap && cd wrap && touch settings.gradle && gradle --no-daemon -q wrapper --gradle-version 8.14.3 && cp -r gradlew gradle ../host && cd ../host
+          ./gradlew --no-daemon -q assembleDebug; ls -l app/build/outputs/apk/debug
           echo "RESULT aar ok"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -86,7 +87,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/blood"; cd "$RUNNER_TEMP/blood"
           curl -fsSLO https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-windows-x86_64.zip
           echo "5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914  blood-0.0.25-windows-x86_64.zip" | sha256sum -c -
-          unzip -q blood-0.0.25-windows-x86_64.zip; bin=$(dirname "$(find . -name blood.exe | head -1)"); export PATH="$PWD/$bin:$PATH"; blood --version
+          7z x -y blood-0.0.25-windows-x86_64.zip > /dev/null; bin=$(dirname "$(find . -name blood.exe | head -1)"); export PATH="$PWD/$bin:$PATH"; blood --version
           cd "$GITHUB_WORKSPACE"
           vs=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath)
           printf '@call "%s\\VC\\Auxiliary\\Build\\vcvars64.bat" >nul\r\n@set\r\n' "$vs" > vc.bat
