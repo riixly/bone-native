@@ -413,3 +413,15 @@ pub fn View.drop_scrolls<Msg>(mut v: View<Msg>) {
     let turn = v.turn
     v.scrolls.retain { s => s.turn == turn }
 }
+
+/// Whether what lies behind this view is dark. `dark` is the answer when nothing behind it has a color of its own.
+pub fn Tree.on_dark(t: Tree, node: u32, dark: bool) -> bool {
+    let at = node
+    while at != NONE {
+        let c = t.nodes[at.to_u64()].style.background
+        // Half see-through or more says little.
+        if c.argb >> 24 > 127 { return c.bright() < 0.18 }
+        at = t.nodes[at.to_u64()].parent
+    }
+    dark
+}

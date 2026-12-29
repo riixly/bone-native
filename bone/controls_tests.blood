@@ -408,3 +408,17 @@ test "a handle between threads may have 20 digits" {
     assert pick_number("12 and more") == 12
     assert pick_number("") == 0
 }
+
+priv fn draw_pages(s: Lost, mut v: View<LostMsg>) {
+    v.col("night", Style { background: rgb(0x101418) }) { mut v => v.col("in", Style { background: WHITE.fade(0.1) }) { mut v => v.row("wheel", Style {}) { v => } } }
+    v.col("day", Style { background: WHITE }) { mut v => v.row("wheel", Style {}) { v => } }
+}
+
+test "a control knows whether it stands on a dark page" {
+    let t = Test.open<Lost, LostMsg>(Lost {}, draw_pages, on_lost)
+    let tree = t.app.view.tree
+    for dark in [true, false] {
+        assert tree.on_dark(tree.find(Id.of("night/in/wheel")), dark)
+        assert !tree.on_dark(tree.find(Id.of("day/wheel")), dark)
+    }
+}

@@ -106,7 +106,7 @@ pub fn View.colors<Msg>(v: View<Msg>) -> Colors {
 pub fn Color.readable(c: Color) -> Color { if c.bright() > 0.3 { BLACK } else { WHITE } }
 
 /// How bright a color looks, from 0 to 1, close enough for `readable`.
-priv fn Color.bright(c: Color) -> f32 { 0.2126 * part_light(c, 16) + 0.7152 * part_light(c, 8) + 0.0722 * part_light(c, 0) }
+pub fn Color.bright(c: Color) -> f32 { 0.2126 * part_light(c, 16) + 0.7152 * part_light(c, 8) + 0.0722 * part_light(c, 0) }
 
 priv fn part_light(c: Color, shift: u32) -> f32 {
     let x = ((c.argb >> shift) & 255).to_f32() / 255.0

@@ -32,10 +32,10 @@ pub fn Cmds.mark<Msg>(mut c: Cmds<Msg>, path: str, from: u32, to: u32) {
 pub fn Cmds.mark_all<Msg>(mut c: Cmds<Msg>, path: str) { c.mark(path, 0, 0xFFFF_FFFF) }
 
 /// A row with the app's own buttons, right above the keyboard, only while that is open. Put it last, directly into the page that has the size of the
-/// screen: it stands `v.env.keyboard` above its lower edge.
+/// screen: it stands right on the keyboard, on both phones.
 pub fn View.key_bar<Msg>(mut v: View<Msg>, key: str, s: Style, body: |mut View<Msg>| -> ()) {
     if v.env.keyboard <= 0.0 { return }
-    v.row(key, Style { position: .Absolute, left: 0.0, right: 0.0, bottom: v.env.keyboard, align: .Center, ..s }, body)
+    v.row(key, Style { position: .Absolute, left: 0.0, right: 0.0, bottom: v.foot(), align: .Center, ..s }, body)
 }
 
 /// One line that becomes smaller until it fits into its room, down to `least` times its size: 0.5 is half. Only what does not fit even then ends in

@@ -64,6 +64,8 @@ priv struct Part {
     fills: u32 = 0
     /// Whether it hears of fingers beside its children, and whether they go through it.
     spares: bool = false
+    /// The color of a wheel's numbers.
+    ink: u32 = 0
     through: bool = false
     /// Who paints the letters of a text with looks.
     brush: u64 = 0
@@ -593,7 +595,7 @@ pub fn DroidHost.make<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, view: u32) ne
         return
     }
     let d = h.d
-    let me = d.get(D_ACTIVITY)
+    let me = if view == V_SLIDER || is_wheel(view) || view == V_SWITCH_ANDROID { h.control_context(slot) } else { d.get(D_ACTIVITY) }
     if is_more(view) {
         let made = d.hold(h.more_make(slot, view))
         let about = Vm.room(2, 8)
@@ -620,7 +622,7 @@ pub fn DroidHost.make<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, view: u32) ne
         d.run(o, SEEK_MAX, [ji(10000)])
         d.run(o, ON_SEEK, [d.listener(c"android/widget/SeekBar$$OnSeekBarChangeListener", AT_SLIDE, slot)])
     }
-    if is_wheel(view) { d.fill_wheel(o, slot, view == V_LENGTH || d.full_day()) }
+    if is_wheel(view) { d.fill_wheel(me, o, slot, view == V_LENGTH || d.full_day()) }
     if view == V_SWITCH_ANDROID { d.run(o, ON_CLICK, [d.listener(c"android/view/View$$OnClickListener", AT_FLIP, slot)]) }
     if view == V_SCROLL || view == V_HSCROLL_ANDROID { d.run(o, ON_SCROLL, [d.listener(c"android/view/View$$OnScrollChangeListener", AT_SCROLL, slot)]) }
     if view == V_INPUT_ANDROID {
@@ -716,6 +718,7 @@ priv fn DroidHost.dress_all<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Rul
             h.turn_view(o, i, slot, f)
         }
         h.draw_ink(i, slot, f)
+        if is_wheel(h.parts[slot].view) { h.wheel_ink(i, slot) }
         if HAS_ANIMATE && o != 0 { h.come(o, i, slot) }
         if HAS_TYPING && o != 0 && h.parts[slot].view == V_TEXT { h.shrink(o, i, slot, f.w) }
         if !resized || o == 0 { continue }
@@ -913,8 +916,26 @@ priv fn DroidHost.dress<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) nee
 priv fn Droid.full_day(d: Droid) -> bool needs { Vm, std.Unsafe } { d.still_yes(FULL_DAY, [d.get(D_ACTIVITY)]) }
 
 /// Hours, minutes, and the half of the day for those who use it.
-priv fn Droid.fill_wheel(d: Droid, o: u64, slot: u64, full: bool) needs { Vm, std.Unsafe } {
-    let me = d.get(D_ACTIVITY)
+/// Android draws its own controls for a dark page unless told otherwise. What counts is the page that they stand on, not whether the phone is dark.
+priv fn DroidHost.control_context<S, Msg>(h: DroidHost<S, Msg>, slot: u64) -> u64 needs { Vm, std.Unsafe } {
+    let me = h.d.get(D_ACTIVITY)
+    if h.app.view.tree.on_dark(h.nodes[slot], h.env.dark) { return me }
+    let style = pick_style(h.d, c"Theme_DeviceDefault_Light")
+    if style == 0 { me } else { h.d.make(DATE_THEME, [me, ji(style)]) }
+}
+
+/// The numbers of a wheel can be read on the page as it is now, or have the color of the style.
+priv fn DroidHost.wheel_ink<S, Msg>(mut h: DroidHost<S, Msg>, i: u64, slot: u64) needs { Vm, std.Unsafe } {
+    let d = h.d
+    let own = h.app.view.tree.nodes[i].style.color.argb
+    let ink = if own != 0 { own } else if h.app.view.tree.on_dark(i.to_u32(), h.env.dark) { 0xFFFF_FFFF } else { 0xFF00_0000 }
+    if h.parts[slot].ink == ink || h.parts[slot].obj == 0 || d.get(D_SDK) < 29 { return }
+    h.parts[slot].ink = ink
+    let o = h.parts[slot].obj
+    for part in 0..d.int(o, COUNT, [0]) { d.run(d.obj(o, CHILD_AT, [ji(part)]), WHEEL_INK, [ink.to_u64()]) }
+}
+
+priv fn Droid.fill_wheel(d: Droid, me: u64, o: u64, slot: u64, full: bool) needs { Vm, std.Unsafe } {
     d.run(o, ROW_GRAVITY, [ji(17)])
     // Without this a tap on a number opens the keyboard.
     d.run(o, NO_TYPING, [ji(0x60000)])
@@ -1099,7 +1120,11 @@ priv fn DroidHost.dress_text<S, Msg>(mut h: DroidHost<S, Msg>, o: u64, i: u64, s
 priv fn DroidHost.command<S, Msg>(mut h: DroidHost<S, Msg>, slot: u64, name: u32, args: str) needs { Vm, std.Unsafe } {
     let o = h.parts[slot].obj
     let n = list_numbers(args)
-    if name == C_SCROLL_TO && n.len() >= 3 && o != 0 { h.d.list_go(o, h.parts[slot].view, n, h.env.scale) }
+    if name == C_SCROLL_TO && n.len() >= 3 && o != 0 {
+        h.d.list_go(o, h.parts[slot].view, n, h.env.scale)
+        // Android tells of a leap in the middle of it, while the app cannot listen.
+        if HAS_FOLLOW && n[2] != 1.0 { h.follow_pages(slot.to_u32()) }
+    }
     if name == C_SET_NATIVE_REFRESHING { h.ball_goes(slot, false) }
     if name == C_SET_NATIVE_VALUE && n.len() == 1 { h.d.run(o, SET_ON, [jb(n[0] == 1.0)]) }
     let keys = h.d.obj(h.d.get(D_ACTIVITY), SERVICE, [h.d.words("input_method")])
