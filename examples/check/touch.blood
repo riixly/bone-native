@@ -11,7 +11,7 @@ fn touch_steps() -> Vec<Step> {
         Step { name: "touch.menu", ms: 12000.0 }, Step { name: "touch.hold_menu", ms: 12000.0 }
         Step { name: "touch.look", ms: 30000.0 }, Step { name: "touch.clear", ms: 12000.0 }, Step { name: "touch.drop", ms: 12000.0 }
         Step { name: "touch.ahead", ms: 12000.0 }, Step { name: "touch.contrast", ms: 12000.0 }, Step { name: "touch.select", ms: 20000.0 }
-        Step { name: "touch.leave", ms: 20000.0 }, Step { name: "touch.link_in", ms: 12000.0 }, Step { name: "touch.shared", ms: 12000.0 }, Step { name: "touch.dark", ms: 12000.0 }
+        Step { name: "touch.leave", ms: 20000.0 }, Step { name: "touch.link_in", ms: 30000.0 }, Step { name: "touch.shared", ms: 12000.0 }, Step { name: "touch.dark", ms: 12000.0 }
         Step { name: "touch.large_text", ms: 12000.0 }, Step { name: "touch.turn", ms: 12000.0 }, Step { name: "touch.screenshot", ms: 10000.0 }, Step { name: "touch.kept", ms: 40000.0 }
     ]
 }

@@ -306,8 +306,9 @@ class Iphone:
         elif what == "link":
             self.sim("openurl", "booted", words)
             # iOS asks first, in a question that no tool can read. Where its button stands on an iPhone 17.
-            time.sleep(4)
-            self.finger("tap", "268", "472")
+            for _ in range(3):
+                time.sleep(4)
+                self.finger("tap", "268", "472")
         elif what == "double":
             # Each start of idb takes a while, so both at once.
             both = [subprocess.Popen([self.idb, "ui", "tap", *w, "--duration", "0.05", *self.which]) for _ in range(2)]

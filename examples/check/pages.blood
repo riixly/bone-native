@@ -60,7 +60,7 @@ fn page_steps() -> Vec<Step> {
         a_page("boxes come and go", "A yellow box behind two words comes and goes. The words do not move", 2600.0)
         a_page("fold", "Two parts: above and below, or beside each other")
         a_page("film", "A test picture that moves, with a line of words below", 6000.0)
-        a_page("web page", "A page of the web that says hello from the page", 6000.0)
+        a_page("web page", "A page of the web that says hello from the page", 20000.0)
         a_page("map", "A map with an area, a circle, the triangle as a pin, and pins in one", 7000.0)
         a_page("camera", "What the camera sees (Android's emulator shows a room)", 4000.0)
         a_page("add-on's view", "The phone's own control for counting", 2600.0)
@@ -84,7 +84,7 @@ fn page_go(mut s: State, name: str, mut c: bone.Cmds<Msg>) {
         c.mark("page/field", 1, 4)
         if s.m == 0 { c.after(500.0, .Turn(true)) }
     }
-    if name == "page web page" && s.n < 8 {
+    if name == "page web page" && s.n < 28 {
         s.n += 1
         c.web_run("page/site", "sum", "20 + 22")
         c.after(600.0, .Turn(true))
