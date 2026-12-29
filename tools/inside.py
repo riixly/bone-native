@@ -38,7 +38,10 @@ def has(name):
 # ---- iPhone
 
 # The same as in tools/iphone.sh.
-ALWAYS = ["UIKit", "Foundation", "QuartzCore", "CoreGraphics", "CoreText", "AudioToolbox", "AVFAudio", "MediaPlayer"]
+# Network and, below, sqlite3 too: the linker of an app takes out what nobody calls, but that of another app, while it is being written, wants to find all of it.
+ALWAYS = ["UIKit", "Foundation", "QuartzCore", "CoreGraphics", "CoreText", "AudioToolbox", "AVFAudio", "MediaPlayer", "Network"]
+# For the same reason: the door to an update without a store, which a library does not have. It answers 0.
+NO_DOOR = ".globl _bone_ota_door\n.p2align 2\n_bone_ota_door:\n  mov x0, #0\n  ret\n.subsections_via_symbols\n"
 SOME = {"OTA": ["Security"], "PLAYER": ["AVFoundation", "CoreMedia"], "PHOTO": ["ImageIO"], "PICTURE": ["CoreImage"], "GIF": ["ImageIO"], "SIGN": ["AuthenticationServices"]}
 
 
@@ -56,7 +59,7 @@ def iphone(app, info):
     headers = OUT / "headers"
     (headers / "BoneScreen").mkdir(parents=True)
     shutil.copy(ROOT / "tools/BoneScreen.h", headers / "BoneScreen/BoneScreen.h")
-    links = "".join(f'  link framework "{n}"\n' for n in sorted(names)) + '  link "objc"\n' + ('  link "sqlite3"\n' if has("DB") else "")
+    links = "".join(f'  link framework "{n}"\n' for n in sorted(names)) + '  link "objc"\n  link "sqlite3"\n'
     (headers / "BoneScreen/module.modulemap").write_text(f'module BoneScreen {{\n  header "BoneScreen.h"\n{links}  export *\n}}\n', "utf-8")
     env = dict(os.environ, BLOOD_CC=hear("xcrun", "-f", "clang"), BLOOD_IOS_SDK=hear("xcrun", "--sdk", "iphoneos", "--show-sdk-path"),
                BLOOD_IOS_SIMULATOR_SDK=hear("xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"))
@@ -67,6 +70,8 @@ def iphone(app, info):
         # Machine code and not the code of LLVM, because the linker of the other app need not know that of Blood.
         run("blood", "build", "entry", "--release", "--opt=" + os.environ.get("BONE_OPT", "z"), "--emit", "staticlib", "--target", target, "-o", at / "app.a", env=env)
         run(sys.executable, "tools/addons.py", "compile", "iphone", env=dict(env, KIND=kind, SDK=sdk, TRIPLE=triple, PARTS=str(parts), APP=str(app)))
+        (at / "door.s").write_text(NO_DOOR, "utf-8")
+        run("xcrun", "--sdk", sdk, "clang", "-c", "-target", triple, at / "door.s", "-o", parts / "door.o")
         run("xcrun", "libtool", "-static", "-o", at / "libBoneScreen.a", at / "app.a", *sorted(parts.glob("*.o")))
         made += ["-library", at / "libBoneScreen.a", "-headers", headers]
     run("xcodebuild", "-create-xcframework", *made, "-output", OUT / "BoneScreen.xcframework")
