@@ -1,40 +1,57 @@
 name: check
 on: { workflow_dispatch: {} }
 jobs:
-  mac:
-    runs-on: macos-latest
+  dev:
+    runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - run: bash tools/get-blood.sh
-      - name: A screen for another app
-        if: always()
+      - name: An emulator
         run: |
-          bin/bone library ios examples/hello; find build/library -maxdepth 3
-          mkdir -p Host.app shots
-          cat > host.swift <<'E'
-          import UIKit
-          import BoneScreen
-          @main class App: UIResponder, UIApplicationDelegate {
-            var window: UIWindow?
-            func application(_ a: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-              let root = UIViewController(); root.view.backgroundColor = .orange
-              window = UIWindow(frame: UIScreen.main.bounds); window!.rootViewController = root; window!.makeKeyAndVisible()
-              DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { root.present(BoneScreenOpen("order 12") { text in print(text) }, animated: true) }
-              return true
-            }
-          }
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          sdk=$ANDROID_HOME; tools=$(ls -d $sdk/cmdline-tools/*/bin | tail -1); image="system-images;android-35;google_apis;x86_64"
+          yes | $tools/sdkmanager --install emulator platform-tools "$image" > /dev/null || true
+          export ANDROID_AVD_HOME=$HOME/avd; mkdir -p "$ANDROID_AVD_HOME"; echo no | $tools/avdmanager create avd -n check -k "$image" -d pixel_7
+          echo "$sdk/platform-tools" >> "$GITHUB_PATH"
+          (setsid nohup $sdk/emulator/emulator -avd check -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -memory 4096 > emulator.txt 2>&1 < /dev/null &)
+          timeout 600 $sdk/platform-tools/adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'; sleep 20
+      - name: bone dev
+        run: |
+          export ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
+          mkdir -p out
+          cat > try.py <<'E'
+          import json, os, pathlib, re, subprocess, time, urllib.request
+          app = pathlib.Path("examples/hello")
+          log = open("out/dev.txt", "w")
+          dev = subprocess.Popen(["bin/bone", "dev", "examples/hello"], stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT, env=dict(os.environ, PYTHONUNBUFFERED="1"))
+          text = lambda: pathlib.Path("out/dev.txt").read_text()
+          for _ in range(300):
+              if "the inspector, for" in text() or dev.poll() is not None: break
+              time.sleep(2)
+          print(text())
+          page = re.search(r"on this computer: (\S+)", text())[1]
+          def look(): return json.load(urllib.request.urlopen(page + "look/0/0", timeout=20))
+          def press(): urllib.request.urlopen(urllib.request.Request(page + "record", method="POST", headers={"X-Bone": "1"}, data=b""), timeout=20).read()
+          time.sleep(4)
+          print("PAGE", urllib.request.urlopen(page, timeout=20).status)
+          d = look(); print("RESULT look", json.dumps(d)[:2500])
+          one = next(v for v in d["views"] if "add" in v["path"]); k = 1080 / d["width"]; x, y, w, h = one["box"]; print(one)
+          tap = lambda: (subprocess.run(["adb", "shell", "input", "tap", str(int((x + w / 2) * k)), str(int((y + h / 2) * k))]), time.sleep(1.5))
+          press(); time.sleep(1); tap(); tap(); press(); time.sleep(3)
+          d = look(); print("RESULT after two taps", d["state"], d["turns"][-3:], d["msgs"], d["memory"])
+          for f in app.glob("recordings/*"): print("RESULT recording", f, f.read_text())
+          file = app / "app.blood"; file.write_text(file.read_text().replace('"One more"', '"And one"')); t = time.time()
+          while time.time() - t < 200:
+              d = look() if dev.poll() is None else {}
+              if "And one" in json.dumps(d.get("views", "")): break
+              time.sleep(0.3)
+          print("RESULT new code after", round(time.time() - t, 1), "s, state", d.get("state"))
+          subprocess.run("adb exec-out screencap -p > out/screen.png", shell=True)
+          dev.stdin.write(b"q\n"); dev.stdin.flush(); dev.wait(30); print("ended", dev.returncode); print(text()[-1500:])
           E
-          fw=$(find build/library/BoneScreen.xcframework -maxdepth 1 -name "*simulator*"); find $fw | head -20
-          lib=$(find $fw -name "*.a" | head -1); head=$(dirname "$(find $fw -name module.modulemap | head -1)")
-          xcrun -sdk iphonesimulator swiftc -parse-as-library -target arm64-apple-ios17.4-simulator -I "$head" host.swift "$lib" -framework UIKit -framework AVFAudio -framework MediaPlayer -framework AudioToolbox -framework QuartzCore -framework CoreText -framework CoreGraphics -o Host.app/Host
-          plutil -create xml1 Host.app/Info.plist; for kv in CFBundleExecutable=Host CFBundleIdentifier=host.check CFBundleName=Host CFBundlePackageType=APPL CFBundleShortVersionString=1 CFBundleVersion=1 MinimumOSVersion=17.4; do plutil -insert ${kv%%=*} -string "${kv#*=}" Host.app/Info.plist; done; plutil -insert UILaunchScreen -dictionary Host.app/Info.plist
-          [ ! -d build/library/assets ] || cp -R build/library/assets Host.app/
-          id=$(xcrun simctl create host "iPhone 17"); xcrun simctl boot $id; xcrun simctl bootstatus $id -b | tail -1; xcrun simctl install $id Host.app; sleep 45; (xcrun simctl launch --console-pty $id host.check > shots/said.txt 2>&1 &)
-          for n in 1 2 3 4 5 6; do sleep 20; xcrun simctl io $id screenshot shots/host$n.png 2>/dev/null; xcrun simctl spawn $id launchctl list | grep host.check || echo "not running"; done
-          cat shots/said.txt | head -40; xcrun simctl spawn $id log show --last 4m --style compact --predicate 'process == "Host"' > shots/log.txt 2>/dev/null || true
-          cp ~/Library/Logs/DiagnosticReports/Host* shots/ 2>/dev/null || true; ls shots
-          echo "RESULT xcframework ok"
+          python3 try.py
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: screen-ios, path: shots }
+        with: { name: dev, path: out }
