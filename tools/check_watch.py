@@ -29,7 +29,7 @@ def run(*words, wait=60, text=True):
 
 
 class Android:
-    can = "screen tap double hold swipe carry type back keys leave link share dark large turn kill again closed choose refresh place contacts calendar photos film"
+    can = "screen tap double hold swipe carry type back keys leave link share dark contrast large turn kill again closed choose refresh place contacts calendar photos film"
     away = ["CAMERA", "RECORD_AUDIO", "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "ACCESS_BACKGROUND_LOCATION", "POST_NOTIFICATIONS", "READ_CONTACTS", "WRITE_CONTACTS",
             "READ_CALENDAR", "WRITE_CALENDAR", "READ_MEDIA_IMAGES", "ACTIVITY_RECOGNITION", "BLUETOOTH_SCAN", "BLUETOOTH_CONNECT"]
 
@@ -95,7 +95,10 @@ class Android:
 
     def screen(self):
         self.shell("uiautomator dump --compressed /data/local/tmp/check.xml")   # without it also what a screen reader leaves out
-        return self.shell("cat /data/local/tmp/check.xml")
+        seen = self.shell("cat /data/local/tmp/check.xml")
+        # Once more with all windows: a menu that floats over a marked text is one of its own.
+        self.shell("uiautomator dump --windows --compressed /data/local/tmp/check.xml")
+        return seen + self.shell("cat /data/local/tmp/check.xml")
 
     def place(self, lat, lon):
         run("adb", "emu", "geo", "fix", lon, lat)
@@ -143,6 +146,9 @@ class Android:
             self.shell(f"am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '{words}' -p {APP_ID}")
         elif what in ("dark", "light"):
             self.shell(f"cmd uimode night {'yes' if what == 'dark' else 'no'}")
+        elif what in ("contrast", "plain"):
+            on = what == "contrast"
+            self.shell(f"settings put secure contrast_level {1.0 if on else 0.0}; settings put secure font_weight_adjustment {300 if on else 0}")
         elif what in ("large", "small"):
             self.shell(f"settings put system font_scale {'1.3' if what == 'large' else '1.0'}")
         elif what in ("turn", "upright"):
@@ -195,6 +201,7 @@ class Android:
     def leave_nothing(self):
         self.does("light", "")
         self.does("small", "")
+        self.does("plain", "")
         self.shell("settings put system user_rotation 0; settings put system accelerometer_rotation 1")
         self.shell("settings delete global location_background_throttle_proximity_alert_interval_ms")
         self.shell("rm -f /sdcard/check*.mp4 /data/local/tmp/check.xml")
@@ -205,9 +212,9 @@ class Android:
 
 
 class Iphone:
-    can = "leave dark large kill again place contacts calendar photos film"
-    # Not `photos-add` as well: then only adding is allowed, and iOS asks for the rest, over all pages that follow.
-    given = ["contacts", "calendar", "reminders", "photos", "location-always", "microphone", "motion"]
+    can = "leave dark contrast large kill again place contacts calendar film"
+    # Not the photos: iOS 26.5 asks all the same, once for adding and once for the rest, and no tool can answer. That was tried on iOS 27.
+    given = ["contacts", "calendar", "reminders", "location-always", "microphone", "motion"]
 
     def __init__(self, app, out):
         self.app, self.out, self.filming, self.seen = app, out, None, 0
@@ -215,7 +222,7 @@ class Iphone:
         on = re.search(r"\(([0-9A-F-]{36})\) \(Booted\)", run("xcrun", "simctl", "list", "devices", "booted"))
         self.which = ["--udid", on[1]] if on else []
         if self.idb:
-            self.can += " tap double hold swipe type choose back link screen allow"
+            self.can += " tap double hold swipe type choose back link screen"
 
     def sim(self, *words, wait=60):
         return run("xcrun", "simctl", *words, wait=wait)
@@ -289,10 +296,6 @@ class Iphone:
         w = words.split()
         if what == "tap":
             self.finger("tap", *w)
-        elif what == "allow":
-            # Should iOS ask all the same: the middle one of its three buttons. No tool can read that question.
-            time.sleep(3)
-            self.finger("tap", *w)
         elif what == "choose":
             self.tap_word("First")
         elif what == "back":
@@ -320,6 +323,8 @@ class Iphone:
             self.start()
         elif what in ("dark", "light"):
             self.sim("ui", "booted", "appearance", what)
+        elif what in ("contrast", "plain"):
+            self.sim("ui", "booted", "increase_contrast", "enabled" if what == "contrast" else "disabled")
         elif what in ("large", "small"):
             self.sim("ui", "booted", "content_size", "accessibility-medium" if what == "large" else "large")
         elif what == "place":
@@ -354,6 +359,7 @@ class Iphone:
     def leave_nothing(self):
         self.does("light", "")
         self.does("small", "")
+        self.does("plain", "")
         self.sim("location", "booted", "clear")
         self.sim("terminate", "booted", APP_ID)
         self.sim("uninstall", "booted", APP_ID)

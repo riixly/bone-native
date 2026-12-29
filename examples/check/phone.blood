@@ -48,13 +48,12 @@ fn phone_begin(mut s: State, name: str, mut c: bone.Cmds<Msg>) {
     }
     if name == "photo.none" { c.photo_edit(bone.PhotoEdit { file: "photo/nobody.png" }) }
     if name == "photo.save" {
-        if s.able("photos") { c.save_photo("photo/out.png") } else { s.skip("nobody has allowed it") }
+        if s.able("photos") { c.save_photo("photo/out.png") } else { s.skip("nobody has allowed it, and the question would cover all pages after it") }
     }
     if name == "photo.list" || name == "photo.get" {
         if s.able("photos") {
             c.photo_list(0, 5)
-            if name == "photo.list" && s.able("allow") { s.line("asks: allow ${(s.wide / 2.0).to_i64()} ${(s.high * 0.73).to_i64()}") }
-        } else { s.skip("nobody has allowed it") }
+        } else { s.skip("nobody has allowed it, and the question would cover all pages after it") }
     }
     if name == "calls.haptic" { for kind in [bone.Haptic.Light, bone.Haptic.Heavy, bone.Haptic.Success, bone.Haptic.Error, bone.Haptic.Select] { c.haptic(kind) } }
     if name == "calls.blip" { for kind in [bone.Blip.Tap, bone.Blip.Pop, bone.Blip.Success, bone.Blip.Error, bone.Blip.Whoosh] { c.blip(kind) } }

@@ -18,7 +18,7 @@ At its end `bone build` says how long its large steps took, how large the app is
 
 ### Android apps on Windows
 
-`bone build android` works in Windows itself, without WSL. It has been written, but never run to its end: the PC on which we write has no Android SDK. If something stops, please tell us where.
+`bone build android` works in Windows itself, without WSL. It has built `examples/hello` on one of GitHub's Windows machines, and nobody has used it day by day yet. If something stops, please tell us where.
 
 `bone doctor` finds what is in the usual places and names the rest:
 

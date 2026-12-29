@@ -109,6 +109,10 @@ fn net_moved(mut s: State, move m: bone.TransferNews, mut c: bone.Cmds<Msg>) {
                 s.test("transfer.moves", s.n > 0, "it never said how far it is")
                 s.word = "$said, file ${reply.file}"
                 c.file_look("net/big.bin")
+            } else if name == "touch.ahead" && id == "asked" {
+                s.ends(reply.text() == "1", "the picture was asked for ${reply.text()} times")
+            } else if name == "touch.select" && id == "screen" {
+                s.ends(reply.text().contains("Copy") || reply.text().contains("Kopieren"), "no menu to copy")
             } else if name == "touch.look" && id == "screen" {
                 touch_looked(mut s, reply.text())
             } else if name == "transfer.file" && id == "up" {
