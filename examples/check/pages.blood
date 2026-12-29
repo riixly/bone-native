@@ -96,6 +96,7 @@ fn page_go(mut s: State, name: str, mut c: bone.Cmds<Msg>) {
 fn page_judge(s: State, name: str) -> str {
     let tells = name == "page picture server" || name == "page film" || name == "page web page" || name == "page map"
     if s.sign.starts_with("skipped ") { return s.sign.clone() }
+    if name == "page camera" && s.ios { return "skipped only a person can allow the camera" }
     if name == "page picture lost" { return if s.sign == "failed" { "" } else { "nobody said that it does not come" } }
     if name == "page picture server" && s.can.is_empty() { return "skipped the local server did not answer" }
     if name == "page add-on's view" { return if s.sign.starts_with("failed ") { "skipped the app was built without the add-on \"counter\": ${s.sign}" } else { "" } }
@@ -492,7 +493,8 @@ fn three_page(s: State, name: str, mut v: bone.View<Msg>) {
         }, bone.Style { height: 420.0 }) { move n => .Map(n) }
         v.on_map_part { p => .Part(p) }
     }
-    if name == "camera" { v.camera("camera", bone.CameraOptions {}, bone.Style { height: 420.0, radius: 16.0 }) }
+    // The iPhone asks first, and its question stays over everything: no script can answer it.
+    if name == "camera" && !s.ios { v.camera("camera", bone.CameraOptions {}, bone.Style { height: 420.0, radius: 16.0 }) }
     if name == "add-on's view" { v.own_view("many", "counter.stepper", "[${if s.on { 7u32 } else { 3u32 }},0,10]", bone.Style { align_self: .Start }) { move n => .Own(n) } }
     if name == "colors" {
         let look = bone.ColorLook { ready: [RED, GREEN, BLUE] }

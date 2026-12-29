@@ -1,7 +1,7 @@
 /// What the app has besides `draw` and `on`. Written by tools/names.py.
 namespace entry
 
-fn own_work(job: bone.Work) -> str { app.work(job) }
+fn own_work(job: bone.Work) -> str { "" }
 
 /// A fault of Blood in it gives 0, and then only this piece of work is lost: see bone/heavy.blood.
 @c_fn("bone_work_guarded")
@@ -10,7 +10,7 @@ pub fn work_guarded(job: u64) -> u64 {
     bone.work_does(job) { w => own_work(w) }
 }
 
-fn own_away(mut a: bone.Away) { app.away(mut a) }
+fn own_away(mut a: bone.Away) {  }
 
 /// The same for the code without a page: see bone/away.blood.
 @c_fn("bone_away_guarded")

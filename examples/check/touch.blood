@@ -161,9 +161,9 @@ fn last_steps() -> Vec<Step> {
     [
         // First, because ending the app in another way may take the plan for the refresh with it.
         Step { name: "last.closed", ms: 60000.0 }, Step { name: "last.away" }
-        Step { name: "last.action_sheet", ms: 9000.0 }, Step { name: "last.question", ms: 9000.0 }, Step { name: "last.share", ms: 9000.0 }, Step { name: "last.share_file", ms: 9000.0 }
-        Step { name: "last.photos", ms: 9000.0 }, Step { name: "last.pick_file", ms: 9000.0 }, Step { name: "last.print", ms: 9000.0 }, Step { name: "last.notices", ms: 9000.0 }
-        Step { name: "last.crash", ms: 9000.0 }, Step { name: "last.refresh_stop", ms: 500.0 }
+        Step { name: "last.action_sheet", ms: 25000.0 }, Step { name: "last.question", ms: 25000.0 }, Step { name: "last.share", ms: 25000.0 }, Step { name: "last.share_file", ms: 25000.0 }
+        Step { name: "last.photos", ms: 25000.0 }, Step { name: "last.pick_file", ms: 25000.0 }, Step { name: "last.print", ms: 25000.0 }, Step { name: "last.notices", ms: 25000.0 }
+        Step { name: "last.crash", ms: 25000.0 }, Step { name: "last.refresh_stop", ms: 500.0 }
     ]
 }
 

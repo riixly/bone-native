@@ -307,6 +307,8 @@ pub fn DroidHost.event<S: std.Storable, Msg: std.Clone + std.Storable>(
         }
     } else if !h.started {
         if (HAS_PERSON || HAS_ICON || HAS_SHARED) && what == AT_INTENT { d.person_keep_link(args) }
+        // The first page is not there yet, and nobody would hear it.
+        if HAS_CRASH && what == AT_CRASH_SAID { d.later(AT_CRASH_SAID, about, 50) }
         return
     } else if what == AT_TOUCH {
         let e = d.item(args, 1)

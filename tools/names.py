@@ -149,7 +149,8 @@ def parts():
                 continue
             text = file.read_text("utf-8")
             # What a comment names is not used.
-            code += without_comments(text) + "\n"
+            # `v.on_shared { it => .. }` is the same call as `v.on_shared({ it => .. })`, and all signs below look for the bracket.
+            code += re.sub(r"(\.[a-z]\w*)(\s*\{\s*(?:mut |move )*\w+(?:\s*,[^{}=]*)?\s*=>)", r"\1(\2", without_comments(text)) + "\n"
             if file.name == "package.blood":
                 # The framework itself is none of them, also when this is a copy of it and the app names the one it was copied from.
                 folders += [f for name, p in re.findall(r'(?:name: "(\w+)", source: )?\.Path \{ path: "([^"]+)"', text) if name != "bone" and (f := (file.parent / p).resolve()) != root / "bone" and f.is_dir() and f not in folders]

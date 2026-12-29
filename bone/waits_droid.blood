@@ -13,7 +13,7 @@ priv const D_WAITS: u64 = 4096
 /// Nor does a touch: Android uses its object again for the next one.
 priv fn waits_for_droid(what: u32) -> bool {
     what == AT_FOCUS || what == AT_SUBMIT || what == AT_LAYOUT || what == AT_LAID || what == AT_TIMER || what == AT_DONE || what == AT_PICK || what == AT_PICK_ROW || what == AT_BACK
-        || what >= AT_SERVICE && what <= AT_ALARM || what == AT_RESUME || what == AT_SLEEP || what == AT_PRESS || what == AT_HOLD || what == AT_RESULT || what == AT_ANSWERED || what == AT_INTENT
+        || what >= AT_SERVICE && what <= AT_ALARM || what == AT_RESUME || what == AT_SLEEP || what == AT_PRESS || what == AT_HOLD || what == AT_RESULT || what == AT_ANSWERED || what == AT_INTENT || what == AT_CRASH_SAID
 }
 
 pub fn Droid.waits_count(d: Droid) -> u64 needs { std.Unsafe } { waits_count(d.get(D_WAITS)) }
