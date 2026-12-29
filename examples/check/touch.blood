@@ -60,7 +60,10 @@ fn touch_go(mut s: State, name: str, mut c: bone.Cmds<Msg>) {
         ("tap", place(s, [33.0, 260.0]))
     } else if name == "touch.drag" || name == "touch.pen" { ("swipe", place(s, [100.0, 260.0, 260.0, 300.0])) } else if name == "touch.swipe" { ("swipe", place(s, [150.0, 260.0, 45.0, 260.0])) } else if name == "touch.switch" || name == "touch.checkbox" {
         ("tap", place(s, [60.0, 222.0]))
-    } else if name == "touch.slider" { ("tap", place(s, [40.0 + 280.0 * 0.75, 222.0])) } else if name == "touch.segment" { ("tap", place(s, [40.0 + 280.0 * 0.85, 222.0])) } else if name == "touch.type" {
+    } else if name == "touch.slider" {
+        // The one of iOS does not leap to a tap: it wants to be drawn.
+        if s.ios { ("swipe", place(s, [80.0, 222.0, 250.0, 222.0])) } else { ("tap", place(s, [40.0 + 280.0 * 0.75, 222.0])) }
+    } else if name == "touch.segment" { ("tap", place(s, [40.0 + 280.0 * 0.85, 222.0])) } else if name == "touch.type" {
         ("type", "${place(s, [140.0, 222.0])} hello")
     } else if name == "touch.scroll" { ("swipe", place(s, [150.0, 500.0, 150.0, 250.0])) } else if name == "touch.pages" { ("swipe", place(s, [300.0, 300.0, 60.0, 300.0])) } else if name == "touch.pull" {
         ("swipe", place(s, [150.0, 250.0, 150.0, 560.0]))
