@@ -142,8 +142,8 @@ Seen in the iPhone simulator and in the Android emulator; a real iPhone has run 
 
 ## New, tried only by a test app
 
-These are new. A test app (`examples/check`) went through most of them on one Android emulator and one iPhone simulator. Most worked, some did not: among others crash reports at the next start, `on_leave` on the iPhone, and shared texts and
-`press_area` on Android. No person has used them yet, and none ran on a real phone. [The guide](docs/guide/README.md) shows how each is used, and what one of the phones lacks.
+These are new. A test app (`examples/check`) went through most of them on one Android emulator and one iPhone simulator. Most worked, some did not. Since then these are fixed, and
+not tried again yet: crash reports and shared texts on Android, a tap that was lost after a long press, and a crash on the iPhone. No person has used them yet, and none ran on a real phone. [The guide](docs/guide/README.md) shows how each is used, and what one of the phones lacks.
 
 - **Lists:** rows that keep their views when others go or move, chats, grids, headings that stay, swiped pages, zooming, headers that shrink.
 - **Pages and parts:** menus, a theme, checkboxes, choices, drop-downs, short messages, cards, forms, tables, 95 icons, a drawer, two pages side by side, sheets of any height, a search field in the header.
