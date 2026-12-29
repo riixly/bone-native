@@ -90,17 +90,23 @@ def build(words):
     phone = words.pop(0) if words else ""
     if phone not in ("ios", "android"):
         sys.exit("bone build ios, or bone build android")
-    app, env = take_app(words), doctor.settings()
+    env, real = doctor.settings(), False
+    # Before the app or behind it, as people write it.
+    if "--bundle" in words and phone == "android":
+        words.remove("--bundle")
+        env["BONE_BUNDLE"] = "1"
+    if "--abis" in words[:-1] and phone == "android":
+        at = words.index("--abis")
+        env["BONE_ABIS"] = words[at + 1]
+        del words[at:at + 2]
+    if "--phone" in words and phone == "ios":
+        words.remove("--phone")
+        real = True
+    app = take_app(words)
     if phone == "ios":
-        script = ["tools/iphone.sh", "phone" if words == ["--phone"] else "sim", app.as_posix()]
-        words = [] if words == ["--phone"] else words
+        script = ["tools/iphone.sh", "phone" if real else "sim", app.as_posix()]
         need(doctor.iphone()[1] + doctor.code()[1], "An iPhone app")
     else:
-        if "--bundle" in words:
-            words.remove("--bundle")
-            env["BONE_BUNDLE"] = "1"
-        if len(words) == 2 and words[0] == "--abis":
-            env["BONE_ABIS"], words = words[1], []
         if env.get("BONE_KEY"):
             # From where you are, because the build runs in another folder.
             env["BONE_KEY"] = pathlib.Path(env["BONE_KEY"]).resolve().as_posix()
