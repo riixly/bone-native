@@ -89,7 +89,13 @@ pub fn DroidHost.cross_touch<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, slot
     if !h.parts[at].on_cross { return }
     d.set(D_PULL, 1)
     if act == 1 || act == 3 { h.parts[at].on_cross = false }
-    if act != 1 { return }
+    if act == 1 { h.clear_field(mut w, slot) }
+}
+
+/// By the cross, or by the action of a screen reader.
+pub fn DroidHost.clear_field<S, Msg>(mut h: DroidHost<S, Msg>, mut w: Wire, slot: u32) needs { Vm, std.Unsafe } {
+    let at = slot.to_u64()
+    let d = h.d
     d.run(h.parts[at].obj, SET_TEXT, [d.words("")])
     // What the field says itself while the app is busy is not heard.
     view_says(mut w, slot, "")

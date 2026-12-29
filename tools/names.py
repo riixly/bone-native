@@ -231,7 +231,7 @@ def parts():
                        # What flies from page to page, see bone/fly.blood.
                        ("FLY", r"\.fly\("),
                        # More for a screen reader, and what the person has switched on.
-                       ("READER", r"\.(?:action|on_adjust|unheard|read_order|language)\(|\brole\(\s*\.(?:Tab|Slider|Search|Alert)\b|(?<=\.)(?:reader|bold_text|more_contrast|less_clear)\b|" + field("reader|bold_text|more_contrast|less_clear")),
+                       ("READER", r"\.(?:action|on_adjust|unheard|read_order|language)\(|\brole\(\s*\.(?:Tab|Slider|Search|Alert)\b|(?<=\.)(?:reader|bold_text|more_contrast|less_clear)\b|" + field("reader|bold_text|more_contrast|less_clear|clear_button")),
                        # The look of the whole app, see bone/theme.blood.
                        # The phone's menus and choices from below, see bone/menu.blood.
                        ("MENU", r"\.(?:menu|hold_menu|action_sheet|dropdown)\("),
