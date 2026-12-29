@@ -1,0 +1,23 @@
+/// How fast a finger left a strip of pages, by the time that Android stamps on it.
+namespace bone
+
+test "a quick swipe has its speed also when the page stutters" {
+    // Three pieces of news in 110 milliseconds are all that a slow phone tells.
+    let hand = StripHand {}.moves(4, true, 800.0, 1000).moves(4, false, 560.0, 1090).moves(4, false, 500.0, 1110)
+    assert hand.speed > 2.0
+    let back = StripHand {}.moves(4, true, 200.0, 1000).moves(4, false, 500.0, 1090)
+    assert back.speed < -2.0
+}
+
+test "a finger that rested before it left has no speed" {
+    let hand = StripHand {}.moves(4, true, 800.0, 1000).moves(4, false, 400.0, 1090).moves(4, false, 400.0, 1400)
+    assert hand.speed == 0.0
+}
+
+test "the speed is that of the last moment, and of this strip" {
+    let hand = StripHand {}.moves(4, true, 800.0, 1000)
+    for i in 1..11i64 { hand = hand.moves(4, false, 800.0 - i.to_f32() * 40.0, 1000 + i * 16) }
+    for i in 1..11i64 { hand = hand.moves(4, false, 400.0 - i.to_f32(), 1160 + i * 16) }
+    assert hand.speed < 0.1
+    assert hand.moves(5, false, 300.0, 1330).speed == 0.0
+}
