@@ -4,6 +4,7 @@ namespace bone
 pub const SET_MIN_W: Java = Java { at: 206, on: c"android/view/View", name: c"setMinimumWidth", sig: c"(I)V" }
 pub const SET_RIGHT: Java = Java { at: 207, on: c"android/view/View", name: c"setRight", sig: c"(I)V" }
 priv const SCROLL_BY: Java = Java { at: 208, on: c"android/widget/ScrollView", name: c"smoothScrollBy", sig: c"(II)V" }
+priv const HAND_AT: Java = Java { at: 1068, on: c"android/view/MotionEvent", name: c"getEventTime", sig: c"()J" }
 priv const STRIP_BY: Java = Java { at: 209, on: c"android/widget/HorizontalScrollView", name: c"smoothScrollBy", sig: c"(II)V" }
 
 /// Sends a page to a place: `n` has x, y, whether it glides, and whether the two are a distance from where the page is.
@@ -53,26 +54,27 @@ pub fn DroidHost.list_again<S, Msg>(h: DroidHost<S, Msg>) needs { Vm, std.Unsafe
 /// Time to let a strip stop at a page: see `list_lifted`.
 pub const AT_SNAP: u32 = 64
 
-/// How a strip moved last, in pixels and milliseconds.
+/// How a finger moves a strip, in pixels and milliseconds: where it was a moment ago, where it is, and how fast it left. All by the time that Android stamps on
+/// the finger, because the page itself may stutter, and then a quick swipe would look like one that rested.
 @derive(Copy)
-pub struct StripHand { slot: u32 = NONE, x: i32 = 0, at: i64 = 0, speed: f32 = 0.0 }
+pub struct StripHand { slot: u32 = NONE, from_x: f32 = 0.0, from_at: i64 = 0, x: f32 = 0.0, at: i64 = 0, speed: f32 = 0.0 }
 
-pub fn DroidHost.list_notes<S, Msg>(mut h: DroidHost<S, Msg>, slot: u32, o: u64) needs { Vm, std.Unsafe } {
-    if h.parts[slot.to_u64()].view != V_HSCROLL_ANDROID { return }
-    let x = h.d.int(o, SCROLL_X, [0])
-    let at = h.d.still_long(UPTIME, [0]).to_i64()
-    let was = h.strip
-    let ms = at - was.at
-    let speed: f32 = if was.slot != slot || ms > 100 { 0.0 } else if ms <= 0 { was.speed } else { (x - was.x).to_f32() / ms.to_f32() }
-    h.strip = StripHand { slot, x, at, speed }
+/// The finger is at `x`. One that comes down, or rested for a tenth of a second, begins anew.
+pub fn StripHand.moves(s: StripHand, slot: u32, down: bool, x: f32, at: i64) -> StripHand {
+    if down || s.slot != slot || at - s.at > 100 { return StripHand { slot, from_x: x, from_at: at, x, at } }
+    let (from_x, from_at): (f32, i64) = if s.at - s.from_at >= 60 { (s.x, s.at) } else { (s.from_x, s.from_at) }
+    let ms = at - from_at
+    // The strip goes against the finger. In the same millisecond nothing new is known.
+    StripHand { slot, from_x, from_at, x, at, speed: if ms <= 0 { s.speed } else { (from_x - x) / ms.to_f32() } }
 }
 
-/// A finger left a strip that stops at pages. Android knows no such strip, so it is sent there. A moment later, because Android itself still wants to let
-/// it roll on now, and the last word counts.
-pub fn DroidHost.list_lifted<S, Msg>(h: DroidHost<S, Msg>, slot: u32, e: u64) needs { Vm, std.Unsafe } {
+/// A finger on a strip that stops at pages. Android knows no such strip, so it is sent there when the finger leaves. A moment later, because Android itself still
+/// wants to let it roll on now, and the last word counts.
+pub fn DroidHost.list_lifted<S, Msg>(mut h: DroidHost<S, Msg>, slot: u32, e: u64) needs { Vm, std.Unsafe } {
+    if h.parts[slot.to_u64()].view != V_HSCROLL_ANDROID { return }
     let act = h.d.int(e, ACTION, [0])
-    if h.parts[slot.to_u64()].view != V_HSCROLL_ANDROID || act != 1 && act != 3 { return }
-    h.d.later(AT_SNAP, slot.to_u64(), 0)
+    h.strip = h.strip.moves(slot, act == 0, h.d.float(e, RAW_X, [0]), h.d.long(e, HAND_AT, [0]))
+    if act == 1 || act == 3 { h.d.later(AT_SNAP, slot.to_u64(), 0) }
 }
 
 pub fn DroidHost.list_snaps<S, Msg>(h: DroidHost<S, Msg>, slot: u32) needs { Vm, std.Unsafe } {
@@ -86,8 +88,7 @@ pub fn DroidHost.list_snaps<S, Msg>(h: DroidHost<S, Msg>, slot: u32) needs { Vm,
     let x = h.d.int(o, SCROLL_X, [0])
     let at = x.to_f32() / step
     // Points in a millisecond. A finger that rested before it left has none.
-    let fresh = h.strip.slot == slot && h.d.still_long(UPTIME, [0]).to_i64() - h.strip.at < 80
-    let speed = if fresh { h.strip.speed / h.env.scale } else { 0.0 }
+    let speed = if h.strip.slot == slot { h.strip.speed / h.env.scale } else { 0.0 }
     let stop = if speed > 0.3 { at.floor() + 1.0 } else if speed < -0.3 { at.ceil() - 1.0 } else { at.round() }
     let end = std.num.max(h.d.int(h.d.obj(o, CHILD_AT, [0]), WIDTH, [0]) - wide, 0)
     let to = std.num.clamp((stop * step).round().to_i32(), 0, end)
