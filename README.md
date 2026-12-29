@@ -178,8 +178,9 @@ If you need any of this today, take React Native.
 
 ## Size and speed
 
-**The sizes in the pictures and tables belong to an older version, that of 26 December 2026.** The version after it made the same screen 0.44 MB on the iPhone and 0.43 MB on Android. The present one makes it 0.42 MB on Android, 37 KB more than the version before, with 32.5 MB
-of memory instead of 32.0, measured on 29 December in a busy emulator. On the iPhone it has not been measured. Memory and start times are
+**The sizes in the pictures and tables belong to an older version, that of 26 December 2026.** The version after it made the same screen 0.44 MB on the iPhone and 0.43 MB on Android. The present one makes it 0.42 MB on Android,
+37 KB more than before the last big merge, and 0.47 MB on the iPhone, 51 KB more. Memory stayed about the same: 32 MB on Android and 14 MB on the iPhone. Measured on
+29 December in a busy emulator and simulator. Memory and start times are
 from the build of 25 December.
 
 ### iPhone
@@ -237,7 +238,7 @@ from the build of 25 December.
 - **Our sizes are from 26 December 2026,** after rows of any height, notifications and more for screen readers came in. Our memory and start times are from the build of the day before,
   which was 0.37 MB on the iPhone and 0.35 MB on Android.
 - **The version after that, with gestures and all the other new parts,** made the same screen 0.44 MB on the iPhone (0.22 MB zipped) and 0.43 MB on Android. The tables and pictures above
-  still show the build before it. `examples/parts`, which used everything there was, was 0.68 MB on the iPhone and 1.8 MB on Android with Google's shop library. The present version has been measured on Android only, see above.
+  still show the build before it. `examples/parts`, which used everything there was, was 0.68 MB on the iPhone and 1.8 MB on Android with Google's shop library. For the present version see above.
 - How size grows in a large app has not been measured.
 
 </details>
