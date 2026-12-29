@@ -94,7 +94,7 @@ class Android:
             self.shell(f"su 0 kill -9 $(pidof {APP_ID})")
 
     def screen(self):
-        self.shell("uiautomator dump /data/local/tmp/check.xml")
+        self.shell("uiautomator dump --compressed /data/local/tmp/check.xml")   # without it also what a screen reader leaves out
         return self.shell("cat /data/local/tmp/check.xml")
 
     def place(self, lat, lon):
@@ -206,8 +206,8 @@ class Android:
 
 class Iphone:
     can = "leave dark large kill again place contacts calendar photos film"
-    # `photos` after `photos-add`, or only adding is allowed and iOS asks for the rest.
-    given = ["contacts", "calendar", "reminders", "photos-add", "photos", "location-always", "microphone", "motion"]
+    # Not `photos-add` as well: then only adding is allowed, and iOS asks for the rest, over all pages that follow.
+    given = ["contacts", "calendar", "reminders", "photos", "location-always", "microphone", "motion"]
 
     def __init__(self, app, out):
         self.app, self.out, self.filming, self.seen = app, out, None, 0
@@ -215,7 +215,7 @@ class Iphone:
         on = re.search(r"\(([0-9A-F-]{36})\) \(Booted\)", run("xcrun", "simctl", "list", "devices", "booted"))
         self.which = ["--udid", on[1]] if on else []
         if self.idb:
-            self.can += " tap double hold swipe type choose back link screen"
+            self.can += " tap double hold swipe type choose back link screen allow"
 
     def sim(self, *words, wait=60):
         return run("xcrun", "simctl", *words, wait=wait)
@@ -288,6 +288,10 @@ class Iphone:
     def does(self, what, words):
         w = words.split()
         if what == "tap":
+            self.finger("tap", *w)
+        elif what == "allow":
+            # Should iOS ask all the same: the middle one of its three buttons. No tool can read that question.
+            time.sleep(3)
             self.finger("tap", *w)
         elif what == "choose":
             self.tap_word("First")
