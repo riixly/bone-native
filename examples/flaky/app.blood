@@ -1,50 +1,24 @@
 namespace app
 
-pub struct State { field: bool = false, word: str = "", keys: u32 = 0, second: bool = false }
+/// One letter more with each start, so the kept text tells how often it was kept and given back.
+pub struct State { text: str = "x" }
 
-pub enum Msg { Keys, Turn, Typed(str), Open, Back }
+pub enum Msg { Restored(str) }
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: bone.Cmds<Msg>) {
     match move msg {
-        .Keys => {
-            s.keys += 1
-            cmds.log("OURS keys ${s.keys}")
-        }
-        .Turn => {
-            s.field = !s.field
-            s.word = ""
-            cmds.log("OURS field ${s.field}")
-        }
-        .Typed(t) => {
-            s.word = move t
-            cmds.log("OURS typed ${s.word}")
-        }
-        .Open => {
-            s.second = true
-            cmds.log("OURS second true")
-        }
-        .Back => {
-            s.second = false
-            cmds.log("OURS second false")
-        }
+        .Restored(t) => { s.text = "${t}x" }
     }
 }
 
-fn box(top: f32) -> bone.Style { bone.Style { position: .Absolute, left: 40.0, top, width: 200.0, height: 60.0, background: bone.rgb(0xCCCCCC) } }
+fn to_text(s: State) -> str { s.text.clone() }
+
+fn from_text(text: str) -> Option<Msg> { .Some(.Restored(text.clone())) }
 
 pub fn draw(s: State, mut v: bone.View<Msg>) {
-    if s.second {
-        v.stack("nav") { mut v =>
-            v.screen("first", bone.Screen { title: "First" }) { mut v => }
-            v.screen("second", bone.Screen { title: "Second" }) { mut v => v.on_back(.Back) }
-        }
-        return
-    }
-    v.col("page", bone.Style { flex: 1.0, background: bone.WHITE }) { mut v =>
-        if !s.field { v.shortcut("cmd+s", "Save", .Keys) }
-        v.col("turn", box(100.0)) { mut v => v.on_press(.Turn) }
-        v.col("open", box(300.0)) { mut v => v.on_press(.Open) }
-        if s.field { v.field("field", s.word, bone.Field { autocorrect: false }, box(200.0)) { move t => .Typed(move t) } }
+    v.keep_state("flaky 1", s, to_text, from_text)
+    v.col("page", bone.Style { flex: 1.0, background: bone.WHITE, align: .Center, justify: .Center }) { mut v =>
+        v.text("n", "Kept ${s.text.len()}", bone.Style { font_size: 40.0 })
     }
 }
 

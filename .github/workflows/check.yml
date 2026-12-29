@@ -2,87 +2,11 @@ name: check
 on: { workflow_dispatch: {} }
 defaults: { run: { shell: bash } }
 jobs:
-  android:
-    runs-on: ubuntu-latest
-    timeout-minutes: 110
-    steps:
-      - uses: actions/checkout@v5
-        with: { ref: gaps }
-      - uses: actions/checkout@v5
-        with: { ref: main, path: build/before }
-      - uses: actions/checkout@v5
-        with: { ref: gaps-builds, path: build/kit }
-      - run: bash tools/get-blood.sh
-      - name: Five apps
-        run: |
-          export ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME} JAVA_HOME=$JAVA_HOME_17_X64
-          export WORK=$RUNNER_TEMP/bench BONE_KEY=$RUNNER_TEMP/k.keystore; mkdir -p $WORK/apk
-          keytool -genkeypair -keystore $BONE_KEY -alias mine -keyalg RSA -keysize 2048 -validity 100 -storepass android -keypass android -dname CN=bench
-          cd $RUNNER_TEMP
-          curl -fsSLO https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.4-stable.tar.xz
-          echo "42e2c5ae1fb14b1653570b17d5f7b30d11cc3fb412d03e695ef8150bb8abf468  flutter_linux_3.50.4-stable.tar.xz" | sha256sum -c -
-          tar xf flutter_linux_3.50.4-stable.tar.xz; rm flutter_linux_3.50.4-stable.tar.xz
-          curl -fsSLO https://services.gradle.org/distributions/gradle-9.9.4-bin.zip
-          echo "$(curl -fsSL https://services.gradle.org/distributions/gradle-9.9.4-bin.zip.sha256)  gradle-9.9.4-bin.zip" | sha256sum -c -
-          unzip -q gradle-9.9.4-bin.zip; export PATH=$PWD/flutter/bin:$PWD/gradle-9.9.4/bin:$PATH
-          cd $GITHUB_WORKSPACE; node --version; flutter --version | head -3
-          sed -i 's/app.tuandev.bonerain</app.tuandev.bonerainold</' build/before/examples/rain/Info.plist
-          (cd build/before && git log -1 --format='before %h %s' && bash tools/android.sh examples/rain) | tail -14
-          tools=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | head -1); $tools/apksigner sign --ks $BONE_KEY --ks-pass pass:android --out $WORK/apk/bone-old.apk build/before/build/android/Rain.apk
-          git log -1 --format='after %h %s'
-          for a in bone kotlin flutter rn; do echo "== $a"; bash bench/android.sh build $a > $WORK/$a.txt 2>&1 || { tail -60 $WORK/$a.txt; bad=1; }; done
-          bash bench/android.sh size | sed 's/^/RESULT /'; [ -z "${bad:-}" ]
-      - name: An emulator
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
-          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
-          sdk=$ANDROID_HOME; tools=$(ls -d $sdk/cmdline-tools/*/bin | tail -1); image="system-images;android-35;google_apis;x86_64"
-          (yes || true) | $tools/sdkmanager --install emulator platform-tools "$image" > /dev/null
-          export ANDROID_AVD_HOME=$HOME/avd; mkdir -p "$ANDROID_AVD_HOME"; echo no | $tools/avdmanager create avd -n check -k "$image" -d pixel_7
-          echo "$sdk/platform-tools" >> "$GITHUB_PATH"
-          (setsid nohup $sdk/emulator/emulator -avd check -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -memory 4096 > emulator.txt 2>&1 < /dev/null &)
-          timeout 600 $sdk/platform-tools/adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'; sleep 90
-      - run: python3 build/kit/bench_android.py $RUNNER_TEMP/bench
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: bench-android, path: "${{ runner.temp }}/bench/out\n${{ runner.temp }}/bench/*.txt" }
-
-  iphone:
+  kept:
     runs-on: macos-latest
-    timeout-minutes: 110
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
-        with: { ref: gaps }
-      - uses: actions/checkout@v5
-        with: { ref: main, path: build/before }
-      - uses: actions/checkout@v5
-        with: { ref: gaps-builds, path: build/kit }
       - run: bash tools/get-blood.sh
-      - name: Five apps
-        run: |
-          W=$RUNNER_TEMP/bench; mkdir -p $W/phone $W/sim $W/out; same=$PWD/bench/same-screen; xcodebuild -version
-          plutil -replace CFBundleIdentifier -string app.tuandev.bonerainold build/before/examples/rain/Info.plist
-          for k in phone sim; do
-            (cd build/before && bash tools/iphone.sh $k examples/rain) > $W/old-$k.txt 2>&1 || { tail -40 $W/old-$k.txt; exit 1; }; cp -R build/before/build/$k/Rain.app $W/$k/bone-old.app
-            bash tools/iphone.sh $k examples/rain > $W/new-$k.txt 2>&1 || { tail -40 $W/new-$k.txt; exit 1; }; cp -R build/$k/Rain.app $W/$k/bone.app
-          done
-          for k in "phone iphoneos arm64-apple-ios17.0" "sim iphonesimulator arm64-apple-ios17.0-simulator"; do set -- $k
-            mkdir -p $W/$1/swiftui.app; xcrun -sdk $2 swiftc -Osize -wmo -parse-as-library -target $3 $same/swiftui/Rain.swift -o $W/$1/swiftui.app/Rain; cp $same/swiftui/Info.plist $W/$1/swiftui.app/
-          done
-          cd $RUNNER_TEMP
-          curl -fsSLO https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/flutter_macos_arm64_3.50.4-stable.zip
-          echo "1a2b7f8d79929ac65234d9e779f88be6f7ef94b1244abd694637c371ed72f8ed  flutter_macos_arm64_3.50.4-stable.zip" | shasum -a 256 -c -
-          unzip -q flutter_macos_arm64_3.50.4-stable.zip; rm flutter_macos_arm64_3.50.4-stable.zip; export PATH=$PWD/flutter/bin:$PATH
-          (flutter create --platforms=ios --org app.tuandev flsame && cd flsame && cp $same/flutter/main.dart lib/main.dart && flutter build ios --release --no-codesign --split-debug-info=build/symbols) > $W/flutter.txt 2>&1 && cp -R flsame/build/ios/iphoneos/Runner.app $W/phone/flutter.app || { tail -50 $W/flutter.txt; bad=1; }
-          npx --yes @react-native-community/cli@latest init RnSame --version 0.89.1 --skip-git-init --install-pods false --pm npm > $W/rn.txt 2>&1
-          cd RnSame; cp $same/react-native/App.tsx App.tsx; npm uninstall react-native-safe-area-context @react-native/new-app-screen >> $W/rn.txt 2>&1
-          (cd ios && pod install) >> $W/rn.txt 2>&1 || { tail -50 $W/rn.txt; bad=1; }
-          for k in "phone iphoneos" "sim iphonesimulator"; do set -- $k
-            xcodebuild -workspace ios/RnSame.xcworkspace -scheme RnSame -configuration Release -sdk $2 -arch arm64 -derivedDataPath dd CODE_SIGNING_ALLOWED=NO -quiet >> $W/rn-$1.txt 2>&1 && cp -R dd/Build/Products/Release-$2/RnSame.app $W/$1/react-native.app || { tail -40 $W/rn-$1.txt; bad=1; }
-          done
-          ls $W/phone $W/sim; [ -z "${bad:-}" ]
-      - if: always()
-        run: python3 build/kit/bench_iphone.py $RUNNER_TEMP/bench
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: bench-iphone, path: "${{ runner.temp }}/bench/out\n${{ runner.temp }}/bench/*.txt" }
+      - run: bash tools/iphone.sh sim examples/flaky
+      - run: python3 kept.py "$(ls -d build/sim/*.app | head -1)"
