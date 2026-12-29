@@ -42,6 +42,10 @@ fn touch_go(mut s: State, name: str, mut c: bone.Cmds<Msg>) {
         return
     }
     if name == "touch.select" && s.n == 1 {
+        if !s.ios {
+            s.skip("no tool of Android reads that menu: look at the film")
+            return
+        }
         if s.able("screen") { c.transfer("screen", bone.Transfer { url: "$SERVER/screen" }) } else { s.skip("it needs a script that can read the screen") }
         return
     }
