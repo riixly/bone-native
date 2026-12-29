@@ -9,6 +9,7 @@ fn touch_steps() -> Vec<Step> {
         Step { name: "touch.segment" }, Step { name: "touch.type", ms: 12000.0 }, Step { name: "touch.scroll" }, Step { name: "touch.pages" }, Step { name: "touch.pull" }, Step { name: "touch.row" }
         Step { name: "touch.sort", ms: 9000.0 }, Step { name: "touch.tab" }, Step { name: "touch.link" }, Step { name: "touch.sheet" }, Step { name: "touch.back" }, Step { name: "touch.keys" }
         Step { name: "touch.menu", ms: 12000.0 }, Step { name: "touch.hold_menu", ms: 12000.0 }
+        Step { name: "touch.look", ms: 30000.0 }, Step { name: "touch.clear", ms: 12000.0 }, Step { name: "touch.drop", ms: 12000.0 }
         Step { name: "touch.leave", ms: 20000.0 }, Step { name: "touch.link_in", ms: 12000.0 }, Step { name: "touch.shared", ms: 12000.0 }, Step { name: "touch.dark", ms: 12000.0 }
         Step { name: "touch.large_text", ms: 12000.0 }, Step { name: "touch.turn", ms: 12000.0 }, Step { name: "touch.screenshot", ms: 10000.0 }, Step { name: "touch.kept", ms: 40000.0 }
     ]
@@ -35,7 +36,11 @@ fn place(s: State, list: [f32]) -> str {
 }
 
 fn touch_go(mut s: State, name: str, mut c: bone.Cmds<Msg>) {
-    let (what, words): (str, str) = if name == "touch.tap" || name == "touch.disabled" || name == "touch.through" || name == "touch.menu" {
+    if name == "touch.look" {
+        if s.able("screen") { c.transfer("screen", bone.Transfer { url: "$SERVER/screen" }) } else { s.skip("it needs a script that can read the screen") }
+        return
+    }
+    let (what, words): (str, str) = if name == "touch.clear" { ("tap", place(s, [302.0, 222.0])) } else if name == "touch.drop" { ("carry", place(s, [100.0, 260.0, 100.0, 460.0])) } else if name == "touch.tap" || name == "touch.disabled" || name == "touch.through" || name == "touch.menu" {
         ("tap", place(s, [100.0, 260.0]))
     } else if name == "touch.double" { ("double", place(s, [100.0, 260.0])) } else if name == "touch.hold" || name == "touch.hold_menu" { ("hold", place(s, [100.0, 260.0])) } else if name == "touch.room" {
         // 7 points beside the box, which has 16 of room. Further out Android listens for its own gesture at the edge.
@@ -76,6 +81,20 @@ fn touch_heard(mut s: State, what: str, mut c: bone.Cmds<Msg>) {
     if name == "touch.turn" && what == "turn" { s.line("asks: upright") }
 }
 
+/// What the phone's own tool reads on the page: XML on Android, JSON on a simulator.
+fn touch_looked(mut s: State, seen: str) {
+    s.test("look.label", seen.contains("Mail from Ada"), "no view has this name")
+    s.test("look.hint", seen.contains("Opens the letter"), "nobody says what a press does")
+    s.test("look.test_name", seen.contains("first card"), "no view has the name for tests")
+    s.test("look.unheard", !seen.contains("only decoration"), "it reads what should be left out")
+    // Android's tool leaves out how a view stands.
+    if s.ios { s.test("look.value", seen.contains("60%"), "nobody says 60%") }
+    let off = false
+    for one in std.text.split(seen, if s.ios { "}," } else { "<node" }) { if one.contains("Send later") && (one.contains("enabled=\"false\"") || one.contains("\"enabled\":false") || one.contains("\"enabled\": false")) { off = true } }
+    s.test("look.off", off, "the button that is off does not say so")
+    s.finish()
+}
+
 fn touch_drag(mut s: State, d: bone.Drag) {
     if s.now() == "touch.drag" && d.stage is .End { s.ends(d.dx > 80.0 && d.dy > 10.0 && d.dy < 80.0, "it was moved by ${d.dx}, ${d.dy} and not by about 160, 40") }
 }
@@ -112,6 +131,29 @@ fn touch_draw(s: State, mut v: bone.View<Msg>) {
 }
 
 fn touch_views(s: State, name: str, mut v: bone.View<Msg>) {
+    if name == "touch.look" {
+        v.col("spot", SPOT) { mut v =>
+            v.label("Mail from Ada")
+            v.hint("Opens the letter")
+            v.value(.Range(3.0, 0.0, 5.0))
+            v.test_name("first card")
+            v.on_press(.Nothing)
+        }
+        v.col("off", bone.Style { position: .Absolute, left: 40.0, top: 340.0, width: 200.0, height: 50.0, background: GREY }) { mut v =>
+            v.label("Send later")
+            v.disabled(true)
+            v.on_press(.Nothing)
+        }
+        v.col("quiet", bone.Style { position: .Absolute, left: 40.0, top: 420.0, width: 200.0, height: 50.0 }) { mut v =>
+            v.unheard()
+            say(mut v, "t", "only decoration")
+        }
+    }
+    if name == "touch.clear" { v.field("field", "some words", bone.Field { clear_button: true, autofocus: true }, bone.Style { background: GREY, padding: 8.0, color: INK, ..LONG }) { move t => .Heard(if t.len() == 0 { "clear" } else { "the field has: $t" }) } }
+    if name == "touch.drop" {
+        v.col("from", SPOT) { mut v => v.drags(bone.DragOut { text: "carried words" }) }
+        v.col("to", bone.Style { position: .Absolute, left: 40.0, top: 400.0, width: 120.0, height: 120.0, background: GREEN }) { mut v => v.on_drop { move it => .Heard(if it.text == "carried words" { "drop" } else { "something else was dropped: ${it.text}" }) } }
+    }
     if name == "touch.tap" || name == "touch.room" || name == "touch.disabled" || name == "touch.through" {
         v.col("spot", bone.Style { press_area: 16.0, press_opacity: 0.5, ..SPOT }) { mut v =>
             v.disabled(name == "touch.disabled")

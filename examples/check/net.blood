@@ -109,6 +109,8 @@ fn net_moved(mut s: State, move m: bone.TransferNews, mut c: bone.Cmds<Msg>) {
                 s.test("transfer.moves", s.n > 0, "it never said how far it is")
                 s.word = "$said, file ${reply.file}"
                 c.file_look("net/big.bin")
+            } else if name == "touch.look" && id == "screen" {
+                touch_looked(mut s, reply.text())
             } else if name == "transfer.file" && id == "up" {
                 s.ends(reply.text() == "POST  from a file", said)
             } else if name == "transfer.form" && id == "form" {

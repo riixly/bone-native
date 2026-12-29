@@ -51,6 +51,12 @@ class Answers(http.server.BaseHTTPRequestHandler):
         asked = dict(urllib.parse.parse_qsl(at.query))
         if at.path == "/can":
             self.give(self.server.can)
+        elif at.path == "/screen":
+            # What a screen reader finds on the screen now, as the phone's own tool tells it.
+            seen = self.server.screen() if self.server.screen else ""
+            with (self.server.folder / "screens.txt").open("a", encoding="utf-8") as kept:
+                kept.write(seen + "\n\n")
+            self.give(seen)
         elif at.path == "/hello":
             self.give("hello \u00fcber")
         elif at.path == "/redirect":
@@ -153,9 +159,9 @@ class Server(http.server.ThreadingHTTPServer):
             super().handle_error(request, client)
 
 
-def start(folder, port=8399, can="", loud=False):
+def start(folder, port=8399, can="", loud=False, screen=None):
     server = Server(("127.0.0.1", port), Answers)
-    server.folder, server.can, server.loud = pathlib.Path(folder), can, loud
+    server.folder, server.can, server.loud, server.screen = pathlib.Path(folder), can, loud, screen
     server.folder.mkdir(parents=True, exist_ok=True)
     return server
 

@@ -29,7 +29,7 @@ def run(*words, wait=60, text=True):
 
 
 class Android:
-    can = "tap double hold swipe carry type back keys leave link share dark large turn kill again closed choose refresh place contacts calendar photos film"
+    can = "screen tap double hold swipe carry type back keys leave link share dark large turn kill again closed choose refresh place contacts calendar photos film"
     away = ["CAMERA", "RECORD_AUDIO", "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "ACCESS_BACKGROUND_LOCATION", "POST_NOTIFICATIONS", "READ_CONTACTS", "WRITE_CONTACTS",
             "READ_CALENDAR", "WRITE_CALENDAR", "READ_MEDIA_IMAGES", "ACTIVITY_RECOGNITION", "BLUETOOTH_SCAN", "BLUETOOTH_CONNECT"]
 
@@ -90,6 +90,10 @@ class Android:
         if self.lives():
             # Android keeps an app that plays or loads. Then harder, by its number, which only a phone for developers allows.
             self.shell(f"su 0 kill -9 $(pidof {APP_ID})")
+
+    def screen(self):
+        self.shell("uiautomator dump /data/local/tmp/check.xml")
+        return self.shell("cat /data/local/tmp/check.xml")
 
     def place(self, lat, lon):
         run("adb", "emu", "geo", "fix", lon, lat)
@@ -208,7 +212,7 @@ class Iphone:
         on = re.search(r"\(([0-9A-F-]{36})\) \(Booted\)", run("xcrun", "simctl", "list", "devices", "booted"))
         self.which = ["--udid", on[1]] if on else []
         if self.idb:
-            self.can += " tap double hold swipe type choose back link"
+            self.can += " tap double hold swipe type choose back link screen"
 
     def sim(self, *words, wait=60):
         return run("xcrun", "simctl", *words, wait=wait)
@@ -251,6 +255,9 @@ class Iphone:
         self.sim("launch", "booted", "com.apple.Preferences")
         time.sleep(6)
         self.end()
+
+    def screen(self):
+        return run(self.idb, "ui", "describe-all", *self.which) if self.idb else ""
 
     def place(self, lat, lon):
         self.sim("location", "booted", "set", f"{lat},{lon}")
@@ -400,7 +407,7 @@ def main():
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     phone = (Iphone if kind == "ios" else Android)(app, out)
-    with server.start(out, PORT, phone.can) as here:
+    with server.start(out, PORT, phone.can, screen=phone.screen) as here:
         threading.Thread(target=here.serve_forever, daemon=True).start()
         try:
             phone.install()
