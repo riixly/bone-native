@@ -57,6 +57,9 @@ class Answers(http.server.BaseHTTPRequestHandler):
             with (self.server.folder / "screens.txt").open("a", encoding="utf-8") as kept:
                 kept.write(seen + "\n\n")
             self.give(seen)
+        elif at.path == "/asked":
+            # How often somebody asked for the picture that is only named ahead.
+            self.give(str(self.server.ahead))
         elif at.path == "/closed":
             # Android loads as soon as a refresh is planned. This one is there only once the script has closed the app.
             self.give("hello closed") if self.server.closed else self.give("not yet", 503)
@@ -81,6 +84,9 @@ class Answers(http.server.BaseHTTPRequestHandler):
             self.give("a cookie", more=[("Set-Cookie", "from=server; Path=/")])
         elif at.path == "/cookies":
             self.give(self.headers.get("Cookie", ""))
+        elif at.path == "/ahead.png":
+            self.server.ahead += 1
+            self.give((HERE / "assets/mark.png").read_bytes(), kind="image/png")
         elif at.path.startswith("/file/") and (file := HERE / "assets" / pathlib.PurePosixPath(at.path).name).is_file():
             self.give(file.read_bytes(), kind=KINDS.get(file.suffix, "application/octet-stream"), more=[("Cache-Control", "no-store")])
         elif at.path == "/sock":
@@ -165,7 +171,7 @@ class Server(http.server.ThreadingHTTPServer):
 def start(folder, port=8399, can="", loud=False, screen=None):
     server = Server(("127.0.0.1", port), Answers)
     server.folder, server.can, server.loud, server.screen = pathlib.Path(folder), can, loud, screen
-    server.closed = False
+    server.closed, server.ahead = False, 0
     server.folder.mkdir(parents=True, exist_ok=True)
     return server
 

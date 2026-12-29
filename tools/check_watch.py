@@ -29,7 +29,7 @@ def run(*words, wait=60, text=True):
 
 
 class Android:
-    can = "screen tap double hold swipe carry type back keys leave link share dark large turn kill again closed choose refresh place contacts calendar photos film"
+    can = "screen tap double hold swipe carry type back keys leave link share dark contrast large turn kill again closed choose refresh place contacts calendar photos film"
     away = ["CAMERA", "RECORD_AUDIO", "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "ACCESS_BACKGROUND_LOCATION", "POST_NOTIFICATIONS", "READ_CONTACTS", "WRITE_CONTACTS",
             "READ_CALENDAR", "WRITE_CALENDAR", "READ_MEDIA_IMAGES", "ACTIVITY_RECOGNITION", "BLUETOOTH_SCAN", "BLUETOOTH_CONNECT"]
 
@@ -143,6 +143,9 @@ class Android:
             self.shell(f"am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '{words}' -p {APP_ID}")
         elif what in ("dark", "light"):
             self.shell(f"cmd uimode night {'yes' if what == 'dark' else 'no'}")
+        elif what in ("contrast", "plain"):
+            on = what == "contrast"
+            self.shell(f"settings put secure high_text_contrast_enabled {int(on)}; settings put secure font_weight_adjustment {300 if on else 0}")
         elif what in ("large", "small"):
             self.shell(f"settings put system font_scale {'1.3' if what == 'large' else '1.0'}")
         elif what in ("turn", "upright"):
@@ -195,6 +198,7 @@ class Android:
     def leave_nothing(self):
         self.does("light", "")
         self.does("small", "")
+        self.does("plain", "")
         self.shell("settings put system user_rotation 0; settings put system accelerometer_rotation 1")
         self.shell("settings delete global location_background_throttle_proximity_alert_interval_ms")
         self.shell("rm -f /sdcard/check*.mp4 /data/local/tmp/check.xml")
@@ -205,7 +209,7 @@ class Android:
 
 
 class Iphone:
-    can = "leave dark large kill again place contacts calendar photos film"
+    can = "leave dark contrast large kill again place contacts calendar photos film"
     # Not `photos-add` as well: then only adding is allowed, and iOS asks for the rest, over all pages that follow.
     given = ["contacts", "calendar", "reminders", "photos", "location-always", "microphone", "motion"]
 
@@ -320,6 +324,8 @@ class Iphone:
             self.start()
         elif what in ("dark", "light"):
             self.sim("ui", "booted", "appearance", what)
+        elif what in ("contrast", "plain"):
+            self.sim("ui", "booted", "increase_contrast", "enabled" if what == "contrast" else "disabled")
         elif what in ("large", "small"):
             self.sim("ui", "booted", "content_size", "accessibility-medium" if what == "large" else "large")
         elif what == "place":
@@ -354,6 +360,7 @@ class Iphone:
     def leave_nothing(self):
         self.does("light", "")
         self.does("small", "")
+        self.does("plain", "")
         self.sim("location", "booted", "clear")
         self.sim("terminate", "booted", APP_ID)
         self.sim("uninstall", "booted", APP_ID)
