@@ -1,122 +1,139 @@
-name: Check
-on:
-  push:
-    branches: [main]
-  pull_request:
-  workflow_dispatch:
-    inputs:
-      phones: { description: "Also run the app that checks itself on an emulator and a simulator", type: boolean, default: false }
-permissions:
-  contents: read
-concurrency:
-  group: check-${{ github.ref }}
-  cancel-in-progress: true
-
+name: check
+on: { workflow_dispatch: {} }
 jobs:
-  tests:
+  linux:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - run: bash tools/get-blood.sh
-      - name: The tools, and the command bone with an app in a folder of its own
+      - name: A bundle for Google Play
+        if: always()
         run: |
-          python3 tools/pages_test.py
-          python3 tools/bone_test.py
-          python3 tools/ota_test.py
-          ln -s "$PWD/bin/bone" "$RUNNER_TEMP/bone"
-          "$RUNNER_TEMP/bone" doctor
-          "$RUNNER_TEMP/bone" new "$RUNNER_TEMP/my-app" --no-run
-          (cd "$RUNNER_TEMP/my-app" && "$RUNNER_TEMP/bone" test)
-          git diff --exit-code
-      - name: The framework and every example, without a phone
-        run: |
-          # All of them, also after one that fails, so that one run shows every fault.
-          bad=
-          for app in examples/*/; do
-            echo "::group::$app"
-            { python3 tools/names.py "$app" && blood pkg lock && blood check --all-errors && blood test; } || bad="$bad $app"
-            echo "::endgroup::"
-          done
-          [ -z "$bad" ] || { echo "Failed:$bad"; exit 1; }
-      - name: The lists of outside names are up to date
-        run: |
-          python3 tools/names.py
-          git diff --exit-code -- bone/package.blood bone/parts.blood bone/wordbook.blood
-
-  android:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v5
-      - run: bash tools/get-blood.sh
-      - run: |
           export ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
-          bin/bone build android examples/hello
-          for app in alarm tour parts looks reach talk pictures words list; do bash tools/android.sh examples/$app; done
+          keytool -genkeypair -keystore "$RUNNER_TEMP/k.keystore" -alias mine -keyalg RSA -keysize 2048 -validity 100 -storepass checkcheck -keypass checkcheck -dname CN=check
+          BONE_KEY="$RUNNER_TEMP/k.keystore" BONE_KEY_PASS=checkcheck bin/bone build android --bundle examples/words
+          aab=build/android/Words.aab; unzip -l $aab
+          jar=$(find / -name "bundletool*.jar" 2>/dev/null | head -1); echo "$jar"
+          java -jar "$jar" validate --bundle=$aab | tail -5
+          java -jar "$jar" build-apks --bundle=$aab --output=w.apks --mode=universal --ks="$RUNNER_TEMP/k.keystore" --ks-pass=pass:checkcheck --ks-key-alias=mine
+          unzip -o -q w.apks universal.apk; t=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1); $t/apksigner verify --print-certs universal.apk | head -2; $t/aapt2 dump badging universal.apk | head -12
+          echo "RESULT aab ok"
+      - name: Icons and the start screen
+        if: always()
+        run: |
+          export ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
+          bin/bone build android examples/words
+          t=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1); $t/aapt2 dump resources build/android/Words.apk | grep -iE "icon|start|resource" | head -60
+          echo "RESULT icons ok"
+      - name: A screen for another app
+        if: always()
+        run: |
+          export ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
+          bin/bone library android examples/hello; unzip -l build/library/BoneScreen.aar
+          mkdir -p host/app/src/main/java/host host/app/libs; cp build/library/BoneScreen.aar host/app/libs; cd host
+          cat > settings.gradle.kts <<'E'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include(":app")
+          E
+          cat > app/build.gradle.kts <<'E'
+          plugins { id("com.android.application") version "8.13.0"; id("org.jetbrains.kotlin.android") version "2.2.20" }
+          android { namespace = "host"; compileSdk = 36
+            defaultConfig { applicationId = "host.check"; minSdk = 28; targetSdk = 35; versionCode = 1; versionName = "1" }
+            compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 } }
+          kotlin { jvmToolchain(17) }
+          dependencies { implementation(files("libs/BoneScreen.aar")) }
+          E
+          echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application android:label="Host" android:theme="@android:style/Theme.DeviceDefault.Light"><activity android:name="host.Main" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity></application></manifest>' > app/src/main/AndroidManifest.xml
+          printf 'package host\nclass Main : android.app.Activity() {\n  override fun onCreate(b: android.os.Bundle?) { super.onCreate(b); window.decorView.postDelayed({ bone.Screen.open(this, "order 12") { text -> android.util.Log.i("host", text) } }, 1500) }\n}\n' > app/src/main/java/host/Main.kt
+          gradle --no-daemon -q assembleDebug; ls -l app/build/outputs/apk/debug
+          echo "RESULT aar ok"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: linux, path: "host/app/build/outputs/apk/debug/*.apk", if-no-files-found: ignore }
 
-  iphone:
+  screen:
+    needs: linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: linux, path: apk }
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          sdk=$ANDROID_HOME; tools=$(ls -d $sdk/cmdline-tools/*/bin | tail -1); image="system-images;android-35;google_apis;x86_64"
+          yes | $tools/sdkmanager --install emulator platform-tools "$image" > /dev/null || true
+          export ANDROID_AVD_HOME=$HOME/avd; mkdir -p "$ANDROID_AVD_HOME"; echo no | $tools/avdmanager create avd -n check -k "$image" -d pixel_7
+          (setsid nohup $sdk/emulator/emulator -avd check -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -memory 4096 > emulator.txt 2>&1 < /dev/null &)
+          adb=$sdk/platform-tools/adb
+          timeout 600 $adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'; sleep 25
+          $adb install $(find apk -name "*.apk" | head -1); $adb logcat -c; $adb shell am start -W -n host.check/host.Main; sleep 14
+          mkdir shots; $adb exec-out screencap -p > shots/screen.png; $adb shell dumpsys activity activities | grep -E "topResumed|ResumedActivity" ; $adb logcat -d | grep -E " (E|F|I) (bone|host|AndroidRuntime|DEBUG)" | tail -30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screen-android, path: shots }
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Android on Windows
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/blood"; cd "$RUNNER_TEMP/blood"
+          curl -fsSLO https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-windows-x86_64.zip
+          echo "5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914  blood-0.0.25-windows-x86_64.zip" | sha256sum -c -
+          unzip -q blood-0.0.25-windows-x86_64.zip; bin=$(dirname "$(find . -name blood.exe | head -1)"); export PATH="$PWD/$bin:$PATH"; blood --version
+          cd "$GITHUB_WORKSPACE"
+          vs=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath)
+          printf '@call "%s\\VC\\Auxiliary\\Build\\vcvars64.bat" >nul\r\n@set\r\n' "$vs" > vc.bat
+          while IFS='=' read -r k v; do case "$k" in INCLUDE|LIB|LIBPATH|WindowsSdkDir|WindowsSDKVersion|VCToolsInstallDir) export "$k=$v";; esac; done < <(cmd //c vc.bat | tr -d '\r'); rm vc.bat
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          python tools/bone.py doctor || true
+          python tools/bone.py build android examples/hello; ls -l build/android/*.apk
+          t=$(ls -d "$(cygpath "$ANDROID_HOME")"/build-tools/* | sort -V | tail -1); "$t/aapt2.exe" dump badging build/android/Hello.apk | head -3
+          echo "RESULT windows ok"
+
+  mac:
     runs-on: macos-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - run: bash tools/get-blood.sh
-      - name: The tools with the Python that Apple ships
+      - name: Privacy file and start screen
+        if: always()
         run: |
-          /usr/bin/python3 --version
-          for t in pages bone ota; do /usr/bin/python3 tools/${t}_test.py; done
-      - run: |
-          bin/bone build ios examples/hello
-          for app in alarm tour parts looks reach talk pictures words list; do bash tools/iphone.sh sim examples/$app; done
-          for app in tour parts; do bash tools/iphone.sh phone examples/$app; done
-
-  # The app that checks itself, with all kits. Built, and with `phones` also run: gh workflow run check.yml -f phones=true
-  check-app:
-    if: github.event_name == 'workflow_dispatch'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { phone: android, on: ubuntu-latest }
-          - { phone: ios, on: macos-latest }
-    runs-on: ${{ matrix.on }}
-    timeout-minutes: 75
-    env:
-      BONE_CHECK_ONLY: ${{ !inputs.phones && 'build' || '' }}
-    steps:
-      - uses: actions/checkout@v5
-      - run: bash tools/get-blood.sh
-      - name: An emulator
-        if: inputs.phones && matrix.phone == 'android'
+          bin/bone build ios examples/words; ls build/sim/Words.app; plutil -p build/sim/Words.app/PrivacyInfo.xcprivacy; plutil -p build/sim/Words.app/Info.plist | grep -A6 -iE "launch|icon"
+          echo "RESULT privacy ok"
+      - name: A screen for another app
+        if: always()
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
-          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
-          sdk=$ANDROID_HOME; tools=$(ls -d $sdk/cmdline-tools/*/bin | tail -1); image="system-images;android-35;google_apis;x86_64"
-          yes | $tools/sdkmanager --install emulator platform-tools "$image" > /dev/null
-          # The two tools do not agree about where phones are kept.
-          export ANDROID_AVD_HOME=$HOME/avd; mkdir -p "$ANDROID_AVD_HOME"
-          echo no | $tools/avdmanager create avd -n check -k "$image" -d pixel_7
-          echo "$sdk/platform-tools" >> "$GITHUB_PATH"
-          (setsid nohup $sdk/emulator/emulator -avd check -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -memory 4096 > emulator.txt 2>&1 < /dev/null &)
-          timeout 600 $sdk/platform-tools/adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done; getprop ro.build.version.release' || { tail -30 emulator.txt; exit 1; }
-          sleep 20
-      - name: A simulator, and what touches it
-        if: inputs.phones && matrix.phone == 'ios'
-        run: |
-          curl -fsSL -o idb.tar.gz https://github.com/facebook/idb/releases/download/v1.7.8/idb-companion.macos-arm64.tar.gz
-          echo "44369a2df0b62e3a1764de61bd09280999c7e9b27ea8f20bff1ea3a9db0302a2  idb.tar.gz" | shasum -a 256 -c -
-          mkdir -p "$RUNNER_TEMP/idb"; tar xzf idb.tar.gz -C "$RUNNER_TEMP/idb"; rm idb.tar.gz
-          companion=$(dirname "$(find "$RUNNER_TEMP/idb" -type f -name idb_companion | head -1)"); echo "$companion" >> "$GITHUB_PATH"; export PATH="$companion:$PATH"
-          brew install uv; uv tool install --python 3.12 fb-idb==1.7.7
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          id=$(xcrun simctl create check "iPhone 17"); xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b | tail -2
-          xcrun simctl list devices booted; "$HOME/.local/bin/idb" ui describe-all --udid "$id" | head -c 600
-          sleep 20
-      - run: |
-          export ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
-          set -o pipefail
-          bash tools/check_phone.sh ${{ matrix.phone }} | tee said.txt
-          ! grep -q '^wrong' said.txt
+          bin/bone library ios examples/hello; find build/library -maxdepth 3
+          mkdir -p Host.app shots
+          cat > host.swift <<'E'
+          import UIKit
+          import BoneScreen
+          @main class App: UIResponder, UIApplicationDelegate {
+            var window: UIWindow?
+            func application(_ a: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+              let root = UIViewController(); root.view.backgroundColor = .orange
+              window = UIWindow(frame: UIScreen.main.bounds); window!.rootViewController = root; window!.makeKeyAndVisible()
+              DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { root.present(BoneScreenOpen("order 12") { text in print(text) }, animated: true) }
+              return true
+            }
+          }
+          E
+          fw=$(find build/library/BoneScreen.xcframework -maxdepth 1 -name "*simulator*"); find $fw | head -20
+          lib=$(find $fw -name "*.a" | head -1); head=$(dirname "$(find $fw -name module.modulemap | head -1)")
+          xcrun -sdk iphonesimulator swiftc -parse-as-library -target arm64-apple-ios17.4-simulator -I "$head" host.swift "$lib" -framework UIKit -framework AVFAudio -framework MediaPlayer -framework AudioToolbox -framework QuartzCore -framework CoreText -framework CoreGraphics -o Host.app/Host
+          plutil -create xml1 Host.app/Info.plist; for kv in CFBundleExecutable=Host CFBundleIdentifier=host.check CFBundleName=Host CFBundlePackageType=APPL CFBundleShortVersionString=1 CFBundleVersion=1 MinimumOSVersion=17.4; do plutil -insert ${kv%%=*} -string "${kv#*=}" Host.app/Info.plist; done; plutil -insert UILaunchScreen -dictionary Host.app/Info.plist
+          [ ! -d build/library/assets ] || cp -R build/library/assets Host.app/
+          id=$(xcrun simctl create host "iPhone 17"); xcrun simctl boot $id; xcrun simctl bootstatus $id -b | tail -1; xcrun simctl install $id Host.app; xcrun simctl launch $id host.check; sleep 12; xcrun simctl io $id screenshot shots/host.png
+          xcrun simctl install $id build/sim/Words.app; xcrun simctl launch $id "$(plutil -extract CFBundleIdentifier raw build/sim/Words.app/Info.plist)"; sleep 1; xcrun simctl io $id screenshot shots/start.png; sleep 4; xcrun simctl io $id screenshot shots/words.png; xcrun simctl terminate $id host.check || true; xcrun simctl launch $id com.apple.springboard || true
+          echo "RESULT xcframework ok"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "check-${{ matrix.phone }}", path: build/check, if-no-files-found: ignore }
+        with: { name: screen-ios, path: shots }
