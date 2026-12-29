@@ -4,6 +4,7 @@
 
 Most of this has been seen working on an iPhone simulator and an Android emulator, some of it on one of the two only. None of it has run on a real phone yet.
 
+- **Strips from the right:** with `v.rtl`, `v.strip` begins at its right end and stops at its places from there. Only compiled and tested on a PC.
 - **A cross for screen readers:** the cross of `clear_button` is also an action of TalkBack, which cannot reach the cross itself. Only compiled.
 - **The phone's own bars:** `system: true` lets an iPhone draw a page's header, the tabs and sheets, with glass from iOS 26 on. Android takes the colors that the person chose. `v.glass` is glass for a button of your own.
 - **Pictures that fly:** `v.fly` takes a picture or box to its place on the next page and back, also under the finger on an iPhone.

@@ -388,8 +388,10 @@ pub fn View.strip<Msg>(mut v: View<Msg>, key: str, s: Style, o: ScrollOptions, b
     let base = Style { grow, ..s }
     let _ = v.open_scroll(key, base, o, true)
     defer v.close()
-    let _ = v.open_content(s, true)
+    let inside = v.open_content(s, true)
     defer v.close()
+    // It begins at its right end, see `View.rtl_settle`. Lists and pages count from the left and do not say this.
+    if HAS_RTL && v.is_rtl() { v.set_bool(inside, K_RTL, true) }
     if !v.skips() { body(mut v) }
 }
 

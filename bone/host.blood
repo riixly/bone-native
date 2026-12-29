@@ -642,8 +642,13 @@ priv fn Host.dress_all<S, Msg>(mut h: Host<S, Msg>) needs { Kit, PickKit, FrameK
         if h.pieces[slot].view == V_SCROLL && i + 1 < n {
             let inside = h.layout.frames[if h.app.view.tree.nodes[i + 1].view == V_REFRESH && i + 2 < n { i + 2 } else { i + 1 }]
             if inside != h.pieces[slot].content {
+                let was = h.pieces[slot].content.w
                 h.pieces[slot].content = inside
                 Kit.set_content(o, Pair { x: (inside.x + inside.w).to_f64(), y: (inside.y + inside.h).to_f64() })
+                if HAS_RTL && o.raw != 0 && h.app.view.tree.strip_turns(i) {
+                    let p = Kit.offset(o)
+                    Kit.set_offset(o, Pair { x: strip_stands(p.x.to_f32(), was, inside.w, f.w).to_f64(), y: p.y })
+                }
             }
         }
     }

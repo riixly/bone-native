@@ -730,6 +730,7 @@ priv fn DroidHost.dress_all<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Rul
         let x = px(f.x, k)
         let y = px(f.y, k)
         // Letters need all the room they asked for, or the last one moves to a new line.
+        let was = h.parts[slot].frame.w
         let least = if is_measured(h.parts[slot].view) { (f.w * k - 0.01).ceil().to_i32() } else { 0 }
         if f != h.parts[slot].frame {
             if HAS_ANIMATE { h.slides(o, i, slot, h.parts[slot].frame, f) }
@@ -745,7 +746,7 @@ priv fn DroidHost.dress_all<S, Msg>(mut h: DroidHost<S, Msg>) needs { Audio, Rul
             let high = px(f.y + f.h, k) - y
             d.run(o, MEASURE, [0x4000_0000 | std.num.max(wide, 0).to_u64(), 0x4000_0000 | std.num.max(high, 0).to_u64()])
         }
-        h.list_size(o, i, f)
+        h.list_size(o, i, f, was)
     }
     h.speak_top()
     h.speak_around()
