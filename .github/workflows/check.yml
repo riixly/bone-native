@@ -16,13 +16,34 @@ jobs:
           export PATH="$HOME/.local/bin:$PATH"; mkdir -p out
           id=$(xcrun simctl create edge "iPhone 17"); xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b | tail -1; sleep 30
           pic() { xcrun simctl io $id screenshot out/$1.png > /dev/null 2>&1; }
-          set +e; n=0
-          for kind in "0 400 320 400 --duration 0.6" "1 400 320 400 --duration 0.3" "0 400 380 400 --duration 1.0 --delta 4"; do
-            n=$((n+1)); xcrun simctl terminate $id com.apple.Preferences 2>/dev/null || true; xcrun simctl launch $id com.apple.Preferences; sleep 12
-            for w in $(seq 20); do idb ui describe-all --udid $id > out/all$n.json 2>/dev/null; grep -q '"General"' out/all$n.json && break; sleep 5; done
-            at=$(python3 -c "import json;print(next((str(int(o['frame']['x']+o['frame']['width']/2))+' '+str(int(o['frame']['y']+o['frame']['height']/2)) for o in json.load(open('out/all$n.json')) if o.get('AXLabel')=='General'),'200 330'))"); echo "General at $at"
-            idb ui tap $at --duration 0.1 --udid $id; sleep 4; pic apple$n-before; idb ui swipe $kind --udid $id; sleep 3; pic apple$n-after
+          set +e
+          mkdir -p Edge.app
+          cat > edge.swift <<'E'
+          import UIKit
+          @main class App: UIResponder, UIApplicationDelegate {
+            var window: UIWindow?
+            func application(_ a: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+              let root = UIViewController(); root.view.backgroundColor = .orange
+              let g = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(edge(_:))); g.edges = .left; root.view.addGestureRecognizer(g)
+              let p = UIPanGestureRecognizer(target: self, action: #selector(pan(_:))); p.cancelsTouchesInView = false; p.delegate = both; root.view.addGestureRecognizer(p)
+              window = UIWindow(frame: UIScreen.main.bounds); window!.rootViewController = root; window!.makeKeyAndVisible(); say("ready"); return true
+            }
+            let both = Both()
+            func say(_ t: String) { FileHandle.standardError.write((t + "\n").data(using: .utf8)!) }
+            @objc func edge(_ g: UIScreenEdgePanGestureRecognizer) { say("EDGE state \(g.state.rawValue) x \(g.translation(in: g.view).x)") }
+            @objc func pan(_ g: UIPanGestureRecognizer) { if g.state != .changed { say("PAN state \(g.state.rawValue) at \(g.location(in: g.view).x)") } }
+          }
+          class Both: NSObject, UIGestureRecognizerDelegate { func gestureRecognizer(_ a: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith b: UIGestureRecognizer) -> Bool { true } }
+          E
+          xcrun -sdk iphonesimulator swiftc -parse-as-library -target arm64-apple-ios17.4-simulator edge.swift -framework UIKit -o Edge.app/Edge
+          plutil -create xml1 Edge.app/Info.plist; for kv in CFBundleExecutable=Edge CFBundleIdentifier=edge.check CFBundleName=Edge CFBundlePackageType=APPL CFBundleShortVersionString=1 CFBundleVersion=1 MinimumOSVersion=17.4; do plutil -insert ${kv%%=*} -string "${kv#*=}" Edge.app/Info.plist; done; plutil -insert UILaunchScreen -dictionary Edge.app/Info.plist
+          xcrun simctl install $id Edge.app; sleep 20
+          (xcrun simctl launch --console-pty $id edge.check > out/edge.txt 2>&1 &)
+          for w in $(seq 24); do grep -q ready out/edge.txt && break; sleep 5; done; sleep 6; pic edge
+          for kind in "0 400 320 400 --duration 0.6" "1 400 320 400 --duration 0.3" "0 400 380 400 --duration 1.0 --delta 4" "2 400 320 400 --duration 0.6 --delta 2" "150 400 350 400 --duration 0.6"; do
+            echo "--- $kind" >> out/edge.txt; idb ui swipe $kind --udid $id; sleep 3
           done
+          cat out/edge.txt | head -150
           echo "RESULT done"
       - uses: actions/upload-artifact@v4
         if: always()
