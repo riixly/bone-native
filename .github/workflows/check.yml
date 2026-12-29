@@ -1,57 +1,29 @@
 name: check
 on: { workflow_dispatch: {} }
 jobs:
-  dev:
-    runs-on: ubuntu-latest
+  edge:
+    runs-on: macos-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v5
-      - run: bash tools/get-blood.sh
-      - name: An emulator
+      - name: The swipe back, in an app of Apple
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
-          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
-          sdk=$ANDROID_HOME; tools=$(ls -d $sdk/cmdline-tools/*/bin | tail -1); image="system-images;android-35;google_apis;x86_64"
-          yes | $tools/sdkmanager --install emulator platform-tools "$image" > /dev/null || true
-          export ANDROID_AVD_HOME=$HOME/avd; mkdir -p "$ANDROID_AVD_HOME"; echo no | $tools/avdmanager create avd -n check -k "$image" -d pixel_7
-          echo "$sdk/platform-tools" >> "$GITHUB_PATH"
-          (setsid nohup $sdk/emulator/emulator -avd check -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -memory 4096 > emulator.txt 2>&1 < /dev/null &)
-          timeout 600 $sdk/platform-tools/adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'; sleep 20
-      - name: bone dev
-        run: |
-          export ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
-          mkdir -p out
-          cat > try.py <<'E'
-          import json, os, pathlib, re, subprocess, time, urllib.request
-          app = pathlib.Path("examples/hello")
-          log = open("out/dev.txt", "w")
-          dev = subprocess.Popen(["bin/bone", "dev", "examples/hello"], stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT, env=dict(os.environ, PYTHONUNBUFFERED="1"))
-          text = lambda: pathlib.Path("out/dev.txt").read_text()
-          for _ in range(300):
-              if "the inspector, for" in text() or dev.poll() is not None: break
-              time.sleep(2)
-          print(text())
-          page = re.search(r"on this computer: (\S+)", text())[1]
-          def look(): return json.load(urllib.request.urlopen(page + "look/0/0", timeout=20))["it"] or {}
-          def press(): urllib.request.urlopen(urllib.request.Request(page + "record", method="POST", headers={"X-Bone": "1"}, data=b""), timeout=20).read()
-          time.sleep(4)
-          print("PAGE", urllib.request.urlopen(page, timeout=20).status)
-          d = look(); print("RESULT look", json.dumps(d)[:2500])
-          one = next(v for v in d["views"] if "add" in v["path"]); k = 1080 / d["width"]; x, y, w, h = one["box"]; print(one)
-          tap = lambda: (subprocess.run(["adb", "shell", "input", "tap", str(int((x + w / 2) * k)), str(int((y + h / 2) * k))]), time.sleep(1.5))
-          press(); time.sleep(1); tap(); tap(); press(); time.sleep(3)
-          d = look(); print("RESULT after two taps", d["state"], d["turns"][-3:], d["msgs"], d["memory"])
-          for f in app.glob("recordings/*"): print("RESULT recording", f, f.read_text())
-          file = app / "app.blood"; file.write_text(file.read_text().replace('"One more"', '"And one"')); t = time.time()
-          while time.time() - t < 200:
-              d = look() if dev.poll() is None else {}
-              if "And one" in json.dumps(d.get("views", "")): break
-              time.sleep(0.3)
-          print("RESULT new code after", round(time.time() - t, 1), "s, state", d.get("state"))
-          subprocess.run("adb exec-out screencap -p > out/screen.png", shell=True)
-          dev.stdin.write(b"q\n"); dev.stdin.flush(); dev.wait(30); print("ended", dev.returncode); print(text()[-1500:])
-          E
-          python3 try.py
+          curl -fsSL -o idb.tar.gz https://github.com/facebook/idb/releases/download/v1.7.8/idb-companion.macos-arm64.tar.gz
+          echo "44369a2df0b62e3a1764de61bd09280999c7e9b27ea8f20bff1ea3a9db0302a2  idb.tar.gz" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/idb"; tar xzf idb.tar.gz -C "$RUNNER_TEMP/idb"; rm idb.tar.gz
+          companion=$(dirname "$(find "$RUNNER_TEMP/idb" -type f -name idb_companion | head -1)"); echo "$companion" >> "$GITHUB_PATH"; export PATH="$companion:$PATH"
+          brew install uv; uv tool install --python 3.12 fb-idb==1.7.7
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"; mkdir -p out
+          id=$(xcrun simctl create edge "iPhone 17"); xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b | tail -1; sleep 30
+          pic() { xcrun simctl io $id screenshot out/$1.png > /dev/null 2>&1; }
+          n=0
+          for kind in "0 400 320 400 --duration 0.6" "1 400 320 400 --duration 0.3" "0 400 380 400 --duration 1.0 --delta 4"; do
+            n=$((n+1)); xcrun simctl terminate $id com.apple.Preferences 2>/dev/null || true; xcrun simctl launch $id com.apple.Preferences; sleep 12
+            idb ui describe-all --udid $id > out/all$n.json
+            at=$(python3 -c "import json;print(next((str(int(o['frame']['x']+o['frame']['width']/2))+' '+str(int(o['frame']['y']+o['frame']['height']/2)) for o in json.load(open('out/all$n.json')) if o.get('AXLabel')=='General'),'200 330'))"); echo "General at $at"
+            idb ui tap $at --duration 0.1 --udid $id; sleep 4; pic apple$n-before; idb ui swipe $kind --udid $id; sleep 3; pic apple$n-after
+          done
+          echo "RESULT done"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: dev, path: out }
+        with: { name: edge, path: out }
