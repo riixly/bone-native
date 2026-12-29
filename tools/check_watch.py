@@ -94,10 +94,11 @@ class Android:
             self.shell(f"su 0 kill -9 $(pidof {APP_ID})")
 
     def screen(self):
+        # A menu that floats over a marked text is a window of its own. First, because the tool below may close it.
+        floats = self.shell("dumpsys window windows | grep -E 'Window #' | grep -iE 'popup|floating'")
         self.shell("uiautomator dump --compressed /data/local/tmp/check.xml")   # without it also what a screen reader leaves out
         seen = self.shell("cat /data/local/tmp/check.xml")
-        # A menu that floats over a marked text is a window of its own, which the tool above does not read.
-        return seen + self.shell("dumpsys window windows | grep -o PopupWindow | sort -u")
+        return seen + floats
 
     def place(self, lat, lon):
         run("adb", "emu", "geo", "fix", lon, lat)
@@ -272,6 +273,9 @@ class Iphone:
         self.sim("location", "booted", "set", f"{lat},{lon}")
 
     def finger(self, *words):
+        # Without it idb lifts the finger in the same moment, and then not even a switch of iOS feels it.
+        if words[0] == "tap" and "--duration" not in words:
+            words += ("--duration", "0.1")
         said = run(self.idb, "ui", *words, *self.which)
         if said.strip():
             (self.out / "idb.txt").open("a").write(said + "\n")
@@ -298,14 +302,15 @@ class Iphone:
         elif what == "choose":
             self.tap_word("First")
         elif what == "back":
-            self.finger("swipe", "1", "400", "320", "400", "--duration", "0.3")
+            self.finger("swipe", "0", "400", "320", "400", "--duration", "0.6")
         elif what == "link":
             self.sim("openurl", "booted", words)
-            # iOS may ask first.
-            self.tap_word("Open")
+            # iOS asks first, in a question that no tool can read. Where its button stands on an iPhone 17.
+            time.sleep(4)
+            self.finger("tap", "268", "472")
         elif what == "double":
             # Each start of idb takes a while, so both at once.
-            both = [subprocess.Popen([self.idb, "ui", "tap", *w, *self.which]) for _ in range(2)]
+            both = [subprocess.Popen([self.idb, "ui", "tap", *w, "--duration", "0.05", *self.which]) for _ in range(2)]
             for one in both:
                 one.wait(20)
         elif what == "hold":
