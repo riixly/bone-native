@@ -64,6 +64,8 @@ pub fn Host.pointer_dress<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64
         h.pen.clicks = true
         let g = Kit.gesture(Kit.alloc(Kit.class(c"UITapGestureRecognizer")), root, Kit.sel(c"boneRight:"))
         Kit.point_button(g, 2)
+        // Only a mouse, 3. iOS asks for the button of a mouse alone, so without this each tap of a finger was a right click, and the view under it lost its press.
+        Kit.point_touches(g, Kit.array(Kit.class(c"NSArray"), [Kit.number(Kit.class(c"NSNumber"), 3)], 1))
         Kit.add_gesture(root, g)
         Kit.release(g)
     }

@@ -3,16 +3,17 @@
 namespace app
 
 fn touch_steps() -> Vec<Step> {
+    // Long, because a tool may need ten seconds to begin on a slow machine. A step ends as soon as it has heard what it wants.
     [
-        Step { name: "touch.tap" }, Step { name: "touch.double" }, Step { name: "touch.hold" }, Step { name: "touch.room" }, Step { name: "touch.through" }, Step { name: "touch.disabled", ms: 2500.0 }
-        Step { name: "touch.drag" }, Step { name: "touch.swipe" }, Step { name: "touch.pen" }, Step { name: "touch.switch" }, Step { name: "touch.slider" }, Step { name: "touch.checkbox" }
-        Step { name: "touch.segment" }, Step { name: "touch.type", ms: 12000.0 }, Step { name: "touch.scroll" }, Step { name: "touch.pages" }, Step { name: "touch.pull" }, Step { name: "touch.row" }
-        Step { name: "touch.sort", ms: 9000.0 }, Step { name: "touch.tab" }, Step { name: "touch.link" }, Step { name: "touch.sheet" }, Step { name: "touch.back" }, Step { name: "touch.keys" }
-        Step { name: "touch.menu", ms: 12000.0 }, Step { name: "touch.hold_menu", ms: 12000.0 }
-        Step { name: "touch.look", ms: 30000.0 }, Step { name: "touch.clear", ms: 12000.0 }, Step { name: "touch.drop", ms: 12000.0 }
-        Step { name: "touch.ahead", ms: 12000.0 }, Step { name: "touch.contrast", ms: 12000.0 }, Step { name: "touch.select", ms: 20000.0 }
-        Step { name: "touch.leave", ms: 20000.0 }, Step { name: "touch.link_in", ms: 12000.0 }, Step { name: "touch.shared", ms: 12000.0 }, Step { name: "touch.dark", ms: 12000.0 }
-        Step { name: "touch.large_text", ms: 12000.0 }, Step { name: "touch.turn", ms: 12000.0 }, Step { name: "touch.screenshot", ms: 10000.0 }, Step { name: "touch.kept", ms: 40000.0 }
+        Step { name: "touch.tap", ms: 25000.0 }, Step { name: "touch.double", ms: 25000.0 }, Step { name: "touch.hold", ms: 25000.0 }, Step { name: "touch.room", ms: 25000.0 }, Step { name: "touch.through", ms: 25000.0 }, Step { name: "touch.disabled", ms: 12000.0 }
+        Step { name: "touch.drag", ms: 25000.0 }, Step { name: "touch.swipe", ms: 25000.0 }, Step { name: "touch.pen", ms: 25000.0 }, Step { name: "touch.switch", ms: 25000.0 }, Step { name: "touch.slider", ms: 25000.0 }, Step { name: "touch.checkbox", ms: 25000.0 }
+        Step { name: "touch.segment", ms: 25000.0 }, Step { name: "touch.type", ms: 25000.0 }, Step { name: "touch.scroll", ms: 25000.0 }, Step { name: "touch.pages", ms: 25000.0 }, Step { name: "touch.pull", ms: 25000.0 }, Step { name: "touch.row", ms: 25000.0 }
+        Step { name: "touch.sort", ms: 25000.0 }, Step { name: "touch.tab", ms: 25000.0 }, Step { name: "touch.link", ms: 25000.0 }, Step { name: "touch.sheet", ms: 25000.0 }, Step { name: "touch.back", ms: 25000.0 }, Step { name: "touch.keys", ms: 25000.0 }
+        Step { name: "touch.menu", ms: 25000.0 }, Step { name: "touch.hold_menu", ms: 25000.0 }
+        Step { name: "touch.look", ms: 30000.0 }, Step { name: "touch.clear", ms: 25000.0 }, Step { name: "touch.drop", ms: 25000.0 }
+        Step { name: "touch.ahead", ms: 25000.0 }, Step { name: "touch.contrast", ms: 25000.0 }, Step { name: "touch.select", ms: 25000.0 }
+        Step { name: "touch.leave", ms: 25000.0 }, Step { name: "touch.link_in", ms: 30000.0 }, Step { name: "touch.shared", ms: 25000.0 }, Step { name: "touch.dark", ms: 25000.0 }
+        Step { name: "touch.large_text", ms: 25000.0 }, Step { name: "touch.turn", ms: 25000.0 }, Step { name: "touch.screenshot", ms: 25000.0 }, Step { name: "touch.kept", ms: 40000.0 }
     ]
 }
 
@@ -42,6 +43,10 @@ fn touch_go(mut s: State, name: str, mut c: bone.Cmds<Msg>) {
         return
     }
     if name == "touch.select" && s.n == 1 {
+        if !s.ios {
+            s.skip("no tool of Android reads that menu: look at the film")
+            return
+        }
         if s.able("screen") { c.transfer("screen", bone.Transfer { url: "$SERVER/screen" }) } else { s.skip("it needs a script that can read the screen") }
         return
     }
@@ -56,7 +61,10 @@ fn touch_go(mut s: State, name: str, mut c: bone.Cmds<Msg>) {
         ("tap", place(s, [33.0, 260.0]))
     } else if name == "touch.drag" || name == "touch.pen" { ("swipe", place(s, [100.0, 260.0, 260.0, 300.0])) } else if name == "touch.swipe" { ("swipe", place(s, [150.0, 260.0, 45.0, 260.0])) } else if name == "touch.switch" || name == "touch.checkbox" {
         ("tap", place(s, [60.0, 222.0]))
-    } else if name == "touch.slider" { ("tap", place(s, [40.0 + 280.0 * 0.75, 222.0])) } else if name == "touch.segment" { ("tap", place(s, [40.0 + 280.0 * 0.85, 222.0])) } else if name == "touch.type" {
+    } else if name == "touch.slider" {
+        // The one of iOS does not leap to a tap: it wants to be drawn.
+        if s.ios { ("swipe", place(s, [80.0, 222.0, 250.0, 222.0])) } else { ("tap", place(s, [40.0 + 280.0 * 0.75, 222.0])) }
+    } else if name == "touch.segment" { ("tap", place(s, [40.0 + 280.0 * 0.85, 222.0])) } else if name == "touch.type" {
         ("type", "${place(s, [140.0, 222.0])} hello")
     } else if name == "touch.scroll" { ("swipe", place(s, [150.0, 500.0, 150.0, 250.0])) } else if name == "touch.pages" { ("swipe", place(s, [300.0, 300.0, 60.0, 300.0])) } else if name == "touch.pull" {
         ("swipe", place(s, [150.0, 250.0, 150.0, 560.0]))

@@ -206,11 +206,11 @@ test "the condensed font has a name on both phones" {
     assert android.prop("title", "fontFamily") == "sans-serif-condensed"
 }
 
-test "an off switch can be seen in the dark" {
+test "an off switch can be seen on a light page and on a dark one" {
     let light = Test.open_in<Form, FormMsg>(Form {}, Env { platform: .Android }, draw_look, on_form)
     let dark = Test.open_in<Form, FormMsg>(Form {}, Env { platform: .Android, dark: true }, draw_look, on_form)
-    assert light.prop("wifi", "trackTintColor") == "#${BLACK.fade(0.26).argb}"
-    assert dark.prop("wifi", "trackTintColor") == "#${WHITE.fade(0.3).argb}"
+    assert light.prop("wifi", "trackTintColor") == "#${rgb(0x202124).argb}"
+    assert dark.prop("wifi", "trackTintColor") == "#${WHITE.argb}"
     assert dark.prop("wifi", "trackColorForFalse") == dark.prop("wifi", "trackTintColor")
     dark.flip("wifi", true)
     assert dark.prop("wifi", "trackTintColor") == "#${rgb(0xC4122F).argb}"

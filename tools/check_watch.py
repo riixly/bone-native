@@ -302,12 +302,17 @@ class Iphone:
         elif what == "choose":
             self.tap_word("First")
         elif what == "back":
-            self.finger("swipe", "0", "400", "320", "400", "--duration", "0.6")
+            # The arrow in the header. idb cannot swipe from the edge: not even a bare UIScreenEdgePanGestureRecognizer hears it.
+            self.finger("tap", "24", "86")
         elif what == "link":
             self.sim("openurl", "booted", words)
             # iOS asks first, in a question that no tool can read. Where its button stands on an iPhone 17.
-            time.sleep(4)
-            self.finger("tap", "268", "472")
+            for _ in range(4):
+                time.sleep(4)
+                # The app has it, and is at its next step already.
+                if b"ok touch.link_in" in self.file.read_bytes():
+                    break
+                self.finger("tap", "268", "472")
         elif what == "double":
             # Each start of idb takes a while, so both at once.
             both = [subprocess.Popen([self.idb, "ui", "tap", *w, "--duration", "0.05", *self.which]) for _ in range(2)]
