@@ -19,6 +19,8 @@ trap clean EXIT
 # $1: which kits. The app has a file for those of Blood alone, and one for those that need Swift or a library of Google.
 build() {
   rm -rf "$work"; mkdir -p "$work"; cp -r examples/check "$app"
+  # It lies one folder deeper than examples/check.
+  sed -i.old 's#"\.\./\.\./bone"#"../../../bone"#' "$app/package.blood"; rm "$app/package.blood.old"
   local kits=""
   if [ "$1" != none ]; then kits="contacts calendar motion speech bluetooth nfc away health"; cp "$app/kits_plain.txt" "$app/kits_plain.blood"; fi
   if [ "$1" = all ]; then kits="$kits widgets siri genuine"; cp "$app/kits_native.txt" "$app/kits_native.blood"; fi

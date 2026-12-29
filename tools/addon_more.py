@@ -176,6 +176,8 @@ def on_main(name, text):
     """An add-on with android/res/xml/NAME_shortcuts.xml: that is what the page of the app says about itself to assistants. Android reads one such file."""
     if not (pathlib.Path("build/addons") / name / f"android/res/xml/{name}_shortcuts.xml").is_file():
         return text
+    if '"@xml/bone_icon"' in text:
+        return text   # The menu on the app's icon is there already. `res` puts the add-on's part into the same file.
     if "android.app.shortcuts" in text:
         sys.exit(f"{name}: another add-on has shortcuts for Android already, and an app can have only one such list.")
     line = f'<meta-data android:name="android.app.shortcuts" android:resource="@xml/{name}_shortcuts"/>'
@@ -478,15 +480,21 @@ def sign(app):
             sign_one(folder, paper)
 
 
-def res(to):
+def res(to, app_id):
     """Runs from the folder of the framework, after tools/addons.py has looked through them."""
     for file in sorted(pathlib.Path("build/addons").glob("*/android/res/*/*")):
         at = pathlib.Path(to) / file.parent.name / file.name
         at.parent.mkdir(parents=True, exist_ok=True)
-        at.write_bytes(file.read_bytes())
-
+        # As in the manifest of an add-on. aapt2 does not know this word.
+        at.write_bytes(file.read_bytes().replace(b"${applicationId}", app_id.encode()) if file.suffix == ".xml" else file.read_bytes())
+    # Android reads one file of shortcuts, so what an add-on says to assistants goes into that of BoneIconMenu.
+    menu = pathlib.Path(to) / "xml/bone_icon.xml"
+    for file in sorted((pathlib.Path(to) / "xml").glob("*_shortcuts.xml")) if menu.is_file() else []:
+        inner = re.search(r"<shortcuts[^>]*>(.*)</shortcuts>", file.read_text("utf-8"), re.S)
+        if inner:
+            menu.write_bytes(menu.read_text("utf-8").replace("</shortcuts>", inner[1].strip("\n") + "\n</shortcuts>").encode())
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3 or sys.argv[1] not in ("res", "sign"):
+    if (sys.argv[1:2], len(sys.argv)) not in ((["res"], 4), (["sign"], 3)):
         sys.exit(__doc__)
-    {"res": res, "sign": sign}[sys.argv[1]](sys.argv[2])
+    {"res": res, "sign": sign}[sys.argv[1]](*sys.argv[2:])

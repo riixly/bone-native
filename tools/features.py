@@ -169,7 +169,7 @@ if entries:
     menu = "".join(f'  <shortcut android:shortcutId={quoteattr("fixed." + e["id"])} android:enabled="true" android:shortcutShortLabel="@string/bone_icon_{i}">\n'
                    f'    <intent android:action="bone.menu" android:targetPackage="{info["CFBundleIdentifier"]}" android:targetClass="bone.Main">'
                    f'<extra android:name="bone.menu" android:value={quoteattr(e["id"])}/></intent>\n  </shortcut>\n' for i, e in enumerate(entries))
-    for name, body in (("values/bone_icon.xml", f"<resources>\n{said}</resources>\n"),
+    for name, body in (("values/bone_icon_menu.xml", f"<resources>\n{said}</resources>\n"),
                        ("xml/bone_icon.xml", f'<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">\n{menu}</shortcuts>\n')):
         to = pathlib.Path(sys.argv[4]) / name
         to.parent.mkdir(parents=True, exist_ok=True)

@@ -123,7 +123,7 @@ extra=(); if [ -d "$app/assets" ]; then extra=(-A "$app/assets"); fi
 python3 tools/icons.py android "$app" "$out/$name.res" "$out/$name/AndroidManifest.xml"
 # The languages of the app, when it has a folder `words`: a list for the phone's settings, and the app's name in each of them.
 if [ -d "$app/words" ]; then python3 tools/words.py android "$app" "$out/$name.res" "$out/$name/AndroidManifest.xml"; fi
-python3 tools/addon_more.py res "$out/$name.res"   # kits2: the resources of the add-ons
+python3 tools/addon_more.py res "$out/$name.res" "$(plist CFBundleIdentifier)"   # kits2: the resources of the add-ons
 if [ -d "$out/$name.res" ]; then
   "$tools/aapt2" compile --dir "$out/$name.res" -o "$out/$name.res.zip"; rm -r "$out/$name.res"
   if [ -n "$libs$code" ]; then extra+=(-R "$out/$name.res.zip"); else extra+=("$out/$name.res.zip"); fi
