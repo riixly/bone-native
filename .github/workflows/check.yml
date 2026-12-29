@@ -16,10 +16,10 @@ jobs:
           export PATH="$HOME/.local/bin:$PATH"; mkdir -p out
           id=$(xcrun simctl create edge "iPhone 17"); xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b | tail -1; sleep 30
           pic() { xcrun simctl io $id screenshot out/$1.png > /dev/null 2>&1; }
-          n=0
+          set +e; n=0
           for kind in "0 400 320 400 --duration 0.6" "1 400 320 400 --duration 0.3" "0 400 380 400 --duration 1.0 --delta 4"; do
             n=$((n+1)); xcrun simctl terminate $id com.apple.Preferences 2>/dev/null || true; xcrun simctl launch $id com.apple.Preferences; sleep 12
-            idb ui describe-all --udid $id > out/all$n.json
+            for w in $(seq 20); do idb ui describe-all --udid $id > out/all$n.json 2>/dev/null; grep -q '"General"' out/all$n.json && break; sleep 5; done
             at=$(python3 -c "import json;print(next((str(int(o['frame']['x']+o['frame']['width']/2))+' '+str(int(o['frame']['y']+o['frame']['height']/2)) for o in json.load(open('out/all$n.json')) if o.get('AXLabel')=='General'),'200 330'))"); echo "General at $at"
             idb ui tap $at --duration 0.1 --udid $id; sleep 4; pic apple$n-before; idb ui swipe $kind --udid $id; sleep 3; pic apple$n-after
           done
