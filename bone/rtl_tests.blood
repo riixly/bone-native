@@ -110,7 +110,8 @@ test "a part of the page runs the other way, and what is still keeps its places"
     assert f[2].x == 300.0 && f[3].x == 0.0
     assert f[4].x == 200.0 && f[5].x == 0.0 && f[6].x == 50.0
     // The strip, its content, and the first thing in it.
-    assert f[7].x == 0.0 && f[8].x + f[9].x == 310.0
+    // An app without this part leaves its strips as they are.
+    assert f[7].x == 0.0 && f[8].x + f[9].x == (if HAS_RTL { 310.0 } else { 0.0 })
 }
 
 test "a page that never asks is laid out as before" {

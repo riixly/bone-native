@@ -42,7 +42,8 @@ jobs:
       - name: The lists of outside names are up to date
         run: |
           python3 tools/names.py
-          git diff --exit-code -- bone/package.blood bone/parts.blood bone/wordbook.blood
+          blood pkg lock
+          git diff --exit-code -- bone/package.blood bone/parts.blood bone/wordbook.blood package.lock
 
   android:
     runs-on: ubuntu-latest
