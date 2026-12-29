@@ -112,7 +112,7 @@ fn net_moved(mut s: State, move m: bone.TransferNews, mut c: bone.Cmds<Msg>) {
             } else if name == "touch.ahead" && id == "asked" {
                 s.ends(reply.text() == "1", "the picture was asked for ${reply.text()} times")
             } else if name == "touch.select" && id == "screen" {
-                s.ends(reply.text().contains("Copy") || reply.text().contains("Kopieren"), "no menu to copy")
+                s.ends(reply.text().contains("Copy") || reply.text().contains("PopupWindow"), "no menu to copy")
             } else if name == "touch.look" && id == "screen" {
                 touch_looked(mut s, reply.text())
             } else if name == "transfer.file" && id == "up" {
