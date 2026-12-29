@@ -103,11 +103,14 @@ jobs:
       - name: A simulator, and what touches it
         if: inputs.phones && matrix.phone == 'ios'
         run: |
-          brew tap facebook/fb && brew install idb-companion uv ffmpeg || true
-          uv tool install --python 3.12 fb-idb || true
+          curl -fsSL -o idb.tar.gz https://github.com/facebook/idb/releases/download/v1.7.8/idb-companion.macos-arm64.tar.gz
+          echo "44369a2df0b62e3a1764de61bd09280999c7e9b27ea8f20bff1ea3a9db0302a2  idb.tar.gz" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/idb"; tar xzf idb.tar.gz -C "$RUNNER_TEMP/idb"; rm idb.tar.gz
+          companion=$(dirname "$(find "$RUNNER_TEMP/idb" -type f -name idb_companion | head -1)"); echo "$companion" >> "$GITHUB_PATH"; export PATH="$companion:$PATH"
+          brew install uv; uv tool install --python 3.12 fb-idb==1.7.7
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           id=$(xcrun simctl create check "iPhone 17"); xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b | tail -2
-          xcrun simctl list devices booted; "$HOME/.local/bin/idb" describe --udid "$id" || true
+          xcrun simctl list devices booted; "$HOME/.local/bin/idb" ui describe-all --udid "$id" | head -c 600
           sleep 20
       - run: |
           export ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}

@@ -3,7 +3,7 @@
 tools/check_phone.sh calls it. It installs the app and starts it, gives it a local server, does for it what an app cannot do by itself (the lines `asks: ..`),
 starts it again when it ended or hangs, and films it. FOLDER then has the lines in report.txt, the films, and the phone's log for each unwanted end.
 At its end it takes the app and all settings away again, and prints the lines that are not `ok`."""
-import datetime, pathlib, plistlib, re, shutil, signal, subprocess, sys, threading, time
+import datetime, json, pathlib, plistlib, re, shutil, signal, subprocess, sys, threading, time
 
 root = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(root / "examples/check"))
@@ -199,7 +199,8 @@ class Android:
 
 class Iphone:
     can = "leave dark large kill again place contacts calendar photos film"
-    given = ["contacts", "calendar", "reminders", "photos", "photos-add", "location-always", "microphone", "motion"]
+    # `photos` after `photos-add`, or only adding is allowed and iOS asks for the rest.
+    given = ["contacts", "calendar", "reminders", "photos-add", "photos", "location-always", "microphone", "motion"]
 
     def __init__(self, app, out):
         self.app, self.out, self.filming, self.seen = app, out, None, 0
@@ -207,7 +208,7 @@ class Iphone:
         on = re.search(r"\(([0-9A-F-]{36})\) \(Booted\)", run("xcrun", "simctl", "list", "devices", "booted"))
         self.which = ["--udid", on[1]] if on else []
         if self.idb:
-            self.can += " tap double hold swipe type"
+            self.can += " tap double hold swipe type choose back link"
 
     def sim(self, *words, wait=60):
         return run("xcrun", "simctl", *words, wait=wait)
@@ -259,10 +260,33 @@ class Iphone:
         if said.strip():
             (self.out / "idb.txt").open("a").write(said + "\n")
 
+    def tap_word(self, *names):
+        """Presses the first thing on the screen that has one of these names, also in a question of iOS itself."""
+        for _ in range(4):
+            try:
+                seen = json.loads(run(self.idb, "ui", "describe-all", *self.which))
+            except ValueError:
+                seen = []
+            for one in seen:
+                if one.get("AXLabel") in names:
+                    at = one["frame"]
+                    self.finger("tap", str(int(at["x"] + at["width"] / 2)), str(int(at["y"] + at["height"] / 2)))
+                    return True
+            time.sleep(1)
+        return False
+
     def does(self, what, words):
         w = words.split()
         if what == "tap":
             self.finger("tap", *w)
+        elif what == "choose":
+            self.tap_word("First")
+        elif what == "back":
+            self.finger("swipe", "1", "400", "320", "400", "--duration", "0.3")
+        elif what == "link":
+            self.sim("openurl", "booted", words)
+            # iOS may ask first.
+            self.tap_word("Open")
         elif what == "double":
             # Each start of idb takes a while, so both at once.
             both = [subprocess.Popen([self.idb, "ui", "tap", *w, *self.which]) for _ in range(2)]
