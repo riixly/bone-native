@@ -106,7 +106,7 @@ fn touch_looked(mut s: State, seen: str) {
     // Android's tool leaves out how a view stands.
     if s.ios { s.test("look.value", seen.contains("60%"), "nobody says 60%") }
     let off = false
-    for one in std.text.split(seen, if s.ios { "}," } else { "<node" }) { if one.contains("Send later") && (one.contains("enabled=\"false\"") || one.contains("\"enabled\":false") || one.contains("\"enabled\": false")) { off = true } }
+    for one in std.text.split(seen, if s.ios { "},{" } else { "<node" }) { if one.contains("Send later") && (one.contains("enabled=\"false\"") || one.contains("\"enabled\":false") || one.contains("\"enabled\": false")) { off = true } }
     s.test("look.off", off, "the button that is off does not say so")
     s.finish()
 }
@@ -194,6 +194,8 @@ fn touch_views(s: State, name: str, mut v: bone.View<Msg>) {
     if name == "touch.hold" { v.col("spot", SPOT) { mut v =>
         v.on_press(.Heard("a tap"))
         v.on_long_press(.Heard("hold"))
+        // For the film: a wave that nobody can miss.
+        v.ripple(bone.WHITE)
     } }
     if name == "touch.drag" { v.col("spot", SPOT) { mut v => v.on_drag { d => .Drag(d) } } }
     if name == "touch.swipe" { v.col("spot", SPOT) { mut v => v.on_swipe(.Left, .Heard("swipe")) } }
