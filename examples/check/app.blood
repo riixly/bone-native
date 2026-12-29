@@ -8,6 +8,10 @@ namespace app
 /// One thing to try. After `ms` without an answer it is over. A page is held for that long, and `about` says what one should see.
 pub struct Step { name: str, ms: f32 = 6000.0, about: str = "", page: bool = false }
 
+/// When it is given up. What waits for an answer has at least 40 seconds, because a slow machine may need them, and a late answer would count for the next step. It
+/// ends as soon as the answer is there. Pages are for the eye, and the others here pass when nothing comes, so they take the time that they ask for.
+fn Step.longest(step: Step) -> f32 { if step.page || step.name.starts_with("calls.") || step.name == "touch.disabled" { step.ms } else { std.num.max(step.ms, 40_000.0) } }
+
 /// What the app is told when it starts: whether a step is expected to end it.
 pub struct State {
     steps: Vec<Step> = []
@@ -171,7 +175,7 @@ fn begin(mut s: State, mut c: bone.Cmds<Msg>) {
     if s.at >= s.steps.len() { return }
     let step = s.steps[s.at].clone()
     s.begun = true
-    c.after(step.ms, .Late(s.serial))
+    c.after(step.longest(), .Late(s.serial))
     if step.page {
         page_begin(mut s, step.name, mut c)
         return
@@ -202,7 +206,7 @@ fn late(mut s: State) {
         return
     }
     let more = if s.word.len() > 0 { ", and the last that came was: ${s.word}" } else { "" }
-    s.fail("nothing came in ${(step.ms / 1000.0).to_i64()} seconds$more")
+    s.fail("nothing came in ${(step.longest() / 1000.0).to_i64()} seconds$more")
 }
 
 /// After a start: what happened to the step that was at work when the app ended.
