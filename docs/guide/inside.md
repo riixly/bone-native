@@ -7,7 +7,7 @@ bone library ios               # on a Mac: build/library/BoneScreen.xcframework
 bone library android           # build/library/BoneScreen.aar. --abis arm64-v8a,x86_64 says for which processors
 ```
 
-This is new. It compiles, but nobody has built such a library to its end or seen one run.
+This is new. On an Android emulator a page opened inside a small Kotlin app. The library for the iPhone builds, but nobody has seen it run yet.
 
 ## Words in both directions
 
