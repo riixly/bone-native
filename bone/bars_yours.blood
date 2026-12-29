@@ -19,7 +19,7 @@ pub fn Droid.phone_colors(d: Droid, config: u64) -> PhoneColors needs { Vm, std.
 }
 
 /// By name, so that nothing depends on numbers that a version of Android may give out anew.
-priv fn Droid.color_named(d: Droid, res: u64, name: str) -> Color needs { Vm, std.Unsafe } {
+pub fn Droid.color_named(d: Droid, res: u64, name: str) -> Color needs { Vm, std.Unsafe } {
     let id = d.int(res, COLOR_ID, [d.words(name), d.words("color"), d.words("android")])
     Color { argb: if id == 0 { 0 } else { d.int(d.get(D_ACTIVITY), COLOR_OF, [ji(id)]).to_u32() } }
 }

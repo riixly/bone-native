@@ -66,6 +66,10 @@ pub struct AddonHeard {
 /// The app's page: an `Activity`.
 pub fn AddonDroid.page(a: AddonDroid) -> u64 needs { std.Unsafe } { a.d.get(D_ACTIVITY) }
 
+/// For a view that you make in `Make`: a `Context` in which Android draws dark letters on a light page and light ones on a dark page. Views made with `page`
+/// are always drawn for a dark one.
+pub fn AddonDroid.look(a: AddonDroid) -> u64 needs { std.Unsafe } { if a.d.get(D_OWN_LOOK) != 0 { a.d.get(D_OWN_LOOK) } else { a.page() } }
+
 /// Which Android it is: 28 is Android 9, 36 is Android 16.
 pub fn AddonDroid.sdk(a: AddonDroid) -> u64 needs { std.Unsafe } { a.d.get(D_SDK) }
 
