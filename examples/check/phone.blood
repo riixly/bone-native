@@ -34,7 +34,10 @@ fn phone_begin(mut s: State, name: str, mut c: bone.Cmds<Msg>) {
     if name == "device.battery" { c.battery_now() }
     if name == "device.brightness" { c.brightness_now() }
     if name == "device.track" { c.track_look() }
-    if name == "sound.own" { c.play() }
+    if name == "sound.own" {
+        c.play()
+        c.after(1500.0, .Heard("enough"))
+    }
     if name == "sound.file" || name == "sound.controls" { c.play_files(bone.PlayList { tracks: [bone.Track { link: "asset:tone.wav", title: "A tone", artist: "Check" }], again: if name == "sound.controls" { .All } else { .No }, loud: 0.3 }) }
     if name == "sound.no_file" { c.play_files(bone.PlayList { tracks: [bone.Track { link: "nobody.mp3" }] }) }
     if name == "sound.recorded" { c.play_files(bone.PlayList { tracks: [bone.Track { link: "sound/one.m4a" }], loud: 0.3 }) }

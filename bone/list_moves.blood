@@ -79,6 +79,11 @@ pub fn Runtime.list_goes<S: std.Storable, Msg: std.Clone + std.Storable>(mut r: 
             r.view.scrolls[i].push = false
             r.view.scrolls[i].glides = false
             r.command(id, C_SCROLL_TO, if across { "[$to,0,$glides]" } else { "[0,$to,$glides]" })
+            // The phone tells of a leap while the app is at work, and that news is not kept. So whoever listens hears it from here.
+            if HAS_HEARS && !glides {
+                r.view.scrolls[i].moved_at = r.now
+                r.list_listens(i)
+            }
             // Should the way be blocked, nothing is heard of it.
             if glides { r.list_rests(i, REST * 4.0) }
         } else if r.view.scrolls[i].shift != 0.0 {

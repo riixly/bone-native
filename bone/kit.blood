@@ -159,6 +159,8 @@ pub extern service Kit {
     @objc("colorNamed:") fn color_named(class: Obj, name: Obj) -> u64;
     @objc("setIsAccessibilityElement:") fn set_readable(o: Obj, on: bool);
     @objc("setAccessibilityLabel:") fn set_label(o: Obj, s: Obj);
+    /// The same with 0, which takes the name away. An `Obj` that is nothing stops the app.
+    @objc("setAccessibilityLabel:") fn no_label(o: Obj, s: u64);
     @objc("setAccessibilityIdentifier:") fn set_test_name(o: Obj, s: u64);
     @objc("setAccessibilityTraits:") fn set_traits(o: Obj, traits: u64);
 
@@ -448,9 +450,9 @@ pub extern service Kit {
     fn path_round(p: u64, turn: u64, move r: Four, x: f64, y: f64) = "CGPathAddRoundedRect";
     @objc("setShadowPath:") fn set_shadow_path(o: Obj, path: u64);
     @objc("setMasksToBounds:") fn set_cut(o: Obj, on: bool);
-    @objc("setMask:") fn set_mask(o: Obj, mask: Obj);
+    @objc("setMask:") fn set_mask(o: Obj, mask: u64);
     @objc("setLineDashPattern:") fn set_dashes(o: Obj, list: Obj);
-    @objc("setCompositingFilter:") fn set_mix(o: Obj, name: Obj);
+    @objc("setCompositingFilter:") fn set_mix(o: Obj, name: u64);
     @objc("setLocations:") fn set_places(o: Obj, list: u64);
     @objc("setType:") fn set_kind(o: Obj, name: Obj);
     @objc("setTransform:") fn set_deep(o: Obj, move m: Deep);
@@ -593,6 +595,7 @@ pub extern service Kit {
     @objc("code") fn net_code(o: Obj) -> i64;
     @objc("valueForHTTPHeaderField:") fn net_header(o: Obj, name: Obj) -> u64;
     @objc("performSelector:withObject:afterDelay:") fn net_later(o: Obj, sel: Sel, with: Obj, seconds: f64);
+    @objc("performSelector:withObject:afterDelay:") fn alone_later(o: Obj, sel: Sel, with: u64, seconds: f64);
     // Updates, see `ota_ship_phone.blood`.
     @objc("setCachePolicy:") fn net_fresh(o: Obj, how: u64);
     @objc("countOfBytesReceived") fn ota_received(o: Obj) -> i64;

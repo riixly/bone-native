@@ -38,15 +38,15 @@ fn touch_go(mut s: State, name: str, mut c: bone.Cmds<Msg>) {
     let (what, words): (str, str) = if name == "touch.tap" || name == "touch.disabled" || name == "touch.through" || name == "touch.menu" {
         ("tap", place(s, [100.0, 260.0]))
     } else if name == "touch.double" { ("double", place(s, [100.0, 260.0])) } else if name == "touch.hold" || name == "touch.hold_menu" { ("hold", place(s, [100.0, 260.0])) } else if name == "touch.room" {
-        // 10 points beside the box, which has 16 of room.
-        ("tap", place(s, [30.0, 260.0]))
+        // 7 points beside the box, which has 16 of room. Further out Android listens for its own gesture at the edge.
+        ("tap", place(s, [33.0, 260.0]))
     } else if name == "touch.drag" || name == "touch.pen" { ("swipe", place(s, [100.0, 260.0, 260.0, 300.0])) } else if name == "touch.swipe" { ("swipe", place(s, [150.0, 260.0, 45.0, 260.0])) } else if name == "touch.switch" || name == "touch.checkbox" {
         ("tap", place(s, [60.0, 222.0]))
     } else if name == "touch.slider" { ("tap", place(s, [40.0 + 280.0 * 0.75, 222.0])) } else if name == "touch.segment" { ("tap", place(s, [40.0 + 280.0 * 0.85, 222.0])) } else if name == "touch.type" {
         ("type", "${place(s, [140.0, 222.0])} hello")
     } else if name == "touch.scroll" { ("swipe", place(s, [150.0, 500.0, 150.0, 250.0])) } else if name == "touch.pages" { ("swipe", place(s, [300.0, 300.0, 60.0, 300.0])) } else if name == "touch.pull" {
         ("swipe", place(s, [150.0, 250.0, 150.0, 560.0]))
-    } else if name == "touch.row" { ("swipe", place(s, [s.wide - 20.0, 228.0, 20.0, 228.0])) } else if name == "touch.sort" { ("carry", place(s, [100.0, 228.0, 100.0, 350.0])) } else if name == "touch.tab" {
+    } else if name == "touch.row" { ("swipe", place(s, [s.wide - 70.0, 228.0, 70.0, 228.0])) } else if name == "touch.sort" { ("carry", place(s, [100.0, 228.0, 100.0, 350.0])) } else if name == "touch.tab" {
         ("tap", place(s, [s.wide * 0.75, s.high - 60.0]))
     } else if name == "touch.link" { ("tap", place(s, [90.0, 214.0])) } else if name == "touch.sheet" { ("swipe", place(s, [s.wide / 2.0, s.high * 0.5 + 12.0, s.wide / 2.0, s.high - 20.0])) } else if name == "touch.back" {
         ("back", "")
@@ -143,7 +143,7 @@ fn touch_views(s: State, name: str, mut v: bone.View<Msg>) {
         v.on_scroll(100.0, { p => .Heard(if p.y > 60.0 { "scroll" } else { "at ${p.y}" }) })
     }
     if name == "touch.pages" { v.pages("pages", 3, 0, bone.Style { flex: 1.0 }, { i => .Number(i) }) { mut v, i => v.col("p", bone.Style { flex: 1.0, background: if i == 0 { GREY } else { BLUE } }) { mut v => } } }
-    if name == "touch.pull" { v.refresh("rows", false, BLUE, .Heard("pull")) { mut v => for i in 0..30u32 { say(mut v, "$i", "Pull down, line $i") } } }
+    if name == "touch.pull" { v.refresh("rows", false, BLUE, .Heard("pull")) { mut v => v.scroll("lines", bone.Style { flex: 1.0, padding_top: 160.0 }) { mut v => for i in 0..30u32 { say(mut v, "$i", "Pull down, line $i") } } } }
     if name == "touch.row" {
         v.col("above", bone.Style { position: .Absolute, left: 0.0, right: 0.0, top: 200.0, height: 56.0 }) { mut v =>
             v.swipe_row("row", bone.Style { height: 56.0 }, [bone.RowAction<Msg> { label: "Delete", msg: .Heard("row"), full: true }], []) { mut v => v.col("in", bone.Style { height: 56.0, flex: 1.0, background: GREY, padding: 14.0 }) { mut v => say(mut v, "t", "Swipe me away") } }

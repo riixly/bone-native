@@ -7,6 +7,8 @@ priv const AT_TRANSFER_SAID: u32 = 2640
 priv const AT_TRANSFER_LATE: u32 = 2641
 /// For a thread, so it ends in 90 to 99: see `for_thread`.
 pub const AT_TRANSFER_WORK: u32 = 2690
+/// On the line of the files: what the app wrote before is there now.
+pub const AT_TRANSFER_SOON: u32 = 2691
 
 priv const TRANSFER_FIXED: Java = Java { at: 3280, on: c"java/net/HttpURLConnection", name: c"setFixedLengthStreamingMode", sig: c"(J)V" }
 priv const TRANSFER_KEY: Java = Java { at: 3281, on: c"java/net/URLConnection", name: c"getHeaderFieldKey", sig: c"(I)Ljava/lang/String;" }
@@ -78,7 +80,7 @@ priv fn DroidHost.transfer_go_on<S, Msg>(mut h: DroidHost<S, Msg>) needs { Vm, s
         if r.box == 0 || busy >= TRANSFER_AT_ONCE { continue }
         busy += 1
         h.transfer.runs[i].box = 0
-        h.d.net_do(AT_TRANSFER_WORK, r.box)
+        if HAS_FILES && h.files.queue != 0 { h.d.net_do_on(h.files.queue, AT_TRANSFER_SOON, r.box) } else { h.d.net_do(AT_TRANSFER_WORK, r.box) }
         if r.late > 0.0 { h.d.later(AT_TRANSFER_LATE, r.serial, (std.num.min(r.late, 86400.0) * 1000.0).to_i64()) }
     }
 }
@@ -127,6 +129,12 @@ priv fn Droid.transfer_step(d: Droid, mut c: TransferCount) needs { Vm, std.Unsa
 
 /// On a thread of the pool.
 pub fn Droid.transfer_work(d: Droid, kind: u32, box: u64) needs { Vm, std.Unsafe } {
+    if kind == AT_TRANSFER_SOON {
+        d.frame()
+        d.net_do(AT_TRANSFER_WORK, box)
+        d.end_frame()
+        return
+    }
     if kind != AT_TRANSFER_WORK { return }
     d.frame()
     let j = std.hot.box_into_inner<TransferWork>(box)

@@ -144,7 +144,7 @@ pub fn Host.later_begin<S, Msg>(mut h: Host<S, Msg>, args: str) -> Did needs { K
     }
     h.later.runs.push(LaterRun { id, name: t[0].clone() })
     if h.later.queue == 0 { h.later.queue = Kit.off_queue(c"bone.later", 0) }
-    Kit.off_go(h.later.queue, std.hot.box_new_shared<TransferJob>(TransferJob { serial: id, args: a.inner.clone(), wifi: a.wifi }), Kit.later_on_ready().raw())
+    Kit.off_go(if HAS_FILES && h.files.queue != 0 { h.files.queue } else { h.later.queue }, std.hot.box_new_shared<TransferJob>(TransferJob { serial: id, args: a.inner.clone(), wifi: a.wifi }), Kit.later_on_ready().raw())
     .Yes
 }
 

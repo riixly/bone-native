@@ -90,7 +90,7 @@ pub fn Host.go<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64) -> bool needs { K
     }
     glide(layer, "transform", way, c.ms, false)
     // iOS keeps it until then.
-    Kit.net_later(o, Kit.sel(c"removeFromSuperview"), NIL, c.ms.to_f64() / 1000.0)
+    Kit.alone_later(o, Kit.sel(c"removeFromSuperview"), 0, c.ms.to_f64() / 1000.0)
     true
 }
 

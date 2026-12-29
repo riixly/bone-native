@@ -21,7 +21,7 @@ pub fn Host.pool_put<S, Msg>(mut h: Host<S, Msg>, o: Obj, slot: u64, p: Piece) -
     if h.hand.to_u64() == slot { return false }
     pool_listen(mut h.pool, h.root)
     Kit.set_tag(o, 0)
-    Kit.set_label(o, NIL)
+    Kit.no_label(o, 0)
     // A label is a text for VoiceOver by itself, a box is nothing.
     let text = p.view == V_TEXT
     Kit.set_readable(o, text)

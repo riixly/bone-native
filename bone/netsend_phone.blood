@@ -59,7 +59,8 @@ pub fn Host.transfer_call<S, Msg>(mut h: Host<S, Msg>, method: str, args: str) -
     if h.transfer.queue == 0 { h.transfer.queue = Kit.off_queue(c"bone.transfer", 0) }
     h.transfer.serial += 1
     h.transfer.runs.push(TransferRun { serial: h.transfer.serial, name: t[0].clone() })
-    Kit.off_go(h.transfer.queue, std.hot.box_new_shared<TransferJob>(TransferJob { serial: h.transfer.serial, args: args.clone() }), Kit.transfer_on_ready().raw())
+    // Behind the files that the app has just written, if there are any.
+    Kit.off_go(if HAS_FILES && h.files.queue != 0 { h.files.queue } else { h.transfer.queue }, std.hot.box_new_shared<TransferJob>(TransferJob { serial: h.transfer.serial, args: args.clone() }), Kit.transfer_on_ready().raw())
     .Yes
 }
 

@@ -143,7 +143,7 @@ fn all_steps() -> Vec<Step> {
 }
 
 /// Kept before a step begins. When the app ends in the middle of it, the next start finds this.
-fn State.keep(s: State, mut c: bone.Cmds<Msg>) { c.save("check", "${s.at} ${s.good} ${s.bad} ${s.left}") }
+fn State.keep(s: State, mut c: bone.Cmds<Msg>) { c.save("check", "${s.at} ${s.good} ${s.bad} ${s.left} ${std.text.join(s.can, ",")}") }
 
 fn State.next(mut s: State, mut c: bone.Cmds<Msg>) {
     s.serial += 1
@@ -214,7 +214,7 @@ fn judge(mut s: State, mut c: bone.Cmds<Msg>) {
         return
     }
     let t = std.text.split(s.kept, " ")
-    if t.len() != 4 {
+    if t.len() != 5 {
         s.line("begins anew, because the kept line was \"${s.kept}\"")
         s.next(mut c)
         return
@@ -223,6 +223,8 @@ fn judge(mut s: State, mut c: bone.Cmds<Msg>) {
     s.good = std.num.parse_u32(t[1]) ?? 0
     s.bad = std.num.parse_u32(t[2]) ?? 0
     s.left = std.num.parse_u32(t[3]) ?? 0
+    // What the script can do was asked at the first start.
+    for one in std.text.split(t[4], ",") { if one.len() > 0 { s.can.push(one.clone()) } }
     if s.at >= s.steps.len() {
         s.close(mut c)
         return
@@ -340,10 +342,12 @@ fn told(mut s: State, what: str, mut c: bone.Cmds<Msg>) {
     if name == "transfer.stop" && what == "quiet" { s.pass() }
     if name == "refresh.open" && what == "planned" { let _ = s.asks("refresh", "") }
     if name == "sound.own" {
-        if what == "sound" {
-            s.on = true
+        // `on_sound` only tells what somebody else did, so here it plays for a while and must not end by itself.
+        if what == "silence" { s.fail("it stopped by itself") }
+        if what == "enough" {
             c.pause()
-        } else if what == "silence" && s.on { s.pass() }
+            s.pass()
+        }
     }
     if name.starts_with("touch.") { touch_heard(mut s, what, mut c) }
 }

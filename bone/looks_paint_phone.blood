@@ -37,7 +37,7 @@ pub fn Host.paint_fit<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64, f:
         Kit.set_path(hole, cut)
         Kit.path_end(cut)
         Kit.set_fill_rule(hole, words("even-odd"))
-        Kit.set_mask(under, hole)
+        Kit.set_mask(under, hole.raw)
         Kit.release(hole)
         let at: u32 = 0
         // The first one is on top.
@@ -121,18 +121,18 @@ pub fn Host.paint_fit<S, Msg>(mut h: Host<S, Msg>, o: Obj, i: u64, slot: u64, f:
         let g = Kit.make(Kit.class(c"CAGradientLayer"))
         Kit.set_frame(g, whole)
         plan_on(g, mask, whole)
-        Kit.set_mask(layer, g)
+        Kit.set_mask(layer, g.raw)
         Kit.release(g)
-    } else { Kit.set_mask(layer, NIL) }
+    } else { Kit.set_mask(layer, 0) }
     // The names that iOS has for it. It knows no others here.
     let mix = t.attr_num(node, K_MIX).to_u32()
-    Kit.set_mix(layer, if mix == 0 { NIL } else { words(match mix {
+    Kit.set_mix(layer, if mix == 0 { 0 } else { words(match mix {
         1 => "multiplyBlendMode"
         2 => "screenBlendMode"
         3 => "overlayBlendMode"
         4 => "darkenBlendMode"
         _ => "lightenBlendMode"
-    }) })
+    }).raw })
 }
 
 priv fn shade_on(layer: Obj, s: BoxShadow) needs { Kit } {

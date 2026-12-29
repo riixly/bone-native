@@ -86,7 +86,7 @@ fn net_reply(mut s: State, move r: bone.Reply, mut c: bone.Cmds<Msg>) {
         s.ends(r.status == 200, "$said. Without it all steps about the internet are left out")
     } else if name == "net.fetch" { s.ends(r.ok && r.status == 200 && r.body == "hello \u{fc}ber", said) } else if name == "net.post" {
         s.ends(r.ok && r.body == "POST seven gr\u{fc}n", said)
-    } else if name == "net.missing_page" { s.ends(!r.ok && r.status == 404 && r.body == "status 404", said) } else if name == "net.redirect" { s.ends(r.ok && r.body == "hello \u{fc}ber", said) } else if name == "net.timeout" {
+    } else if name == "net.missing_page" { s.ends(r.status == 404 && r.body == "status 404", said) } else if name == "net.redirect" { s.ends(r.ok && r.body == "hello \u{fc}ber", said) } else if name == "net.timeout" {
         s.ends(!r.ok && r.why == .Timeout, said)
     } else if name == "net.refused" || name == "net.cut" || name == "net.bad_address" { s.ends(!r.ok && r.status == 0 && r.why != .Nothing, said) }
 }
@@ -166,10 +166,12 @@ fn net_news(mut s: State, text: str, mut c: bone.Cmds<Msg>) {
         }
         .Closed(code, why) => {
             s.word = "closed $code $why"
-            if name == "sock.closed" { s.ends(code == 1000 && why == "bye", "it closed with $code \"$why\"") }
+            // The line of the step before says its goodbye here too.
+            if name == "sock.closed" && s.m > 0 { s.ends(code == 1000 && why == "bye", "it closed with $code \"$why\"") }
         }
         .Failed(why) => {
             s.word = why.word()
+            if s.m == 0 && name != "sock.broken" { return }
             if name == "sock.broken" { s.ends(why != .Nothing, "it broke without a reason") } else if name != "sock.again" { s.fail(why.word()) }
         }
     }

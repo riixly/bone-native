@@ -124,7 +124,7 @@ fn data_begin(mut s: State, name: str, mut c: bone.Cmds<Msg>) {
     } else if name == "work.result" {
         c.work("primes", "20000")
     } else if name == "work.beside" {
-        c.work("primes", "1500000")
+        c.work("primes", "6000000")
     } else if name == "work.fault" {
         c.work("fault", "far behind the end")
     } else if name == "work.stop" {
