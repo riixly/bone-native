@@ -30,7 +30,10 @@ jobs:
           xcrun -sdk iphonesimulator swiftc -parse-as-library -target arm64-apple-ios17.4-simulator -I "$head" host.swift "$lib" -framework UIKit -framework AVFAudio -framework MediaPlayer -framework AudioToolbox -framework QuartzCore -framework CoreText -framework CoreGraphics -o Host.app/Host
           plutil -create xml1 Host.app/Info.plist; for kv in CFBundleExecutable=Host CFBundleIdentifier=host.check CFBundleName=Host CFBundlePackageType=APPL CFBundleShortVersionString=1 CFBundleVersion=1 MinimumOSVersion=17.4; do plutil -insert ${kv%%=*} -string "${kv#*=}" Host.app/Info.plist; done; plutil -insert UILaunchScreen -dictionary Host.app/Info.plist
           [ ! -d build/library/assets ] || cp -R build/library/assets Host.app/
-          id=$(xcrun simctl create host "iPhone 17"); xcrun simctl boot $id; xcrun simctl bootstatus $id -b | tail -1; xcrun simctl install $id Host.app; (xcrun simctl launch --console-pty $id host.check > shots/said.txt 2>&1 &); sleep 14; xcrun simctl io $id screenshot shots/host.png; cat shots/said.txt | head -40; xcrun simctl spawn $id log show --last 2m --style compact --predicate 'process == "Host"' 2>/dev/null | grep -iE 'bone|fault|error|exception|stopped|trap' | tail -30 | cut -c1-400; sleep 8; cp ~/Library/Logs/DiagnosticReports/Host* shots/ 2>/dev/null || true; ls shots
+          id=$(xcrun simctl create host "iPhone 17"); xcrun simctl boot $id; xcrun simctl bootstatus $id -b | tail -1; xcrun simctl install $id Host.app; sleep 45; (xcrun simctl launch --console-pty $id host.check > shots/said.txt 2>&1 &)
+          for n in 1 2 3 4 5 6; do sleep 20; xcrun simctl io $id screenshot shots/host$n.png 2>/dev/null; xcrun simctl spawn $id launchctl list | grep host.check || echo "not running"; done
+          cat shots/said.txt | head -40; xcrun simctl spawn $id log show --last 4m --style compact --predicate 'process == "Host"' > shots/log.txt 2>/dev/null || true
+          cp ~/Library/Logs/DiagnosticReports/Host* shots/ 2>/dev/null || true; ls shots
           echo "RESULT xcframework ok"
       - uses: actions/upload-artifact@v4
         if: always()
