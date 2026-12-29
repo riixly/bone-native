@@ -7,9 +7,9 @@ jobs:
     timeout-minutes: 110
     steps:
       - uses: actions/checkout@v5
-        with: { ref: gaps }
+        with: { ref: main }
       - uses: actions/checkout@v5
-        with: { ref: main, path: build/before }
+        with: { ref: c93cfcf70958a81523ae0fb8c3ce2e07f9abe26f, path: build/before }
       - uses: actions/checkout@v5
         with: { ref: gaps-builds, path: build/kit }
       - run: bash tools/get-blood.sh
@@ -52,9 +52,9 @@ jobs:
     timeout-minutes: 110
     steps:
       - uses: actions/checkout@v5
-        with: { ref: gaps }
+        with: { ref: main }
       - uses: actions/checkout@v5
-        with: { ref: main, path: build/before }
+        with: { ref: c93cfcf70958a81523ae0fb8c3ce2e07f9abe26f, path: build/before }
       - uses: actions/checkout@v5
         with: { ref: gaps-builds, path: build/kit }
       - run: bash tools/get-blood.sh

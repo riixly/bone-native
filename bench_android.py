@@ -72,7 +72,9 @@ for a in APPS:
     time.sleep(5)
     sh("input tap 540 1250")
     time.sleep(2)
-    sh("input swipe 480 1860 950 1860 1500")
+    # Each app has its slider a little higher or lower.
+    y = {"react-native": 2001, "flutter": 1986, "kotlin": 2001}.get(a, 2055)
+    sh(f"input swipe 497 {y} 860 {y} 1500")
     film.wait(60)
     adb("pull", "/sdcard/f.mp4", str(out / f"film-{a}.mp4"))
     shot(f"used-{a}.png")
