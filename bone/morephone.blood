@@ -1,7 +1,11 @@
 namespace bone
 
 /// The app's page, from anywhere, or 0 before there is one.
-pub fn page_now() -> u64 needs { Kit } { Kit.tied(Kit.class(c"BoneApp"), Kit.sel(c"bonePage")) }
+pub fn page_now() -> u64 needs { Kit } {
+    // Another app may ask before our classes are made, and a class that is not there cannot be asked.
+    let home = Kit.class_if(c"BoneApp")
+    if home == 0 { 0 } else { Kit.tied(Obj { raw: home }, Kit.sel(c"bonePage")) }
+}
 
 /// Sends a text to the page from any thread. The app hears it in `View.on_news`; one that begins with "\u{1}" and a part's name goes to
 /// that part's `_news` instead.
