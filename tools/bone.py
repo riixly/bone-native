@@ -44,6 +44,10 @@ def take_app(words):
         if not is_app(app):
             sys.exit(f"{app} is no app: it has no package.blood and Info.plist.")
         return app
+    # Behind the options, as in `bone dev --browser my-app`. What follows one of these is its value, whatever folders there are.
+    for at, word in enumerate(words):
+        if not word.startswith("-") and words[at - 1] not in ("-k", "--device", "--name", "--port", "--address") and is_app(pathlib.Path(word)):
+            return pathlib.Path(words.pop(at)).resolve()
     here = pathlib.Path.cwd()
     for folder in (here, *here.parents):
         if is_app(folder):

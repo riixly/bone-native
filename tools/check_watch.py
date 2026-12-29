@@ -96,9 +96,8 @@ class Android:
     def screen(self):
         self.shell("uiautomator dump --compressed /data/local/tmp/check.xml")   # without it also what a screen reader leaves out
         seen = self.shell("cat /data/local/tmp/check.xml")
-        # Once more with all windows: a menu that floats over a marked text is one of its own.
-        self.shell("uiautomator dump --windows --compressed /data/local/tmp/check.xml")
-        return seen + self.shell("cat /data/local/tmp/check.xml")
+        # A menu that floats over a marked text is a window of its own, which the tool above does not read.
+        return seen + self.shell("dumpsys window windows | grep -o PopupWindow | sort -u")
 
     def place(self, lat, lon):
         run("adb", "emu", "geo", "fix", lon, lat)
