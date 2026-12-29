@@ -307,8 +307,11 @@ class Iphone:
         elif what == "link":
             self.sim("openurl", "booted", words)
             # iOS asks first, in a question that no tool can read. Where its button stands on an iPhone 17.
-            for _ in range(3):
+            for _ in range(4):
                 time.sleep(4)
+                # The app has it, and is at its next step already.
+                if b"ok touch.link_in" in self.file.read_bytes():
+                    break
                 self.finger("tap", "268", "472")
         elif what == "double":
             # Each start of idb takes a while, so both at once.

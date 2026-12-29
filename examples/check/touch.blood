@@ -3,16 +3,17 @@
 namespace app
 
 fn touch_steps() -> Vec<Step> {
+    // Long, because a tool may need ten seconds to begin on a slow machine. A step ends as soon as it has heard what it wants.
     [
-        Step { name: "touch.tap" }, Step { name: "touch.double" }, Step { name: "touch.hold" }, Step { name: "touch.room" }, Step { name: "touch.through" }, Step { name: "touch.disabled", ms: 2500.0 }
-        Step { name: "touch.drag" }, Step { name: "touch.swipe" }, Step { name: "touch.pen" }, Step { name: "touch.switch" }, Step { name: "touch.slider" }, Step { name: "touch.checkbox" }
-        Step { name: "touch.segment" }, Step { name: "touch.type", ms: 12000.0 }, Step { name: "touch.scroll" }, Step { name: "touch.pages" }, Step { name: "touch.pull" }, Step { name: "touch.row" }
-        Step { name: "touch.sort", ms: 9000.0 }, Step { name: "touch.tab" }, Step { name: "touch.link" }, Step { name: "touch.sheet" }, Step { name: "touch.back" }, Step { name: "touch.keys" }
-        Step { name: "touch.menu", ms: 12000.0 }, Step { name: "touch.hold_menu", ms: 12000.0 }
-        Step { name: "touch.look", ms: 30000.0 }, Step { name: "touch.clear", ms: 12000.0 }, Step { name: "touch.drop", ms: 12000.0 }
-        Step { name: "touch.ahead", ms: 12000.0 }, Step { name: "touch.contrast", ms: 12000.0 }, Step { name: "touch.select", ms: 20000.0 }
-        Step { name: "touch.leave", ms: 20000.0 }, Step { name: "touch.link_in", ms: 30000.0 }, Step { name: "touch.shared", ms: 12000.0 }, Step { name: "touch.dark", ms: 12000.0 }
-        Step { name: "touch.large_text", ms: 12000.0 }, Step { name: "touch.turn", ms: 12000.0 }, Step { name: "touch.screenshot", ms: 10000.0 }, Step { name: "touch.kept", ms: 40000.0 }
+        Step { name: "touch.tap", ms: 25000.0 }, Step { name: "touch.double", ms: 25000.0 }, Step { name: "touch.hold", ms: 25000.0 }, Step { name: "touch.room", ms: 25000.0 }, Step { name: "touch.through", ms: 25000.0 }, Step { name: "touch.disabled", ms: 12000.0 }
+        Step { name: "touch.drag", ms: 25000.0 }, Step { name: "touch.swipe", ms: 25000.0 }, Step { name: "touch.pen", ms: 25000.0 }, Step { name: "touch.switch", ms: 25000.0 }, Step { name: "touch.slider", ms: 25000.0 }, Step { name: "touch.checkbox", ms: 25000.0 }
+        Step { name: "touch.segment", ms: 25000.0 }, Step { name: "touch.type", ms: 25000.0 }, Step { name: "touch.scroll", ms: 25000.0 }, Step { name: "touch.pages", ms: 25000.0 }, Step { name: "touch.pull", ms: 25000.0 }, Step { name: "touch.row", ms: 25000.0 }
+        Step { name: "touch.sort", ms: 25000.0 }, Step { name: "touch.tab", ms: 25000.0 }, Step { name: "touch.link", ms: 25000.0 }, Step { name: "touch.sheet", ms: 25000.0 }, Step { name: "touch.back", ms: 25000.0 }, Step { name: "touch.keys", ms: 25000.0 }
+        Step { name: "touch.menu", ms: 25000.0 }, Step { name: "touch.hold_menu", ms: 25000.0 }
+        Step { name: "touch.look", ms: 30000.0 }, Step { name: "touch.clear", ms: 25000.0 }, Step { name: "touch.drop", ms: 25000.0 }
+        Step { name: "touch.ahead", ms: 25000.0 }, Step { name: "touch.contrast", ms: 25000.0 }, Step { name: "touch.select", ms: 25000.0 }
+        Step { name: "touch.leave", ms: 25000.0 }, Step { name: "touch.link_in", ms: 30000.0 }, Step { name: "touch.shared", ms: 25000.0 }, Step { name: "touch.dark", ms: 25000.0 }
+        Step { name: "touch.large_text", ms: 25000.0 }, Step { name: "touch.turn", ms: 25000.0 }, Step { name: "touch.screenshot", ms: 25000.0 }, Step { name: "touch.kept", ms: 40000.0 }
     ]
 }
 
