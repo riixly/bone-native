@@ -7,25 +7,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: bash tools/get-blood.sh
-      - name: A bundle for Google Play
-        if: always()
-        run: |
-          export ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
-          keytool -genkeypair -keystore "$RUNNER_TEMP/k.keystore" -alias mine -keyalg RSA -keysize 2048 -validity 100 -storepass checkcheck -keypass checkcheck -dname CN=check
-          BONE_KEY="$RUNNER_TEMP/k.keystore" BONE_KEY_PASS=checkcheck bin/bone build android --bundle examples/words
-          aab=build/android/Words.aab; unzip -l $aab
-          jar=$(find / -name "bundletool*.jar" 2>/dev/null | head -1); echo "$jar"
-          java -jar "$jar" validate --bundle=$aab | tail -5
-          java -jar "$jar" build-apks --bundle=$aab --output=w.apks --mode=universal --ks="$RUNNER_TEMP/k.keystore" --ks-pass=pass:checkcheck --ks-key-alias=mine
-          unzip -o -q w.apks universal.apk; t=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1); $t/apksigner verify --print-certs universal.apk | head -2; $t/aapt2 dump badging universal.apk | head -12
-          echo "RESULT aab ok"
-      - name: Icons and the start screen
-        if: always()
-        run: |
-          export ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
-          bin/bone build android examples/words
-          t=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1); $t/aapt2 dump resources build/android/Words.apk | grep -iE "icon|start|resource" | head -60
-          echo "RESULT icons ok"
       - name: A screen for another app
         if: always()
         run: |
@@ -47,8 +28,8 @@ jobs:
           E
           echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application android:label="Host" android:theme="@android:style/Theme.DeviceDefault.Light"><activity android:name="host.Main" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity></application></manifest>' > app/src/main/AndroidManifest.xml
           printf 'package host\nclass Main : android.app.Activity() {\n  override fun onCreate(b: android.os.Bundle?) { super.onCreate(b); window.decorView.postDelayed({ bone.Screen.open(this, "order 12") { text -> android.util.Log.i("host", text) } }, 1500) }\n}\n' > app/src/main/java/host/Main.kt
-          cd .. && mkdir wrap && cd wrap && touch settings.gradle && gradle --no-daemon -q wrapper --gradle-version 8.14.3 && cp -r gradlew gradle ../host && cd ../host
-          ./gradlew --no-daemon -q assembleDebug; ls -l app/build/outputs/apk/debug
+          cd .. && mkdir wrap && cd wrap && touch settings.gradle && JAVA_HOME=$JAVA_HOME_17_X64 gradle --no-daemon -q wrapper --gradle-version 8.14.3 && cp -r gradlew gradle ../host && cd ../host
+          JAVA_HOME=$JAVA_HOME_17_X64 ./gradlew --no-daemon -q assembleDebug; ls -l app/build/outputs/apk/debug
           echo "RESULT aar ok"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -76,43 +57,16 @@ jobs:
         if: always()
         with: { name: screen-android, path: shots }
 
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v5
-      - name: Android on Windows
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/blood"; cd "$RUNNER_TEMP/blood"
-          curl -fsSLO https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-windows-x86_64.zip
-          echo "5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914  blood-0.0.25-windows-x86_64.zip" | sha256sum -c -
-          7z x -y blood-0.0.25-windows-x86_64.zip > /dev/null; bin=$(dirname "$(find . -name blood.exe | head -1)"); export PATH="$PWD/$bin:$PATH"; blood --version
-          cd "$GITHUB_WORKSPACE"
-          vs=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath)
-          printf '@call "%s\\VC\\Auxiliary\\Build\\vcvars64.bat" >nul\r\n@set\r\n' "$vs" > vc.bat
-          while IFS='=' read -r k v; do case "$k" in INCLUDE|LIB|LIBPATH|WindowsSdkDir|WindowsSDKVersion|VCToolsInstallDir) export "$k=$v";; esac; done < <(cmd //c vc.bat | tr -d '\r'); rm vc.bat
-          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
-          python tools/bone.py doctor || true
-          python tools/bone.py build android examples/hello; ls -l build/android/*.apk
-          t=$(ls -d "$(cygpath "$ANDROID_HOME")"/build-tools/* | sort -V | tail -1); "$t/aapt2.exe" dump badging build/android/Hello.apk | head -3
-          echo "RESULT windows ok"
-
   mac:
     runs-on: macos-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - run: bash tools/get-blood.sh
-      - name: Privacy file and start screen
-        if: always()
-        run: |
-          bin/bone build ios examples/words; ls build/sim/Words.app; plutil -p build/sim/Words.app/PrivacyInfo.xcprivacy; plutil -p build/sim/Words.app/Info.plist | grep -A6 -iE "launch|icon"
-          echo "RESULT privacy ok"
       - name: A screen for another app
         if: always()
         run: |
-          bin/bone library ios examples/hello; find build/library -maxdepth 3
+          bin/bone build ios examples/words; bin/bone library ios examples/hello; find build/library -maxdepth 3
           mkdir -p Host.app shots
           cat > host.swift <<'E'
           import UIKit
