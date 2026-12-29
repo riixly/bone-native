@@ -93,6 +93,8 @@ jobs:
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
           sdk=$ANDROID_HOME; tools=$(ls -d $sdk/cmdline-tools/*/bin | tail -1); image="system-images;android-35;google_apis;x86_64"
           yes | $tools/sdkmanager --install emulator platform-tools "$image" > /dev/null
+          # The two tools do not agree about where phones are kept.
+          export ANDROID_AVD_HOME=$HOME/avd; mkdir -p "$ANDROID_AVD_HOME"
           echo no | $tools/avdmanager create avd -n check -k "$image" -d pixel_7
           echo "$sdk/platform-tools" >> "$GITHUB_PATH"
           (setsid nohup $sdk/emulator/emulator -avd check -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -memory 4096 > emulator.txt 2>&1 < /dev/null &)
